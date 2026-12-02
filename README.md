@@ -122,6 +122,17 @@ uvicorn app.main:app --reload
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
 
+## Тести
+
+Інтеграційні тести працюють на реальній PostgreSQL в окремій базі `<ім'я з DATABASE_URL>_test` (наприклад `taskflow_test`). Її створювати вручну не треба: при першому запуску вона створюється, до неї застосовуються міграції, перед кожним тестом таблиці очищуються. Dev-база не чіпається. Роль у `DATABASE_URL` має мати право `CREATEDB`.
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Інша тестова база: `TEST_DATABASE_URL=postgresql+asyncpg://... pytest` (ім'я бази має закінчуватись на `_test`, інакше тести не запустяться). Фікстури: `client`, `user`, `auth_headers`, `other_user`, `other_auth_headers` (див. `tests/conftest.py`).
+
 ## Структура проєкту
 
 ```
@@ -134,6 +145,7 @@ app/
   schemas/         # Pydantic-схеми запитів і відповідей
   routers/         # HTTP endpoints (auth, tasks, habits, schedule, stats)
   services/        # бізнес-логіка (напр. розрахунок streaks)
+tests/             # pytest: інтеграційні тести API
 migrations/        # міграції Alembic
 alembic.ini
 requirements.txt
