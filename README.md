@@ -68,12 +68,15 @@ createdb -U postgres taskflow
 
 ### 5. Налаштувати `.env`
 
-У корені проєкту створи файл `.env` (він у `.gitignore`, у Git не потрапляє):
+Скопіюй шаблон і заповни значення (`.env` у `.gitignore`, у Git не потрапляє):
 
+```bash
+cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 ```
-DATABASE_URL=postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow
-SECRET_KEY=довгий-випадковий-рядок
-```
+
+Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `http://localhost:5173`).
+
+Усі налаштування читаються лише через `app/core/config.py`; решта коду не звертається до `os.environ`.
 
 Згенерувати `SECRET_KEY`:
 
@@ -82,7 +85,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 Важливо:
-- Обидві змінні обов'язкові. Без них застосунок і Alembic не стартують.
+- Без обов'язкових змінних застосунок і Alembic не стартують: у повідомленні буде перелік проблемних полів.
 - Схема в `DATABASE_URL` має бути саме `postgresql+asyncpg://`.
 - Якщо в паролі є спецсимволи (`@`, `:`, `/`, `#`), їх треба закодувати: `@` → `%40`, `:` → `%3A`, `/` → `%2F`, `#` → `%23`.
 - Ніколи не коміть `.env` і не публікуй реальні паролі та ключі.
@@ -112,8 +115,7 @@ uvicorn app.main:app --reload
 
 | Помилка | Причина і рішення |
 |---|---|
-| `RuntimeError: DATABASE_URL is not set` | Немає `.env` або ти запускаєш команду не з кореня проєкту |
-| `KeyError: 'SECRET_KEY'` | У `.env` немає `SECRET_KEY` |
+| `Invalid configuration. Fix your .env` | Немає `.env`, відсутня/некоректна змінна (див. перелік у повідомленні) або команду запущено не з кореня проєкту |
 | `password authentication failed` | Невірний пароль у `DATABASE_URL` |
 | `database "taskflow" does not exist` | Не виконано крок 4 |
 | `connection refused` на порту 5432 | PostgreSQL не запущений (на Windows: служба `postgresql-x64-NN`) |
@@ -125,6 +127,7 @@ uvicorn app.main:app --reload
 ```
 app/
   main.py          # створення FastAPI-застосунку, підключення роутерів
+  core/config.py   # типізовані налаштування (pydantic-settings)
   database.py      # engine, сесія, Base
   security.py      # JWT, Argon2, get_current_user
   models/          # SQLAlchemy-моделі (User, Task, Habit, HabitLog, ScheduleEvent)
