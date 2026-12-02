@@ -35,7 +35,7 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     try:
-        return Settings()
+        return Settings()  # type: ignore[call-arg]  # values come from env/.env
     except ValidationError as exc:
         lines = [
             f"  - {'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
