@@ -133,6 +133,24 @@ pytest
 
 Інша тестова база: `TEST_DATABASE_URL=postgresql+asyncpg://... pytest` (ім'я бази має закінчуватись на `_test`, інакше тести не запустяться). Фікстури: `client`, `user`, `auth_headers`, `other_user`, `other_auth_headers` (див. `tests/conftest.py`).
 
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) запускається на кожен PR і push у `main`:
+
+- **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`);
+- **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow).
+
+Локально те саме:
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .          # автовиправлення: ruff check . --fix
+mypy
+pytest
+```
+
+PR варто зливати лише коли обидва jobs зелені.
+
 ## Структура проєкту
 
 ```

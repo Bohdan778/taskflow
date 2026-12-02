@@ -8,12 +8,6 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_session
 from app.models import Habit, HabitLog, User
-from app.schemas.habit import HabitCreate, HabitLogRead, HabitRead, HabitWithLogs
-from app.security import get_current_user
-
-router = APIRouter(prefix="/habits", tags=["habits"])
-
-
 from app.schemas.habit import (
     HabitCreate,
     HabitLogRead,
@@ -21,7 +15,10 @@ from app.schemas.habit import (
     HabitStats,
     HabitWithLogs,
 )
+from app.security import get_current_user
 from app.services.habit_stats import calculate_streaks
+
+router = APIRouter(prefix="/habits", tags=["habits"])
 
 
 async def get_user_habit(
@@ -94,7 +91,7 @@ async def delete_habit(
     habit = await get_user_habit(habit_id, session, current_user)
     await session.delete(habit)
     await session.commit()
-    
+
 @router.get("/{habit_id}/stats", response_model=HabitStats)
 async def get_habit_stats(
     habit_id: int,

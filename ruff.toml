@@ -1,0 +1,10 @@
+target-version = "py311"
+line-length = 100
+extend-exclude = ["venv", "migrations/versions"]
+
+[lint]
+select = ["E", "F", "I", "W", "UP"]
+
+[lint.per-file-ignores]
+# env.py must import the app after Alembic's config is set up
+"migrations/env.py" = ["E402"]
