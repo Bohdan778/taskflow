@@ -1,0 +1,185 @@
+# TaskFlow
+
+Персональна система управління завданнями, часом і звичками. Зараз це backend на FastAPI; frontend, Telegram, AI-асистент та інтеграції заплановані (див. [PLAN.md](PLAN.md)).
+
+Що вже є в API: реєстрація та вхід (JWT), завдання, звички з відмітками й серіями (streaks), події розкладу з перевіркою перетинів, загальна статистика.
+
+## Стек
+
+- Python 3.11
+- FastAPI + Uvicorn
+- SQLAlchemy 2 (async) + asyncpg
+- PostgreSQL
+- Alembic (міграції)
+- Pydantic v2
+- Argon2 (паролі) + PyJWT
+
+## Швидкий старт
+
+### 1. Що потрібно встановити
+
+- **Python 3.11+**
+- **PostgreSQL** (розроблялось на 16–19): https://www.postgresql.org/download/
+- **Git**
+
+Під час встановлення PostgreSQL запам'ятай пароль користувача `postgres`.
+
+### 2. Клонувати репозиторій
+
+```bash
+git clone https://github.com/Bohdan778/taskflow.git
+cd taskflow
+```
+
+### 3. Створити віртуальне середовище та встановити залежності
+
+Windows (PowerShell):
+
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+macOS / Linux:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+> Якщо PowerShell забороняє запуск скрипта активації:
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+
+### 4. Створити базу даних
+
+```bash
+createdb -U postgres taskflow
+```
+
+На Windows `createdb` може бути не в `PATH`. Тоді викликай повним шляхом, наприклад:
+
+```powershell
+& "C:\Program Files\PostgreSQL\19\bin\createdb.exe" -U postgres taskflow
+```
+
+Або створи базу `taskflow` через pgAdmin.
+
+### 5. Налаштувати `.env`
+
+У корені проєкту створи файл `.env` (він у `.gitignore`, у Git не потрапляє):
+
+```
+DATABASE_URL=postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow
+SECRET_KEY=довгий-випадковий-рядок
+```
+
+Згенерувати `SECRET_KEY`:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Важливо:
+- Обидві змінні обов'язкові. Без них застосунок і Alembic не стартують.
+- Схема в `DATABASE_URL` має бути саме `postgresql+asyncpg://`.
+- Якщо в паролі є спецсимволи (`@`, `:`, `/`, `#`), їх треба закодувати: `@` → `%40`, `:` → `%3A`, `/` → `%2F`, `#` → `%23`.
+- Ніколи не коміть `.env` і не публікуй реальні паролі та ключі.
+
+### 6. Застосувати міграції
+
+Команди запускаються з кореня проєкту, з активованим venv:
+
+```bash
+alembic upgrade head
+```
+
+### 7. Запустити сервер
+
+```bash
+uvicorn app.main:app --reload
+```
+
+- Swagger UI (інтерактивна документація): http://localhost:8000/docs
+- OpenAPI JSON: http://localhost:8000/openapi.json
+
+### 8. Перевірити, що все працює
+
+Відкрий http://localhost:8000/docs, виконай `POST /auth/register`, потім `POST /auth/login`. Отриманий токен вставляється в кнопку **Authorize** вгорі сторінки; після цього доступні захищені endpoints (`/tasks`, `/habits`, `/schedule`, `/stats/overview`).
+
+## Типові проблеми
+
+| Помилка | Причина і рішення |
+|---|---|
+| `RuntimeError: DATABASE_URL is not set` | Немає `.env` або ти запускаєш команду не з кореня проєкту |
+| `KeyError: 'SECRET_KEY'` | У `.env` немає `SECRET_KEY` |
+| `password authentication failed` | Невірний пароль у `DATABASE_URL` |
+| `database "taskflow" does not exist` | Не виконано крок 4 |
+| `connection refused` на порту 5432 | PostgreSQL не запущений (на Windows: служба `postgresql-x64-NN`) |
+| `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
+| `alembic: command not found` | venv не активовано |
+
+## Структура проєкту
+
+```
+app/
+  main.py          # створення FastAPI-застосунку, підключення роутерів
+  database.py      # engine, сесія, Base
+  security.py      # JWT, Argon2, get_current_user
+  models/          # SQLAlchemy-моделі (User, Task, Habit, HabitLog, ScheduleEvent)
+  schemas/         # Pydantic-схеми запитів і відповідей
+  routers/         # HTTP endpoints (auth, tasks, habits, schedule, stats)
+  services/        # бізнес-логіка (напр. розрахунок streaks)
+migrations/        # міграції Alembic
+alembic.ini
+requirements.txt
+PLAN.md            # план робіт
+```
+
+Правило: роутери відповідають за HTTP, бізнес-логіка живе в `services/`, моделі SQLAlchemy не повертаємо напряму у відповідях API (тільки Pydantic-схеми).
+
+## Робота з міграціями
+
+Зміни схеми БД виконуються тільки через Alembic, не вручну в БД.
+
+```bash
+# створити міграцію після зміни моделей
+alembic revision --autogenerate -m "короткий опис"
+
+# застосувати
+alembic upgrade head
+
+# відкотити на один крок
+alembic downgrade -1
+```
+
+Обов'язково перечитай згенерований файл у `migrations/versions/` перед комітом. Якщо додаєш NOT NULL поле до таблиці, де вже є дані, роби в три кроки: nullable → заповнення (backfill) → NOT NULL.
+
+## Як долучитися до розробки
+
+1. Відкрий [Issues](https://github.com/Bohdan778/taskflow/issues) і обери задачу (спершу з міткою `phase-1-backend`). Порядок і залежності описані в [PLAN.md](PLAN.md).
+2. Напиши коментар у issue, що береш її, щоб двоє не робили одне й те саме.
+3. Створи гілку від актуального `main`:
+   ```bash
+   git checkout main
+   git pull
+   git checkout -b feature/<номер>-<коротка-назва>
+   ```
+4. Роби невеликі коміти з зрозумілими повідомленнями.
+5. Запуш гілку та відкрий Pull Request у `main`. В описі напиши `Closes #<номер>`.
+6. Дочекайся рев'ю. Не пуш напряму в `main`.
+
+Перед PR переконайся, що:
+- `alembic upgrade head` проходить на чистій базі;
+- застосунок стартує, а змінені endpoints перевірено в `/docs`;
+- немає секретів у коді та комітах;
+- перевіряється, що ресурс належить поточному користувачу (дані різних користувачів не змішуються).
+
+## Корисні посилання
+
+- [PLAN.md](PLAN.md): план робіт і порядок задач
+- [Issues](https://github.com/Bohdan778/taskflow/issues): список задач
+- FastAPI: https://fastapi.tiangolo.com/
+- SQLAlchemy 2.0: https://docs.sqlalchemy.org/en/20/
+- Alembic: https://alembic.sqlalchemy.org/
