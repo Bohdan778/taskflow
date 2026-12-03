@@ -4,11 +4,12 @@ MVP acceptance criterion: no user can get another user's data through the API.
 
 * Every by-id endpoint answers another user's resource exactly as it answers a
   resource that does not exist (404, same body), so ids cannot be probed, and
-  the owner's data stays unchanged.
+  the owner's data stays unchanged. A guard test fails if a by-id endpoint
+  is missing from FOREIGN_REQUESTS. Ids beyond Postgres INTEGER are a 422.
 * List and aggregate endpoints contain only the caller's records.
-* Every protected route rejects missing, malformed, expired, forged and
-  orphaned tokens with 401. Routes are discovered from the app, so a new
-  router is covered without touching this file.
+* Every protected route rejects missing, malformed, expired, forged,
+  exp-less and orphaned tokens with 401. Routes are discovered from the app,
+  so a new router is covered without touching this file.
 
 Schedule overlap as a side channel (another user's event must not cause a
 409) is covered in test_schedule.py.
@@ -19,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
+import pytest_asyncio
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -93,7 +95,7 @@ async def _snapshot(client, headers):
     return views
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def owner_data(client, auth_headers):
     return await _seed(client, auth_headers, "owner")
 
