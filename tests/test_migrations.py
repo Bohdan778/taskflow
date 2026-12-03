@@ -305,7 +305,9 @@ def test_category_trim_migration_cleans_existing_rows(scratch_db):
         "INSERT INTO tasks (title, priority, status, position, user_id, category) "
         "VALUES ('padded', 3, 'todo', 1, 1, ' work  '), "
         "('blank', 3, 'todo', 2, 1, E' \t\n '), ('empty', 3, 'todo', 3, 1, ''), "
-        "('clean', 3, 'todo', 4, 1, 'home'), ('none', 3, 'todo', 5, 1, NULL)"
+        "('clean', 3, 'todo', 4, 1, 'home'), ('none', 3, 'todo', 5, 1, NULL), "
+        # Vertical tab is trimmed, the letter v is not.
+        "('vtab', 3, 'todo', 6, 1, E'\\x0bvdev ')"
     )
 
     up = alembic("upgrade", "head")
@@ -318,4 +320,5 @@ def test_category_trim_migration_cleans_existing_rows(scratch_db):
         ("empty", None),
         ("clean", "home"),
         ("none", None),
+        ("vtab", "vdev"),
     ]

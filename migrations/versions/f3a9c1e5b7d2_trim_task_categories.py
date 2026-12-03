@@ -20,8 +20,10 @@ down_revision: Union[str, Sequence[str], None] = 'e7a2b4c6d8f0'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# The whitespace Python's str.strip() removes (as the API does), not just spaces.
-TRIMMED = r"NULLIF(btrim(category, E' \t\n\r\f\v'), '')"
+# The ASCII whitespace Python's str.strip() removes (as the API does), not just
+# spaces. Vertical tab is written \x0b: Postgres 16 has no \v escape and would
+# read it as a plain "v", stripping it from categories such as "dev".
+TRIMMED = r"NULLIF(btrim(category, E' \t\n\r\f\x0b'), '')"
 
 
 def upgrade() -> None:
