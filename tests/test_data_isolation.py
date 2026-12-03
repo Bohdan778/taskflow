@@ -21,6 +21,8 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 import pytest_asyncio
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -151,14 +153,45 @@ async def test_foreign_resource_looks_missing_and_stays_unchanged(
 BY_ID_ROUTES = sorted({(m, t) for m, t, _, _ in FOREIGN_REQUESTS})
 
 
+def _api_operations(application):
+    """(METHOD, path) for every /api/v1 operation of the application.
+
+    Read from the routes themselves, not the OpenAPI schema, which leaves out
+    routes declared with include_in_schema=False. FastAPI keeps included
+    routers nested in app.routes; iter_route_contexts is the walk its own
+    schema generation uses to reach every route with its full path."""
+    return {
+        (method, context.path)
+        for context in iter_route_contexts(application.routes)
+        if isinstance(context.original_route, APIRoute) and context.path.startswith(API)
+        for method in context.methods
+    }
+
+
+def test_route_discovery_includes_routes_hidden_from_schema():
+    """The guard tests below must see every route, including those with
+    include_in_schema=False, or a hidden endpoint would escape them."""
+    things = APIRouter(prefix="/things")
+    things.get("/{thing_id}", include_in_schema=False)(lambda thing_id: None)
+    things.get("")(lambda: None)
+    api = APIRouter(prefix=API)
+    api.include_router(things)
+    probe = FastAPI()
+    probe.include_router(api)
+
+    assert _api_operations(probe) == {
+        ("GET", f"{API}/things/{{thing_id}}"),
+        ("GET", f"{API}/things"),
+    }
+
+
 def test_every_by_id_route_is_in_foreign_requests():
     """A new /{id} endpoint must be added to FOREIGN_REQUESTS, otherwise a
     missing owner check in it would go unnoticed."""
     in_app = {
-        (method.upper(), re.sub(r"\{[^}]+\}", "{id}", path.removeprefix(API)))
-        for path, operations in app.openapi()["paths"].items()
-        if path.startswith(API) and "{" in path
-        for method in operations
+        (method, re.sub(r"\{[^}]+\}", "{id}", path.removeprefix(API)))
+        for method, path in _api_operations(app)
+        if "{" in path
     }
     assert in_app, "no by-id routes discovered"
     assert in_app - set(BY_ID_ROUTES) == set()
@@ -308,18 +341,12 @@ PUBLIC_PATHS = {f"{API}/auth/register", f"{API}/auth/login"}
 
 
 def _protected_routes():
-    """(method, concrete path) for every /api/v1 operation except auth.
-
-    Taken from the OpenAPI schema, which lists every mounted route however
-    deeply the routers are nested."""
-    routes = []
-    for path, operations in app.openapi()["paths"].items():
-        if not path.startswith(API) or path in PUBLIC_PATHS:
-            continue
-        concrete = re.sub(r"\{[^}]+\}", "1", path)
-        for method in operations:
-            routes.append((method.upper(), concrete))
-    return routes
+    """(method, concrete path) for every /api/v1 operation except auth."""
+    return sorted(
+        (method, re.sub(r"\{[^}]+\}", "1", path))
+        for method, path in _api_operations(app)
+        if path not in PUBLIC_PATHS
+    )
 
 
 PROTECTED_ROUTES = _protected_routes()
@@ -369,6 +396,14 @@ def _bad_auth_headers(user_id):
         "non-numeric sub": bearer(_token({**valid, "sub": "admin"})),
         "unknown user": bearer(_token({**valid, "sub": str(MISSING_ID)})),
         "sub out of range": bearer(_token({**valid, "sub": str(2**31)})),
+        # Past Python's int() digit limit, which raises instead of parsing.
+        "huge sub": bearer(_token({**valid, "sub": "9" * 5000})),
+        # int() accepts all of these for a real user id; only the canonical
+        # decimal form that create_access_token writes may authenticate.
+        "signed sub": bearer(_token({**valid, "sub": f"+{user_id}"})),
+        "padded sub": bearer(_token({**valid, "sub": f" {user_id} "})),
+        "zero-padded sub": bearer(_token({**valid, "sub": f"0{user_id}"})),
+        "underscored sub": bearer(_token({**valid, "sub": f"0_{user_id}"})),
     }
 
 
