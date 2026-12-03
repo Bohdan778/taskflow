@@ -229,3 +229,74 @@ async def test_deleting_user_cascades_projects(client, user, db_engine):
         await conn.exec_driver_sql(f"DELETE FROM users WHERE id = {int(user['id'])}")
         left = await conn.exec_driver_sql("SELECT count(*) FROM projects")
     assert left.scalar() == 0
+
+
+# --- review fixes (PR #58) --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{"name": ""}, {"name": "x" * 101}, {"name": "ok", "color": "c" * 33}],
+)
+async def test_create_project_rejects_bad_lengths(client, auth_headers, payload):
+    r = await client.post(URL, json=payload, headers=auth_headers)
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "payload", [{"name": ""}, {"name": "x" * 101}, {"color": "c" * 33}]
+)
+async def test_patch_project_rejects_bad_lengths(client, auth_headers, payload):
+    project = await make_project(client, auth_headers)
+    r = await client.patch(f"{URL}/{project['id']}", json=payload, headers=auth_headers)
+    assert r.status_code == 422
+
+
+async def test_max_length_values_are_accepted(client, auth_headers):
+    r = await client.post(
+        URL, json={"name": "x" * 100, "color": "c" * 32}, headers=auth_headers
+    )
+    assert r.status_code == 201
+
+
+async def test_cannot_create_or_move_task_into_archived_project(client, auth_headers):
+    project = await make_project(client, auth_headers)
+    await client.patch(
+        f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers
+    )
+    r = await make_task(client, auth_headers, project_id=project["id"])
+    assert r.status_code == 409
+
+    task = (await make_task(client, auth_headers)).json()
+    r = await client.patch(
+        f"{TASKS}/{task['id']}", json={"project_id": project["id"]}, headers=auth_headers
+    )
+    assert r.status_code == 409
+    got = await client.get(f"{TASKS}/{task['id']}", headers=auth_headers)
+    assert got.json()["project_id"] is None
+
+
+async def test_list_projects_filters_by_status_and_paginates(client, auth_headers):
+    for n in ("A", "B", "C"):
+        await make_project(client, auth_headers, name=n)
+    b = (await client.get(URL, headers=auth_headers)).json()[1]
+    await client.patch(
+        f"{URL}/{b['id']}", json={"status": "archived"}, headers=auth_headers
+    )
+
+    r = await client.get(URL, params={"status": "active"}, headers=auth_headers)
+    assert [p["name"] for p in r.json()] == ["A", "C"]
+    r = await client.get(URL, params={"status": "archived"}, headers=auth_headers)
+    assert [p["name"] for p in r.json()] == ["B"]
+    r = await client.get(URL, params={"limit": 1, "offset": 1}, headers=auth_headers)
+    assert [p["name"] for p in r.json()] == ["B"]
+    r = await client.get(URL, params={"limit": 0}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+async def test_list_tasks_filters_by_project_id(client, auth_headers):
+    p = await make_project(client, auth_headers)
+    inside = (await make_task(client, auth_headers, project_id=p["id"])).json()
+    await make_task(client, auth_headers)
+    r = await client.get(TASKS, params={"project_id": p["id"]}, headers=auth_headers)
+    assert [t["id"] for t in r.json()] == [inside["id"]]

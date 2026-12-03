@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Project
+from app.models import Project, ProjectStatus
 
 
 async def get_user_project(
@@ -19,19 +19,37 @@ class ProjectNotFound(LookupError):
     """The project does not exist or belongs to another user."""
 
 
+class ProjectArchived(ValueError):
+    """The project is archived and cannot receive tasks."""
+
+
 async def ensure_assignable(
     session: AsyncSession, user_id: int, project_id: int
 ) -> Project:
-    """The user's project that a task may be linked to; raises ProjectNotFound."""
+    """The user's active project that a task may be linked to.
+
+    Raises ProjectNotFound (missing / foreign) or ProjectArchived.
+    """
     project = await get_user_project(session, user_id, project_id)
     if project is None:
         raise ProjectNotFound(project_id)
+    if project.status == ProjectStatus.ARCHIVED:
+        raise ProjectArchived(project_id)
     return project
 
 
-async def list_user_projects(session: AsyncSession, user_id: int) -> list[Project]:
+async def list_user_projects(
+    session: AsyncSession,
+    user_id: int,
+    status: ProjectStatus | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[Project]:
+    query = select(Project).where(Project.user_id == user_id)
+    if status is not None:
+        query = query.where(Project.status == status)
     result = await session.scalars(
-        select(Project).where(Project.user_id == user_id).order_by(Project.id)
+        query.order_by(Project.id).limit(limit).offset(offset)
     )
     return list(result)
 
@@ -49,3 +67,8 @@ def update_project(project: Project, fields: dict) -> None:
     """Apply a partial update (only the fields present in `fields`)."""
     for name, value in fields.items():
         setattr(project, name, value)
+
+
+async def delete_project(session: AsyncSession, project: Project) -> None:
+    """Delete a project (its tasks are kept, project_id becomes NULL). No commit."""
+    await session.delete(project)

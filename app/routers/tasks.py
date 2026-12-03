@@ -31,6 +31,8 @@ async def _check_project(
         await project_service.ensure_assignable(session, current_user.id, project_id)
     except project_service.ProjectNotFound as e:
         raise HTTPException(status_code=404, detail="Project not found") from e
+    except project_service.ProjectArchived as e:
+        raise HTTPException(status_code=409, detail="Project is archived") from e
 
 
 @router.post("", response_model=TaskRead)
@@ -60,12 +62,14 @@ async def create_task(
 
 @router.get("", response_model=list[TaskRead])
 async def get_tasks(
+    project_id: int | None = None,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    result = await session.execute(
-        select(Task).where(Task.user_id == current_user.id).order_by(Task.id)
-    )
+    query = select(Task).where(Task.user_id == current_user.id)
+    if project_id is not None:
+        query = query.where(Task.project_id == project_id)
+    result = await session.execute(query.order_by(Task.id))
     return result.scalars().all()
 
 
