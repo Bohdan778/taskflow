@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Task, TaskStatus, TaskStatusHistory
+from app.services import projects as project_service
 
 POSITION_STEP = Decimal(1)
 
@@ -20,8 +21,26 @@ async def next_position(session: AsyncSession, user_id: int) -> Decimal:
     return POSITION_STEP if last is None else last + POSITION_STEP
 
 
+async def list_user_tasks(
+    session: AsyncSession, user_id: int, project_id: int | None = None
+) -> list[Task]:
+    """The user's tasks ordered by id, optionally only those of one project."""
+    query = select(Task).where(Task.user_id == user_id)
+    if project_id is not None:
+        query = query.where(Task.project_id == project_id)
+    result = await session.scalars(query.order_by(Task.id))
+    return list(result)
+
+
 async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
-    """Add a task (status todo) plus its initial history record. Does not commit."""
+    """Add a task (status todo) plus its initial history record. Does not commit.
+
+    Raises ProjectNotFound / ProjectArchived if project_id is not an active
+    project of this user."""
+    if fields.get("project_id") is not None:
+        await project_service.ensure_assignable(
+            session, user_id, fields["project_id"]
+        )
     if fields.get("position") is None:
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
@@ -38,9 +57,17 @@ class InvalidTaskRange(ValueError):
     """start_at is after due_at."""
 
 
-def update_fields(task: Task, fields: dict) -> None:
+async def update_fields(session: AsyncSession, task: Task, fields: dict) -> None:
     """Apply plain field updates (everything except status) and validate the
-    merged start_at/due_at range, which the schema cannot see on a partial update."""
+    merged start_at/due_at range, which the schema cannot see on a partial update.
+
+    Moving the task to another project requires an active project of the same
+    user (ProjectNotFound / ProjectArchived). Re-sending the task's current
+    project is not a move, so it is allowed even if that project is archived.
+    Tasks already inside a project are not touched when it is archived."""
+    new_project = fields.get("project_id")
+    if new_project is not None and new_project != task.project_id:
+        await project_service.ensure_assignable(session, task.user_id, new_project)
     for name, value in fields.items():
         setattr(task, name, value)
     if (

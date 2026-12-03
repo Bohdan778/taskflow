@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.models import Task, User
+from app.schemas.project import PROJECT_ID_MAX
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from app.security import get_current_user
+from app.services import projects as project_service
 from app.services import tasks as task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -20,24 +21,37 @@ async def get_user_task(
     return task
 
 
+def _project_error(e: Exception) -> HTTPException:
+    if isinstance(e, project_service.ProjectArchived):
+        return HTTPException(status_code=409, detail="Project is archived")
+    return HTTPException(status_code=404, detail="Project not found")
+
+
+_PROJECT_ERRORS = (project_service.ProjectNotFound, project_service.ProjectArchived)
+
+
 @router.post("", response_model=TaskRead)
 async def create_task(
     task: TaskCreate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    new_task = await task_service.create_task(
-        session,
-        current_user.id,
-        title=task.title,
-        description=task.description,
-        start_at=task.start_at,
-        due_at=task.due_at,
-        estimated_duration=task.estimated_duration,
-        position=task.position,
-        priority=task.priority,
-        category=task.category,
-    )
+    try:
+        new_task = await task_service.create_task(
+            session,
+            current_user.id,
+            title=task.title,
+            description=task.description,
+            start_at=task.start_at,
+            due_at=task.due_at,
+            estimated_duration=task.estimated_duration,
+            position=task.position,
+            priority=task.priority,
+            category=task.category,
+            project_id=task.project_id,
+        )
+    except _PROJECT_ERRORS as e:
+        raise _project_error(e) from e
     await session.commit()
     await session.refresh(new_task)
     return new_task
@@ -45,13 +59,13 @@ async def create_task(
 
 @router.get("", response_model=list[TaskRead])
 async def get_tasks(
+    project_id: int | None = Query(None, ge=1, le=PROJECT_ID_MAX),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    result = await session.execute(
-        select(Task).where(Task.user_id == current_user.id).order_by(Task.id)
+    return await task_service.list_user_tasks(
+        session, current_user.id, project_id=project_id
     )
-    return result.scalars().all()
 
 
 @router.get("/{task_id}", response_model=TaskRead)
@@ -75,9 +89,11 @@ async def update_task(
     fields = data.model_dump(exclude_unset=True)
     new_status = fields.pop("status", None)
     try:
-        task_service.update_fields(task, fields)
+        await task_service.update_fields(session, task, fields)
     except task_service.InvalidTaskRange as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    except _PROJECT_ERRORS as e:
+        raise _project_error(e) from e
     if new_status is not None:
         task_service.change_status(session, task, new_status)
 
