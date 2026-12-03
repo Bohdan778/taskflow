@@ -128,3 +128,12 @@ async def test_updated_at_moves_on_status_only_change(client, auth_headers):
         f"{URL}/{task['id']}", json={"status": "in_progress"}, headers=auth_headers
     )
     assert _dt(r.json()["updated_at"]) > _dt(task["updated_at"])
+
+
+async def test_null_for_required_fields_is_rejected_on_update(client, auth_headers):
+    task = await _create(client, auth_headers)
+    for field in ("title", "priority", "status", "position"):
+        r = await client.patch(
+            f"{URL}/{task['id']}", json={field: None}, headers=auth_headers
+        )
+        assert r.status_code == 422, field

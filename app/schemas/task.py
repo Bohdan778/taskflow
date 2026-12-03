@@ -75,7 +75,7 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None
     category: str | None = None
 
-    @field_validator("status", "position")
+    @field_validator("title", "priority", "status", "position")
     @classmethod
     def not_null(cls, v):
         if v is None:

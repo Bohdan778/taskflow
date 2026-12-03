@@ -34,6 +34,23 @@ async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
     return task
 
 
+class InvalidTaskRange(ValueError):
+    """start_at is after due_at."""
+
+
+def update_fields(task: Task, fields: dict) -> None:
+    """Apply plain field updates (everything except status) and validate the
+    merged start_at/due_at range, which the schema cannot see on a partial update."""
+    for name, value in fields.items():
+        setattr(task, name, value)
+    if (
+        task.start_at is not None
+        and task.due_at is not None
+        and task.start_at > task.due_at
+    ):
+        raise InvalidTaskRange("start_at must not be after due_at")
+
+
 def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> bool:
     """Set the status and record history. Returns False if nothing changed.
     Also maintains completed_at: set when entering done, cleared when returning

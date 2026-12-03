@@ -74,14 +74,10 @@ async def update_task(
 
     fields = data.model_dump(exclude_unset=True)
     new_status = fields.pop("status", None)
-    for field, value in fields.items():
-        setattr(task, field, value)
-    if (
-        task.start_at is not None
-        and task.due_at is not None
-        and task.start_at > task.due_at
-    ):
-        raise HTTPException(status_code=422, detail="start_at must not be after due_at")
+    try:
+        task_service.update_fields(task, fields)
+    except task_service.InvalidTaskRange as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     if new_status is not None:
         task_service.change_status(session, task, new_status)
 
