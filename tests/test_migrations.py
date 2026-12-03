@@ -185,3 +185,63 @@ def test_status_migration_downgrade_restores_completed(scratch_db):
     assert "task_status_history" not in tables
     enums = run_sql("SELECT typname FROM pg_type WHERE typname = 'task_status'")
     assert enums == []
+
+
+BEFORE_FIELDS = "a3f1c9d2b7e4"  # tasks still have the date column `due_date`
+
+
+def _seed_tasks_with_due_date():
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO tasks (title, due_date, priority, status, user_id) VALUES "
+        "('a', '2030-01-15', 3, 'todo', 1), ('b', '2030-01-16', 3, 'done', 1), "
+        "('c', '2030-01-17', 3, 'todo', 1)"
+    )
+
+
+def test_fields_migration_converts_due_date_without_losing_data(scratch_db):
+    assert alembic("upgrade", BEFORE_FIELDS).returncode == 0
+    _seed_tasks_with_due_date()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql(
+        "SELECT title, (due_at AT TIME ZONE 'UTC')::text AS utc, "
+        "position::float AS pos, completed_at IS NOT NULL AS has_completed, "
+        "updated_at IS NOT NULL AS has_updated "
+        "FROM tasks ORDER BY title"
+    )
+    # Rule: the old date becomes the END of that day in UTC (23:59:59).
+    assert [r["utc"] for r in rows] == [
+        "2030-01-15 23:59:59",
+        "2030-01-16 23:59:59",
+        "2030-01-17 23:59:59",
+    ]
+    assert [r["pos"] for r in rows] == [1.0, 2.0, 3.0]
+    assert [r["has_completed"] for r in rows] == [False, True, False]
+    assert all(r["has_updated"] for r in rows)
+
+    cols = run_sql(
+        "SELECT column_name, data_type FROM information_schema.columns "
+        "WHERE table_name = 'tasks'"
+    )
+    types = {r["column_name"]: r["data_type"] for r in cols}
+    assert "due_date" not in types
+    for name in ("created_at", "due_at", "start_at", "updated_at", "completed_at"):
+        assert types[name] == "timestamp with time zone", name
+
+
+def test_fields_migration_downgrade_restores_due_date(scratch_db):
+    assert alembic("upgrade", BEFORE_FIELDS).returncode == 0
+    _seed_tasks_with_due_date()
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_FIELDS)
+    assert down.returncode == 0, down.stderr
+    rows = run_sql("SELECT title, due_date::text AS d FROM tasks ORDER BY title")
+    assert [(r["title"], r["d"]) for r in rows] == [
+        ("a", "2030-01-15"),
+        ("b", "2030-01-16"),
+        ("c", "2030-01-17"),
+    ]

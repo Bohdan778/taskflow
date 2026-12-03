@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import text
 
-TASK = {"title": "Write tests", "due_date": "2030-01-15", "priority": 2}
+TASK = {"title": "Write tests", "due_at": "2030-01-15T12:00:00Z", "priority": 2}
 
 
 async def _history(db_engine, task_id: int) -> list[tuple]:

@@ -31,7 +31,10 @@ async def create_task(
         current_user.id,
         title=task.title,
         description=task.description,
-        due_date=task.due_date,
+        start_at=task.start_at,
+        due_at=task.due_at,
+        estimated_duration=task.estimated_duration,
+        position=task.position,
         priority=task.priority,
         category=task.category,
     )
@@ -73,6 +76,12 @@ async def update_task(
     new_status = fields.pop("status", None)
     for field, value in fields.items():
         setattr(task, field, value)
+    if (
+        task.start_at is not None
+        and task.due_at is not None
+        and task.start_at > task.due_at
+    ):
+        raise HTTPException(status_code=422, detail="start_at must not be after due_at")
     if new_status is not None:
         task_service.change_status(session, task, new_status)
 
