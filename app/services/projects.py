@@ -64,7 +64,10 @@ async def create_project(session: AsyncSession, user_id: int, **fields) -> Proje
 
 
 def update_project(project: Project, fields: dict) -> None:
-    """Apply a partial update (only the fields present in `fields`)."""
+    """Apply a partial update (only the fields present in `fields`).
+
+    Archiving only blocks linking *new* tasks (see ensure_assignable); tasks
+    already in the project keep their project_id and stay editable."""
     for name, value in fields.items():
         setattr(project, name, value)
 

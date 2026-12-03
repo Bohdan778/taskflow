@@ -300,3 +300,63 @@ async def test_list_tasks_filters_by_project_id(client, auth_headers):
     await make_task(client, auth_headers)
     r = await client.get(TASKS, params={"project_id": p["id"]}, headers=auth_headers)
     assert [t["id"] for t in r.json()] == [inside["id"]]
+
+
+BIG = 2**31
+
+
+async def test_huge_project_id_is_422_not_500(client, auth_headers):
+    for method in (client.get, client.delete):
+        r = await method(f"{URL}/{BIG}", headers=auth_headers)
+        assert r.status_code == 422
+    r = await client.patch(f"{URL}/{BIG}", json={"name": "x"}, headers=auth_headers)
+    assert r.status_code == 422
+    r = await make_task(client, auth_headers, project_id=BIG)
+    assert r.status_code == 422
+    r = await client.get(TASKS, params={"project_id": BIG}, headers=auth_headers)
+    assert r.status_code == 422
+    task = (await make_task(client, auth_headers)).json()
+    r = await client.patch(
+        f"{TASKS}/{task['id']}", json={"project_id": BIG}, headers=auth_headers
+    )
+    assert r.status_code == 422
+
+
+async def test_patch_task_resending_archived_project_is_allowed(client, auth_headers):
+    project = await make_project(client, auth_headers)
+    task = (await make_task(client, auth_headers, project_id=project["id"])).json()
+    await client.patch(
+        f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers
+    )
+    r = await client.patch(
+        f"{TASKS}/{task['id']}",
+        json={"project_id": project["id"], "title": "new"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == "new" and r.json()["project_id"] == project["id"]
+
+
+async def test_blank_name_and_long_description_rejected_name_is_stripped(
+    client, auth_headers
+):
+    r = await client.post(URL, json={"name": "   "}, headers=auth_headers)
+    assert r.status_code == 422
+    r = await client.post(
+        URL, json={"name": "ok", "description": "d" * 5001}, headers=auth_headers
+    )
+    assert r.status_code == 422
+    p = await make_project(client, auth_headers, name="  Home  ")
+    assert p["name"] == "Home"
+    r = await client.patch(f"{URL}/{p['id']}", json={"name": " "}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+async def test_archiving_keeps_existing_tasks_linked(client, auth_headers):
+    project = await make_project(client, auth_headers)
+    task = (await make_task(client, auth_headers, project_id=project["id"])).json()
+    await client.patch(
+        f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers
+    )
+    got = await client.get(f"{TASKS}/{task['id']}", headers=auth_headers)
+    assert got.json()["project_id"] == project["id"]
