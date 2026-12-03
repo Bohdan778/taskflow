@@ -245,3 +245,51 @@ def test_fields_migration_downgrade_restores_due_date(scratch_db):
         ("b", "2030-01-16"),
         ("c", "2030-01-17"),
     ]
+
+
+BEFORE_PROJECTS = "d5e9f2a1b3c4"  # no projects table, no tasks.project_id yet
+
+
+def _seed_tasks():
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO tasks (title, priority, status, position, user_id) VALUES "
+        "('a', 3, 'todo', 1, 1), ('b', 3, 'done', 2, 1)"
+    )
+
+
+def test_projects_migration_adds_table_and_nullable_project_id(scratch_db):
+    assert alembic("upgrade", BEFORE_PROJECTS).returncode == 0
+    _seed_tasks()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    assert run_sql("SELECT to_regclass('public.projects')::text AS t")[0]["t"] == "projects"
+    col = run_sql(
+        "SELECT is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'tasks' AND column_name = 'project_id'"
+    )
+    assert [r["is_nullable"] for r in col] == ["YES"]
+    idx = run_sql(
+        "SELECT indexdef FROM pg_indexes WHERE tablename = 'tasks' "
+        "AND indexdef LIKE '%(project_id)%'"
+    )
+    assert len(idx) == 1
+    rows = run_sql("SELECT title, project_id FROM tasks ORDER BY title")
+    assert [(r["title"], r["project_id"]) for r in rows] == [("a", None), ("b", None)]
+
+
+def test_projects_migration_downgrade_removes_everything(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_PROJECTS)
+    assert down.returncode == 0, down.stderr
+    assert run_sql("SELECT to_regclass('public.projects')::text AS t")[0]["t"] is None
+    cols = run_sql(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'"
+    )
+    assert "project_id" not in {r["column_name"] for r in cols}
+    assert run_sql("SELECT typname FROM pg_type WHERE typname = 'project_status'") == []
+
+    assert alembic("upgrade", "head").returncode == 0
