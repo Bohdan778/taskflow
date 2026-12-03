@@ -1,16 +1,24 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.models import Task, User
-from app.schemas.task import TaskCreate, TaskListQuery, TaskRead, TaskUpdate
+from app.schemas.task import (
+    TASK_ID_MAX,
+    TaskCreate,
+    TaskListQuery,
+    TaskRead,
+    TaskUpdate,
+)
 from app.security import get_current_user
 from app.services import projects as project_service
 from app.services import tasks as task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+TaskIdPath = Annotated[int, Path(ge=1, le=TASK_ID_MAX)]
 
 
 async def get_user_task(
@@ -89,7 +97,7 @@ async def get_tasks(
 
 @router.get("/{task_id}", response_model=TaskRead)
 async def get_task(
-    task_id: int,
+    task_id: TaskIdPath,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -98,7 +106,7 @@ async def get_task(
 
 @router.patch("/{task_id}", response_model=TaskRead)
 async def update_task(
-    task_id: int,
+    task_id: TaskIdPath,
     data: TaskUpdate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -123,7 +131,7 @@ async def update_task(
 
 @router.delete("/{task_id}", status_code=204)
 async def delete_task(
-    task_id: int,
+    task_id: TaskIdPath,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

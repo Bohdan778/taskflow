@@ -18,7 +18,10 @@ from app.schemas.project import ProjectId
 
 
 def _to_utc(value: datetime) -> datetime:
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # e.g. 0001-01-01T00:00+01:00 is before year 1 in UTC
+        raise ValueError("datetime is out of range") from None
 
 
 # Timezone-aware input only (naive values are rejected), normalized to UTC.
@@ -31,7 +34,11 @@ CATEGORY_MAX = 50  # tasks.category is String(50)
 Title = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX)
 ]
-Category = Annotated[str, Field(max_length=CATEGORY_MAX)]
+Category = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=CATEGORY_MAX)
+]
+# Postgres INTEGER is 32-bit: larger ids can never exist and would crash the query.
+TASK_ID_MAX = 2**31 - 1
 
 
 def _check_range(start_at: datetime | None, due_at: datetime | None) -> None:
@@ -125,7 +132,7 @@ class TaskListQuery(BaseModel):
     due_to: UtcDatetime | None = None
     sort: TaskSort = "position"
     limit: int = Field(default=100, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    offset: int = Field(default=0, ge=0, le=TASK_ID_MAX)  # beyond it pages are empty
 
     @model_validator(mode="after")
     def from_before_to(self):

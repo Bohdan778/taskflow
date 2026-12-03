@@ -97,6 +97,50 @@ async def test_due_range_accepts_offsets(client, auth_headers):
     assert await _list(client, auth_headers, due_from="2030-01-10T12:30:00+02:00") == []
 
 
+async def test_category_is_trimmed_so_filter_matches(client, auth_headers):
+    task = await _create(client, auth_headers, "w", category="  work ")
+    assert task["category"] == "work"
+    assert await _list(client, auth_headers, category=" work") == ["w"]
+
+
+async def test_filter_by_other_users_project_finds_nothing(
+    client, auth_headers, other_auth_headers
+):
+    theirs = (
+        await client.post(
+            "/api/v1/projects", json={"name": "P"}, headers=other_auth_headers
+        )
+    ).json()
+    await _create(client, other_auth_headers, "theirs", project_id=theirs["id"])
+    await _create(client, auth_headers, "mine")
+
+    r = await client.get(
+        URL, params={"project_id": theirs["id"]}, headers=auth_headers
+    )
+    assert r.json() == []
+    assert r.headers["X-Total-Count"] == "0"
+
+
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+async def test_out_of_range_task_id_is_not_found_or_invalid(
+    client, auth_headers, method
+):
+    kwargs = {"json": {"title": "x"}} if method == "patch" else {}
+    r = await getattr(client, method)(
+        f"{URL}/{2**31}", headers=auth_headers, **kwargs
+    )
+    assert r.status_code in (404, 422), r.text
+
+
+def test_every_sort_option_maps_to_a_column():
+    from typing import get_args
+
+    from app.schemas.task import TaskSort
+    from app.services.tasks import _SORT_COLUMNS
+
+    assert {s.lstrip("-") for s in get_args(TaskSort)} == set(_SORT_COLUMNS)
+
+
 async def test_filters_combine(client, auth_headers):
     await _create(client, auth_headers, "match", priority=1, category="work")
     await _create(client, auth_headers, "wrong prio", priority=2, category="work")
@@ -121,6 +165,10 @@ async def test_filters_combine(client, auth_headers):
         {"limit": 0},
         {"limit": 501},
         {"offset": -1},
+        {"offset": 2**63},  # would overflow BIGINT in Postgres
+        {"due_from": "0001-01-01T00:00:00+01:00"},  # before year 1 in UTC
+        {"due_to": "9999-12-31T23:00:00-05:00"},  # after year 9999 in UTC
+        {"category": ""},
         {"sort_by": "due_at"},  # unknown parameter, likely a typo
     ],
 )
@@ -327,6 +375,9 @@ async def test_rejected_patch_changes_nothing(client, auth_headers):
         {"title": "   "},
         {"title": "x" * 201},
         {"category": "x" * 51},
+        {"category": ""},
+        {"category": "   "},
+        {"due_at": "0001-01-01T00:00:00+01:00"},
     ],
 )
 async def test_field_limits_on_create_and_update(client, auth_headers, payload):
