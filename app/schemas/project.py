@@ -4,12 +4,11 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.models import ProjectStatus
+from app.schemas.common import ID_MAX
 
 NAME_MAX = 100  # projects.name is String(100)
 DESCRIPTION_MAX = 5000  # projects.description is Text; cap it at the API
-# Postgres INTEGER is 32-bit: larger ids can never exist and would crash the query.
-PROJECT_ID_MAX = 2**31 - 1
-ProjectId = Annotated[int, Field(ge=1, le=PROJECT_ID_MAX)]
+ProjectId = Annotated[int, Field(ge=1, le=ID_MAX)]
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)
 ]

@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.models import Task, User
-from app.schemas.project import PROJECT_ID_MAX
+from app.schemas.common import ID_MAX, PathId
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from app.security import get_current_user
 from app.services import projects as project_service
@@ -59,7 +59,7 @@ async def create_task(
 
 @router.get("", response_model=list[TaskRead])
 async def get_tasks(
-    project_id: int | None = Query(None, ge=1, le=PROJECT_ID_MAX),
+    project_id: int | None = Query(None, ge=1, le=ID_MAX),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -70,7 +70,7 @@ async def get_tasks(
 
 @router.get("/{task_id}", response_model=TaskRead)
 async def get_task(
-    task_id: int,
+    task_id: PathId,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -79,7 +79,7 @@ async def get_task(
 
 @router.patch("/{task_id}", response_model=TaskRead)
 async def update_task(
-    task_id: int,
+    task_id: PathId,
     data: TaskUpdate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -104,7 +104,7 @@ async def update_task(
 
 @router.delete("/{task_id}", status_code=204)
 async def delete_task(
-    task_id: int,
+    task_id: PathId,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

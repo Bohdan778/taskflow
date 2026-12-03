@@ -146,6 +146,19 @@ async def test_foreign_resource_looks_missing_and_stays_unchanged(
     assert await _snapshot(client, auth_headers) == before
 
 
+BY_ID_ROUTES = sorted({(m, t) for m, t, _, _ in FOREIGN_REQUESTS})
+
+
+@pytest.mark.parametrize("method,template", BY_ID_ROUTES, ids=[f"{m} {t}" for m, t in BY_ID_ROUTES])
+async def test_id_outside_integer_range_is_422(client, auth_headers, method, template):
+    """Ids beyond Postgres INTEGER are rejected by validation, not a 500."""
+    r = await client.request(
+        method, f"{API}{template.format(id=2**31)}", json={}, headers=auth_headers
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "validation_error"
+
+
 async def test_foreign_project_cannot_be_used_by_other_user(
     client, auth_headers, other_auth_headers, owner_data
 ):

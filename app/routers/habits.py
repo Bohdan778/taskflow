@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_session
 from app.models import Habit, HabitLog, User
+from app.schemas.common import PathId
 from app.schemas.habit import (
     HabitCreate,
     HabitLogRead,
@@ -61,7 +62,7 @@ async def get_habits(
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)
 async def log_habit(
-    habit_id: int,
+    habit_id: PathId,
     log_date: date | None = None,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -84,7 +85,7 @@ async def log_habit(
 
 @router.delete("/{habit_id}", status_code=204)
 async def delete_habit(
-    habit_id: int,
+    habit_id: PathId,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -94,7 +95,7 @@ async def delete_habit(
 
 @router.get("/{habit_id}/stats", response_model=HabitStats)
 async def get_habit_stats(
-    habit_id: int,
+    habit_id: PathId,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.models import ScheduleEvent, User
+from app.schemas.common import PathId
 from app.schemas.schedule import (
     ScheduleEventCreate,
     ScheduleEventRead,
@@ -83,7 +84,7 @@ async def get_events(
 
 @router.get("/{event_id}", response_model=ScheduleEventRead)
 async def get_event(
-    event_id: int,
+    event_id: PathId,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -92,7 +93,7 @@ async def get_event(
 
 @router.patch("/{event_id}", response_model=ScheduleEventRead)
 async def update_event(
-    event_id: int,
+    event_id: PathId,
     data: ScheduleEventUpdate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -125,7 +126,7 @@ async def update_event(
 
 @router.delete("/{event_id}", status_code=204)
 async def delete_event(
-    event_id: int,
+    event_id: PathId,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
