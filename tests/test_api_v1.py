@@ -93,3 +93,25 @@ async def test_openapi_declares_bearer_auth_and_v1_paths(client):
     assert all(p.startswith("/api/v1") or p == "/" for p in spec["paths"])
     schemes = spec["components"]["securitySchemes"]
     assert any(s.get("scheme") == "bearer" for s in schemes.values())
+
+
+async def test_5xx_http_exceptions_get_specific_codes(db_engine):
+    import httpx
+    from fastapi import HTTPException
+
+    from app.main import app
+
+    @app.get("/api/v1/_unavailable")
+    async def unavailable():
+        raise HTTPException(status_code=503, detail="down")
+
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await c.get("/api/v1/_unavailable")
+    finally:
+        app.router.routes[:] = [
+            x for x in app.router.routes if getattr(x, "path", "") != "/api/v1/_unavailable"
+        ]
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "service_unavailable"

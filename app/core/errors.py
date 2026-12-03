@@ -23,6 +23,10 @@ _CODES = {
     409: "conflict",
     422: "validation_error",
     429: "too_many_requests",
+    500: "internal_error",
+    502: "bad_gateway",
+    503: "service_unavailable",
+    504: "gateway_timeout",
 }
 
 
