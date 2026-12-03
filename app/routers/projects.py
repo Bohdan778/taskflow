@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.models import Project, ProjectStatus, User
-from app.schemas.common import PathId
+from app.schemas.common import ID_MAX, PathId
 from app.schemas.project import (
     ProjectCreate,
     ProjectRead,
@@ -44,7 +44,7 @@ async def create_project(
 async def list_projects(
     status: ProjectStatus | None = None,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=ID_MAX),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

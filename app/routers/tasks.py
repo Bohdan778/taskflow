@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.models import Task, User
-from app.schemas.common import ID_MAX, PathId
-from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
+from app.schemas.common import PathId
+from app.schemas.task import TaskCreate, TaskListQuery, TaskRead, TaskUpdate
 from app.security import get_current_user
 from app.services import projects as project_service
 from app.services import tasks as task_service
@@ -52,20 +54,40 @@ async def create_task(
         )
     except _PROJECT_ERRORS as e:
         raise _project_error(e) from e
+    except task_service.NoRoomAtEnd as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     await session.commit()
     await session.refresh(new_task)
     return new_task
 
 
-@router.get("", response_model=list[TaskRead])
+@router.get(
+    "",
+    response_model=list[TaskRead],
+    responses={
+        200: {
+            "headers": {
+                "X-Total-Count": {
+                    "description": "Tasks matching the filters, ignoring limit/offset",
+                    "schema": {"type": "integer"},
+                }
+            }
+        }
+    },
+)
 async def get_tasks(
-    project_id: int | None = Query(None, ge=1, le=ID_MAX),
+    params: Annotated[TaskListQuery, Query()],
+    response: Response,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await task_service.list_user_tasks(
-        session, current_user.id, project_id=project_id
+    """Filter, sort and paginate the current user's tasks. The number of tasks
+    matching the filters (ignoring limit/offset) is in X-Total-Count."""
+    tasks, total = await task_service.list_user_tasks(
+        session, current_user.id, params
     )
+    response.headers["X-Total-Count"] = str(total)
+    return tasks
 
 
 @router.get("/{task_id}", response_model=TaskRead)
