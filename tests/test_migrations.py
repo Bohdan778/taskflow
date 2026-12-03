@@ -127,3 +127,61 @@ def test_upgrade_fails_clearly_when_tasks_have_no_possible_owner(scratch_db):
     assert run_sql("SELECT title FROM tasks")[0]["title"] == "orphan"
     version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
     assert version == USERS_EXIST
+
+
+BEFORE_STATUS = "12c17048a8ff"  # tasks still have the boolean `completed` column
+
+
+def _seed_tasks_with_completed():
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO tasks (title, due_date, priority, completed, user_id) VALUES "
+        "('open', '2030-01-01', 3, false, 1), ('finished', '2030-01-02', 3, true, 1)"
+    )
+
+
+def test_status_migration_backfills_status_and_initial_history(scratch_db):
+    assert alembic("upgrade", BEFORE_STATUS).returncode == 0
+    _seed_tasks_with_completed()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql("SELECT title, status::text AS s FROM tasks ORDER BY title")
+    assert [(r["title"], r["s"]) for r in rows] == [
+        ("finished", "done"),
+        ("open", "todo"),
+    ]
+    history = run_sql(
+        "SELECT t.title, h.old_status::text AS o, h.new_status::text AS n, "
+        "h.changed_at = t.created_at AS at_creation "
+        "FROM task_status_history h JOIN tasks t ON t.id = h.task_id ORDER BY t.title"
+    )
+    assert [(r["title"], r["o"], r["n"], r["at_creation"]) for r in history] == [
+        ("finished", None, "done", True),
+        ("open", None, "todo", True),
+    ]
+    columns = run_sql(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'"
+    )
+    assert "completed" not in {r["column_name"] for r in columns}
+
+
+def test_status_migration_downgrade_restores_completed(scratch_db):
+    assert alembic("upgrade", BEFORE_STATUS).returncode == 0
+    _seed_tasks_with_completed()
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql("UPDATE tasks SET status = 'archived' WHERE title = 'open'")
+
+    down = alembic("downgrade", BEFORE_STATUS)
+    assert down.returncode == 0, down.stderr
+
+    rows = run_sql("SELECT title, completed FROM tasks ORDER BY title")
+    assert [(r["title"], r["completed"]) for r in rows] == [
+        ("finished", True),
+        ("open", False),
+    ]
+    tables = {r["tablename"] for r in run_sql("SELECT tablename FROM pg_tables")}
+    assert "task_status_history" not in tables
+    enums = run_sql("SELECT typname FROM pg_type WHERE typname = 'task_status'")
+    assert enums == []

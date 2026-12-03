@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_session
-from app.models import Habit, ScheduleEvent, Task, User
+from app.models import Habit, ScheduleEvent, Task, TaskStatus, User
 from app.schemas.stats import StatsOverview
 from app.security import get_current_user
 from app.services.habit_stats import calculate_streaks
@@ -24,7 +24,7 @@ async def get_overview(
         await session.execute(
             select(
                 func.count(Task.id),
-                func.sum(case((Task.completed.is_(True), 1), else_=0)),
+                func.sum(case((Task.status == TaskStatus.DONE, 1), else_=0)),
             ).where(Task.user_id == current_user.id)
         )
     ).one()

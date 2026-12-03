@@ -6,7 +6,7 @@ async def test_task_crud_flow(client, auth_headers):
     assert created.status_code == 200
     task = created.json()
     assert task["title"] == "Write tests"
-    assert task["completed"] is False
+    assert task["status"] == "todo"
 
     listed = await client.get("/api/v1/tasks", headers=auth_headers)
     assert [t["id"] for t in listed.json()] == [task["id"]]
@@ -15,10 +15,10 @@ async def test_task_crud_flow(client, auth_headers):
     assert got.json()["id"] == task["id"]
 
     patched = await client.patch(
-        f"/api/v1/tasks/{task['id']}", json={"completed": True}, headers=auth_headers
+        f"/api/v1/tasks/{task['id']}", json={"status": "done"}, headers=auth_headers
     )
     assert patched.status_code == 200
-    assert patched.json()["completed"] is True
+    assert patched.json()["status"] == "done"
     assert patched.json()["title"] == "Write tests"
 
     deleted = await client.delete(f"/api/v1/tasks/{task['id']}", headers=auth_headers)

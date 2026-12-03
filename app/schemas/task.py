@@ -1,6 +1,8 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.models import TaskStatus
 
 
 class TaskCreate(BaseModel):
@@ -19,7 +21,7 @@ class TaskRead(BaseModel):
     description: str | None
     due_date: date
     priority: int
-    completed: bool
+    status: TaskStatus
     created_at: datetime
     category: str | None = None
 
@@ -29,5 +31,12 @@ class TaskUpdate(BaseModel):
     description: str | None = None
     due_date: date | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
-    completed: bool | None = None
+    status: TaskStatus | None = None
     category: str | None = None
+
+    @field_validator("status")
+    @classmethod
+    def status_not_null(cls, v: TaskStatus | None) -> TaskStatus:
+        if v is None:
+            raise ValueError("status cannot be null")
+        return v
