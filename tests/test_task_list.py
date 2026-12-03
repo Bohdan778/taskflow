@@ -168,13 +168,25 @@ async def test_filters_combine(client, auth_headers):
         {"offset": 2**63},  # would overflow BIGINT in Postgres
         {"due_from": "0001-01-01T00:00:00+01:00"},  # before year 1 in UTC
         {"due_to": "9999-12-31T23:00:00-05:00"},  # after year 9999 in UTC
-        {"category": ""},
-        {"sort_by": "due_at"},  # unknown parameter, likely a typo
     ],
 )
 async def test_invalid_list_params_are_rejected(client, auth_headers, params):
     r = await client.get(URL, params=params, headers=auth_headers)
     assert r.status_code == 422, r.text
+
+
+async def test_unknown_query_params_are_ignored(client, auth_headers):
+    await _create(client, auth_headers, "t")
+    # cache-busters and tracking params that browsers and libraries add
+    assert await _list(client, auth_headers, _="1733300000", utm_source="x") == ["t"]
+
+
+async def test_blank_category_filter_means_no_filter(client, auth_headers):
+    await _create(client, auth_headers, "w", category="work")
+    await _create(client, auth_headers, "none")
+
+    assert await _list(client, auth_headers, category="") == ["w", "none"]
+    assert await _list(client, auth_headers, category="  ") == ["w", "none"]
 
 
 # --- sorting -----------------------------------------------------------------
@@ -231,6 +243,15 @@ async def test_sort_by_title_and_created_at(client, auth_headers):
 # --- pagination --------------------------------------------------------------
 
 
+async def test_without_limit_every_task_is_returned(client, auth_headers):
+    for i in range(101):  # more than any page size
+        await _create(client, auth_headers, f"t{i}")
+
+    r = await client.get(URL, headers=auth_headers)
+    assert len(r.json()) == 101
+    assert r.headers["X-Total-Count"] == "101"
+
+
 async def test_limit_offset_and_total_count(client, auth_headers):
     for i in range(5):
         await _create(client, auth_headers, f"t{i}")
@@ -264,9 +285,10 @@ async def test_offset_past_the_end_returns_empty_page(client, auth_headers):
 async def test_total_count_header_is_readable_by_browser_frontend(
     client, auth_headers
 ):
-    r = await client.get(
-        URL, headers={**auth_headers, "Origin": "http://localhost:5173"}
-    )
+    from app.core.config import settings
+
+    origin = settings.cors_origins_list[0]
+    r = await client.get(URL, headers={**auth_headers, "Origin": origin})
     exposed = r.headers.get("Access-Control-Expose-Headers", "")
     assert "X-Total-Count" in exposed
 
@@ -375,9 +397,8 @@ async def test_rejected_patch_changes_nothing(client, auth_headers):
         {"title": "   "},
         {"title": "x" * 201},
         {"category": "x" * 51},
-        {"category": ""},
-        {"category": "   "},
         {"due_at": "0001-01-01T00:00:00+01:00"},
+        {"estimated_duration": 2**31},  # tasks.estimated_duration is INTEGER
     ],
 )
 async def test_field_limits_on_create_and_update(client, auth_headers, payload):
@@ -398,3 +419,34 @@ async def test_title_is_trimmed_and_max_length_accepted(client, auth_headers):
     assert task["title"] == "Padded"
     long = await _create(client, auth_headers, "x" * 200, category="c" * 50)
     assert len(long["title"]) == 200
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_blank_category_is_stored_as_null(client, auth_headers, blank):
+    created = await _create(client, auth_headers, category=blank)
+    assert created["category"] is None
+
+    task = await _create(client, auth_headers, category="work")
+    r = await client.patch(
+        f"{URL}/{task['id']}",
+        json={"category": blank, "title": "renamed"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["category"] is None
+    assert r.json()["title"] == "renamed"
+
+
+async def test_max_estimated_duration_is_accepted(client, auth_headers):
+    task = await _create(client, auth_headers, estimated_duration=2**31 - 1)
+    assert task["estimated_duration"] == 2**31 - 1
+
+
+async def test_no_room_at_end_of_list_is_conflict_not_crash(client, auth_headers):
+    await _create(client, auth_headers, "last", position="9999999999.5")
+
+    r = await client.post(URL, json={"title": "next"}, headers=auth_headers)
+    assert r.status_code == 409, r.text
+
+    # An explicit position still works.
+    await _create(client, auth_headers, "placed", position="1")

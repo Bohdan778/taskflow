@@ -6,6 +6,7 @@ from pydantic import (
     AfterValidator,
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -24,9 +25,17 @@ def _to_utc(value: datetime) -> datetime:
         raise ValueError("datetime is out of range") from None
 
 
+def _blank_to_none(value):
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+# Postgres INTEGER is 32-bit: larger values would crash the query.
+INT_MAX = 2**31 - 1
 # Timezone-aware input only (naive values are rejected), normalized to UTC.
 UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
-Minutes = Annotated[int, Field(gt=0)]
+Minutes = Annotated[int, Field(gt=0, le=INT_MAX)]
 Position = Annotated[Decimal, Field(max_digits=20, decimal_places=10)]
 Priority = Annotated[int, Field(ge=1, le=5)]
 TITLE_MAX = 200  # tasks.title is String(200)
@@ -37,8 +46,9 @@ Title = Annotated[
 Category = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=CATEGORY_MAX)
 ]
-# Postgres INTEGER is 32-bit: larger ids can never exist and would crash the query.
-TASK_ID_MAX = 2**31 - 1
+# "" or only spaces means "no category": forms send that when the field is cleared.
+OptionalCategory = Annotated[Category | None, BeforeValidator(_blank_to_none)]
+TASK_ID_MAX = INT_MAX  # larger ids can never exist
 
 
 def _check_range(start_at: datetime | None, due_at: datetime | None) -> None:
@@ -54,7 +64,7 @@ class TaskCreate(BaseModel):
     estimated_duration: Minutes | None = None
     position: Position | None = None  # default: end of the user's list
     priority: Priority = 3
-    category: Category | None = None
+    category: OptionalCategory = None
     project_id: ProjectId | None = None
 
     @model_validator(mode="after")
@@ -91,7 +101,7 @@ class TaskUpdate(BaseModel):
     position: Position | None = None
     priority: Priority | None = None
     status: TaskStatus | None = None
-    category: Category | None = None
+    category: OptionalCategory = None
     project_id: ProjectId | None = None  # null detaches the task from its project
 
     @field_validator("title", "priority", "status", "position")
@@ -120,18 +130,19 @@ TaskSort = Literal[
 
 class TaskListQuery(BaseModel):
     """Query parameters of GET /tasks. List filters (status, priority) match any
-    of the given values; due_from is inclusive, due_to exclusive."""
-
-    model_config = ConfigDict(extra="forbid")
+    of the given values; due_from is inclusive, due_to exclusive; a blank
+    category means no category filter. Without limit every matching task is
+    returned. Unknown parameters are ignored, like everywhere else in the API
+    (cache-busters such as ?_=123 must not break the request)."""
 
     status: list[TaskStatus] | None = None
     priority: list[Priority] | None = None
     project_id: ProjectId | None = None
-    category: Category | None = None
+    category: OptionalCategory = None
     due_from: UtcDatetime | None = None
     due_to: UtcDatetime | None = None
     sort: TaskSort = "position"
-    limit: int = Field(default=100, ge=1, le=500)
+    limit: int | None = Field(default=None, ge=1, le=500)
     offset: int = Field(default=0, ge=0, le=TASK_ID_MAX)  # beyond it pages are empty
 
     @model_validator(mode="after")

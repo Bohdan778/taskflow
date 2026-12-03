@@ -61,6 +61,8 @@ async def create_task(
         )
     except _PROJECT_ERRORS as e:
         raise _project_error(e) from e
+    except task_service.NoRoomAtEnd as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     await session.commit()
     await session.refresh(new_task)
     return new_task
