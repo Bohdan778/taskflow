@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.database import get_session
 from app.models import User
+from app.schemas.common import ID_MAX
 
 ph = PasswordHasher()
 bearer_scheme = HTTPBearer()
@@ -30,6 +31,8 @@ async def get_current_user(
         )
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    if not 1 <= user_id <= ID_MAX:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     user = await session.get(User, user_id)

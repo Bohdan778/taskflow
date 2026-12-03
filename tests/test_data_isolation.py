@@ -352,6 +352,7 @@ def _bad_auth_headers(user_id):
         "no sub": bearer(_token({"exp": future})),
         "non-numeric sub": bearer(_token({**valid, "sub": "admin"})),
         "unknown user": bearer(_token({**valid, "sub": str(MISSING_ID)})),
+        "sub out of range": bearer(_token({**valid, "sub": str(2**31)})),
     }
 
 
