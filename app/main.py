@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
-from app.routers import auth, habits, schedule, stats, tasks, users
+from app.routers import auth, habits, projects, schedule, stats, tasks, users
 
 app = FastAPI(title="TaskFlow", version="1.0.0")
 register_exception_handlers(app)
@@ -22,6 +22,7 @@ for _router in (
     users.router,
     habits.router,
     tasks.router,
+    projects.router,
     schedule.router,
     stats.router,
 ):

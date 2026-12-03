@@ -1,0 +1,77 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_session
+from app.models import Project, User
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.security import get_current_user
+from app.services import projects as project_service
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+async def get_user_project(
+    project_id: int, session: AsyncSession, current_user: User
+) -> Project:
+    project = await project_service.get_user_project(
+        session, current_user.id, project_id
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+@router.post("", response_model=ProjectRead, status_code=201)
+async def create_project(
+    data: ProjectCreate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    project = await project_service.create_project(
+        session, current_user.id, **data.model_dump()
+    )
+    await session.commit()
+    await session.refresh(project)
+    return project
+
+
+@router.get("", response_model=list[ProjectRead])
+async def list_projects(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    return await project_service.list_user_projects(session, current_user.id)
+
+
+@router.get("/{project_id}", response_model=ProjectRead)
+async def get_project(
+    project_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    return await get_user_project(project_id, session, current_user)
+
+
+@router.patch("/{project_id}", response_model=ProjectRead)
+async def update_project(
+    project_id: int,
+    data: ProjectUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    project = await get_user_project(project_id, session, current_user)
+    project_service.update_project(project, data.model_dump(exclude_unset=True))
+    await session.commit()
+    await session.refresh(project)
+    return project
+
+
+@router.delete("/{project_id}", status_code=204)
+async def delete_project(
+    project_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    project = await get_user_project(project_id, session, current_user)
+    await session.delete(project)
+    await session.commit()
