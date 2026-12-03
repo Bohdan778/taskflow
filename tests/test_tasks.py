@@ -1,4 +1,4 @@
-TASK = {"title": "Write tests", "due_date": "2030-01-15", "priority": 2}
+TASK = {"title": "Write tests", "due_at": "2030-01-15T12:00:00Z", "priority": 2}
 
 
 async def test_task_crud_flow(client, auth_headers):
@@ -32,7 +32,7 @@ async def test_task_validation(client, auth_headers):
         "/api/v1/tasks", json={**TASK, "priority": 9}, headers=auth_headers
     )
     missing_title = await client.post(
-        "/api/v1/tasks", json={"due_date": "2030-01-15"}, headers=auth_headers
+        "/api/v1/tasks", json={"due_at": "2030-01-15T12:00:00Z"}, headers=auth_headers
     )
     assert bad_priority.status_code == 422
     assert missing_title.status_code == 422

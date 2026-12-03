@@ -12,7 +12,7 @@ async def test_overview_is_empty_for_new_user(client, auth_headers):
 
 
 async def test_overview_counts_only_own_data(client, auth_headers, other_auth_headers):
-    payload = {"due_date": "2030-01-15"}
+    payload = {"due_at": "2030-01-15T12:00:00Z"}
     task = (
         await client.post("/api/v1/tasks", json={"title": "A", **payload}, headers=auth_headers)
     ).json()

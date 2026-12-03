@@ -1,7 +1,8 @@
 import enum
-from datetime import date, datetime
+from datetime import UTC, datetime
+from decimal import Decimal
 
-from sqlalchemy import Enum, ForeignKey, Index, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -28,12 +29,25 @@ class Task(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text, default=None)
-    due_date: Mapped[date]
+    start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    estimated_duration: Mapped[int | None] = mapped_column(default=None)  # minutes
+    position: Mapped[Decimal] = mapped_column(Numeric(20, 10))
     priority: Mapped[int] = mapped_column(default=3)
     status: Mapped[TaskStatus] = mapped_column(
         _status_enum(), default=TaskStatus.TODO
     )
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=lambda: datetime.now(UTC),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     category: Mapped[str | None] = mapped_column(String(50), default=None)
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
@@ -52,4 +66,6 @@ class TaskStatusHistory(Base):
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
     old_status: Mapped[TaskStatus | None] = mapped_column(_status_enum(), default=None)
     new_status: Mapped[TaskStatus] = mapped_column(_status_enum())
-    changed_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
