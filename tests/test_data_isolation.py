@@ -318,25 +318,27 @@ def _token(claims, key=None, algorithm=None):
     )
 
 
+FOREIGN_KEY = "another-secret-key-of-32-bytes-or-more"
+
+
 def _bad_auth_headers(user_id):
     future = datetime.now(UTC) + timedelta(minutes=5)
     past = datetime.now(UTC) - timedelta(seconds=1)
+    valid = {"sub": str(user_id), "exp": future}
+
+    def bearer(token):
+        return {"Authorization": f"Bearer {token}"}
+
     return {
         "missing header": {},
-        "not a jwt": {"Authorization": "Bearer garbage"},
-        "wrong scheme": {"Authorization": f"Basic {_token({'sub': str(user_id), 'exp': future})}"},
-        "expired": {"Authorization": f"Bearer {_token({'sub': str(user_id), 'exp': past})}"},
-        "foreign signature": {
-            "Authorization": "Bearer "
-            + _token({"sub": str(user_id), "exp": future}, key="another-secret-key-of-32-bytes-or-more")
-        },
-        "alg none": {
-            "Authorization": "Bearer "
-            + jwt.encode({"sub": str(user_id), "exp": future}, None, algorithm="none")
-        },
-        "no sub": {"Authorization": f"Bearer {_token({'exp': future})}"},
-        "non-numeric sub": {"Authorization": f"Bearer {_token({'sub': 'admin', 'exp': future})}"},
-        "unknown user": {"Authorization": f"Bearer {_token({'sub': str(MISSING_ID), 'exp': future})}"},
+        "not a jwt": bearer("garbage"),
+        "wrong scheme": {"Authorization": f"Basic {_token(valid)}"},
+        "expired": bearer(_token({**valid, "exp": past})),
+        "foreign signature": bearer(_token(valid, key=FOREIGN_KEY)),
+        "alg none": bearer(jwt.encode(valid, None, algorithm="none")),
+        "no sub": bearer(_token({"exp": future})),
+        "non-numeric sub": bearer(_token({**valid, "sub": "admin"})),
+        "unknown user": bearer(_token({**valid, "sub": str(MISSING_ID)})),
     }
 
 
