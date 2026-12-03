@@ -1,10 +1,12 @@
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import auth, habits, schedule, stats, tasks
+from app.core.errors import register_exception_handlers
+from app.routers import auth, habits, schedule, stats, tasks, users
 
-app = FastAPI(title="TaskFlow")
+app = FastAPI(title="TaskFlow", version="1.0.0")
+register_exception_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -14,11 +16,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(auth.router)
-app.include_router(habits.router)
-app.include_router(tasks.router)
-app.include_router(schedule.router)
-app.include_router(stats.router)
+api_v1 = APIRouter(prefix="/api/v1")
+for _router in (
+    auth.router,
+    users.router,
+    habits.router,
+    tasks.router,
+    schedule.router,
+    stats.router,
+):
+    api_v1.include_router(_router)
+app.include_router(api_v1)
 
 
 @app.get("/")

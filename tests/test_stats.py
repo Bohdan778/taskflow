@@ -1,5 +1,5 @@
 async def test_overview_is_empty_for_new_user(client, auth_headers):
-    r = await client.get("/stats/overview", headers=auth_headers)
+    r = await client.get("/api/v1/stats/overview", headers=auth_headers)
     assert r.status_code == 200
     assert r.json() == {
         "tasks_total": 0,
@@ -14,18 +14,18 @@ async def test_overview_is_empty_for_new_user(client, auth_headers):
 async def test_overview_counts_only_own_data(client, auth_headers, other_auth_headers):
     payload = {"due_date": "2030-01-15"}
     task = (
-        await client.post("/tasks", json={"title": "A", **payload}, headers=auth_headers)
+        await client.post("/api/v1/tasks", json={"title": "A", **payload}, headers=auth_headers)
     ).json()
-    await client.post("/tasks", json={"title": "B", **payload}, headers=auth_headers)
+    await client.post("/api/v1/tasks", json={"title": "B", **payload}, headers=auth_headers)
     await client.patch(
-        f"/tasks/{task['id']}", json={"completed": True}, headers=auth_headers
+        f"/api/v1/tasks/{task['id']}", json={"completed": True}, headers=auth_headers
     )
-    await client.post("/habits", json={"name": "Read"}, headers=auth_headers)
+    await client.post("/api/v1/habits", json={"name": "Read"}, headers=auth_headers)
     await client.post(
-        "/tasks", json={"title": "Other", **payload}, headers=other_auth_headers
+        "/api/v1/tasks", json={"title": "Other", **payload}, headers=other_auth_headers
     )
 
-    body = (await client.get("/stats/overview", headers=auth_headers)).json()
+    body = (await client.get("/api/v1/stats/overview", headers=auth_headers)).json()
     assert body["tasks_total"] == 2
     assert body["tasks_completed"] == 1
     assert body["tasks_pending"] == 1
