@@ -117,3 +117,115 @@ async def test_delete_project_returns_204_and_removes_it(client, auth_headers):
     url = f"{URL}/{project['id']}"
     assert (await client.delete(url, headers=auth_headers)).status_code == 204
     assert (await client.get(url, headers=auth_headers)).status_code == 404
+
+
+# --- linking tasks to projects --------------------------------------------
+
+TASKS = "/api/v1/tasks"
+
+
+async def make_task(client, headers, **fields):
+    return await client.post(TASKS, json={"title": "t", **fields}, headers=headers)
+
+
+async def test_create_task_in_project(client, auth_headers):
+    project = await make_project(client, auth_headers)
+    r = await make_task(client, auth_headers, project_id=project["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["project_id"] == project["id"]
+    got = await client.get(f"{TASKS}/{r.json()['id']}", headers=auth_headers)
+    assert got.json()["project_id"] == project["id"]
+
+
+async def test_task_without_project_has_null_project_id(client, auth_headers):
+    r = await make_task(client, auth_headers)
+    assert r.status_code == 200
+    assert r.json()["project_id"] is None
+
+
+async def test_create_task_in_other_users_project_is_404(
+    client, auth_headers, other_auth_headers
+):
+    theirs = await make_project(client, other_auth_headers)
+    r = await make_task(client, auth_headers, project_id=theirs["id"])
+    assert r.status_code == 404
+    assert (await client.get(TASKS, headers=auth_headers)).json() == []
+
+
+async def test_create_task_in_missing_project_is_404(client, auth_headers):
+    r = await make_task(client, auth_headers, project_id=999999)
+    assert r.status_code == 404
+
+
+async def test_patch_task_assigns_moves_and_detaches_project(client, auth_headers):
+    p1 = await make_project(client, auth_headers, name="P1")
+    p2 = await make_project(client, auth_headers, name="P2")
+    task = (await make_task(client, auth_headers)).json()
+    url = f"{TASKS}/{task['id']}"
+
+    r = await client.patch(url, json={"project_id": p1["id"]}, headers=auth_headers)
+    assert r.json()["project_id"] == p1["id"]
+    r = await client.patch(url, json={"project_id": p2["id"]}, headers=auth_headers)
+    assert r.json()["project_id"] == p2["id"]
+    r = await client.patch(url, json={"project_id": None}, headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["project_id"] is None
+    # an unrelated patch must not touch project_id
+    await client.patch(url, json={"project_id": p1["id"]}, headers=auth_headers)
+    r = await client.patch(url, json={"title": "new"}, headers=auth_headers)
+    assert r.json()["project_id"] == p1["id"]
+
+
+async def test_patch_task_other_users_project_is_404_and_task_unchanged(
+    client, auth_headers, other_auth_headers
+):
+    theirs = await make_project(client, other_auth_headers)
+    task = (await make_task(client, auth_headers)).json()
+    url = f"{TASKS}/{task['id']}"
+
+    r = await client.patch(url, json={"project_id": theirs["id"]}, headers=auth_headers)
+    assert r.status_code == 404
+    assert (await client.get(url, headers=auth_headers)).json()["project_id"] is None
+
+
+async def test_delete_project_keeps_tasks_and_nulls_project_id(client, auth_headers):
+    doomed = await make_project(client, auth_headers, name="Doomed")
+    kept = await make_project(client, auth_headers, name="Kept")
+    t1 = (await make_task(client, auth_headers, project_id=doomed["id"])).json()
+    t2 = (await make_task(client, auth_headers, project_id=doomed["id"])).json()
+    t3 = (await make_task(client, auth_headers, project_id=kept["id"])).json()
+
+    r = await client.delete(f"{URL}/{doomed['id']}", headers=auth_headers)
+    assert r.status_code == 204
+
+    for t in (t1, t2):
+        got = await client.get(f"{TASKS}/{t['id']}", headers=auth_headers)
+        assert got.status_code == 200
+        assert got.json()["project_id"] is None
+    got = await client.get(f"{TASKS}/{t3['id']}", headers=auth_headers)
+    assert got.json()["project_id"] == kept["id"]
+
+
+async def test_delete_project_does_not_touch_other_users_data(
+    client, auth_headers, other_auth_headers
+):
+    mine = await make_project(client, auth_headers)
+    theirs = await make_project(client, other_auth_headers)
+    their_task = (
+        await make_task(client, other_auth_headers, project_id=theirs["id"])
+    ).json()
+
+    await client.delete(f"{URL}/{mine['id']}", headers=auth_headers)
+
+    own = await client.get(f"{URL}/{theirs['id']}", headers=other_auth_headers)
+    assert own.status_code == 200
+    got = await client.get(f"{TASKS}/{their_task['id']}", headers=other_auth_headers)
+    assert got.json()["project_id"] == theirs["id"]
+
+
+async def test_deleting_user_cascades_projects(client, user, db_engine):
+    await make_project(client, user["headers"])
+    async with db_engine.begin() as conn:
+        await conn.exec_driver_sql(f"DELETE FROM users WHERE id = {int(user['id'])}")
+        left = await conn.exec_driver_sql("SELECT count(*) FROM projects")
+    assert left.scalar() == 0

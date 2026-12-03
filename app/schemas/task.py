@@ -39,6 +39,7 @@ class TaskCreate(BaseModel):
     position: Position | None = None  # default: end of the user's list
     priority: int = Field(default=3, ge=1, le=5)
     category: str | None = None
+    project_id: int | None = None
 
     @model_validator(mode="after")
     def start_not_after_due(self):
@@ -62,6 +63,7 @@ class TaskRead(BaseModel):
     updated_at: datetime
     completed_at: datetime | None
     category: str | None = None
+    project_id: int | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -74,6 +76,7 @@ class TaskUpdate(BaseModel):
     priority: int | None = Field(default=None, ge=1, le=5)
     status: TaskStatus | None = None
     category: str | None = None
+    project_id: int | None = None  # null detaches the task from its project
 
     @field_validator("title", "priority", "status", "position")
     @classmethod

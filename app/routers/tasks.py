@@ -6,6 +6,7 @@ from app.database import get_session
 from app.models import Task, User
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from app.security import get_current_user
+from app.services import projects as project_service
 from app.services import tasks as task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -20,12 +21,25 @@ async def get_user_task(
     return task
 
 
+async def _check_project(
+    session: AsyncSession, current_user: User, project_id: int | None
+) -> None:
+    """A task may only be linked to the current user's own project."""
+    if project_id is None:
+        return
+    try:
+        await project_service.ensure_assignable(session, current_user.id, project_id)
+    except project_service.ProjectNotFound as e:
+        raise HTTPException(status_code=404, detail="Project not found") from e
+
+
 @router.post("", response_model=TaskRead)
 async def create_task(
     task: TaskCreate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
+    await _check_project(session, current_user, task.project_id)
     new_task = await task_service.create_task(
         session,
         current_user.id,
@@ -37,6 +51,7 @@ async def create_task(
         position=task.position,
         priority=task.priority,
         category=task.category,
+        project_id=task.project_id,
     )
     await session.commit()
     await session.refresh(new_task)
@@ -74,6 +89,7 @@ async def update_task(
 
     fields = data.model_dump(exclude_unset=True)
     new_status = fields.pop("status", None)
+    await _check_project(session, current_user, fields.get("project_id"))
     try:
         task_service.update_fields(task, fields)
     except task_service.InvalidTaskRange as e:

@@ -15,6 +15,20 @@ async def get_user_project(
     )
 
 
+class ProjectNotFound(LookupError):
+    """The project does not exist or belongs to another user."""
+
+
+async def ensure_assignable(
+    session: AsyncSession, user_id: int, project_id: int
+) -> Project:
+    """The user's project that a task may be linked to; raises ProjectNotFound."""
+    project = await get_user_project(session, user_id, project_id)
+    if project is None:
+        raise ProjectNotFound(project_id)
+    return project
+
+
 async def list_user_projects(session: AsyncSession, user_id: int) -> list[Project]:
     result = await session.scalars(
         select(Project).where(Project.user_id == user_id).order_by(Project.id)
