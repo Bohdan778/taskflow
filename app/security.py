@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -13,6 +14,8 @@ from app.schemas.common import ID_MAX
 
 ph = PasswordHasher()
 bearer_scheme = HTTPBearer()
+# At most as many digits as ID_MAX, so int() never meets a huge string.
+SUB_PATTERN = re.compile(rf"[1-9][0-9]{{0,{len(str(ID_MAX)) - 1}}}")
 
 
 def create_access_token(user_id: int) -> str:
@@ -34,10 +37,15 @@ async def get_current_user(
             # signed token lacking exp would never expire.
             options={"require": ["exp", "sub"]},
         )
-        user_id = int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+    except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    if not 1 <= user_id <= ID_MAX:
+    # Only the canonical form create_access_token writes: int() alone would
+    # also take "+7", " 7", "07" and "0_7" as user 7.
+    sub = payload["sub"]
+    if not (isinstance(sub, str) and SUB_PATTERN.fullmatch(sub)):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    user_id = int(sub)
+    if user_id > ID_MAX:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     user = await session.get(User, user_id)
