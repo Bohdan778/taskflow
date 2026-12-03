@@ -109,7 +109,7 @@ uvicorn app.main:app --reload
 
 ### 8. Перевірити, що все працює
 
-Відкрий http://localhost:8000/docs, виконай `POST /auth/register`, потім `POST /auth/login`. Отриманий токен вставляється в кнопку **Authorize** вгорі сторінки; після цього доступні захищені endpoints (`/tasks`, `/habits`, `/schedule`, `/stats/overview`).
+Відкрий http://localhost:8000/docs, виконай `POST /api/v1/auth/register`, потім `POST /api/v1/auth/login`. Отриманий токен вставляється в кнопку **Authorize** вгорі сторінки; після цього доступні захищені endpoints (`/api/v1/users/me`, `/api/v1/tasks`, `/api/v1/habits`, `/api/v1/schedule`, `/api/v1/stats/overview`).
 
 ## Типові проблеми
 
