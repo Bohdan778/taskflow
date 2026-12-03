@@ -6,6 +6,7 @@ from app.database import get_session
 from app.models import Task, User
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from app.security import get_current_user
+from app.services import tasks as task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -25,15 +26,15 @@ async def create_task(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    new_task = Task(
+    new_task = await task_service.create_task(
+        session,
+        current_user.id,
         title=task.title,
         description=task.description,
         due_date=task.due_date,
         priority=task.priority,
         category=task.category,
-        user_id=current_user.id,
     )
-    session.add(new_task)
     await session.commit()
     await session.refresh(new_task)
     return new_task
@@ -68,8 +69,12 @@ async def update_task(
 ):
     task = await get_user_task(task_id, session, current_user)
 
-    for field, value in data.model_dump(exclude_unset=True).items():
+    fields = data.model_dump(exclude_unset=True)
+    new_status = fields.pop("status", None)
+    for field, value in fields.items():
         setattr(task, field, value)
+    if new_status is not None:
+        task_service.change_status(session, task, new_status)
 
     await session.commit()
     await session.refresh(task)
