@@ -27,7 +27,12 @@ async def get_current_user(
 ) -> User:
     try:
         payload = jwt.decode(
-            credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+            credentials.credentials,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            # PyJWT checks exp only when it is present: without "require" a
+            # signed token lacking exp would never expire.
+            options={"require": ["exp", "sub"]},
         )
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):

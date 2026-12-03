@@ -350,6 +350,7 @@ def _bad_auth_headers(user_id):
         "foreign signature": bearer(_token(valid, key=FOREIGN_KEY)),
         "alg none": bearer(jwt.encode(valid, None, algorithm="none")),
         "no sub": bearer(_token({"exp": future})),
+        "no exp": bearer(_token({"sub": str(user_id)})),
         "non-numeric sub": bearer(_token({**valid, "sub": "admin"})),
         "unknown user": bearer(_token({**valid, "sub": str(MISSING_ID)})),
         "sub out of range": bearer(_token({**valid, "sub": str(2**31)})),
