@@ -149,6 +149,19 @@ async def test_foreign_resource_looks_missing_and_stays_unchanged(
 BY_ID_ROUTES = sorted({(m, t) for m, t, _, _ in FOREIGN_REQUESTS})
 
 
+def test_every_by_id_route_is_in_foreign_requests():
+    """A new /{id} endpoint must be added to FOREIGN_REQUESTS, otherwise a
+    missing owner check in it would go unnoticed."""
+    in_app = {
+        (method.upper(), re.sub(r"\{[^}]+\}", "{id}", path.removeprefix(API)))
+        for path, operations in app.openapi()["paths"].items()
+        if path.startswith(API) and "{" in path
+        for method in operations
+    }
+    assert in_app, "no by-id routes discovered"
+    assert in_app - set(BY_ID_ROUTES) == set()
+
+
 @pytest.mark.parametrize("method,template", BY_ID_ROUTES, ids=[f"{m} {t}" for m, t in BY_ID_ROUTES])
 async def test_id_outside_integer_range_is_422(client, auth_headers, method, template):
     """Ids beyond Postgres INTEGER are rejected by validation, not a 500."""
