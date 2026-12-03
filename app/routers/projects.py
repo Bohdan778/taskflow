@@ -44,7 +44,7 @@ async def create_project(
 async def list_projects(
     status: ProjectStatus | None = None,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=PROJECT_ID_MAX),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

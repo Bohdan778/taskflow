@@ -50,6 +50,7 @@ if not _db_name.endswith("_test"):
 # priority over .env in pydantic-settings.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["ENV"] = "test"
+os.environ["CORS_ORIGINS"] = "http://localhost:5173"  # don't depend on local .env
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402

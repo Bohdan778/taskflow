@@ -292,6 +292,8 @@ async def test_list_projects_filters_by_status_and_paginates(client, auth_header
     assert [p["name"] for p in r.json()] == ["B"]
     r = await client.get(URL, params={"limit": 0}, headers=auth_headers)
     assert r.status_code == 422
+    r = await client.get(URL, params={"offset": 2**63}, headers=auth_headers)
+    assert r.status_code == 422  # would overflow BIGINT in Postgres (500)
 
 
 async def test_list_tasks_filters_by_project_id(client, auth_headers):

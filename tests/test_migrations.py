@@ -293,3 +293,32 @@ def test_projects_migration_downgrade_removes_everything(scratch_db):
     assert run_sql("SELECT typname FROM pg_type WHERE typname = 'project_status'") == []
 
     assert alembic("upgrade", "head").returncode == 0
+
+
+BEFORE_CATEGORY_TRIM = "e7a2b4c6d8f0"  # categories may still carry spaces
+
+
+def test_category_trim_migration_cleans_existing_rows(scratch_db):
+    assert alembic("upgrade", BEFORE_CATEGORY_TRIM).returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO tasks (title, priority, status, position, user_id, category) "
+        "VALUES ('padded', 3, 'todo', 1, 1, ' work  '), "
+        "('blank', 3, 'todo', 2, 1, E' \t\n '), ('empty', 3, 'todo', 3, 1, ''), "
+        "('clean', 3, 'todo', 4, 1, 'home'), ('none', 3, 'todo', 5, 1, NULL), "
+        # Vertical tab is trimmed, the letter v is not.
+        "('vtab', 3, 'todo', 6, 1, E'\\x0bvdev ')"
+    )
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql("SELECT title, category FROM tasks ORDER BY position")
+    assert [(r["title"], r["category"]) for r in rows] == [
+        ("padded", "work"),
+        ("blank", None),
+        ("empty", None),
+        ("clean", "home"),
+        ("none", None),
+        ("vtab", "vdev"),
+    ]

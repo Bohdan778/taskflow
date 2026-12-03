@@ -14,6 +14,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Total-Count"],  # list pagination total, read by the frontend
 )
 
 api_v1 = APIRouter(prefix="/api/v1")
