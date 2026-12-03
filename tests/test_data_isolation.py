@@ -9,6 +9,9 @@ MVP acceptance criterion: no user can get another user's data through the API.
 * Every protected route rejects missing, malformed, expired, forged and
   orphaned tokens with 401. Routes are discovered from the app, so a new
   router is covered without touching this file.
+
+Schedule overlap as a side channel (another user's event must not cause a
+409) is covered in test_schedule.py.
 """
 
 import re
@@ -16,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
+from sqlalchemy import text
 
 from app.core.config import settings
 from app.main import app
@@ -83,6 +87,9 @@ async def _snapshot(client, headers):
         r = await client.get(f"{API}{path}", headers=headers)
         assert r.status_code == 200, r.text
         views[path] = r.json()
+    # Depends on the wall clock (a log from yesterday stops counting at
+    # midnight), not on other users; habit logs are compared via /habits.
+    views["/stats/overview"].pop("best_current_streak")
     return views
 
 
@@ -134,6 +141,7 @@ async def test_foreign_resource_looks_missing_and_stays_unchanged(
     )
 
     assert foreign.status_code == 404, foreign.text
+    assert missing.status_code == 404, missing.text
     assert foreign.json() == missing.json()
     assert await _snapshot(client, auth_headers) == before
 
@@ -142,11 +150,19 @@ async def test_foreign_project_cannot_be_used_by_other_user(
     client, auth_headers, other_auth_headers, owner_data
 ):
     """Neither creating nor moving a task into someone else's project works,
-    and the response does not reveal that the project exists."""
+    and the response does not reveal that the project exists, not even through
+    a 409 "archived" for an archived one."""
+    archived = await _post(client, auth_headers, "/projects", {"name": "old"})
+    r = await client.patch(
+        f"{API}/projects/{archived['id']}",
+        json={"status": "archived"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200, r.text
     before = await _snapshot(client, auth_headers)
     own_task = await _post(client, other_auth_headers, "/tasks", {"title": "mine"})
 
-    for project_id in (owner_data["project"], MISSING_ID):
+    for project_id in (owner_data["project"], archived["id"], MISSING_ID):
         created = await client.post(
             f"{API}/tasks",
             json={"title": "sneaky", "project_id": project_id},
@@ -217,11 +233,12 @@ async def test_stats_overview_counts_only_own_data(
     client, auth_headers, other_auth_headers, owner_data
 ):
     # Owner: one finished task and one event in the coming week.
-    await client.patch(
+    r = await client.patch(
         f"{API}/tasks/{owner_data['task']}",
         json={"status": "done"},
         headers=auth_headers,
     )
+    assert r.status_code == 200, r.text
     soon = datetime.now() + timedelta(days=1)
     await _post(
         client,
@@ -233,6 +250,12 @@ async def test_stats_overview_counts_only_own_data(
             "end_time": (soon + timedelta(hours=1)).isoformat(),
         },
     )
+
+    # The owner's data really is counted, so the zeros below mean isolation.
+    owner = (await client.get(f"{API}/stats/overview", headers=auth_headers)).json()
+    assert owner["tasks_total"] == owner["tasks_completed"] == 1
+    assert owner["habits_total"] == 1
+    assert owner["upcoming_events"] >= 1
 
     empty = (await client.get(f"{API}/stats/overview", headers=other_auth_headers)).json()
     assert empty == {
@@ -341,6 +364,6 @@ async def test_valid_self_made_token_is_accepted(client, user):
 
 async def test_token_of_deleted_user_is_rejected(client, db_engine, user):
     async with db_engine.begin() as conn:
-        await conn.exec_driver_sql("DELETE FROM users WHERE id = %s" % int(user["id"]))
+        await conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user["id"]})
     r = await client.get(f"{API}/users/me", headers=user["headers"])
     assert r.status_code == 401
