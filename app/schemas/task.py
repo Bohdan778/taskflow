@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -8,6 +8,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -24,6 +25,13 @@ def _to_utc(value: datetime) -> datetime:
 UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 Minutes = Annotated[int, Field(gt=0)]
 Position = Annotated[Decimal, Field(max_digits=20, decimal_places=10)]
+Priority = Annotated[int, Field(ge=1, le=5)]
+TITLE_MAX = 200  # tasks.title is String(200)
+CATEGORY_MAX = 50  # tasks.category is String(50)
+Title = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX)
+]
+Category = Annotated[str, Field(max_length=CATEGORY_MAX)]
 
 
 def _check_range(start_at: datetime | None, due_at: datetime | None) -> None:
@@ -32,14 +40,14 @@ def _check_range(start_at: datetime | None, due_at: datetime | None) -> None:
 
 
 class TaskCreate(BaseModel):
-    title: str
+    title: Title
     description: str | None = None
     start_at: UtcDatetime | None = None
     due_at: UtcDatetime | None = None
     estimated_duration: Minutes | None = None
     position: Position | None = None  # default: end of the user's list
-    priority: int = Field(default=3, ge=1, le=5)
-    category: str | None = None
+    priority: Priority = 3
+    category: Category | None = None
     project_id: ProjectId | None = None
 
     @model_validator(mode="after")
@@ -68,15 +76,15 @@ class TaskRead(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    title: str | None = None
+    title: Title | None = None
     description: str | None = None
     start_at: UtcDatetime | None = None
     due_at: UtcDatetime | None = None
     estimated_duration: Minutes | None = None
     position: Position | None = None
-    priority: int | None = Field(default=None, ge=1, le=5)
+    priority: Priority | None = None
     status: TaskStatus | None = None
-    category: str | None = None
+    category: Category | None = None
     project_id: ProjectId | None = None  # null detaches the task from its project
 
     @field_validator("title", "priority", "status", "position")
@@ -89,4 +97,42 @@ class TaskUpdate(BaseModel):
     @model_validator(mode="after")
     def start_not_after_due(self):
         _check_range(self.start_at, self.due_at)
+        return self
+
+
+# "-" prefix sorts descending; tasks without due_at always go last.
+TaskSort = Literal[
+    "position", "-position",
+    "due_at", "-due_at",
+    "priority", "-priority",
+    "created_at", "-created_at",
+    "updated_at", "-updated_at",
+    "title", "-title",
+]
+
+
+class TaskListQuery(BaseModel):
+    """Query parameters of GET /tasks. List filters (status, priority) match any
+    of the given values; due_from is inclusive, due_to exclusive."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: list[TaskStatus] | None = None
+    priority: list[Priority] | None = None
+    project_id: ProjectId | None = None
+    category: Category | None = None
+    due_from: UtcDatetime | None = None
+    due_to: UtcDatetime | None = None
+    sort: TaskSort = "position"
+    limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def from_before_to(self):
+        if (
+            self.due_from is not None
+            and self.due_to is not None
+            and self.due_from > self.due_to
+        ):
+            raise ValueError("due_from must not be after due_to")
         return self

@@ -4,10 +4,11 @@ change is recorded in task_status_history within the caller's transaction."""
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Task, TaskStatus, TaskStatusHistory
+from app.schemas.task import TaskListQuery
 from app.services import projects as project_service
 
 POSITION_STEP = Decimal(1)
@@ -21,15 +22,51 @@ async def next_position(session: AsyncSession, user_id: int) -> Decimal:
     return POSITION_STEP if last is None else last + POSITION_STEP
 
 
-async def list_user_tasks(
-    session: AsyncSession, user_id: int, project_id: int | None = None
-) -> list[Task]:
-    """The user's tasks ordered by id, optionally only those of one project."""
+_SORT_COLUMNS = {
+    "position": Task.position,
+    "due_at": Task.due_at,
+    "priority": Task.priority,
+    "created_at": Task.created_at,
+    "updated_at": Task.updated_at,
+    "title": Task.title,
+}
+
+
+def _filtered(user_id: int, params: TaskListQuery) -> Select:
     query = select(Task).where(Task.user_id == user_id)
-    if project_id is not None:
-        query = query.where(Task.project_id == project_id)
-    result = await session.scalars(query.order_by(Task.id))
-    return list(result)
+    if params.status:
+        query = query.where(Task.status.in_(params.status))
+    if params.priority:
+        query = query.where(Task.priority.in_(params.priority))
+    if params.project_id is not None:
+        query = query.where(Task.project_id == params.project_id)
+    if params.category is not None:
+        query = query.where(Task.category == params.category)
+    if params.due_from is not None:
+        query = query.where(Task.due_at >= params.due_from)
+    if params.due_to is not None:
+        query = query.where(Task.due_at < params.due_to)
+    return query
+
+
+async def list_user_tasks(
+    session: AsyncSession, user_id: int, params: TaskListQuery
+) -> tuple[list[Task], int]:
+    """One page of the user's tasks matching the filters, plus the total number
+    of matching tasks. Ties in the sort column are broken by id; tasks without
+    the sort value (only due_at can be NULL) go last in both directions."""
+    query = _filtered(user_id, params)
+    total = await session.scalar(
+        select(func.count()).select_from(query.order_by(None).subquery())
+    )
+
+    descending = params.sort.startswith("-")
+    column = _SORT_COLUMNS[params.sort.lstrip("-")]
+    order = (column.desc() if descending else column.asc()).nulls_last()
+    result = await session.scalars(
+        query.order_by(order, Task.id).limit(params.limit).offset(params.offset)
+    )
+    return list(result), total or 0
 
 
 async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
