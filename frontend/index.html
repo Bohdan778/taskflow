@@ -4,6 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TaskFlow</title>
+    <!--
+      Sets the theme class before the first paint, so a dark theme does not
+      flash light while React loads. Keep the storage key, the values and the
+      "system" default in sync with src/components/theme-provider.tsx.
+    -->
+    <script>
+      ;(function () {
+        var theme = null
+        try {
+          theme = window.localStorage.getItem("theme")
+        } catch (error) {
+          // Storage is blocked: follow the system setting.
+        }
+        if (theme !== "dark" && theme !== "light") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light"
+        }
+        document.documentElement.classList.add(theme)
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
