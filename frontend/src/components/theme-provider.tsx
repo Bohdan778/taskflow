@@ -57,23 +57,32 @@ function disableTransitionsTemporarily() {
   }
 }
 
-function isEditableTarget(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) {
-    return false
+// Reading window.localStorage throws a SecurityError when the browser blocks
+// storage (e.g. "Block all cookies" in Chrome), so every access goes through
+// these helpers and falls back to the default theme.
+function getStorage(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
   }
+}
 
-  if (target.isContentEditable) {
-    return true
+function readStoredTheme(storageKey: string): Theme | null {
+  try {
+    const storedTheme = getStorage()?.getItem(storageKey) ?? null
+    return isTheme(storedTheme) ? storedTheme : null
+  } catch {
+    return null
   }
+}
 
-  const editableParent = target.closest(
-    "input, textarea, select, [contenteditable='true']"
-  )
-  if (editableParent) {
-    return true
+function storeTheme(storageKey: string, theme: Theme) {
+  try {
+    getStorage()?.setItem(storageKey, theme)
+  } catch {
+    // Storage is blocked or full: the theme still applies for this visit.
   }
-
-  return false
 }
 
 export function ThemeProvider({
@@ -83,18 +92,13 @@ export function ThemeProvider({
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(() => {
-    const storedTheme = localStorage.getItem(storageKey)
-    if (isTheme(storedTheme)) {
-      return storedTheme
-    }
-
-    return defaultTheme
-  })
+  const [theme, setThemeState] = React.useState<Theme>(
+    () => readStoredTheme(storageKey) ?? defaultTheme
+  )
 
   const setTheme = React.useCallback(
     (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme)
+      storeTheme(storageKey, nextTheme)
       setThemeState(nextTheme)
     },
     [storageKey]
@@ -139,52 +143,12 @@ export function ThemeProvider({
   }, [theme, applyTheme])
 
   React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) {
-        return
-      }
-
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return
-      }
-
-      if (isEditableTarget(event.target)) {
-        return
-      }
-
-      if (event.key.toLowerCase() !== "d") {
-        return
-      }
-
-      setThemeState((currentTheme) => {
-        const nextTheme =
-          currentTheme === "dark"
-            ? "light"
-            : currentTheme === "light"
-              ? "dark"
-              : getSystemTheme() === "dark"
-                ? "light"
-                : "dark"
-
-        localStorage.setItem(storageKey, nextTheme)
-        return nextTheme
-      })
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown)
-    }
-  }, [storageKey])
-
-  React.useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage) {
+      if (event.key !== storageKey) {
         return
       }
 
-      if (event.key !== storageKey) {
+      if (event.storageArea === null || event.storageArea !== getStorage()) {
         return
       }
 
