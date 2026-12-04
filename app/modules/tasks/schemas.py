@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.database import ID_MAX, INT_MAX
+from app.core.database import INT_MAX
 from app.modules.tasks.models import TaskStatus
 from app.schemas.common import BodyId
 from app.schemas.project import ProjectId
@@ -167,7 +167,7 @@ class TaskListQuery(BaseModel):
     due_to: UtcDatetime | None = None
     sort: TaskSort = "position"
     limit: int | None = Field(default=None, ge=1, le=500)
-    offset: int = Field(default=0, ge=0, le=ID_MAX)  # beyond it pages are empty
+    offset: int = Field(default=0, ge=0, le=INT_MAX)  # beyond it pages are empty
 
     @model_validator(mode="after")
     def from_before_to(self):
