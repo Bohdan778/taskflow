@@ -5,9 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
-from app.models import Task, User
-from app.schemas.common import PathId
-from app.schemas.task import (
+from app.modules.tasks import service as task_service
+from app.modules.tasks.schemas import (
     TaskCreate,
     TaskListQuery,
     TaskRead,
@@ -15,17 +14,11 @@ from app.schemas.task import (
     TaskStatusUpdate,
     TaskUpdate,
 )
+from app.modules.users.models import User
+from app.schemas.common import PathId
 from app.services import projects as project_service
-from app.services import tasks as task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
-
-
-async def get_user_task(task_id: int, session: AsyncSession, current_user: User) -> Task:
-    task = await session.get(Task, task_id)
-    if task is None or task.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
 
 
 def _project_error(e: Exception) -> HTTPException:
@@ -132,7 +125,10 @@ async def get_task(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await get_user_task(task_id, session, current_user)
+    try:
+        return await task_service.get_task(session, current_user.id, task_id)
+    except task_service.TaskNotFound as e:
+        raise HTTPException(status_code=404, detail="Task not found") from e
 
 
 @router.patch("/{task_id}", response_model=TaskRead)

@@ -5,7 +5,7 @@ app/modules/<name>/models.py are imported from there."""
 from app.models.habit import Habit, HabitLog
 from app.models.project import Project, ProjectStatus
 from app.models.schedule import ScheduleEvent
-from app.models.task import Task, TaskStatus, TaskStatusHistory
+from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
 from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
 __all__ = [

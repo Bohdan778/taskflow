@@ -14,7 +14,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.models import TaskStatus
+from app.core.database import ID_MAX, INT_MAX
+from app.modules.tasks.models import TaskStatus
 from app.schemas.common import BodyId
 from app.schemas.project import ProjectId
 
@@ -32,8 +33,6 @@ def _blank_to_none(value):
     return value
 
 
-# Postgres INTEGER is 32-bit: larger values would crash the query.
-INT_MAX = 2**31 - 1
 # Timezone-aware input only (naive values are rejected), normalized to UTC.
 UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 Minutes = Annotated[int, Field(gt=0, le=INT_MAX)]
@@ -47,7 +46,6 @@ Category = Annotated[
 ]
 # "" or only spaces means "no category": forms send that when the field is cleared.
 OptionalCategory = Annotated[Category | None, BeforeValidator(_blank_to_none)]
-TASK_ID_MAX = INT_MAX  # larger ids can never exist
 
 
 def _check_range(start_at: datetime | None, due_at: datetime | None) -> None:
@@ -169,7 +167,7 @@ class TaskListQuery(BaseModel):
     due_to: UtcDatetime | None = None
     sort: TaskSort = "position"
     limit: int | None = Field(default=None, ge=1, le=500)
-    offset: int = Field(default=0, ge=0, le=TASK_ID_MAX)  # beyond it pages are empty
+    offset: int = Field(default=0, ge=0, le=ID_MAX)  # beyond it pages are empty
 
     @model_validator(mode="after")
     def from_before_to(self):
