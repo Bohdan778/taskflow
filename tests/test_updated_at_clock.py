@@ -112,6 +112,30 @@ async def test_task_reorder_updated_at_uses_database_clock(
     _assert_from_db_clock(r, await _task_row(db_engine, second["id"]), second)
 
 
+async def test_task_reorder_renumber_updated_at_uses_database_clock(
+    client, auth_headers, db_engine, lagging_app_clock
+):
+    tasks = []
+    for title in ("a", "b", "c"):
+        r = await client.post(TASKS, json={"title": title, "position": "5"}, headers=auth_headers)
+        assert r.status_code == 200, r.text
+        tasks.append(r.json())
+    a, b, c = tasks
+
+    # Equal positions leave no room below "a": the whole column is renumbered,
+    # so "b" is updated too, though it is not the task being moved.
+    r = await client.patch(
+        f"{TASKS}/reorder",
+        json={"task_id": c["id"], "status": "todo", "after_id": a["id"]},
+        headers=auth_headers,
+    )
+
+    _assert_from_db_clock(r, await _task_row(db_engine, c["id"]), c)
+    neighbour = await _task_row(db_engine, b["id"])
+    assert neighbour.updated_at >= neighbour.created_at
+    assert neighbour.updated_at > datetime.fromisoformat(b["updated_at"])
+
+
 async def test_project_patch_updated_at_uses_database_clock(
     client, auth_headers, db_engine, lagging_app_clock
 ):
