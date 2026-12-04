@@ -103,8 +103,7 @@ def test_upgrade_keeps_existing_tasks_and_assigns_earliest_user(scratch_db):
     assert up.returncode == 0, up.stderr
 
     rows = run_sql(
-        "SELECT t.title, u.email FROM tasks t JOIN users u ON u.id = t.user_id "
-        "ORDER BY t.title"
+        "SELECT t.title, u.email FROM tasks t JOIN users u ON u.id = t.user_id ORDER BY t.title"
     )
     assert [(r["title"], r["email"]) for r in rows] == [
         ("old 1", "first@x.com"),
@@ -223,8 +222,7 @@ def test_fields_migration_converts_due_date_without_losing_data(scratch_db):
     assert all(r["has_updated"] for r in rows)
 
     cols = run_sql(
-        "SELECT column_name, data_type FROM information_schema.columns "
-        "WHERE table_name = 'tasks'"
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'tasks'"
     )
     types = {r["column_name"]: r["data_type"] for r in cols}
     assert "due_date" not in types
@@ -286,9 +284,7 @@ def test_projects_migration_downgrade_removes_everything(scratch_db):
     down = alembic("downgrade", BEFORE_PROJECTS)
     assert down.returncode == 0, down.stderr
     assert run_sql("SELECT to_regclass('public.projects')::text AS t")[0]["t"] is None
-    cols = run_sql(
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'"
-    )
+    cols = run_sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'tasks'")
     assert "project_id" not in {r["column_name"] for r in cols}
     assert run_sql("SELECT typname FROM pg_type WHERE typname = 'project_status'") == []
 

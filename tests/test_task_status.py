@@ -56,9 +56,7 @@ async def test_setting_same_status_does_not_add_history(client, auth_headers, db
     assert await _history(db_engine, task["id"]) == [(None, "todo")]
 
 
-async def test_patch_without_status_keeps_history_and_status(
-    client, auth_headers, db_engine
-):
+async def test_patch_without_status_keeps_history_and_status(client, auth_headers, db_engine):
     task = await _create(client, auth_headers)
     r = await client.patch(
         f"/api/v1/tasks/{task['id']}", json={"title": "New"}, headers=auth_headers

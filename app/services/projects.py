@@ -6,9 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Project, ProjectStatus
 
 
-async def get_user_project(
-    session: AsyncSession, user_id: int, project_id: int
-) -> Project | None:
+async def get_user_project(session: AsyncSession, user_id: int, project_id: int) -> Project | None:
     """The project, or None if it does not exist or belongs to someone else."""
     return await session.scalar(
         select(Project).where(Project.id == project_id, Project.user_id == user_id)
@@ -23,9 +21,7 @@ class ProjectArchived(ValueError):
     """The project is archived and cannot receive tasks."""
 
 
-async def ensure_assignable(
-    session: AsyncSession, user_id: int, project_id: int
-) -> Project:
+async def ensure_assignable(session: AsyncSession, user_id: int, project_id: int) -> Project:
     """The user's active project that a task may be linked to.
 
     Raises ProjectNotFound (missing / foreign) or ProjectArchived.
@@ -48,9 +44,7 @@ async def list_user_projects(
     query = select(Project).where(Project.user_id == user_id)
     if status is not None:
         query = query.where(Project.status == status)
-    result = await session.scalars(
-        query.order_by(Project.id).limit(limit).offset(offset)
-    )
+    result = await session.scalars(query.order_by(Project.id).limit(limit).offset(offset))
     return list(result)
 
 

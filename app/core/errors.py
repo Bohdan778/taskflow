@@ -57,9 +57,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse(
-        error_body("internal_error", "Internal server error"), status_code=500
-    )
+    return JSONResponse(error_body("internal_error", "Internal server error"), status_code=500)
 
 
 def register_exception_handlers(app: FastAPI) -> None:

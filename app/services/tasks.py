@@ -25,9 +25,7 @@ async def next_position(session: AsyncSession, user_id: int) -> Decimal:
 
     Raises NoRoomAtEnd if that position would not fit in the column (only
     possible after a client set a position near the limit)."""
-    last = await session.scalar(
-        select(func.max(Task.position)).where(Task.user_id == user_id)
-    )
+    last = await session.scalar(select(func.max(Task.position)).where(Task.user_id == user_id))
     position = POSITION_STEP if last is None else last + POSITION_STEP
     if position >= POSITION_LIMIT:
         raise NoRoomAtEnd("no room at the end of the list; pass position explicitly")
@@ -99,17 +97,13 @@ async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
     Raises ProjectNotFound / ProjectArchived if project_id is not an active
     project of this user."""
     if fields.get("project_id") is not None:
-        await project_service.ensure_assignable(
-            session, user_id, fields["project_id"]
-        )
+        await project_service.ensure_assignable(session, user_id, fields["project_id"])
     if fields.get("position") is None:
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
     session.add(task)
     await session.flush()
-    session.add(
-        TaskStatusHistory(task_id=task.id, old_status=None, new_status=task.status)
-    )
+    session.add(TaskStatusHistory(task_id=task.id, old_status=None, new_status=task.status))
     await session.refresh(task)  # load server-generated created_at / updated_at
     return task
 
@@ -131,11 +125,7 @@ async def update_fields(session: AsyncSession, task: Task, fields: dict) -> None
         await project_service.ensure_assignable(session, task.user_id, new_project)
     for name, value in fields.items():
         setattr(task, name, value)
-    if (
-        task.start_at is not None
-        and task.due_at is not None
-        and task.start_at > task.due_at
-    ):
+    if task.start_at is not None and task.due_at is not None and task.start_at > task.due_at:
         raise InvalidTaskRange("start_at must not be after due_at")
 
 
@@ -146,11 +136,7 @@ def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> 
     Does not commit: the caller commits task and history together."""
     if task.status == new_status:
         return False
-    session.add(
-        TaskStatusHistory(
-            task_id=task.id, old_status=task.status, new_status=new_status
-        )
-    )
+    session.add(TaskStatusHistory(task_id=task.id, old_status=task.status, new_status=new_status))
     task.status = new_status
     if new_status == TaskStatus.DONE:
         if task.completed_at is None:

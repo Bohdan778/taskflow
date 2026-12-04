@@ -242,9 +242,7 @@ async def test_foreign_project_cannot_be_used_by_other_user(
     assert await _snapshot(client, auth_headers) == before
 
 
-async def test_lists_contain_only_own_records(
-    client, auth_headers, other_auth_headers, owner_data
-):
+async def test_lists_contain_only_own_records(client, auth_headers, other_auth_headers, owner_data):
     other_data = await _seed(client, other_auth_headers, "other")
 
     for headers, mine in ((auth_headers, owner_data), (other_auth_headers, other_data)):
@@ -368,9 +366,7 @@ def test_protected_routes_are_discovered():
 
 
 def _token(claims, key=None, algorithm=None):
-    return jwt.encode(
-        claims, key or settings.SECRET_KEY, algorithm=algorithm or settings.ALGORITHM
-    )
+    return jwt.encode(claims, key or settings.SECRET_KEY, algorithm=algorithm or settings.ALGORITHM)
 
 
 FOREIGN_KEY = "another-secret-key-of-32-bytes-or-more"

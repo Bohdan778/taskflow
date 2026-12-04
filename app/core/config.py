@@ -7,9 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     ENV: Literal["dev", "test", "prod"] = "dev"
     DATABASE_URL: str
@@ -37,14 +35,8 @@ def get_settings() -> Settings:
     try:
         return Settings()  # type: ignore[call-arg]  # values come from env/.env
     except ValidationError as exc:
-        lines = [
-            f"  - {'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
-            for e in exc.errors()
-        ]
-        sys.exit(
-            "Invalid configuration. Fix your .env (see .env.example):\n"
-            + "\n".join(lines)
-        )
+        lines = [f"  - {'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
+        sys.exit("Invalid configuration. Fix your .env (see .env.example):\n" + "\n".join(lines))
 
 
 settings = get_settings()

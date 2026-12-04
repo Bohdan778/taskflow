@@ -14,9 +14,7 @@ from app.services import tasks as task_service
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
-async def get_user_task(
-    task_id: int, session: AsyncSession, current_user: User
-) -> Task:
+async def get_user_task(task_id: int, session: AsyncSession, current_user: User) -> Task:
     task = await session.get(Task, task_id)
     if task is None or task.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -83,9 +81,7 @@ async def get_tasks(
 ):
     """Filter, sort and paginate the current user's tasks. The number of tasks
     matching the filters (ignoring limit/offset) is in X-Total-Count."""
-    tasks, total = await task_service.list_user_tasks(
-        session, current_user.id, params
-    )
+    tasks, total = await task_service.list_user_tasks(session, current_user.id, params)
     response.headers["X-Total-Count"] = str(total)
     return tasks
 
