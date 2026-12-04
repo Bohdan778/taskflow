@@ -27,12 +27,47 @@ const throwOnError: Middleware = {
   },
 }
 
+export type ClientAuth = {
+  getToken(): string | null
+  /** Called when the server rejects a request with 401; gets the token it carried. */
+  onUnauthorized(sentToken: string): void
+}
+
+/**
+ * Adds the bearer token to every request and reports a 401 on a request that
+ * carried one. A 401 without a token (a wrong password on the login form) is
+ * left to the caller.
+ */
+function authMiddleware(auth: ClientAuth): Middleware {
+  const sent = new WeakMap<Request, string>()
+  return {
+    onRequest({ request }) {
+      const token = auth.getToken()
+      if (token === null) return undefined
+      request.headers.set("Authorization", `Bearer ${token}`)
+      sent.set(request, token)
+      return request
+    },
+    onResponse({ request, response }) {
+      const token = sent.get(request)
+      if (response.status === 401 && token !== undefined) {
+        auth.onUnauthorized(token)
+      }
+      return undefined
+    },
+  }
+}
+
 export function createApiClient(
   baseUrl: string,
-  fetchImpl?: (input: Request) => Promise<Response>
+  fetchImpl?: (input: Request) => Promise<Response>,
+  auth?: ClientAuth
 ) {
   const client = createClient<paths>({ baseUrl, fetch: fetchImpl })
   client.use(throwOnError)
+  // openapi-fetch runs onResponse in reverse order: registered last, this one
+  // sees a 401 before throwOnError turns it into an exception.
+  if (auth) client.use(authMiddleware(auth))
   return client
 }
 
