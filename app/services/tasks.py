@@ -145,8 +145,9 @@ def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> 
     Also maintains completed_at: set when entering done, cleared when returning
     to todo / in_progress (archiving a finished task keeps it). It is set to
     now() of the database, like created_at and the history row's changed_at:
-    the transaction start time, so it equals that row's changed_at. The flush
-    expires the attribute: refresh the task before reading it again.
+    the transaction start time, so it equals that row's changed_at. Until the
+    flush the attribute holds that SQL expression, and the flush expires it:
+    refresh the task before reading it again.
     Does not commit: the caller commits task and history together."""
     if task.status == new_status:
         return False

@@ -33,6 +33,8 @@ class LaggingClock(datetime):
 
 @pytest.fixture
 def lagging_app_clock(monkeypatch):
+    # app.services.tasks no longer reads the app clock (#67); patching it
+    # keeps the tests meaningful should a datetime.now() come back there.
     for module in (task_model, project_model, task_service):
         monkeypatch.setattr(module, "datetime", LaggingClock, raising=False)
 
@@ -161,11 +163,17 @@ async def test_task_status_completed_at_uses_database_clock(
 async def test_task_reorder_completed_at_uses_database_clock(
     client, auth_headers, db_engine, lagging_app_clock
 ):
+    anchor = await _create_task(client, auth_headers, "anchor")
+    r = await client.patch(
+        f"{TASKS}/{anchor['id']}/status", json={"status": "done"}, headers=auth_headers
+    )
+    assert r.status_code == 200, r.text
     task = await _create_task(client, auth_headers)
 
+    # Below a card already in done: the position is computed from neighbours.
     r = await client.patch(
         f"{TASKS}/reorder",
-        json={"task_id": task["id"], "status": "done", "after_id": None},
+        json={"task_id": task["id"], "status": "done", "after_id": anchor["id"]},
         headers=auth_headers,
     )
 
