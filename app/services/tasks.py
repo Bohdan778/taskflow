@@ -182,9 +182,7 @@ async def lock_board(session: AsyncSession, user_id: int) -> None:
     FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
     the FOR KEY SHARE that inserts of the user's tasks, projects and other
     child rows take, so those are not held up."""
-    await session.execute(
-        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
-    )
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
 async def _user_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
@@ -194,9 +192,7 @@ async def _user_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
     return task
 
 
-async def set_status(
-    session: AsyncSession, user_id: int, task_id: int, status: TaskStatus
-) -> Task:
+async def set_status(session: AsyncSession, user_id: int, task_id: int, status: TaskStatus) -> Task:
     """PATCH /tasks/{id}/status: change_status under the board lock.
     Raises TaskNotFound. Does not commit."""
     await lock_board(session, user_id)
@@ -205,9 +201,7 @@ async def set_status(
     return task
 
 
-async def update_task(
-    session: AsyncSession, user_id: int, task_id: int, fields: dict
-) -> Task:
+async def update_task(session: AsyncSession, user_id: int, task_id: int, fields: dict) -> Task:
     """PATCH /tasks/{id}: update_fields plus change_status for "status". A
     change of status or position takes the board lock first, like move_task.
     Raises TaskNotFound, InvalidTaskRange, ProjectNotFound / ProjectArchived.
@@ -271,9 +265,7 @@ async def move_task(
 
     rest = _rest_of_column(user_id, status, task.id)
     if anchor is not None:
-        rest = rest.where(
-            tuple_(Task.position, Task.id) > tuple_(anchor.position, anchor.id)
-        )
+        rest = rest.where(tuple_(Task.position, Task.id) > tuple_(anchor.position, anchor.id))
     below = await session.scalar(rest.limit(1))
 
     prev = anchor.position if anchor is not None else None

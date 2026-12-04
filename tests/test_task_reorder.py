@@ -21,16 +21,12 @@ async def _create(client, headers, title, **fields) -> dict:
 
 
 async def _set_status(client, headers, task, status) -> None:
-    r = await client.patch(
-        f"{URL}/{task['id']}/status", json={"status": status}, headers=headers
-    )
+    r = await client.patch(f"{URL}/{task['id']}/status", json={"status": status}, headers=headers)
     assert r.status_code == 200, r.text
 
 
 async def _column(client, headers, status) -> list[str]:
-    r = await client.get(
-        URL, params={"status": status, "sort": "position"}, headers=headers
-    )
+    r = await client.get(URL, params={"status": status, "sort": "position"}, headers=headers)
     assert r.status_code == 200, r.text
     return [t["title"] for t in r.json()]
 
@@ -94,9 +90,7 @@ async def test_move_to_top_between_and_end_within_column(client, auth_headers):
     assert await _column(client, auth_headers, "todo") == ["c", "b", "a"]
 
 
-async def test_move_to_other_column_changes_status_and_history(
-    client, auth_headers, db_engine
-):
+async def test_move_to_other_column_changes_status_and_history(client, auth_headers, db_engine):
     a = await _create(client, auth_headers, "a")
     x = await _create(client, auth_headers, "x")
     y = await _create(client, auth_headers, "y")
@@ -165,9 +159,7 @@ async def test_foreign_or_missing_task_and_anchor_are_404_and_change_nothing(
     assert foreign_task.status_code == missing_task.status_code == 404
     assert foreign_task.json() == missing_task.json()
 
-    foreign_anchor = await _move(
-        client, other_auth_headers, mine["id"], "todo", after_id=b["id"]
-    )
+    foreign_anchor = await _move(client, other_auth_headers, mine["id"], "todo", after_id=b["id"])
     missing_anchor = await _move(
         client, other_auth_headers, mine["id"], "todo", after_id=MISSING_ID
     )
@@ -191,9 +183,7 @@ async def test_ids_outside_integer_range_are_422(client, auth_headers, field, va
 
 
 async def _positions(client, headers, status) -> list[Decimal]:
-    r = await client.get(
-        URL, params={"status": status, "sort": "position"}, headers=headers
-    )
+    r = await client.get(URL, params={"status": status, "sort": "position"}, headers=headers)
     assert r.status_code == 200, r.text
     return [Decimal(str(t["position"])) for t in r.json()]
 
@@ -246,9 +236,7 @@ async def test_move_to_top_near_negative_limit(client, auth_headers):
     assert await _column(client, auth_headers, "todo") == ["b", "a"]
 
 
-async def test_concurrent_moves_to_same_spot_get_distinct_positions(
-    client, auth_headers
-):
+async def test_concurrent_moves_to_same_spot_get_distinct_positions(client, auth_headers):
     a = await _create(client, auth_headers, "a")
     await _create(client, auth_headers, "b")
     x = await _create(client, auth_headers, "x")
@@ -276,9 +264,7 @@ async def test_concurrent_status_change_and_move_keep_history_chained(
     for i in range(5):
         t = await _create(client, auth_headers, f"t{i}")
         await asyncio.gather(
-            client.patch(
-                f"{URL}/{t['id']}/status", json={"status": "done"}, headers=auth_headers
-            ),
+            client.patch(f"{URL}/{t['id']}/status", json={"status": "done"}, headers=auth_headers),
             _move(client, auth_headers, t["id"], "in_progress"),
         )
         history = await _history(db_engine, t["id"])
@@ -286,9 +272,7 @@ async def test_concurrent_status_change_and_move_keep_history_chained(
             assert started == ended, history
 
 
-async def test_concurrent_create_and_move_to_end_get_distinct_positions(
-    client, auth_headers
-):
+async def test_concurrent_create_and_move_to_end_get_distinct_positions(client, auth_headers):
     """POST /tasks appends at max(position) + step, and a drop below the
     user's last card computes the same value; run at once, they must still
     get distinct positions."""

@@ -167,9 +167,7 @@ async def update_task_status(
     """Move the task to another column. The change is recorded in the status
     history and maintains completed_at; the position stays as it is."""
     try:
-        task = await task_service.set_status(
-            session, current_user.id, task_id, data.status
-        )
+        task = await task_service.set_status(session, current_user.id, task_id, data.status)
     except task_service.TaskNotFound as e:
         raise HTTPException(status_code=404, detail="Task not found") from e
     await session.commit()

@@ -109,13 +109,9 @@ def _status_url(task_id: int) -> str:
     return f"/api/v1/tasks/{task_id}/status"
 
 
-async def test_status_endpoint_changes_status_and_records_history(
-    client, auth_headers, db_engine
-):
+async def test_status_endpoint_changes_status_and_records_history(client, auth_headers, db_engine):
     task = await _create(client, auth_headers)
-    r = await client.patch(
-        _status_url(task["id"]), json={"status": "done"}, headers=auth_headers
-    )
+    r = await client.patch(_status_url(task["id"]), json={"status": "done"}, headers=auth_headers)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "done"
@@ -125,13 +121,9 @@ async def test_status_endpoint_changes_status_and_records_history(
     assert await _history(db_engine, task["id"]) == [(None, "todo"), ("todo", "done")]
 
 
-async def test_status_endpoint_same_status_writes_no_history(
-    client, auth_headers, db_engine
-):
+async def test_status_endpoint_same_status_writes_no_history(client, auth_headers, db_engine):
     task = await _create(client, auth_headers)
-    r = await client.patch(
-        _status_url(task["id"]), json={"status": "todo"}, headers=auth_headers
-    )
+    r = await client.patch(_status_url(task["id"]), json={"status": "todo"}, headers=auth_headers)
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "todo"
     assert await _history(db_engine, task["id"]) == [(None, "todo")]
