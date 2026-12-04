@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from app.models import TaskStatus
+from app.schemas.common import BodyId
 from app.schemas.project import ProjectId
 
 
@@ -114,6 +115,27 @@ class TaskUpdate(BaseModel):
     @model_validator(mode="after")
     def start_not_after_due(self):
         _check_range(self.start_at, self.due_at)
+        return self
+
+
+class TaskStatusUpdate(BaseModel):
+    """Body of PATCH /tasks/{id}/status: move a card to another Kanban column."""
+
+    status: TaskStatus
+
+
+class TaskReorder(BaseModel):
+    """Body of PATCH /tasks/reorder: put task_id into the status column right
+    below after_id, or at the top of the column when after_id is null."""
+
+    task_id: BodyId
+    status: TaskStatus
+    after_id: BodyId | None = None
+
+    @model_validator(mode="after")
+    def not_after_itself(self):
+        if self.after_id == self.task_id:
+            raise ValueError("after_id must differ from task_id")
         return self
 
 
