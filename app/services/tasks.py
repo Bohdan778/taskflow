@@ -112,6 +112,9 @@ async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
             session, user_id, fields["project_id"]
         )
     if fields.get("position") is None:
+        # Under the board lock, so a concurrent move_task to the end of the
+        # list cannot pick the same max + step.
+        await lock_board(session, user_id)
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
     session.add(task)
@@ -211,6 +214,24 @@ async def set_status(
     await lock_board(session, user_id)
     task = await _user_task(session, user_id, task_id)
     change_status(session, task, status)
+    return task
+
+
+async def update_task(
+    session: AsyncSession, user_id: int, task_id: int, fields: dict
+) -> Task:
+    """PATCH /tasks/{id}: update_fields plus change_status for "status". A
+    change of status or position takes the board lock first, like move_task.
+    Raises TaskNotFound, InvalidTaskRange, ProjectNotFound / ProjectArchived.
+    Does not commit."""
+    fields = dict(fields)
+    if "status" in fields or "position" in fields:
+        await lock_board(session, user_id)
+    task = await _user_task(session, user_id, task_id)
+    new_status = fields.pop("status", None)
+    await update_fields(session, task, fields)
+    if new_status is not None:
+        change_status(session, task, new_status)
     return task
 
 

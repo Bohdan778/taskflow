@@ -146,21 +146,16 @@ async def update_task(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    fields = data.model_dump(exclude_unset=True)
-    if "status" in fields or "position" in fields:
-        await task_service.lock_board(session, current_user.id)
-    task = await get_user_task(task_id, session, current_user)
-
-    new_status = fields.pop("status", None)
     try:
-        await task_service.update_fields(session, task, fields)
+        task = await task_service.update_task(
+            session, current_user.id, task_id, data.model_dump(exclude_unset=True)
+        )
+    except task_service.TaskNotFound as e:
+        raise HTTPException(status_code=404, detail="Task not found") from e
     except task_service.InvalidTaskRange as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except _PROJECT_ERRORS as e:
         raise _project_error(e) from e
-    if new_status is not None:
-        task_service.change_status(session, task, new_status)
-
     await session.commit()
     await session.refresh(task)
     return task

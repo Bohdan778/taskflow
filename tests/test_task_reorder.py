@@ -284,3 +284,20 @@ async def test_concurrent_status_change_and_move_keep_history_chained(
         history = await _history(db_engine, t["id"])
         for (_, ended), (started, _) in zip(history, history[1:], strict=False):
             assert started == ended, history
+
+
+async def test_concurrent_create_and_move_to_end_get_distinct_positions(
+    client, auth_headers
+):
+    """POST /tasks appends at max(position) + step, and a drop below the
+    user's last card computes the same value; run at once, they must still
+    get distinct positions."""
+    for i in range(10):
+        moved = await _create(client, auth_headers, f"moved{i}")
+        anchor = await _create(client, auth_headers, f"anchor{i}")
+        rc, rm = await asyncio.gather(
+            client.post(URL, json={"title": f"new{i}"}, headers=auth_headers),
+            _move(client, auth_headers, moved["id"], "todo", after_id=anchor["id"]),
+        )
+        assert rc.status_code == rm.status_code == 200, (rc.text, rm.text)
+        assert _strictly_increasing(await _positions(client, auth_headers, "todo"))
