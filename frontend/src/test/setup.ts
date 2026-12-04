@@ -6,6 +6,10 @@ afterEach(() => {
   cleanup()
 })
 
+// Testing Library sets this in a global beforeAll, which needs vitest globals;
+// without it, React warns on every act() call in tests that render by hand.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
 // jsdom has no matchMedia; ThemeProvider uses it for prefers-color-scheme.
 if (!window.matchMedia) {
   window.matchMedia = (query: string) =>
