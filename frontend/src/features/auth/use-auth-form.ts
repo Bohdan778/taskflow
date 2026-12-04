@@ -1,0 +1,77 @@
+import { useRef, useState, type ChangeEvent, type FocusEvent } from "react"
+
+type Validator = (value: string) => string | null
+type Errors<F extends string> = Partial<Record<F, string>>
+
+/**
+ * Values and errors for a small form of text fields.
+ *
+ * When errors show: a field is checked when the user leaves it with something
+ * typed (an untouched empty field is not an error yet), every field is checked
+ * on submit, and a field that shows an error is re-checked as the user types,
+ * so the message goes away once it is fixed.
+ */
+export function useAuthForm<F extends string>(
+  validators: Record<F, Validator>,
+  initial: Partial<Record<F, string>> = {}
+) {
+  const names = Object.keys(validators) as F[]
+  const [values, setValues] = useState(
+    () =>
+      Object.fromEntries(
+        names.map((name) => [name, initial[name] ?? ""])
+      ) as Record<F, string>
+  )
+  const [errors, setErrors] = useState<Errors<F>>({})
+  const inputs = useRef<Partial<Record<F, HTMLInputElement | null>>>({})
+
+  function check(name: F, value: string) {
+    setErrors((prev) => ({
+      ...prev,
+      [name]: validators[name](value) ?? undefined,
+    }))
+  }
+
+  /** Shows these errors and moves focus to the first field that has one. */
+  function showErrors(next: Errors<F>) {
+    setErrors(next)
+    const first = names.find((name) => next[name])
+    if (first) inputs.current[first]?.focus()
+  }
+
+  /** Checks every field; returns true when the form can be sent. */
+  function validateAll(): boolean {
+    const next: Errors<F> = {}
+    for (const name of names) {
+      const error = validators[name](values[name])
+      if (error) next[name] = error
+    }
+    showErrors(next)
+    return Object.keys(next).length === 0
+  }
+
+  /** Props for the field's input; its error element gets the id `${name}-error`. */
+  function field(name: F) {
+    const error = errors[name]
+    return {
+      id: name,
+      name,
+      value: values[name],
+      "aria-invalid": error ? true : undefined,
+      "aria-describedby": error ? `${name}-error` : undefined,
+      ref: (input: HTMLInputElement | null) => {
+        inputs.current[name] = input
+      },
+      onChange(event: ChangeEvent<HTMLInputElement>) {
+        const { value } = event.target
+        setValues((prev) => ({ ...prev, [name]: value }))
+        if (error) check(name, value)
+      },
+      onBlur(event: FocusEvent<HTMLInputElement>) {
+        if (event.target.value !== "") check(name, event.target.value)
+      },
+    }
+  }
+
+  return { values, errors, field, validateAll, showErrors }
+}

@@ -43,13 +43,16 @@ export function stubApi(handlers: Record<string, Handler>) {
   return fetchMock
 }
 
-/** Renders the app's routes at a path, optionally logged in. */
-export function renderApp(path: string, options: { token?: string } = {}) {
+/** Renders the app's routes at a path (or a location with state), optionally logged in. */
+export function renderApp(
+  entry: string | { pathname: string; state?: unknown },
+  options: { token?: string } = {}
+) {
   if (options.token) tokenStore.setToken(options.token)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  const router = createMemoryRouter(routes, { initialEntries: [entry] })
   render(
     <QueryClientProvider client={queryClient}>
       <SessionCacheReset />
