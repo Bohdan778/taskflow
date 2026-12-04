@@ -3,7 +3,11 @@ import { Navigate, Outlet, useLocation } from "react-router"
 import { useSession } from "@/features/auth/session"
 
 /** Router state that RequireAuth leaves for the login page. */
-export type RedirectState = { from: string }
+export type RedirectState = {
+  from: string
+  /** The session ended on that page because the server rejected the token. */
+  expired?: true
+}
 
 /**
  * The in-app path to return to after login, or null. The state comes from

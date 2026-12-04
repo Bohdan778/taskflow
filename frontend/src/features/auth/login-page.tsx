@@ -17,7 +17,6 @@ import {
 } from "@/features/auth/form-parts"
 import { safeFrom } from "@/features/auth/guest-only"
 import { PasswordInput } from "@/features/auth/password-input"
-import { useSession } from "@/features/auth/session"
 import { useAuthForm } from "@/features/auth/use-auth-form"
 import {
   fieldErrorsFrom,
@@ -35,21 +34,22 @@ import { tokenStore } from "@/lib/auth/token-store"
 export type LoginState = { from?: string; email?: string; registered?: true }
 
 function loginStateFrom(state: unknown) {
-  const { email, registered } =
+  const { email, registered, expired } =
     typeof state === "object" && state !== null
       ? (state as Partial<Record<string, unknown>>)
       : {}
   return {
     email: typeof email === "string" ? email : undefined,
     registered: registered === true,
+    // Set by RequireAuth on the redirect after the server rejected the token.
+    expired: expired === true,
   }
 }
 
 export function LoginPage() {
   const location = useLocation()
-  const { endedBy } = useSession()
   const from = safeFrom(location.state)
-  const { email: prefill, registered } = loginStateFrom(location.state)
+  const { email: prefill, registered, expired } = loginStateFrom(location.state)
   const form = useAuthForm(
     { email: validateEmail, password: validateLoginPassword },
     { email: prefill }
@@ -89,7 +89,7 @@ export function LoginPage() {
 
   const notice = registered
     ? "Your account was created. Log in to continue."
-    : endedBy === "expired"
+    : expired
       ? "Your session has expired. Log in again."
       : null
 

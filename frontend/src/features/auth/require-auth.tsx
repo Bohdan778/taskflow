@@ -19,14 +19,19 @@ export function RequireAuth() {
   const { token, endedBy } = useSession()
   const location = useLocation()
   // RequireAuth stays mounted while a session ends under it; a page opened
-  // while logged out mounts it anew. So this tells "logged out here" apart
-  // from "opened a link after logging out".
+  // while logged out mounts it anew. So this tells "the session ended here"
+  // apart from "opened a link later".
   const [openedInSession] = useState(token !== null)
   if (token === null) {
-    const loggedOutHere = openedInSession && endedBy === "logout"
-    const state: RedirectState | undefined = loggedOutHere
-      ? undefined
-      : { from: location.pathname + location.search + location.hash }
+    const endedHere = openedInSession ? endedBy : null
+    const state: RedirectState | undefined =
+      endedHere === "logout"
+        ? undefined
+        : {
+            from: location.pathname + location.search + location.hash,
+            // The notice belongs to this redirect, not to the rest of the tab.
+            ...(endedHere === "expired" && { expired: true }),
+          }
     return <Navigate to="/login" replace state={state} />
   }
   return <SessionGate />

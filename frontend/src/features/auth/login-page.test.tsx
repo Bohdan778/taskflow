@@ -188,9 +188,16 @@ describe("LoginPage", () => {
     expect(email()).toHaveAttribute("aria-invalid", "true")
   })
 
+  function stubExpiredSession() {
+    stubApi({
+      "GET /api/v1/users/me": () =>
+        apiError(401, "unauthorized", "Invalid or expired token"),
+    })
+  }
+
   it("says the session expired after a rejected token", async () => {
-    act(() => tokenStore.clearToken("expired"))
-    renderApp("/login")
+    stubExpiredSession()
+    renderApp("/tasks", { token: "stale" })
 
     expect(
       await screen.findByText("Your session has expired. Log in again.")
@@ -199,6 +206,29 @@ describe("LoginPage", () => {
 
   it("does not talk about expiry after a normal logout", async () => {
     renderApp("/login")
+
+    await screen.findByRole("heading", { level: 1, name: "Login" })
+    expect(screen.queryByText(/session has expired/)).toBeNull()
+  })
+
+  it("drops the expiry notice once the user moves on", async () => {
+    stubExpiredSession()
+    renderApp("/tasks", { token: "stale" })
+    await screen.findByText(/session has expired/)
+
+    await userEvent.click(screen.getByRole("link", { name: "Create one" }))
+    await userEvent.click(await screen.findByRole("link", { name: "Log in" }))
+
+    await screen.findByRole("heading", { level: 1, name: "Login" })
+    expect(screen.queryByText(/session has expired/)).toBeNull()
+  })
+
+  it("does not call a link opened later in the tab an expired session", async () => {
+    stubExpiredSession()
+    const { router } = renderApp("/tasks", { token: "stale" })
+    await screen.findByText(/session has expired/)
+
+    await act(() => router.navigate("/projects"))
 
     await screen.findByRole("heading", { level: 1, name: "Login" })
     expect(screen.queryByText(/session has expired/)).toBeNull()
