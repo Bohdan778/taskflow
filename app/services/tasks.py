@@ -112,8 +112,8 @@ async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
             session, user_id, fields["project_id"]
         )
     if fields.get("position") is None:
-        # Under the board lock, so a concurrent move_task to the end of the
-        # list cannot pick the same max + step.
+        # Under the board lock, so concurrent appends (other creates, or a
+        # move_task below the last card) cannot pick the same max + step.
         await lock_board(session, user_id)
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
@@ -173,8 +173,8 @@ def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> 
 
 
 class TaskNotFound(LookupError):
-    """The task to move (which="task") or the after_id task (which="after_id")
-    does not exist or belongs to another user."""
+    """The task being changed (which="task") or the after_id task
+    (which="after_id") does not exist or belongs to another user."""
 
     def __init__(self, which: Literal["task", "after_id"]):
         super().__init__(which)
@@ -190,6 +190,8 @@ async def lock_board(session: AsyncSession, user_id: int) -> None:
     transaction ends: every such writer takes this lock before reading the
     tasks it changes, so it never builds on a status or position another
     request is about to change (history chains and positions stay consistent).
+    Appending a task (create_task computing next_position) takes it too,
+    since max(position) is what a drop below the last card builds on.
 
     FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
     the FOR KEY SHARE that inserts of the user's tasks, projects and other
