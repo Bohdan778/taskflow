@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_session
+from app.core.database import get_session
+from app.core.dependencies import get_current_user
 from app.models import User
 from app.schemas.user import UserRead, UserSettingsRead, UserSettingsUpdate
-from app.security import get_current_user
 from app.services import users as user_service
 
 router = APIRouter(prefix="/users", tags=["users"])

@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_session
+from app.core.database import get_session
+from app.core.dependencies import get_current_user
 from app.models import ScheduleEvent, User
 from app.schemas.common import PathId
 from app.schemas.schedule import (
@@ -12,7 +13,6 @@ from app.schemas.schedule import (
     ScheduleEventRead,
     ScheduleEventUpdate,
 )
-from app.security import get_current_user
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
 

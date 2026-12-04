@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_session
+from app.core.database import get_session
+from app.core.dependencies import get_current_user
 from app.models import Task, User
 from app.schemas.common import PathId
 from app.schemas.task import (
@@ -14,7 +15,6 @@ from app.schemas.task import (
     TaskStatusUpdate,
     TaskUpdate,
 )
-from app.security import get_current_user
 from app.services import projects as project_service
 from app.services import tasks as task_service
 

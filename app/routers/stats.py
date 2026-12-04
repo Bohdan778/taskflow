@@ -5,10 +5,10 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.database import get_session
+from app.core.database import get_session
+from app.core.dependencies import get_current_user
 from app.models import Habit, ScheduleEvent, Task, TaskStatus, User
 from app.schemas.stats import StatsOverview
-from app.security import get_current_user
 from app.services.habit_stats import calculate_streaks
 
 router = APIRouter(prefix="/stats", tags=["stats"])
