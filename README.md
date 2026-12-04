@@ -147,6 +147,17 @@ npm run dev               # http://localhost:5173
 | `npm test` | Vitest + Testing Library |
 | `npm run gen:api` | типи API з `openapi.json` у `src/lib/api/schema.d.ts` |
 
+### Перевірка в браузері (Claude Code)
+
+Скіл `playwright-cli` (`.claude/skills/playwright-cli/`, від Microsoft, Apache-2.0) дає Claude Code відкрити запущений `npm run dev` у браузері: пройти маршрути, клікнути, прочитати консоль, перемкнути тему і зробити скриншот. Скіл викликає команду `playwright-cli`, її треба встановити один раз:
+
+```bash
+npm install -g @playwright/cli@latest
+playwright-cli --version
+```
+
+Окремий браузер не потрібен: з `--browser=chrome` використовується встановлений Chrome.
+
 ### Типи API
 
 Типи генеруються з OpenAPI backend, тому запити перевіряються компілятором:
