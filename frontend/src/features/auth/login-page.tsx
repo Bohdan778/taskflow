@@ -110,7 +110,11 @@ export function LoginPage() {
           <FormErrorAlert message={formError} />
           <Field data-invalid={!!form.errors.email || undefined}>
             <FieldLabel htmlFor="email">Email</FieldLabel>
-            <Input type="email" autoComplete="email" {...form.field("email")} />
+            <Input
+              type="email"
+              autoComplete="username"
+              {...form.field("email")}
+            />
             <FieldError id="email-error">{form.errors.email}</FieldError>
           </Field>
           <Field data-invalid={!!form.errors.password || undefined}>

@@ -215,7 +215,9 @@ describe("LoginPage", () => {
     renderApp("/login")
 
     await screen.findByRole("heading", { level: 1, name: "Login" })
-    expect(email()).toHaveAttribute("autocomplete", "email")
+    // "username" marks the sign-in identifier, so password managers pair it
+    // with the saved password (Chrome's recommendation for login forms).
+    expect(email()).toHaveAttribute("autocomplete", "username")
     expect(password()).toHaveAttribute("autocomplete", "current-password")
   })
 
