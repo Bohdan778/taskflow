@@ -1,4 +1,7 @@
-"""Registration and login. Nothing here commits: the caller commits."""
+"""Registration and login. Nothing here commits: the caller commits.
+
+EmailTaken is the users module's exception, re-exported so that the auth
+router depends on this service only."""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
