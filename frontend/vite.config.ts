@@ -4,14 +4,14 @@ import react from "@vitejs/plugin-react"
 import { loadEnv } from "vite"
 import { defineConfig } from "vitest/config"
 
+import { parseApiUrl } from "./src/lib/env.ts"
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
-  // A build without the API URL would ship an app that cannot reach the backend.
-  const env = loadEnv(mode, import.meta.dirname, "VITE_")
-  if (command === "build" && !env.VITE_API_URL?.trim()) {
-    throw new Error(
-      "VITE_API_URL is not set. Set it in frontend/.env or the build environment."
-    )
+  // A build with a missing or malformed API URL would ship an app that cannot
+  // reach the backend; parseApiUrl throws with the reason.
+  if (command === "build") {
+    parseApiUrl(loadEnv(mode, import.meta.dirname, "VITE_").VITE_API_URL)
   }
 
   return {

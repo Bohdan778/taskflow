@@ -21,4 +21,34 @@ describe("parseApiUrl", () => {
   it("keeps a URL without a trailing slash as is", () => {
     expect(parseApiUrl("http://localhost:8000")).toBe("http://localhost:8000")
   })
+
+  it("keeps a path prefix the backend is served under", () => {
+    expect(parseApiUrl("https://example.com/taskflow/")).toBe(
+      "https://example.com/taskflow"
+    )
+  })
+
+  it.each(["localhost:8000", "api.example.com", "/api"])(
+    "rejects %s, which has no http(s) scheme",
+    (value) => {
+      expect(() => parseApiUrl(value)).toThrow(
+        /VITE_API_URL must be an http\(s\) URL/
+      )
+    }
+  )
+
+  it("rejects a non-http scheme", () => {
+    expect(() => parseApiUrl("ftp://example.com")).toThrow(
+      /VITE_API_URL must be an http\(s\) URL/
+    )
+  })
+
+  it.each(["http://localhost:8000/api/v1", "http://localhost:8000/api/v1/"])(
+    "rejects %s, because request paths already start with /api/v1",
+    (value) => {
+      expect(() => parseApiUrl(value)).toThrow(
+        /VITE_API_URL must not end with \/api\/v1/
+      )
+    }
+  )
 })

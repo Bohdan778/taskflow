@@ -135,7 +135,7 @@ cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 npm run dev               # http://localhost:5173
 ```
 
-`VITE_API_URL` у `frontend/.env`: адреса backend без `/api/v1` (локально `http://localhost:8000`). Порт 5173 уже дозволено в `CORS_ORIGINS` backend. Без цієї змінної `npm run build` падає, а dev-сервер показує сторінку з помилкою конфігурації.
+`VITE_API_URL` у `frontend/.env`: адреса backend без `/api/v1` (локально `http://localhost:8000`). Порт 5173 уже дозволено в `CORS_ORIGINS` backend. Без цієї змінної, або якщо це не http(s)-адреса чи вона закінчується на `/api/v1`, `npm run build` падає, а dev-сервер показує сторінку з помилкою конфігурації.
 
 | Скрипт | Що робить |
 |---|---|
