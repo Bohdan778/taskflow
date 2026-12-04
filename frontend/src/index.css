@@ -126,6 +126,10 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Pages fill the window: a page's <main> grows with flex-1. */
+  #root {
+    @apply flex min-h-svh flex-col;
+  }
   html {
     @apply font-sans;
   }
