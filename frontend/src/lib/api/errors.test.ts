@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest"
+
+import { ApiError, toApiError } from "@/lib/api/errors"
+
+describe("toApiError", () => {
+  it("reads code, message and details from the backend error body", () => {
+    const details = [{ loc: ["body", "title"], msg: "Field required" }]
+    const error = toApiError(422, {
+      error: {
+        code: "validation_error",
+        message: "Request validation failed",
+        details,
+      },
+    })
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(422)
+    expect(error.code).toBe("validation_error")
+    expect(error.message).toBe("Request validation failed")
+    expect(error.details).toEqual(details)
+  })
+
+  it("keeps the status when the body is not JSON (e.g. a proxy HTML page)", () => {
+    const error = toApiError(502, "<html>Bad Gateway</html>")
+
+    expect(error.status).toBe(502)
+    expect(error.code).toBe("http_502")
+    expect(error.message).toBe("Request failed with status 502")
+    expect(error.details).toBeNull()
+  })
+
+  it("falls back when the JSON body has another shape", () => {
+    const error = toApiError(404, { detail: "Not Found" })
+
+    expect(error.code).toBe("http_404")
+    expect(error.message).toBe("Request failed with status 404")
+  })
+})

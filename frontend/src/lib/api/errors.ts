@@ -1,0 +1,48 @@
+/**
+ * An error response from the backend. The API sends
+ * `{"error": {"code", "message", "details"}}` for every error (app/core/errors.py).
+ */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly details: unknown
+
+  constructor(status: number, code: string, message: string, details: unknown) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+    this.code = code
+    this.details = details
+  }
+}
+
+type ErrorBody = {
+  error: { code: string; message: string; details?: unknown }
+}
+
+function isErrorBody(body: unknown): body is ErrorBody {
+  if (typeof body !== "object" || body === null || !("error" in body)) {
+    return false
+  }
+  const { error } = body as { error: unknown }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    typeof (error as { code?: unknown }).code === "string" &&
+    typeof (error as { message?: unknown }).message === "string"
+  )
+}
+
+/** Builds an ApiError from a response status and its parsed body (any shape). */
+export function toApiError(status: number, body: unknown): ApiError {
+  if (isErrorBody(body)) {
+    const { code, message, details = null } = body.error
+    return new ApiError(status, code, message, details)
+  }
+  return new ApiError(
+    status,
+    `http_${status}`,
+    `Request failed with status ${status}`,
+    null
+  )
+}

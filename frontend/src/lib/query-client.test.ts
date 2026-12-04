@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest"
+
+import { ApiError } from "@/lib/api/errors"
+import { shouldRetry } from "@/lib/query-client"
+
+const apiError = (status: number) =>
+  new ApiError(status, `http_${status}`, "failed", null)
+
+describe("shouldRetry", () => {
+  it.each([400, 401, 403, 404, 409, 422])(
+    "does not retry a %i client error",
+    (status) => {
+      expect(shouldRetry(0, apiError(status))).toBe(false)
+    }
+  )
+
+  it("retries server errors", () => {
+    expect(shouldRetry(0, apiError(500))).toBe(true)
+    expect(shouldRetry(2, apiError(503))).toBe(true)
+  })
+
+  it("retries network errors", () => {
+    expect(shouldRetry(0, new TypeError("Failed to fetch"))).toBe(true)
+  })
+
+  it("stops after three failures", () => {
+    expect(shouldRetry(3, apiError(500))).toBe(false)
+    expect(shouldRetry(3, new TypeError("Failed to fetch"))).toBe(false)
+  })
+})
