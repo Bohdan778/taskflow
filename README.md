@@ -236,9 +236,9 @@ app/
     <name>/        # router.py (HTTP), service.py (логіка і SQL), schemas.py, models.py
                    # зараз: auth (реєстрація, логін), users (/users/me, налаштування)
   models/          # реєстр усіх моделей для Alembic; моделі ще не перенесених модулів
-  schemas/         # Pydantic-схеми запитів і відповідей
+  schemas/         # Pydantic-схеми ще не перенесених модулів
   routers/         # HTTP endpoints ще не перенесених модулів (tasks, projects, habits, schedule, stats)
-  services/        # бізнес-логіка (напр. розрахунок streaks)
+  services/        # бізнес-логіка ще не перенесених модулів (напр. розрахунок streaks)
 tests/             # pytest: інтеграційні тести API
 migrations/        # міграції Alembic
 frontend/          # React SPA (див. розділ Frontend)
