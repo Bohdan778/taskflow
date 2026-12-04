@@ -55,3 +55,19 @@ async def test_unhandled_error_response_has_no_cors_headers_for_unknown_origin(
 
     assert r.status_code == 500
     assert "Access-Control-Allow-Origin" not in r.headers
+
+
+async def test_preflight_from_allowed_origin_is_answered(client):
+    origin = settings.cors_origins_list[0]
+    r = await client.options(
+        "/api/v1/tasks",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert r.status_code == 200
+    assert r.headers.get("Access-Control-Allow-Origin") == origin
+    assert "PATCH" in r.headers.get("Access-Control-Allow-Methods", "")
