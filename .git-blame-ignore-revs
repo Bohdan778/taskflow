@@ -1,0 +1,9 @@
+# Commits that only reformat code; git blame skips them.
+# Local use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub's blame view reads this file automatically.)
+
+# ruff format . with line-length 100 (#62)
+4f1a028cd7e569c61dc3b681ece514e21eeed49d
+
+# ruff format . on the code merged from #61
+c51d7dd44ba94579637b4f528156686a4fee7281

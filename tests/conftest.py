@@ -26,9 +26,7 @@ def _resolve_test_url() -> str:
     explicit = os.environ.get("TEST_DATABASE_URL")
     if explicit:
         return explicit
-    base = os.environ.get("DATABASE_URL") or dotenv_values(ROOT / ".env").get(
-        "DATABASE_URL"
-    )
+    base = os.environ.get("DATABASE_URL") or dotenv_values(ROOT / ".env").get("DATABASE_URL")
     if not base:
         pytest.exit(
             "Set TEST_DATABASE_URL (or DATABASE_URL in .env) to run tests.",
@@ -65,9 +63,7 @@ async def _create_database_if_missing() -> None:
     admin_url = urlunsplit(parts._replace(path="/postgres"))
     conn = await asyncpg.connect(admin_url)
     try:
-        exists = await conn.fetchval(
-            "SELECT 1 FROM pg_database WHERE datname = $1", _db_name
-        )
+        exists = await conn.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", _db_name)
         if not exists:
             await conn.execute(f'CREATE DATABASE "{_db_name}"')
     finally:
@@ -125,13 +121,9 @@ async def client(db_engine):
 
 async def _make_user(client: httpx.AsyncClient, email: str) -> dict:
     password = "password123"
-    reg = await client.post(
-        "/api/v1/auth/register", json={"email": email, "password": password}
-    )
+    reg = await client.post("/api/v1/auth/register", json={"email": email, "password": password})
     assert reg.status_code == 201, reg.text
-    login = await client.post(
-        "/api/v1/auth/login", json={"email": email, "password": password}
-    )
+    login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
     assert login.status_code == 200, login.text
     return {
         "id": reg.json()["id"],

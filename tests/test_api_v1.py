@@ -45,9 +45,7 @@ async def test_http_error_uses_unified_format(client, user):
 
 
 async def test_validation_error_uses_unified_format(client):
-    r = await client.post(
-        "/api/v1/auth/register", json={"email": "bad", "password": "short"}
-    )
+    r = await client.post("/api/v1/auth/register", json={"email": "bad", "password": "short"})
     assert r.status_code == 422
     error = r.json()["error"]
     assert error["code"] == "validation_error"

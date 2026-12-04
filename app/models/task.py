@@ -34,24 +34,16 @@ class Task(Base):
     estimated_duration: Mapped[int | None] = mapped_column(default=None)  # minutes
     position: Mapped[Decimal] = mapped_column(Numeric(20, 10))
     priority: Mapped[int] = mapped_column(default=3)
-    status: Mapped[TaskStatus] = mapped_column(
-        _status_enum(), default=TaskStatus.TODO
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    status: Mapped[TaskStatus] = mapped_column(_status_enum(), default=TaskStatus.TODO)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=lambda: datetime.now(UTC),
     )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     category: Mapped[str | None] = mapped_column(String(50), default=None)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     project_id: Mapped[int | None] = mapped_column(
         ForeignKey("projects.id", ondelete="SET NULL"), index=True, default=None
     )
@@ -61,14 +53,10 @@ class TaskStatusHistory(Base):
     """One row per status change; old_status is NULL for the initial record."""
 
     __tablename__ = "task_status_history"
-    __table_args__ = (
-        Index("ix_task_status_history_task_id_changed_at", "task_id", "changed_at"),
-    )
+    __table_args__ = (Index("ix_task_status_history_task_id_changed_at", "task_id", "changed_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
     old_status: Mapped[TaskStatus | None] = mapped_column(_status_enum(), default=None)
     new_status: Mapped[TaskStatus] = mapped_column(_status_enum())
-    changed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

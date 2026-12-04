@@ -27,6 +27,7 @@ class ScheduleEventRead(BaseModel):
     start_time: datetime
     end_time: datetime
 
+
 class ScheduleEventUpdate(BaseModel):
     title: str | None = None
     description: str | None = None

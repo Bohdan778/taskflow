@@ -22,9 +22,7 @@ from app.services.habit_stats import calculate_streaks
 router = APIRouter(prefix="/habits", tags=["habits"])
 
 
-async def get_user_habit(
-    habit_id: int, session: AsyncSession, current_user: User
-) -> Habit:
+async def get_user_habit(habit_id: int, session: AsyncSession, current_user: User) -> Habit:
     habit = await session.get(Habit, habit_id)
     if habit is None or habit.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Habit not found")
@@ -37,9 +35,7 @@ async def create_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = Habit(
-        name=data.name, description=data.description, user_id=current_user.id
-    )
+    habit = Habit(name=data.name, description=data.description, user_id=current_user.id)
     session.add(habit)
     await session.commit()
     await session.refresh(habit)
@@ -93,6 +89,7 @@ async def delete_habit(
     await session.delete(habit)
     await session.commit()
 
+
 @router.get("/{habit_id}/stats", response_model=HabitStats)
 async def get_habit_stats(
     habit_id: PathId,
@@ -100,9 +97,7 @@ async def get_habit_stats(
     current_user: User = Depends(get_current_user),
 ):
     habit = await get_user_habit(habit_id, session, current_user)
-    result = await session.execute(
-        select(HabitLog.log_date).where(HabitLog.habit_id == habit.id)
-    )
+    result = await session.execute(select(HabitLog.log_date).where(HabitLog.habit_id == habit.id))
     log_dates = list(result.scalars().all())
 
     today = date.today()

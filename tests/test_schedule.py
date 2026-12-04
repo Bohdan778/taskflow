@@ -33,9 +33,7 @@ async def test_event_end_must_be_after_start(client, auth_headers):
     assert r.status_code == 422
 
 
-async def test_overlapping_events_conflict_but_adjacent_ones_do_not(
-    client, auth_headers
-):
+async def test_overlapping_events_conflict_but_adjacent_ones_do_not(client, auth_headers):
     await client.post(
         "/api/v1/schedule",
         json=_event("2030-01-15T10:00:00", "2030-01-15T11:00:00"),

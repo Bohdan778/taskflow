@@ -17,9 +17,7 @@ async def test_overview_counts_only_own_data(client, auth_headers, other_auth_he
         await client.post("/api/v1/tasks", json={"title": "A", **payload}, headers=auth_headers)
     ).json()
     await client.post("/api/v1/tasks", json={"title": "B", **payload}, headers=auth_headers)
-    await client.patch(
-        f"/api/v1/tasks/{task['id']}", json={"status": "done"}, headers=auth_headers
-    )
+    await client.patch(f"/api/v1/tasks/{task['id']}", json={"status": "done"}, headers=auth_headers)
     await client.post("/api/v1/habits", json={"name": "Read"}, headers=auth_headers)
     await client.post(
         "/api/v1/tasks", json={"title": "Other", **payload}, headers=other_auth_headers

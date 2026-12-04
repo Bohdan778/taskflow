@@ -41,9 +41,7 @@ Position = Annotated[Decimal, Field(max_digits=20, decimal_places=10)]
 Priority = Annotated[int, Field(ge=1, le=5)]
 TITLE_MAX = 200  # tasks.title is String(200)
 CATEGORY_MAX = 50  # tasks.category is String(50)
-Title = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX)
-]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX)]
 Category = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=CATEGORY_MAX)
 ]
@@ -141,12 +139,18 @@ class TaskReorder(BaseModel):
 
 # "-" prefix sorts descending; tasks without due_at always go last.
 TaskSort = Literal[
-    "position", "-position",
-    "due_at", "-due_at",
-    "priority", "-priority",
-    "created_at", "-created_at",
-    "updated_at", "-updated_at",
-    "title", "-title",
+    "position",
+    "-position",
+    "due_at",
+    "-due_at",
+    "priority",
+    "-priority",
+    "created_at",
+    "-created_at",
+    "updated_at",
+    "-updated_at",
+    "title",
+    "-title",
 ]
 
 
@@ -169,10 +173,6 @@ class TaskListQuery(BaseModel):
 
     @model_validator(mode="after")
     def from_before_to(self):
-        if (
-            self.due_from is not None
-            and self.due_to is not None
-            and self.due_from > self.due_to
-        ):
+        if self.due_from is not None and self.due_to is not None and self.due_from > self.due_to:
             raise ValueError("due_from must not be after due_to")
         return self

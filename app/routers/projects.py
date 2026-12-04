@@ -15,12 +15,8 @@ from app.services import projects as project_service
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-async def get_user_project(
-    project_id: int, session: AsyncSession, current_user: User
-) -> Project:
-    project = await project_service.get_user_project(
-        session, current_user.id, project_id
-    )
+async def get_user_project(project_id: int, session: AsyncSession, current_user: User) -> Project:
+    project = await project_service.get_user_project(session, current_user.id, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
@@ -32,9 +28,7 @@ async def create_project(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    project = await project_service.create_project(
-        session, current_user.id, **data.model_dump()
-    )
+    project = await project_service.create_project(session, current_user.id, **data.model_dump())
     await session.commit()
     await session.refresh(project)
     return project

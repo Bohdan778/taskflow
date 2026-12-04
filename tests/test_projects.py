@@ -36,9 +36,7 @@ async def test_list_returns_only_own_projects(client, auth_headers, other_auth_h
     assert [p["name"] for p in r.json()] == ["A1", "A2"]
 
 
-async def test_other_users_project_is_404_and_unchanged(
-    client, auth_headers, other_auth_headers
-):
+async def test_other_users_project_is_404_and_unchanged(client, auth_headers, other_auth_headers):
     project = await make_project(client, auth_headers, name="Mine")
     url = f"{URL}/{project['id']}"
 
@@ -143,9 +141,7 @@ async def test_task_without_project_has_null_project_id(client, auth_headers):
     assert r.json()["project_id"] is None
 
 
-async def test_create_task_in_other_users_project_is_404(
-    client, auth_headers, other_auth_headers
-):
+async def test_create_task_in_other_users_project_is_404(client, auth_headers, other_auth_headers):
     theirs = await make_project(client, other_auth_headers)
     r = await make_task(client, auth_headers, project_id=theirs["id"])
     assert r.status_code == 404
@@ -211,9 +207,7 @@ async def test_delete_project_does_not_touch_other_users_data(
 ):
     mine = await make_project(client, auth_headers)
     theirs = await make_project(client, other_auth_headers)
-    their_task = (
-        await make_task(client, other_auth_headers, project_id=theirs["id"])
-    ).json()
+    their_task = (await make_task(client, other_auth_headers, project_id=theirs["id"])).json()
 
     await client.delete(f"{URL}/{mine['id']}", headers=auth_headers)
 
@@ -243,9 +237,7 @@ async def test_create_project_rejects_bad_lengths(client, auth_headers, payload)
     assert r.status_code == 422
 
 
-@pytest.mark.parametrize(
-    "payload", [{"name": ""}, {"name": "x" * 101}, {"color": "c" * 33}]
-)
+@pytest.mark.parametrize("payload", [{"name": ""}, {"name": "x" * 101}, {"color": "c" * 33}])
 async def test_patch_project_rejects_bad_lengths(client, auth_headers, payload):
     project = await make_project(client, auth_headers)
     r = await client.patch(f"{URL}/{project['id']}", json=payload, headers=auth_headers)
@@ -253,17 +245,13 @@ async def test_patch_project_rejects_bad_lengths(client, auth_headers, payload):
 
 
 async def test_max_length_values_are_accepted(client, auth_headers):
-    r = await client.post(
-        URL, json={"name": "x" * 100, "color": "c" * 32}, headers=auth_headers
-    )
+    r = await client.post(URL, json={"name": "x" * 100, "color": "c" * 32}, headers=auth_headers)
     assert r.status_code == 201
 
 
 async def test_cannot_create_or_move_task_into_archived_project(client, auth_headers):
     project = await make_project(client, auth_headers)
-    await client.patch(
-        f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers
-    )
+    await client.patch(f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers)
     r = await make_task(client, auth_headers, project_id=project["id"])
     assert r.status_code == 409
 
@@ -280,9 +268,7 @@ async def test_list_projects_filters_by_status_and_paginates(client, auth_header
     for n in ("A", "B", "C"):
         await make_project(client, auth_headers, name=n)
     b = (await client.get(URL, headers=auth_headers)).json()[1]
-    await client.patch(
-        f"{URL}/{b['id']}", json={"status": "archived"}, headers=auth_headers
-    )
+    await client.patch(f"{URL}/{b['id']}", json={"status": "archived"}, headers=auth_headers)
 
     r = await client.get(URL, params={"status": "active"}, headers=auth_headers)
     assert [p["name"] for p in r.json()] == ["A", "C"]
@@ -318,18 +304,14 @@ async def test_huge_project_id_is_422_not_500(client, auth_headers):
     r = await client.get(TASKS, params={"project_id": BIG}, headers=auth_headers)
     assert r.status_code == 422
     task = (await make_task(client, auth_headers)).json()
-    r = await client.patch(
-        f"{TASKS}/{task['id']}", json={"project_id": BIG}, headers=auth_headers
-    )
+    r = await client.patch(f"{TASKS}/{task['id']}", json={"project_id": BIG}, headers=auth_headers)
     assert r.status_code == 422
 
 
 async def test_patch_task_resending_archived_project_is_allowed(client, auth_headers):
     project = await make_project(client, auth_headers)
     task = (await make_task(client, auth_headers, project_id=project["id"])).json()
-    await client.patch(
-        f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers
-    )
+    await client.patch(f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers)
     r = await client.patch(
         f"{TASKS}/{task['id']}",
         json={"project_id": project["id"], "title": "new"},
@@ -339,14 +321,10 @@ async def test_patch_task_resending_archived_project_is_allowed(client, auth_hea
     assert r.json()["title"] == "new" and r.json()["project_id"] == project["id"]
 
 
-async def test_blank_name_and_long_description_rejected_name_is_stripped(
-    client, auth_headers
-):
+async def test_blank_name_and_long_description_rejected_name_is_stripped(client, auth_headers):
     r = await client.post(URL, json={"name": "   "}, headers=auth_headers)
     assert r.status_code == 422
-    r = await client.post(
-        URL, json={"name": "ok", "description": "d" * 5001}, headers=auth_headers
-    )
+    r = await client.post(URL, json={"name": "ok", "description": "d" * 5001}, headers=auth_headers)
     assert r.status_code == 422
     p = await make_project(client, auth_headers, name="  Home  ")
     assert p["name"] == "Home"
@@ -357,8 +335,6 @@ async def test_blank_name_and_long_description_rejected_name_is_stripped(
 async def test_archiving_keeps_existing_tasks_linked(client, auth_headers):
     project = await make_project(client, auth_headers)
     task = (await make_task(client, auth_headers, project_id=project["id"])).json()
-    await client.patch(
-        f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers
-    )
+    await client.patch(f"{URL}/{project['id']}", json={"status": "archived"}, headers=auth_headers)
     got = await client.get(f"{TASKS}/{task['id']}", headers=auth_headers)
     assert got.json()["project_id"] == project["id"]

@@ -34,9 +34,7 @@ async def get_overview(
 
     # Звички: скільки всього + найкраща активна серія
     habits_result = await session.execute(
-        select(Habit)
-        .where(Habit.user_id == current_user.id)
-        .options(selectinload(Habit.logs))
+        select(Habit).where(Habit.user_id == current_user.id).options(selectinload(Habit.logs))
     )
     habits = habits_result.scalars().all()
 

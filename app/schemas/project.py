@@ -9,9 +9,7 @@ from app.schemas.common import ID_MAX
 NAME_MAX = 100  # projects.name is String(100)
 DESCRIPTION_MAX = 5000  # projects.description is Text; cap it at the API
 ProjectId = Annotated[int, Field(ge=1, le=ID_MAX)]
-Name = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)
-]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)]
 COLOR_MAX = 32  # projects.color is String(32)
 
 

@@ -83,17 +83,13 @@ async def test_due_range_is_inclusive_from_exclusive_to(client, auth_headers):
         "inside",
         "end",
     ]
-    assert await _list(client, auth_headers, due_to="2030-01-10T00:00:00Z") == [
-        "before"
-    ]
+    assert await _list(client, auth_headers, due_to="2030-01-10T00:00:00Z") == ["before"]
 
 
 async def test_due_range_accepts_offsets(client, auth_headers):
     await _create(client, auth_headers, "t", due_at="2030-01-10T10:00:00Z")
     # 12:30+02:00 == 10:30Z, so the task at 10:00Z is before it.
-    assert await _list(client, auth_headers, due_to="2030-01-10T12:30:00+02:00") == [
-        "t"
-    ]
+    assert await _list(client, auth_headers, due_to="2030-01-10T12:30:00+02:00") == ["t"]
     assert await _list(client, auth_headers, due_from="2030-01-10T12:30:00+02:00") == []
 
 
@@ -107,28 +103,20 @@ async def test_filter_by_other_users_project_finds_nothing(
     client, auth_headers, other_auth_headers
 ):
     theirs = (
-        await client.post(
-            "/api/v1/projects", json={"name": "P"}, headers=other_auth_headers
-        )
+        await client.post("/api/v1/projects", json={"name": "P"}, headers=other_auth_headers)
     ).json()
     await _create(client, other_auth_headers, "theirs", project_id=theirs["id"])
     await _create(client, auth_headers, "mine")
 
-    r = await client.get(
-        URL, params={"project_id": theirs["id"]}, headers=auth_headers
-    )
+    r = await client.get(URL, params={"project_id": theirs["id"]}, headers=auth_headers)
     assert r.json() == []
     assert r.headers["X-Total-Count"] == "0"
 
 
 @pytest.mark.parametrize("method", ["get", "patch", "delete"])
-async def test_out_of_range_task_id_is_not_found_or_invalid(
-    client, auth_headers, method
-):
+async def test_out_of_range_task_id_is_not_found_or_invalid(client, auth_headers, method):
     kwargs = {"json": {"title": "x"}} if method == "patch" else {}
-    r = await getattr(client, method)(
-        f"{URL}/{2**31}", headers=auth_headers, **kwargs
-    )
+    r = await getattr(client, method)(f"{URL}/{2**31}", headers=auth_headers, **kwargs)
     assert r.status_code in (404, 422), r.text
 
 
@@ -267,9 +255,7 @@ async def test_total_count_respects_filters(client, auth_headers):
     await _create(client, auth_headers, "b", priority=1)
     await _create(client, auth_headers, "c", priority=2)
 
-    r = await client.get(
-        URL, params={"priority": 1, "limit": 1}, headers=auth_headers
-    )
+    r = await client.get(URL, params={"priority": 1, "limit": 1}, headers=auth_headers)
     assert len(r.json()) == 1
     assert r.headers["X-Total-Count"] == "2"
 
@@ -282,9 +268,7 @@ async def test_offset_past_the_end_returns_empty_page(client, auth_headers):
     assert r.headers["X-Total-Count"] == "1"
 
 
-async def test_total_count_header_is_readable_by_browser_frontend(
-    client, auth_headers
-):
+async def test_total_count_header_is_readable_by_browser_frontend(client, auth_headers):
     from app.core.config import settings
 
     origin = settings.cors_origins_list[0]
@@ -320,14 +304,20 @@ FULL = {
 async def test_patch_leaves_fields_that_are_not_sent(client, auth_headers):
     task = await _create(client, auth_headers, **FULL)
 
-    r = await client.patch(
-        f"{URL}/{task['id']}", json={"title": "Renamed"}, headers=auth_headers
-    )
+    r = await client.patch(f"{URL}/{task['id']}", json={"title": "Renamed"}, headers=auth_headers)
     assert r.status_code == 200
     updated = r.json()
     assert updated["title"] == "Renamed"
-    for field in ("description", "start_at", "due_at", "estimated_duration",
-                  "priority", "category", "position", "status"):
+    for field in (
+        "description",
+        "start_at",
+        "due_at",
+        "estimated_duration",
+        "priority",
+        "category",
+        "position",
+        "status",
+    ):
         assert updated[field] == task[field], field
 
 
@@ -338,9 +328,7 @@ async def test_patch_leaves_fields_that_are_not_sent(client, auth_headers):
 async def test_patch_null_clears_nullable_field(client, auth_headers, field):
     task = await _create(client, auth_headers, **FULL)
 
-    r = await client.patch(
-        f"{URL}/{task['id']}", json={field: None}, headers=auth_headers
-    )
+    r = await client.patch(f"{URL}/{task['id']}", json={field: None}, headers=auth_headers)
     assert r.status_code == 200, r.text
     assert r.json()[field] is None
     again = await client.get(f"{URL}/{task['id']}", headers=auth_headers)
@@ -353,9 +341,7 @@ async def test_patch_null_project_detaches_task(client, auth_headers):
     ).json()
     task = await _create(client, auth_headers, project_id=project["id"])
 
-    r = await client.patch(
-        f"{URL}/{task['id']}", json={"project_id": None}, headers=auth_headers
-    )
+    r = await client.patch(f"{URL}/{task['id']}", json={"project_id": None}, headers=auth_headers)
     assert r.status_code == 200
     assert r.json()["project_id"] is None
 
@@ -402,15 +388,11 @@ async def test_rejected_patch_changes_nothing(client, auth_headers):
     ],
 )
 async def test_field_limits_on_create_and_update(client, auth_headers, payload):
-    created = await client.post(
-        URL, json={"title": "ok", **payload}, headers=auth_headers
-    )
+    created = await client.post(URL, json={"title": "ok", **payload}, headers=auth_headers)
     assert created.status_code == 422, created.text
 
     task = await _create(client, auth_headers)
-    patched = await client.patch(
-        f"{URL}/{task['id']}", json=payload, headers=auth_headers
-    )
+    patched = await client.patch(f"{URL}/{task['id']}", json=payload, headers=auth_headers)
     assert patched.status_code == 422, patched.text
 
 

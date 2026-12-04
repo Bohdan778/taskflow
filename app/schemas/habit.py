@@ -27,6 +27,7 @@ class HabitLogRead(BaseModel):
 class HabitWithLogs(HabitRead):
     logs: list[HabitLogRead]
 
+
 class HabitStats(BaseModel):
     habit_id: int
     total_logs: int
