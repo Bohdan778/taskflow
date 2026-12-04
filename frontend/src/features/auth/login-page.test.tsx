@@ -53,6 +53,23 @@ describe("LoginPage", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it("moves focus to the field only once it shows its error", async () => {
+    // A screen reader announces the field when it gets focus: by then the
+    // field must already be marked invalid and point at its message.
+    renderApp("/login")
+    await screen.findByRole("heading", { level: 1, name: "Login" })
+    const atFocus: string[] = []
+    email().addEventListener("focus", () =>
+      atFocus.push(
+        `${email().getAttribute("aria-invalid")} ${email().getAttribute("aria-describedby")}`
+      )
+    )
+
+    await userEvent.click(submit())
+
+    expect(atFocus).toEqual(["true email-error"])
+  })
+
   it("does not flag an untouched field when the user tabs past it", async () => {
     stubLogin(ok)
     renderApp("/login")

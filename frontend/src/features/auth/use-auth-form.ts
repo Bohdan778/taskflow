@@ -1,4 +1,10 @@
-import { useRef, useState, type ChangeEvent, type FocusEvent } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FocusEvent,
+} from "react"
 
 type Validator = (value: string) => string | null
 type Errors<F extends string> = Partial<Record<F, string>>
@@ -32,11 +38,19 @@ export function useAuthForm<F extends string>(
     }))
   }
 
+  // Focus moves after the errors render, so the field is announced already
+  // marked invalid and described by its message. A new object each time, so
+  // the same field can be focused again on the next failed submit.
+  const [focusRequest, setFocusRequest] = useState<{ name: F } | null>(null)
+  useEffect(() => {
+    if (focusRequest) inputs.current[focusRequest.name]?.focus()
+  }, [focusRequest])
+
   /** Shows these errors and moves focus to the first field that has one. */
   function showErrors(next: Errors<F>) {
     setErrors(next)
     const first = names.find((name) => next[name])
-    if (first) inputs.current[first]?.focus()
+    if (first) setFocusRequest({ name: first })
   }
 
   /** Checks every field; returns true when the form can be sent. */
