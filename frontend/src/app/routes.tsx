@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router"
 
 import { NotFoundPage } from "@/components/not-found-page"
+import { RouteErrorPage } from "@/components/route-error-page"
 import { AssistantPage } from "@/features/ai-assistant/assistant-page"
 import { AnalyticsPage } from "@/features/analytics/analytics-page"
 import { LoginPage } from "@/features/auth/login-page"
@@ -14,19 +15,27 @@ import { SettingsPage } from "@/features/settings/settings-page"
 import { TaskDetailsPage } from "@/features/tasks/task-details-page"
 import { TasksPage } from "@/features/tasks/tasks-page"
 
-/** Frontend routes from spec 8.2. Auth guard and app layout come in #15/#16. */
+/**
+ * Frontend routes from spec 8.2. Auth guard and app layout come in #15/#16.
+ * The pathless root route catches errors thrown by any page.
+ */
 export const routes: RouteObject[] = [
-  { path: "/login", element: <LoginPage /> },
-  { path: "/register", element: <RegisterPage /> },
-  { path: "/", element: <DashboardPage /> },
-  { path: "/tasks", element: <TasksPage /> },
-  { path: "/tasks/:taskId", element: <TaskDetailsPage /> },
-  { path: "/projects", element: <ProjectsPage /> },
-  { path: "/projects/:projectId", element: <ProjectDetailsPage /> },
-  { path: "/calendar", element: <CalendarPage /> },
-  { path: "/habits", element: <HabitsPage /> },
-  { path: "/analytics", element: <AnalyticsPage /> },
-  { path: "/assistant", element: <AssistantPage /> },
-  { path: "/settings", element: <SettingsPage /> },
-  { path: "*", element: <NotFoundPage /> },
+  {
+    errorElement: <RouteErrorPage />,
+    children: [
+      { path: "/login", element: <LoginPage /> },
+      { path: "/register", element: <RegisterPage /> },
+      { path: "/", element: <DashboardPage /> },
+      { path: "/tasks", element: <TasksPage /> },
+      { path: "/tasks/:taskId", element: <TaskDetailsPage /> },
+      { path: "/projects", element: <ProjectsPage /> },
+      { path: "/projects/:projectId", element: <ProjectDetailsPage /> },
+      { path: "/calendar", element: <CalendarPage /> },
+      { path: "/habits", element: <HabitsPage /> },
+      { path: "/analytics", element: <AnalyticsPage /> },
+      { path: "/assistant", element: <AssistantPage /> },
+      { path: "/settings", element: <SettingsPage /> },
+      { path: "*", element: <NotFoundPage /> },
+    ],
+  },
 ]

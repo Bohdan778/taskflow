@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { routes } from "@/app/routes"
 
@@ -26,6 +26,10 @@ const screens: Array<[path: string, heading: string]> = [
 ]
 
 describe("routes (spec 8.2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it.each(screens)("%s renders the %s screen", async (path, heading) => {
     renderAt(path)
     expect(
@@ -48,5 +52,34 @@ describe("routes (spec 8.2)", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Page not found" })
     ).toBeInTheDocument()
+  })
+
+  it("shows the app error page when a page throws while rendering", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    function BrokenPage(): never {
+      throw new Error("boom")
+    }
+    // The app's root errorElement, with a page that throws.
+    const router = createMemoryRouter(
+      [
+        {
+          errorElement: routes[0]?.errorElement,
+          children: [{ path: "/", element: <BrokenPage /> }],
+        },
+      ],
+      { initialEntries: ["/"] }
+    )
+    render(<RouterProvider router={router} />)
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Something went wrong",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "Go to dashboard" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Unexpected Application Error/)).toBeNull()
   })
 })
