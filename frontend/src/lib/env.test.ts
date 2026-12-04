@@ -43,6 +43,24 @@ describe("parseApiUrl", () => {
     )
   })
 
+  it.each([
+    "http://localhost:8000/?debug=1",
+    "http://localhost:8000?",
+    "http://localhost:8000/#",
+    "http://localhost:8000/#/app",
+    "http://user:secret@localhost:8000",
+  ])("rejects %s, which has a query, fragment or credentials", (value) => {
+    expect(() => parseApiUrl(value)).toThrow(
+      /VITE_API_URL must be a plain URL without a query, fragment or credentials/
+    )
+  })
+
+  it("suggests the URL without /api/v1", () => {
+    expect(() => parseApiUrl("http://localhost:8000/api/v1/")).toThrow(
+      'Use "http://localhost:8000".'
+    )
+  })
+
   it.each(["http://localhost:8000/api/v1", "http://localhost:8000/api/v1/"])(
     "rejects %s, because request paths already start with /api/v1",
     (value) => {

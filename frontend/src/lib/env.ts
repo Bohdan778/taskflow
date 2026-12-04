@@ -9,7 +9,8 @@ function tryParseUrl(value: string): URL | null {
 }
 
 /**
- * Validates the API base URL from VITE_API_URL and drops trailing slashes.
+ * Validates the API base URL from VITE_API_URL and returns it as origin plus
+ * path, without trailing slashes.
  * The value is the backend origin (with an optional path prefix), without
  * /api/v1: request paths from the OpenAPI schema already start with it.
  */
@@ -28,11 +29,20 @@ export function parseApiUrl(raw: string | undefined): string {
     )
   }
 
-  const baseUrl = value.replace(/\/+$/, "")
-  if (url.pathname.replace(/\/+$/, "").endsWith(API_PREFIX)) {
+  // The client appends request paths to this string, so a query or fragment
+  // would swallow them. An empty "?" or "#" leaves url.search and url.hash
+  // blank, hence the check on the raw value.
+  if (/[?#]/.test(value) || url.username || url.password) {
     throw new Error(
-      `VITE_API_URL must not end with ${API_PREFIX}: request paths already include it. Use "${baseUrl.slice(0, -API_PREFIX.length)}".`
+      `VITE_API_URL must be a plain URL without a query, fragment or credentials, got "${value}".`
     )
   }
-  return baseUrl
+
+  const path = url.pathname.replace(/\/+$/, "")
+  if (path.endsWith(API_PREFIX)) {
+    throw new Error(
+      `VITE_API_URL must not end with ${API_PREFIX}: request paths already include it. Use "${url.origin}${path.slice(0, -API_PREFIX.length)}".`
+    )
+  }
+  return url.origin + path
 }
