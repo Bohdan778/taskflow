@@ -93,7 +93,7 @@ async def test_settings_in_openapi(client):
 async def test_patch_updated_at_uses_database_clock(client, db_engine, user, monkeypatch):
     """updated_at comes from the same clock as created_at (the database's),
     so an application server whose clock lags cannot move it backwards."""
-    import app.models.user_settings as model
+    import app.modules.users.models as model
 
     class LaggingClock(datetime):
         @classmethod

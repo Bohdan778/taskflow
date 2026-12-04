@@ -4,7 +4,9 @@ from starlette.types import ASGIApp
 
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
-from app.routers import auth, habits, projects, schedule, stats, tasks, users
+from app.modules.auth.router import router as auth_router
+from app.modules.users.router import router as users_router
+from app.routers import habits, projects, schedule, stats, tasks
 
 
 class TaskFlowAPI(FastAPI):
@@ -28,8 +30,8 @@ register_exception_handlers(app)
 
 api_v1 = APIRouter(prefix="/api/v1")
 for _router in (
-    auth.router,
-    users.router,
+    auth_router,
+    users_router,
     habits.router,
     tasks.router,
     projects.router,

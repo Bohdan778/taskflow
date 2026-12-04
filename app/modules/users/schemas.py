@@ -19,11 +19,6 @@ def _check_timezone(value: str) -> str:
 Timezone = Annotated[str, Field(max_length=64), AfterValidator(_check_timezone)]
 
 
-class UserCreate(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-
-
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -50,13 +45,3 @@ class UserSettingsUpdate(BaseModel):
         if v is None:
             raise ValueError("cannot be null")
         return v
-
-
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str
-
-
-class Token(BaseModel):
-    access_token: str
-    token_type: str = "bearer"

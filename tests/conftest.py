@@ -87,11 +87,9 @@ def fast_password_hashing(monkeypatch):
     """Cheap Argon2 parameters: hashing dominates test time otherwise."""
     from argon2 import PasswordHasher
 
-    import app.routers.auth as auth_router
+    import app.core.security as security
 
-    monkeypatch.setattr(
-        auth_router, "ph", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
-    )
+    monkeypatch.setattr(security, "ph", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
 
 
 @pytest_asyncio.fixture
