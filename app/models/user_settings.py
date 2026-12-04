@@ -1,0 +1,32 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+# The timezone a user gets until they choose one (issue #10).
+DEFAULT_TIMEZONE = "UTC"
+
+
+class UserSettings(Base):
+    """Per-user settings, one row per user (created at registration).
+
+    timezone is an IANA name; datetimes are stored in UTC and shown in it."""
+
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    timezone: Mapped[str] = mapped_column(
+        String(64), default=DEFAULT_TIMEZONE, server_default=DEFAULT_TIMEZONE
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        # The database clock, like server_default: created_at and updated_at
+        # must not come from two clocks that can disagree.
+        onupdate=func.now(),
+    )

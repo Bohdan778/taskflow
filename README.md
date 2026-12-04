@@ -111,6 +111,8 @@ uvicorn app.main:app --reload
 
 Відкрий http://localhost:8000/docs, виконай `POST /api/v1/auth/register`, потім `POST /api/v1/auth/login`. Отриманий токен вставляється в кнопку **Authorize** вгорі сторінки; після цього доступні захищені endpoints (`/api/v1/users/me`, `/api/v1/tasks`, `/api/v1/habits`, `/api/v1/schedule`, `/api/v1/stats/overview`).
 
+Налаштування користувача: `GET`/`PATCH /api/v1/users/me/settings`. Часовий пояс (`timezone`) задається IANA-назвою з урахуванням регістру, наприклад `Europe/Kyiv`. Новий користувач отримує `UTC`. Дати зберігаються в UTC, а показуються в часовому поясі користувача.
+
 ## Типові проблеми
 
 | Помилка | Причина і рішення |

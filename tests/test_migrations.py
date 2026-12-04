@@ -318,3 +318,42 @@ def test_category_trim_migration_cleans_existing_rows(scratch_db):
         ("none", None),
         ("vtab", "vdev"),
     ]
+
+
+BEFORE_SETTINGS = "f3a9c1e5b7d2"  # no user_settings table yet
+
+
+def test_settings_migration_backfills_utc_for_existing_users(scratch_db):
+    assert alembic("upgrade", BEFORE_SETTINGS).returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h'), ('b@x.com', 'h')")
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql(
+        "SELECT u.email, s.timezone FROM user_settings s "
+        "JOIN users u ON u.id = s.user_id ORDER BY u.email"
+    )
+    assert [(r["email"], r["timezone"]) for r in rows] == [("a@x.com", "UTC"), ("b@x.com", "UTC")]
+
+
+def test_settings_migration_downgrade_removes_table(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    exists = run_sql("SELECT to_regclass('public.user_settings')::text AS t")
+    assert exists[0]["t"] == "user_settings"
+
+    down = alembic("downgrade", BEFORE_SETTINGS)
+    assert down.returncode == 0, down.stderr
+    assert run_sql("SELECT to_regclass('public.user_settings')::text AS t")[0]["t"] is None
+
+    assert alembic("upgrade", "head").returncode == 0
+
+
+def test_settings_rows_are_deleted_with_their_user(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql("INSERT INTO user_settings (user_id) SELECT id FROM users")
+
+    run_sql("DELETE FROM users")
+
+    assert run_sql("SELECT count(*) AS n FROM user_settings")[0]["n"] == 0
