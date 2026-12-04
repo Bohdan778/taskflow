@@ -25,6 +25,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Ruff
         run: ruff check .
+      - name: Ruff format
+        run: ruff format --check .
       - name: Mypy
         run: mypy
         env:
