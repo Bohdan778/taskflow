@@ -1,0 +1,116 @@
+"""tasks.updated_at and projects.updated_at come from the database clock (#65).
+
+created_at is set by the database (server_default=now()), so updated_at must
+be too: an application server whose clock lags behind the database's must
+not move updated_at before created_at, or before the status-history row
+written in the same change. Each test lets the app clock lag by decades and
+goes through one update path; the response must also carry the stored value
+(a server-side onupdate expires the attribute, and a lazy load of it in an
+async session would be a 500)."""
+
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import text
+
+import app.models.project as project_model
+import app.models.task as task_model
+
+TASKS = "/api/v1/tasks"
+PROJECTS = "/api/v1/projects"
+
+
+class LaggingClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2000, 1, 1, tzinfo=UTC)
+
+
+@pytest.fixture
+def lagging_app_clock(monkeypatch):
+    for module in (task_model, project_model):
+        monkeypatch.setattr(module, "datetime", LaggingClock, raising=False)
+
+
+async def _row(db_engine, query: str, **params):
+    async with db_engine.connect() as conn:
+        return (await conn.execute(text(query), params)).one()
+
+
+async def _task_row(db_engine, task_id: int):
+    return await _row(
+        db_engine, "SELECT created_at, updated_at FROM tasks WHERE id = :id", id=task_id
+    )
+
+
+async def _create_task(client, headers, title="t") -> dict:
+    r = await client.post(TASKS, json={"title": title}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _assert_from_db_clock(response, row) -> None:
+    assert response.status_code == 200, response.text
+    assert row.updated_at >= row.created_at
+    assert datetime.fromisoformat(response.json()["updated_at"]) == row.updated_at
+
+
+async def test_task_patch_updated_at_uses_database_clock(
+    client, auth_headers, db_engine, lagging_app_clock
+):
+    task = await _create_task(client, auth_headers)
+
+    r = await client.patch(f"{TASKS}/{task['id']}", json={"title": "new"}, headers=auth_headers)
+
+    _assert_from_db_clock(r, await _task_row(db_engine, task["id"]))
+
+
+async def test_task_status_updated_at_not_before_history(
+    client, auth_headers, db_engine, lagging_app_clock
+):
+    task = await _create_task(client, auth_headers)
+
+    r = await client.patch(
+        f"{TASKS}/{task['id']}/status", json={"status": "in_progress"}, headers=auth_headers
+    )
+
+    row = await _task_row(db_engine, task["id"])
+    _assert_from_db_clock(r, row)
+    history = await _row(
+        db_engine,
+        "SELECT changed_at FROM task_status_history"
+        " WHERE task_id = :id AND new_status = 'in_progress'",
+        id=task["id"],
+    )
+    assert row.updated_at >= history.changed_at
+
+
+async def test_task_reorder_updated_at_uses_database_clock(
+    client, auth_headers, db_engine, lagging_app_clock
+):
+    await _create_task(client, auth_headers, "first")
+    second = await _create_task(client, auth_headers, "second")
+
+    # Same column, new position: the update changes only tasks.position.
+    r = await client.patch(
+        f"{TASKS}/reorder",
+        json={"task_id": second["id"], "status": "todo", "after_id": None},
+        headers=auth_headers,
+    )
+
+    _assert_from_db_clock(r, await _task_row(db_engine, second["id"]))
+
+
+async def test_project_patch_updated_at_uses_database_clock(
+    client, auth_headers, db_engine, lagging_app_clock
+):
+    r = await client.post(PROJECTS, json={"name": "p"}, headers=auth_headers)
+    assert r.status_code == 201, r.text
+    project_id = r.json()["id"]
+
+    r = await client.patch(f"{PROJECTS}/{project_id}", json={"name": "q"}, headers=auth_headers)
+
+    row = await _row(
+        db_engine, "SELECT created_at, updated_at FROM projects WHERE id = :id", id=project_id
+    )
+    _assert_from_db_clock(r, row)
