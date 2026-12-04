@@ -56,9 +56,13 @@ async def _create_task(client, headers, title="t") -> dict:
     return r.json()
 
 
-def _assert_from_db_clock(response, row) -> None:
+def _assert_from_db_clock(response, row, before: dict) -> None:
+    """before is the object as returned before the update. The update runs in
+    a later transaction, so a stored updated_at that did not move is a bug
+    (created_at alone would let it pass: server_default gives both now())."""
     assert response.status_code == 200, response.text
     assert row.updated_at >= row.created_at
+    assert row.updated_at > datetime.fromisoformat(before["updated_at"])
     assert datetime.fromisoformat(response.json()["updated_at"]) == row.updated_at
 
 
@@ -69,7 +73,7 @@ async def test_task_patch_updated_at_uses_database_clock(
 
     r = await client.patch(f"{TASKS}/{task['id']}", json={"title": "new"}, headers=auth_headers)
 
-    _assert_from_db_clock(r, await _task_row(db_engine, task["id"]))
+    _assert_from_db_clock(r, await _task_row(db_engine, task["id"]), task)
 
 
 async def test_task_status_updated_at_not_before_history(
@@ -82,7 +86,7 @@ async def test_task_status_updated_at_not_before_history(
     )
 
     row = await _task_row(db_engine, task["id"])
-    _assert_from_db_clock(r, row)
+    _assert_from_db_clock(r, row, task)
     history = await _row(
         db_engine,
         "SELECT changed_at FROM task_status_history"
@@ -105,7 +109,7 @@ async def test_task_reorder_updated_at_uses_database_clock(
         headers=auth_headers,
     )
 
-    _assert_from_db_clock(r, await _task_row(db_engine, second["id"]))
+    _assert_from_db_clock(r, await _task_row(db_engine, second["id"]), second)
 
 
 async def test_project_patch_updated_at_uses_database_clock(
@@ -113,14 +117,15 @@ async def test_project_patch_updated_at_uses_database_clock(
 ):
     r = await client.post(PROJECTS, json={"name": "p"}, headers=auth_headers)
     assert r.status_code == 201, r.text
-    project_id = r.json()["id"]
+    project = r.json()
+    project_id = project["id"]
 
     r = await client.patch(f"{PROJECTS}/{project_id}", json={"name": "q"}, headers=auth_headers)
 
     row = await _row(
         db_engine, "SELECT created_at, updated_at FROM projects WHERE id = :id", id=project_id
     )
-    _assert_from_db_clock(r, row)
+    _assert_from_db_clock(r, row, project)
 
 
 async def _assert_completed_at_from_db_clock(response, db_engine, task_id: int) -> None:
