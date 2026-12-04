@@ -181,6 +181,8 @@ async def delete_task(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    task = await get_user_task(task_id, session, current_user)
-    await session.delete(task)
+    try:
+        await task_service.delete_task(session, current_user.id, task_id)
+    except task_service.TaskNotFound as e:
+        raise HTTPException(status_code=404, detail="Task not found") from e
     await session.commit()

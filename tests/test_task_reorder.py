@@ -285,3 +285,72 @@ async def test_concurrent_create_and_move_to_end_get_distinct_positions(client, 
         )
         assert rc.status_code == rm.status_code == 200, (rc.text, rm.text)
         assert _strictly_increasing(await _positions(client, auth_headers, "todo"))
+
+
+async def test_delete_waits_for_board_lock(client, user, auth_headers, db_engine):
+    """DELETE /tasks/{id} takes the board lock like every other request that
+    changes a column, so it cannot remove a card while a move builds on it."""
+    t = await _create(client, auth_headers, "t")
+    delete = None
+    try:
+        async with db_engine.connect() as conn:
+            # Hold the lock as a move in progress would (see lock_board).
+            await conn.execute(
+                text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]}
+            )
+            delete = asyncio.create_task(client.delete(f"{URL}/{t['id']}", headers=auth_headers))
+            assert await _blocked_by(conn, until_done=delete), (
+                "DELETE did not wait for the board lock"
+            )
+            await conn.rollback()
+
+        r = await asyncio.wait_for(delete, timeout=10)
+    finally:
+        if delete is not None and not delete.done():
+            delete.cancel()
+    assert r.status_code == 204, r.text
+    assert (await client.get(f"{URL}/{t['id']}", headers=auth_headers)).status_code == 404
+
+
+async def _blocked_by(conn, until_done: asyncio.Task, timeout: float = 5.0) -> bool:
+    """Wait until another backend waits on a lock this connection holds.
+    False if until_done finishes first (it did not wait) or on timeout."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline and not until_done.done():
+        # pg_stat_activity is a per-transaction snapshot: refresh it each time.
+        await conn.execute(text("SELECT pg_stat_clear_snapshot()"))
+        waiting = await conn.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+            )
+        )
+        if waiting:
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
+async def test_concurrent_delete_of_anchor_and_move_never_fail(client, auth_headers):
+    """Deleting after_id while /reorder renumbers a full column used to answer
+    500 (the anchor vanished between reading it and renumbering). Equal
+    positions leave no room, so every move here that runs first renumbers the
+    column. The two requests are started in alternating order."""
+    for i in range(10):
+        anchor = await _create(client, auth_headers, f"anchor{i}", position="5")
+        await _create(client, auth_headers, f"below{i}", position="5")
+        moved = await _create(client, auth_headers, f"moved{i}", position="5")
+        delete = client.delete(f"{URL}/{anchor['id']}", headers=auth_headers)
+        move = _move(client, auth_headers, moved["id"], "todo", after_id=anchor["id"])
+        if i % 2:
+            rm, rd = await asyncio.gather(move, delete)
+        else:
+            rd, rm = await asyncio.gather(delete, move)
+        assert rd.status_code == 204, rd.text
+        # The move either ran first (200) or found the anchor gone (404).
+        assert rm.status_code in (200, 404), rm.text
+        if rm.status_code == 404:
+            assert rm.json()["error"]["message"] == "after_id task not found"
+        else:
+            assert _strictly_increasing(await _positions(client, auth_headers, "todo"))

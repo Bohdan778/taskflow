@@ -180,7 +180,8 @@ async def lock_board(session: AsyncSession, user_id: int) -> None:
     tasks it changes, so it never builds on a status or position another
     request is about to change (history chains and positions stay consistent).
     Appending a task (create_task computing next_position) takes it too,
-    since max(position) is what a drop below the last card builds on.
+    since max(position) is what a drop below the last card builds on, and so
+    does deleting a task, since a move may build on it as its after_id.
 
     FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
     the FOR KEY SHARE that inserts of the user's tasks, projects and other
@@ -202,6 +203,15 @@ async def set_status(session: AsyncSession, user_id: int, task_id: int, status: 
     task = await _user_task(session, user_id, task_id)
     change_status(session, task, status)
     return task
+
+
+async def delete_task(session: AsyncSession, user_id: int, task_id: int) -> None:
+    """DELETE /tasks/{id} under the board lock: a move that builds on this
+    task (as the card it goes under) finishes first, or runs after the delete
+    and finds it gone. Raises TaskNotFound. Does not commit."""
+    await lock_board(session, user_id)
+    task = await _user_task(session, user_id, task_id)
+    await session.delete(task)
 
 
 async def update_task(session: AsyncSession, user_id: int, task_id: int, fields: dict) -> Task:
