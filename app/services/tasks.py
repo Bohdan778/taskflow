@@ -9,7 +9,6 @@ the bottom one step above the last. Clients never send positions for a move,
 only the card it goes under, so a stale client view cannot produce a
 collision."""
 
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -144,7 +143,10 @@ async def update_fields(session: AsyncSession, task: Task, fields: dict) -> None
 def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> bool:
     """Set the status and record history. Returns False if nothing changed.
     Also maintains completed_at: set when entering done, cleared when returning
-    to todo / in_progress (archiving a finished task keeps it).
+    to todo / in_progress (archiving a finished task keeps it). It is set to
+    now() of the database, like created_at and the history row's changed_at:
+    the transaction start time, so it equals that row's changed_at. The flush
+    expires the attribute: refresh the task before reading it again.
     Does not commit: the caller commits task and history together."""
     if task.status == new_status:
         return False
@@ -152,7 +154,7 @@ def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> 
     task.status = new_status
     if new_status == TaskStatus.DONE:
         if task.completed_at is None:
-            task.completed_at = datetime.now(UTC)
+            task.completed_at = func.now()
     elif new_status != TaskStatus.ARCHIVED:
         task.completed_at = None
     return True
