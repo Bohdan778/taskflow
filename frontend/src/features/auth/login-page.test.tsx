@@ -203,12 +203,20 @@ describe("LoginPage", () => {
     renderApp("/login")
     const toggle = await screen.findByRole("button", { name: "Show password" })
 
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+
     await userEvent.click(toggle)
 
+    // A toggle button keeps its label; aria-pressed alone says it is on, so a
+    // screen reader hears "Show password, pressed", not "Hide password, pressed".
     expect(password()).toHaveAttribute("type", "text")
-    expect(
-      screen.getByRole("button", { name: "Hide password" })
-    ).toHaveAttribute("aria-pressed", "true")
+    expect(toggle).toHaveAccessibleName("Show password")
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+
+    await userEvent.click(toggle)
+
+    expect(password()).toHaveAttribute("type", "password")
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
   })
 
   it("uses autocomplete hints for password managers", async () => {

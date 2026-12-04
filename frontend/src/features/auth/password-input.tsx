@@ -21,7 +21,8 @@ export function PasswordInput(
       <InputGroupAddon align="inline-end">
         <InputGroupButton
           size="icon-xs"
-          aria-label={visible ? "Hide password" : "Show password"}
+          // A toggle button: the label stays, aria-pressed carries the state.
+          aria-label="Show password"
           aria-pressed={visible}
           onClick={() => setVisible((v) => !v)}
         >
