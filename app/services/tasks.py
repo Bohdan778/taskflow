@@ -182,6 +182,38 @@ class AnchorNotInColumn(ValueError):
     """The after_id task is not in the target column (the client's view is stale)."""
 
 
+async def lock_board(session: AsyncSession, user_id: int) -> None:
+    """Serialize changes of status or position for one user until the
+    transaction ends: every such writer takes this lock before reading the
+    tasks it changes, so it never builds on a status or position another
+    request is about to change (history chains and positions stay consistent).
+
+    FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
+    the FOR KEY SHARE that inserts of the user's tasks, projects and other
+    child rows take, so those are not held up."""
+    await session.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+
+
+async def _user_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
+    task = await session.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        raise TaskNotFound("task")
+    return task
+
+
+async def set_status(
+    session: AsyncSession, user_id: int, task_id: int, status: TaskStatus
+) -> Task:
+    """PATCH /tasks/{id}/status: change_status under the board lock.
+    Raises TaskNotFound. Does not commit."""
+    await lock_board(session, user_id)
+    task = await _user_task(session, user_id, task_id)
+    change_status(session, task, status)
+    return task
+
+
 # The smallest step tasks.position can store.
 _POSITION_QUANTUM = Decimal("1E-10")
 
@@ -212,16 +244,14 @@ async def move_task(
     of the column when after_id is None. A column change goes through
     change_status (history, completed_at). Does not commit.
 
-    Moves of one user are serialized by locking their users row, so two
-    concurrent drops onto the same spot cannot get the same position.
+    Holds the user's board lock (lock_board), so two concurrent drops onto
+    the same spot cannot get the same position.
 
     Raises TaskNotFound if either task is missing or not the user's, and
     AnchorNotInColumn if after_id is in another column."""
-    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    await lock_board(session, user_id)
 
-    task = await session.get(Task, task_id)
-    if task is None or task.user_id != user_id:
-        raise TaskNotFound("task")
+    task = await _user_task(session, user_id, task_id)
     anchor = None
     if after_id is not None:
         anchor = await session.get(Task, after_id)

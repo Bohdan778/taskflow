@@ -265,3 +265,22 @@ async def test_concurrent_moves_to_same_spot_get_distinct_positions(
     assert column[-1] == "b"
     assert sorted(column[1:3]) == ["x", "y"]
     assert _strictly_increasing(await _positions(client, auth_headers, "todo"))
+
+
+async def test_concurrent_status_change_and_move_keep_history_chained(
+    client, auth_headers, db_engine
+):
+    """A "mark done" click and a drag of the same card at the same time must
+    not both start from the old status: every history record has to begin
+    where the previous one ended (analytics reads this chain)."""
+    for i in range(5):
+        t = await _create(client, auth_headers, f"t{i}")
+        await asyncio.gather(
+            client.patch(
+                f"{URL}/{t['id']}/status", json={"status": "done"}, headers=auth_headers
+            ),
+            _move(client, auth_headers, t["id"], "in_progress"),
+        )
+        history = await _history(db_engine, t["id"])
+        for (_, ended), (started, _) in zip(history, history[1:], strict=False):
+            assert started == ended, history
