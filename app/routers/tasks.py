@@ -6,7 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_session
 from app.models import Task, User
 from app.schemas.common import PathId
-from app.schemas.task import TaskCreate, TaskListQuery, TaskRead, TaskUpdate
+from app.schemas.task import (
+    TaskCreate,
+    TaskListQuery,
+    TaskRead,
+    TaskStatusUpdate,
+    TaskUpdate,
+)
 from app.security import get_current_user
 from app.services import projects as project_service
 from app.services import tasks as task_service
@@ -119,6 +125,22 @@ async def update_task(
     if new_status is not None:
         task_service.change_status(session, task, new_status)
 
+    await session.commit()
+    await session.refresh(task)
+    return task
+
+
+@router.patch("/{task_id}/status", response_model=TaskRead)
+async def update_task_status(
+    task_id: PathId,
+    data: TaskStatusUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Move the task to another column. The change is recorded in the status
+    history and maintains completed_at; the position stays as it is."""
+    task = await get_user_task(task_id, session, current_user)
+    task_service.change_status(session, task, data.status)
     await session.commit()
     await session.refresh(task)
     return task

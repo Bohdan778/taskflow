@@ -108,6 +108,7 @@ FOREIGN_REQUESTS = [
     ("PATCH", "/tasks/{id}", "task", {"title": "hacked"}),
     ("PATCH", "/tasks/{id}", "task", {"status": "done"}),
     ("DELETE", "/tasks/{id}", "task", None),
+    ("PATCH", "/tasks/{id}/status", "task", {"status": "done"}),
     ("GET", "/projects/{id}", "project", None),
     ("PATCH", "/projects/{id}", "project", {"name": "hacked"}),
     ("PATCH", "/projects/{id}", "project", {"status": "archived"}),

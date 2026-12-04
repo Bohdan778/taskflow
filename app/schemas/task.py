@@ -117,6 +117,12 @@ class TaskUpdate(BaseModel):
         return self
 
 
+class TaskStatusUpdate(BaseModel):
+    """Body of PATCH /tasks/{id}/status: move a card to another Kanban column."""
+
+    status: TaskStatus
+
+
 # "-" prefix sorts descending; tasks without due_at always go last.
 TaskSort = Literal[
     "position", "-position",
