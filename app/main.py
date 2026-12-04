@@ -1,21 +1,30 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp
 
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.routers import auth, habits, projects, schedule, stats, tasks, users
 
-app = FastAPI(title="TaskFlow", version="1.0.0")
-register_exception_handlers(app)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Total-Count"],  # list pagination total, read by the frontend
-)
+class TaskFlowAPI(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        # CORS wraps the whole stack, ServerErrorMiddleware included. Added with
+        # add_middleware it would sit inside ServerErrorMiddleware, so the 500
+        # for an unhandled exception would leave without CORS headers and the
+        # browser would block it.
+        return CORSMiddleware(
+            super().build_middleware_stack(),
+            allow_origins=settings.cors_origins_list,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["X-Total-Count"],  # list pagination total, read by the frontend
+        )
+
+
+app = TaskFlowAPI(title="TaskFlow", version="1.0.0")
+register_exception_handlers(app)
 
 api_v1 = APIRouter(prefix="/api/v1")
 for _router in (

@@ -54,7 +54,7 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
-from app.database import Base, get_session  # noqa: E402
+from app.core.database import Base, get_session  # noqa: E402
 from app.main import app  # noqa: E402
 
 

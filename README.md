@@ -226,9 +226,12 @@ PR варто зливати лише коли всі jobs зелені.
 ```
 app/
   main.py          # створення FastAPI-застосунку, підключення роутерів
-  core/config.py   # типізовані налаштування (pydantic-settings)
-  database.py      # engine, сесія, Base
-  security.py      # JWT, Argon2, get_current_user
+  core/            # спільне ядро, яке імпортують усі модулі
+    config.py      # типізовані налаштування (pydantic-settings)
+    database.py    # engine, сесія, Base
+    security.py    # Argon2, створення JWT
+    dependencies.py  # FastAPI-залежності (get_current_user)
+    errors.py      # єдиний формат помилок і обробники винятків
   models/          # SQLAlchemy-моделі (User, Task, Habit, HabitLog, ScheduleEvent)
   schemas/         # Pydantic-схеми запитів і відповідей
   routers/         # HTTP endpoints (auth, tasks, habits, schedule, stats)
