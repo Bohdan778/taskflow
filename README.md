@@ -1,6 +1,6 @@
 # TaskFlow
 
-Персональна система управління завданнями, часом і звичками. Зараз це backend на FastAPI; frontend, Telegram, AI-асистент та інтеграції заплановані (див. [PLAN.md](PLAN.md)).
+Персональна система управління завданнями, часом і звичками. Зараз це backend на FastAPI і каркас frontend на React (`frontend/`, див. [Frontend](#frontend)); Telegram, AI-асистент та інтеграції заплановані (див. [PLAN.md](PLAN.md)).
 
 Що вже є в API: реєстрація та вхід (JWT), завдання, звички з відмітками й серіями (streaks), події розкладу з перевіркою перетинів, загальна статистика.
 
@@ -124,6 +124,62 @@ uvicorn app.main:app --reload
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
 
+## Frontend
+
+SPA у `frontend/`: React + Vite + TypeScript, Tailwind CSS + shadcn/ui, React Router, TanStack Query. Потрібен **Node.js 24+**.
+
+```bash
+cd frontend
+npm install
+cp .env.example .env      # PowerShell: Copy-Item .env.example .env
+npm run dev               # http://localhost:5173
+```
+
+`VITE_API_URL` у `frontend/.env`: адреса backend без `/api/v1` (локально `http://localhost:8000`). Порт 5173 уже дозволено в `CORS_ORIGINS` backend. Без цієї змінної, або якщо це не http(s)-адреса чи вона закінчується на `/api/v1`, `npm run build` падає, а dev-сервер показує сторінку з помилкою конфігурації.
+
+| Скрипт | Що робить |
+|---|---|
+| `npm run dev` | dev-сервер Vite |
+| `npm run build` | перевірка типів і production-збірка в `dist/` |
+| `npm run lint` | ESLint |
+| `npm run format` / `format:check` | Prettier (з сортуванням Tailwind-класів) |
+| `npm run typecheck` | TypeScript без збірки |
+| `npm test` | Vitest + Testing Library |
+| `npm run gen:api` | типи API з `openapi.json` у `src/lib/api/schema.d.ts` |
+
+### Типи API
+
+Типи генеруються з OpenAPI backend, тому запити перевіряються компілятором:
+
+```ts
+import { api } from "@/lib/api"
+
+const { data } = await api.GET("/api/v1/tasks/{task_id}", {
+  params: { path: { task_id: 1 } },
+})
+```
+
+Помилкова відповідь (не 2xx) кидає `ApiError` з полями `status`, `code`, `message`, `details` (формат помилок backend). Якщо backend недоступний (немає мережі, CORS), клієнт кидає `NetworkError`. Обидва класи імпортуються з `@/lib/api`. TanStack Query повторює запит до трьох разів при `NetworkError`, 5xx, 408 і 429. Інші 4xx і помилки в коді запиту не повторюються. Заголовок `Retry-After` поки не враховується.
+
+Після зміни API на backend онови схему і типи (з кореня репозиторію, з активованим venv):
+
+```bash
+python -m scripts.export_openapi frontend/openapi.json
+cd frontend && npm run gen:api
+```
+
+Сервер і база для цього не потрібні, але потрібні змінні з `.env` backend. Закоміть `openapi.json` і `schema.d.ts` разом. CI перевіряє, що `frontend/openapi.json` збігається з API: якщо змінюєш контракт backend, онови схему в тому ж PR.
+
+### Структура
+
+```
+frontend/src/
+  app/          # провайдери, маршрути (routes.tsx: маршрути з ТЗ 8.2)
+  components/   # спільні компоненти; ui/ належить shadcn (npx shadcn@latest add ...)
+  features/     # екрани за модулями: tasks/, projects/, dashboard/ ...
+  lib/          # API-клієнт, QueryClient, env, утиліти
+```
+
 ## Тести
 
 Інтеграційні тести працюють на реальній PostgreSQL в окремій базі `<ім'я з DATABASE_URL>_test` (наприклад `taskflow_test`). Її створювати вручну не треба: при першому запуску вона створюється, до неї застосовуються міграції, перед кожним тестом таблиці очищуються. Dev-база не чіпається. Роль у `DATABASE_URL` має мати право `CREATEDB`.
@@ -139,8 +195,9 @@ pytest
 
 GitHub Actions (`.github/workflows/ci.yml`) запускається на кожен PR і push у `main`:
 
-- **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`);
-- **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow).
+- **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`), а також відповідність `frontend/openapi.json` до API;
+- **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow);
+- **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка.
 
 Локально те саме:
 
@@ -151,7 +208,7 @@ mypy
 pytest
 ```
 
-PR варто зливати лише коли обидва jobs зелені.
+PR варто зливати лише коли всі jobs зелені.
 
 ## Структура проєкту
 
@@ -167,6 +224,8 @@ app/
   services/        # бізнес-логіка (напр. розрахунок streaks)
 tests/             # pytest: інтеграційні тести API
 migrations/        # міграції Alembic
+frontend/          # React SPA (див. розділ Frontend)
+scripts/           # службові скрипти (export_openapi.py)
 alembic.ini
 requirements.txt
 PLAN.md            # план робіт

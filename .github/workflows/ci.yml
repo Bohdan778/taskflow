@@ -16,8 +16,8 @@ jobs:
   lint-and-types:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -29,6 +29,16 @@ jobs:
         run: ruff format --check .
       - name: Mypy
         run: mypy
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/taskflow
+          SECRET_KEY: ci-secret-key-not-for-production
+      # The frontend generates its API types from frontend/openapi.json.
+      # If this fails, the API contract changed: run
+      # `python -m scripts.export_openapi frontend/openapi.json` and `npm run gen:api` in frontend/.
+      - name: frontend/openapi.json matches the API
+        run: |
+          python -m scripts.export_openapi "$RUNNER_TEMP/openapi.json"
+          diff -u frontend/openapi.json "$RUNNER_TEMP/openapi.json"
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/taskflow
           SECRET_KEY: ci-secret-key-not-for-production
@@ -53,8 +63,8 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/taskflow
       SECRET_KEY: ci-secret-key-not-for-production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -62,3 +72,31 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Pytest
         run: pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: ESLint
+        run: npm run lint
+      - name: Prettier
+        run: npm run format:check
+      - name: API types match openapi.json
+        run: npm run gen:api && git diff --exit-code src/lib/api/schema.d.ts
+      - name: TypeScript
+        run: npm run typecheck
+      - name: Vitest
+        run: npm test
+      - name: Build
+        run: npm run build
+        env:
+          VITE_API_URL: http://localhost:8000
