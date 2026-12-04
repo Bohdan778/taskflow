@@ -1,10 +1,7 @@
 import { useMutation } from "@tanstack/react-query"
-import { CircleAlertIcon } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { Link, useLocation } from "react-router"
 
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldError,
@@ -12,8 +9,12 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Spinner } from "@/components/ui/spinner"
 import { AuthCard } from "@/features/auth/auth-card"
+import {
+  FormErrorAlert,
+  FormNotice,
+  SubmitButton,
+} from "@/features/auth/form-parts"
 import { safeFrom } from "@/features/auth/guest-only"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useSession } from "@/features/auth/session"
@@ -105,17 +106,8 @@ export function LoginPage() {
     >
       <form onSubmit={onSubmit} noValidate>
         <FieldGroup>
-          {notice && (
-            <Alert role="status">
-              <AlertDescription>{notice}</AlertDescription>
-            </Alert>
-          )}
-          {formError && (
-            <Alert variant="destructive">
-              <CircleAlertIcon />
-              <AlertDescription>{formError}</AlertDescription>
-            </Alert>
-          )}
+          <FormNotice message={notice} />
+          <FormErrorAlert message={formError} />
           <Field data-invalid={!!form.errors.email || undefined}>
             <FieldLabel htmlFor="email">Email</FieldLabel>
             <Input type="email" autoComplete="email" {...form.field("email")} />
@@ -129,16 +121,11 @@ export function LoginPage() {
             />
             <FieldError id="password-error">{form.errors.password}</FieldError>
           </Field>
-          <Button type="submit" size="lg" disabled={login.isPending}>
-            {login.isPending ? (
-              <>
-                <Spinner data-icon="inline-start" aria-hidden="true" />
-                Logging in…
-              </>
-            ) : (
-              "Log in"
-            )}
-          </Button>
+          <SubmitButton
+            pending={login.isPending}
+            label="Log in"
+            pendingLabel="Logging in…"
+          />
         </FieldGroup>
       </form>
     </AuthCard>
