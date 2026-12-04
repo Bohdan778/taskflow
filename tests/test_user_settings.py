@@ -1,5 +1,7 @@
 """UserSettings: GET/PATCH /api/v1/users/me/settings (issue #10)."""
 
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import text
 
@@ -86,3 +88,26 @@ async def test_patch_changes_only_own_settings(client, user, other_user):
 async def test_settings_in_openapi(client):
     paths = (await client.get("/openapi.json")).json()["paths"]
     assert {"get", "patch"} <= set(paths[URL])
+
+
+async def test_patch_updated_at_uses_database_clock(client, db_engine, user, monkeypatch):
+    """updated_at comes from the same clock as created_at (the database's),
+    so an application server whose clock lags cannot move it backwards."""
+    import app.models.user_settings as model
+
+    class LaggingClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2000, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr(model, "datetime", LaggingClock)
+
+    r = await client.patch(URL, json={"timezone": "Europe/Kyiv"}, headers=user["headers"])
+
+    assert r.status_code == 200, r.text
+    rows = await _sql(
+        db_engine,
+        "SELECT created_at, updated_at FROM user_settings WHERE user_id = :id",
+        id=user["id"],
+    )
+    assert rows[0].updated_at >= rows[0].created_at
