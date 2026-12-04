@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import User, UserSettings
+from app.modules.users.models import User, UserSettings
 
 
 class EmailTaken(ValueError):
@@ -24,6 +24,10 @@ async def register_user(session: AsyncSession, email: str, password_hash: str) -
     session.add(UserSettings(user_id=user.id))
     await session.flush()
     return user
+
+
+async def get_by_email(session: AsyncSession, email: str) -> User | None:
+    return await session.scalar(select(User).where(User.email == email))
 
 
 async def get_settings(session: AsyncSession, user_id: int) -> UserSettings:

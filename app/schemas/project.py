@@ -3,8 +3,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from app.core.database import ID_MAX
 from app.models import ProjectStatus
-from app.schemas.common import ID_MAX
 
 NAME_MAX = 100  # projects.name is String(100)
 DESCRIPTION_MAX = 5000  # projects.description is Text; cap it at the API

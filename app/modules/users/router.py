@@ -3,9 +3,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
-from app.models import User
-from app.schemas.user import UserRead, UserSettingsRead, UserSettingsUpdate
-from app.services import users as user_service
+from app.modules.users import service as user_service
+from app.modules.users.models import User
+from app.modules.users.schemas import UserRead, UserSettingsRead, UserSettingsUpdate
 
 router = APIRouter(prefix="/users", tags=["users"])
 
