@@ -10,6 +10,7 @@ from app.schemas.task import (
     TaskCreate,
     TaskListQuery,
     TaskRead,
+    TaskReorder,
     TaskStatusUpdate,
     TaskUpdate,
 )
@@ -94,6 +95,39 @@ async def get_tasks(
     )
     response.headers["X-Total-Count"] = str(total)
     return tasks
+
+
+# Declared before the /{task_id} routes: otherwise "reorder" would be taken
+# for a task id and rejected as not an integer.
+@router.patch("/reorder", response_model=TaskRead)
+async def reorder_task(
+    data: TaskReorder,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Kanban drag and drop: put task_id into the status column right below
+    after_id (the card just above the drop spot), or at the top of the column
+    when after_id is null. Returns the moved task.
+
+    A column is the user's tasks with that status in the order of
+    GET /tasks?status=<status>&sort=position. The server picks the position
+    (fractional, between the neighbours); other cards may get new positions
+    when a column runs out of room, but their order never changes.
+
+    404 if task_id or after_id is not one of your tasks; 409 if after_id is
+    in another column (reload the board); 422 if after_id equals task_id."""
+    try:
+        task = await task_service.move_task(
+            session, current_user.id, data.task_id, data.status, data.after_id
+        )
+    except task_service.TaskNotFound as e:
+        detail = "Task not found" if e.which == "task" else "after_id task not found"
+        raise HTTPException(status_code=404, detail=detail) from e
+    except task_service.AnchorNotInColumn as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    await session.commit()
+    await session.refresh(task)
+    return task
 
 
 @router.get("/{task_id}", response_model=TaskRead)

@@ -1,13 +1,22 @@
 """Task business logic. All status changes go through here so that every
-change is recorded in task_status_history within the caller's transaction."""
+change is recorded in task_status_history within the caller's transaction.
+
+Kanban order (move_task): a column is the user's tasks with one status,
+ordered by (position, id). Positions are fractional (tasks.position is
+Numeric(20, 10)): a card dropped between two others gets the midpoint of
+their positions, at the top of a column one step below the first card, at
+the bottom one step above the last. Clients never send positions for a move,
+only the card it goes under, so a stale client view cannot produce a
+collision."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Task, TaskStatus, TaskStatusHistory
+from app.models import Task, TaskStatus, TaskStatusHistory, User
 from app.schemas.task import TaskListQuery
 from app.services import projects as project_service
 
@@ -158,3 +167,87 @@ def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> 
     elif new_status != TaskStatus.ARCHIVED:
         task.completed_at = None
     return True
+
+
+class TaskNotFound(LookupError):
+    """The task to move (which="task") or the after_id task (which="after_id")
+    does not exist or belongs to another user."""
+
+    def __init__(self, which: Literal["task", "after_id"]):
+        super().__init__(which)
+        self.which = which
+
+
+class AnchorNotInColumn(ValueError):
+    """The after_id task is not in the target column (the client's view is stale)."""
+
+
+# The smallest step tasks.position can store.
+_POSITION_QUANTUM = Decimal("1E-10")
+
+
+def _between(prev: Decimal | None, next_: Decimal | None) -> Decimal | None:
+    """A position strictly between the neighbours (None means no neighbour on
+    that side; at least one must be given), or None if the column has no room
+    there: equal neighbours, a gap below 1e-10, or the column's limit."""
+    if next_ is None:
+        assert prev is not None
+        position = prev + POSITION_STEP
+        return position if position < POSITION_LIMIT else None
+    if prev is None:
+        position = next_ - POSITION_STEP
+        return position if position > -POSITION_LIMIT else None
+    position = ((prev + next_) / 2).quantize(_POSITION_QUANTUM)
+    return position if prev < position < next_ else None
+
+
+async def move_task(
+    session: AsyncSession,
+    user_id: int,
+    task_id: int,
+    status: TaskStatus,
+    after_id: int | None,
+) -> Task:
+    """Put the task into the status column right below after_id, or at the top
+    of the column when after_id is None. A column change goes through
+    change_status (history, completed_at). Does not commit.
+
+    Moves of one user are serialized by locking their users row, so two
+    concurrent drops onto the same spot cannot get the same position.
+
+    Raises TaskNotFound if either task is missing or not the user's, and
+    AnchorNotInColumn if after_id is in another column."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+    task = await session.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        raise TaskNotFound("task")
+    anchor = None
+    if after_id is not None:
+        anchor = await session.get(Task, after_id)
+        if anchor is None or anchor.user_id != user_id:
+            raise TaskNotFound("after_id")
+        if anchor.status != status:
+            raise AnchorNotInColumn("after_id task is not in the target column")
+
+    rest = select(Task).where(
+        Task.user_id == user_id, Task.status == status, Task.id != task.id
+    )
+    if anchor is not None:
+        rest = rest.where(
+            tuple_(Task.position, Task.id) > tuple_(anchor.position, anchor.id)
+        )
+    below = await session.scalar(rest.order_by(Task.position, Task.id).limit(1))
+
+    prev = anchor.position if anchor is not None else None
+    next_ = below.position if below is not None else None
+    if prev is None and next_ is None:
+        position = task.position  # the column is empty: any position will do
+    else:
+        new = _between(prev, next_)
+        assert new is not None, "no room between neighbours"  # renumbering: next task
+        position = new
+
+    change_status(session, task, status)
+    task.position = position
+    return task
