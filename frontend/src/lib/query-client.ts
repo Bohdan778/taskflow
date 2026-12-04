@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query"
 
-import { ApiError } from "@/lib/api/errors"
+import { ApiError, NetworkError } from "@/lib/api/errors"
 
 const MAX_RETRIES = 3
 
@@ -8,10 +8,10 @@ const MAX_RETRIES = 3
 const RETRYABLE_CLIENT_STATUSES = new Set([408, 429])
 
 /**
- * Retry only failures that can go away on their own: network errors (fetch
- * rejects with a TypeError), 5xx, 408 and 429. Other 4xx will not change on
- * retry, and any other error (a non-JSON 2xx body, a bug in the query
- * function) would fail the same way again.
+ * Retry only failures that can go away on their own: network errors, 5xx,
+ * 408 and 429. Other 4xx will not change on retry, and any other error (a
+ * non-JSON 2xx body, a bug in the query function, even one that throws a
+ * TypeError) would fail the same way again.
  */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
   if (failureCount >= MAX_RETRIES) {
@@ -20,7 +20,7 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError) {
     return error.status >= 500 || RETRYABLE_CLIENT_STATUSES.has(error.status)
   }
-  return error instanceof TypeError
+  return error instanceof NetworkError
 }
 
 export const queryClient = new QueryClient({

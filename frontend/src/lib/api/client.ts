@@ -1,10 +1,20 @@
 import createClient, { type Middleware } from "openapi-fetch"
 
-import { toApiError } from "@/lib/api/errors"
+import { NetworkError, toApiError } from "@/lib/api/errors"
 import type { paths } from "@/lib/api/schema"
 
-/** Turns every non-2xx response into a thrown ApiError, so callers only see data. */
+/**
+ * Turns every non-2xx response into a thrown ApiError and a failed fetch into
+ * a NetworkError, so callers only see data and retries can tell the two apart.
+ */
 const throwOnError: Middleware = {
+  onError({ error }) {
+    // A cancelled request is not a network failure: TanStack Query handles it.
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return undefined
+    }
+    return new NetworkError(error)
+  },
   async onResponse({ response }) {
     if (response.ok) return undefined
     let body: unknown = null

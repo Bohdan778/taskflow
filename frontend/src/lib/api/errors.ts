@@ -16,6 +16,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The request never got a response: fetch itself rejected (offline, DNS,
+ * CORS, connection reset). The original error is kept as `cause`.
+ */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super("Could not reach the server. Check your connection.", { cause })
+    this.name = "NetworkError"
+  }
+}
+
 type ErrorBody = {
   error: { code: string; message: string; details?: unknown }
 }

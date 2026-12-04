@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { createApiClient } from "@/lib/api/client"
-import { ApiError } from "@/lib/api/errors"
+import { ApiError, NetworkError } from "@/lib/api/errors"
 
 function fakeFetch(status: number, body: unknown, seen: string[] = []) {
   return async (input: Request) => {
@@ -50,5 +50,22 @@ describe("createApiClient", () => {
       code: "not_found",
       message: "Task not found",
     })
+  })
+
+  it("throws NetworkError when fetch itself fails", async () => {
+    const cause = new TypeError("Failed to fetch")
+    const api = createApiClient("http://api.test", () => Promise.reject(cause))
+
+    const request = api.GET("/api/v1/users/me")
+
+    await expect(request).rejects.toBeInstanceOf(NetworkError)
+    await expect(request).rejects.toMatchObject({ cause })
+  })
+
+  it("passes an aborted request through as is", async () => {
+    const abort = new DOMException("The user aborted a request.", "AbortError")
+    const api = createApiClient("http://api.test", () => Promise.reject(abort))
+
+    await expect(api.GET("/api/v1/users/me")).rejects.toBe(abort)
   })
 })
