@@ -16,6 +16,13 @@ class UserRead(BaseModel):
     created_at: datetime
 
 
+class UserSettingsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    timezone: str = Field(description="IANA timezone name, such as Europe/Kyiv. New users get UTC.")
+    updated_at: datetime
+
+
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
