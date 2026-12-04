@@ -18,8 +18,8 @@ import pytest
 from sqlalchemy import text
 
 import app.models.project as project_model
-import app.models.task as task_model
-import app.services.tasks as task_service
+import app.modules.tasks.models as task_model
+import app.modules.tasks.service as task_service
 
 TASKS = "/api/v1/tasks"
 PROJECTS = "/api/v1/projects"
@@ -33,7 +33,7 @@ class LaggingClock(datetime):
 
 @pytest.fixture
 def lagging_app_clock(monkeypatch):
-    # app.services.tasks no longer reads the app clock (#67); patching it
+    # The tasks service no longer reads the app clock (#67); patching it
     # keeps the tests meaningful should a datetime.now() come back there.
     for module in (task_model, project_model, task_service):
         monkeypatch.setattr(module, "datetime", LaggingClock, raising=False)

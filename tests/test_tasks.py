@@ -47,3 +47,20 @@ async def test_task_of_another_user_is_hidden(client, auth_headers, other_auth_h
     assert patch.status_code == 404
     assert (await client.delete(url, headers=other_auth_headers)).status_code == 404
     assert (await client.get("/api/v1/tasks", headers=other_auth_headers)).json() == []
+
+
+async def test_get_missing_or_foreign_task_is_404_task_not_found(
+    client, auth_headers, other_auth_headers
+):
+    task = (await client.post("/api/v1/tasks", json=TASK, headers=auth_headers)).json()
+
+    foreign = await client.get(f"/api/v1/tasks/{task['id']}", headers=other_auth_headers)
+    missing = await client.get("/api/v1/tasks/999999", headers=auth_headers)
+
+    for r in (foreign, missing):
+        assert r.status_code == 404
+        assert r.json()["error"] == {
+            "code": "not_found",
+            "message": "Task not found",
+            "details": None,
+        }

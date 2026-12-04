@@ -123,8 +123,8 @@ async def test_out_of_range_task_id_is_not_found_or_invalid(client, auth_headers
 def test_every_sort_option_maps_to_a_column():
     from typing import get_args
 
-    from app.schemas.task import TaskSort
-    from app.services.tasks import _SORT_COLUMNS
+    from app.modules.tasks.schemas import TaskSort
+    from app.modules.tasks.service import _SORT_COLUMNS
 
     assert {s.lstrip("-") for s in get_args(TaskSort)} == set(_SORT_COLUMNS)
 

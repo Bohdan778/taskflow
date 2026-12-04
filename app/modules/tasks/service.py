@@ -15,8 +15,9 @@ from typing import Literal
 from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Task, TaskStatus, TaskStatusHistory, User
-from app.schemas.task import TaskListQuery
+from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
+from app.modules.tasks.schemas import TaskListQuery
+from app.modules.users.models import User
 from app.services import projects as project_service
 
 POSITION_STEP = Decimal(1)
@@ -194,6 +195,11 @@ async def _user_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
     if task is None or task.user_id != user_id:
         raise TaskNotFound("task")
     return task
+
+
+async def get_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
+    """GET /tasks/{id}. Raises TaskNotFound for a missing or foreign task."""
+    return await _user_task(session, user_id, task_id)
 
 
 async def set_status(session: AsyncSession, user_id: int, task_id: int, status: TaskStatus) -> Task:
