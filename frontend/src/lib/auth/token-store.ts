@@ -65,7 +65,12 @@ export function createTokenStore(
     },
     clearToken(reason) {
       try {
-        storage?.removeItem(key)
+        // An expired token removes only itself: another tab may have saved a
+        // newer one whose storage event has not reached this tab yet. A
+        // logout is the user's call and clears whatever is saved.
+        if (reason === "logout" || storage?.getItem(key) === state.token) {
+          storage?.removeItem(key)
+        }
       } catch {
         // Nothing was saved, or it cannot be removed: memory is what counts.
       }

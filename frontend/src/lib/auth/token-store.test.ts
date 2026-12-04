@@ -107,6 +107,32 @@ describe("createTokenStore", () => {
     unsubscribe()
   })
 
+  it("an expired token does not remove a newer one another tab just saved", () => {
+    const store = createTokenStore(localStorage, KEY)
+    store.setToken("t1")
+    const unsubscribe = store.subscribe(() => {})
+    // Another tab logs in; its storage event has not reached this tab yet.
+    localStorage.setItem(KEY, "t2")
+
+    store.clearToken("expired")
+
+    expect(localStorage.getItem(KEY)).toBe("t2")
+    // When the event arrives, this tab joins the other tab's session.
+    storageEvent(KEY, "t2")
+    expect(store.getToken()).toBe("t2")
+    unsubscribe()
+  })
+
+  it("a logout removes the saved token even if another tab replaced it", () => {
+    const store = createTokenStore(localStorage, KEY)
+    store.setToken("t1")
+    localStorage.setItem(KEY, "t2")
+
+    store.clearToken("logout")
+
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
   it("ignores storage events for other keys", () => {
     const store = createTokenStore(localStorage, KEY)
     store.setToken("abc")
