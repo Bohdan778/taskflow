@@ -1,9 +1,14 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
-import { afterEach } from "vitest"
+import { afterEach, vi } from "vitest"
+
+import { tokenStore } from "@/lib/auth/token-store"
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
+  // The app's session is a module singleton: start every test logged out.
+  tokenStore.clearToken("logout")
 })
 
 // Testing Library sets this in a global beforeAll, which needs vitest globals;

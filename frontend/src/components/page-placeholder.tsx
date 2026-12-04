@@ -13,7 +13,7 @@ export function PagePlaceholder({
   children,
 }: PagePlaceholderProps) {
   return (
-    <main className="flex min-h-svh flex-col gap-2 p-6">
+    <main className="flex flex-1 flex-col gap-2 p-6">
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       <p className="text-muted-foreground">{description}</p>
       {children}
