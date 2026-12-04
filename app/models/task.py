@@ -1,5 +1,5 @@
 import enum
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import DateTime, Enum, ForeignKey, Index, Numeric, String, Text, func
@@ -39,7 +39,9 @@ class Task(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
-        onupdate=lambda: datetime.now(UTC),
+        # The database clock, like server_default: created_at and updated_at
+        # must not come from two clocks that can disagree (#65).
+        onupdate=func.now(),
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     category: Mapped[str | None] = mapped_column(String(50), default=None)
