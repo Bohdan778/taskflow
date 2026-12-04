@@ -131,7 +131,7 @@ export function RegisterPage() {
                           ...(from && { from }),
                         } satisfies LoginState
                       }
-                      className="text-foreground underline underline-offset-4"
+                      className="whitespace-nowrap text-foreground underline underline-offset-4"
                     >
                       Log in instead
                     </Link>
