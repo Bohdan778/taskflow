@@ -141,6 +141,28 @@ describe("RegisterPage", () => {
     expect(screen.getByRole("link", { name: "Log in" })).toBeInTheDocument()
   })
 
+  it("offers to log in instead when the email is taken, keeping the email", async () => {
+    stubRegister(() => apiError(409, "conflict", "Email already registered"))
+    const { router } = renderApp({
+      pathname: "/register",
+      state: { from: "/tasks" },
+    })
+    await fillAndSubmit("ann@example.com", "long-enough")
+
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Log in instead" })
+    )
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"))
+    expect(email()).toHaveValue("ann@example.com")
+    expect(router.state.location.state).toEqual({
+      from: "/tasks",
+      email: "ann@example.com",
+    })
+    // The account was not created by this form: no such claim on /login.
+    expect(screen.queryByText(/account was created/)).toBeNull()
+  })
+
   it("puts server validation errors on their fields", async () => {
     stubRegister(() =>
       json(422, {

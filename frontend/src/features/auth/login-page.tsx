@@ -28,25 +28,31 @@ import {
 import { api, ApiError, type components } from "@/lib/api"
 import { tokenStore } from "@/lib/auth/token-store"
 
-/** Router state the register page leaves when it sends the user here. */
-export type RegisteredState = { email: string; registered: true }
+/**
+ * Router state other screens leave for the login page: the page to return to,
+ * an email to fill in, and whether the register form just created the account.
+ */
+export type LoginState = { from?: string; email?: string; registered?: true }
 
-function registeredFrom(state: unknown): RegisteredState | null {
-  if (typeof state !== "object" || state === null) return null
-  const { email, registered } = state as Partial<Record<string, unknown>>
-  return registered === true && typeof email === "string"
-    ? { email, registered }
-    : null
+function loginStateFrom(state: unknown) {
+  const { email, registered } =
+    typeof state === "object" && state !== null
+      ? (state as Partial<Record<string, unknown>>)
+      : {}
+  return {
+    email: typeof email === "string" ? email : undefined,
+    registered: registered === true,
+  }
 }
 
 export function LoginPage() {
   const location = useLocation()
   const { endedBy } = useSession()
   const from = safeFrom(location.state)
-  const registered = registeredFrom(location.state)
+  const { email: prefill, registered } = loginStateFrom(location.state)
   const form = useAuthForm(
     { email: validateEmail, password: validateLoginPassword },
-    { email: registered?.email }
+    { email: prefill }
   )
   const [formError, setFormError] = useState<string | null>(null)
 

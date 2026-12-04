@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input"
 import { AuthCard } from "@/features/auth/auth-card"
 import { FormErrorAlert, SubmitButton } from "@/features/auth/form-parts"
 import { safeFrom } from "@/features/auth/guest-only"
-import type { RegisteredState } from "@/features/auth/login-page"
+import type { LoginState } from "@/features/auth/login-page"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
 import {
@@ -27,6 +27,8 @@ import { api, ApiError, type components } from "@/lib/api"
 import { tokenStore } from "@/lib/auth/token-store"
 
 type Credentials = components["schemas"]["UserCreate"]
+
+const EMAIL_TAKEN = "An account with this email already exists."
 
 /**
  * Creates the account, then logs in with the same credentials. Returns the
@@ -61,7 +63,7 @@ export function RegisterPage() {
         tokenStore.setToken(token)
         return
       }
-      const state: RegisteredState & { from?: string } = {
+      const state: LoginState = {
         email,
         registered: true,
         ...(from && { from }),
@@ -70,7 +72,7 @@ export function RegisterPage() {
     },
     onError(error) {
       if (error instanceof ApiError && error.status === 409) {
-        form.showErrors({ email: "An account with this email already exists." })
+        form.showErrors({ email: EMAIL_TAKEN })
         return
       }
       const fieldErrors = fieldErrorsFrom(error)
@@ -115,7 +117,28 @@ export function RegisterPage() {
           <Field data-invalid={!!form.errors.email || undefined}>
             <FieldLabel htmlFor="email">Email</FieldLabel>
             <Input type="email" autoComplete="email" {...form.field("email")} />
-            <FieldError id="email-error">{form.errors.email}</FieldError>
+            {form.errors.email && (
+              <FieldError id="email-error">
+                {form.errors.email}
+                {form.errors.email === EMAIL_TAKEN && (
+                  <>
+                    {" "}
+                    <Link
+                      to="/login"
+                      state={
+                        {
+                          email: form.values.email.trim(),
+                          ...(from && { from }),
+                        } satisfies LoginState
+                      }
+                      className="text-foreground underline underline-offset-4"
+                    >
+                      Log in instead
+                    </Link>
+                  </>
+                )}
+              </FieldError>
+            )}
           </Field>
           <Field data-invalid={!!form.errors.password || undefined}>
             <FieldLabel htmlFor="password">Password</FieldLabel>

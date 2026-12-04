@@ -86,7 +86,12 @@ export function useAuthForm<F extends string>(
         if (error) check(name, value)
       },
       onBlur(event: FocusEvent<HTMLInputElement>) {
-        if (event.target.value !== "") check(name, event.target.value)
+        // A shown error is kept current by onChange. Checking again here
+        // would replace a server error (such as "already exists") with the
+        // client's verdict as soon as the user clicks anything else.
+        if (!error && event.target.value !== "") {
+          check(name, event.target.value)
+        }
       },
     }
   }
