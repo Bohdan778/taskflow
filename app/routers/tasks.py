@@ -6,7 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_session
 from app.models import Task, User
 from app.schemas.common import PathId
-from app.schemas.task import TaskCreate, TaskListQuery, TaskRead, TaskUpdate
+from app.schemas.task import (
+    TaskCreate,
+    TaskListQuery,
+    TaskRead,
+    TaskReorder,
+    TaskStatusUpdate,
+    TaskUpdate,
+)
 from app.security import get_current_user
 from app.services import projects as project_service
 from app.services import tasks as task_service
@@ -86,6 +93,39 @@ async def get_tasks(
     return tasks
 
 
+# Declared before the /{task_id} routes: otherwise "reorder" would be taken
+# for a task id and rejected as not an integer.
+@router.patch("/reorder", response_model=TaskRead)
+async def reorder_task(
+    data: TaskReorder,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Kanban drag and drop: put task_id into the status column right below
+    after_id (the card just above the drop spot), or at the top of the column
+    when after_id is null. Returns the moved task.
+
+    A column is the user's tasks with that status in the order of
+    GET /tasks?status=<status>&sort=position. The server picks the position
+    (fractional, between the neighbours); other cards may get new positions
+    when a column runs out of room, but their order never changes.
+
+    404 if task_id or after_id is not one of your tasks; 409 if after_id is
+    in another column (reload the board); 422 if after_id equals task_id."""
+    try:
+        task = await task_service.move_task(
+            session, current_user.id, data.task_id, data.status, data.after_id
+        )
+    except task_service.TaskNotFound as e:
+        detail = "Task not found" if e.which == "task" else "after_id task not found"
+        raise HTTPException(status_code=404, detail=detail) from e
+    except task_service.AnchorNotInColumn as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    await session.commit()
+    await session.refresh(task)
+    return task
+
+
 @router.get("/{task_id}", response_model=TaskRead)
 async def get_task(
     task_id: PathId,
@@ -102,19 +142,36 @@ async def update_task(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    task = await get_user_task(task_id, session, current_user)
-
-    fields = data.model_dump(exclude_unset=True)
-    new_status = fields.pop("status", None)
     try:
-        await task_service.update_fields(session, task, fields)
+        task = await task_service.update_task(
+            session, current_user.id, task_id, data.model_dump(exclude_unset=True)
+        )
+    except task_service.TaskNotFound as e:
+        raise HTTPException(status_code=404, detail="Task not found") from e
     except task_service.InvalidTaskRange as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except _PROJECT_ERRORS as e:
         raise _project_error(e) from e
-    if new_status is not None:
-        task_service.change_status(session, task, new_status)
+    await session.commit()
+    await session.refresh(task)
+    return task
 
+
+@router.patch("/{task_id}/status", response_model=TaskRead)
+async def update_task_status(
+    task_id: PathId,
+    data: TaskStatusUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Move the task to another column. The change is recorded in the status
+    history and maintains completed_at; the position stays as it is."""
+    try:
+        task = await task_service.set_status(
+            session, current_user.id, task_id, data.status
+        )
+    except task_service.TaskNotFound as e:
+        raise HTTPException(status_code=404, detail="Task not found") from e
     await session.commit()
     await session.refresh(task)
     return task

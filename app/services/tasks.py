@@ -1,13 +1,22 @@
 """Task business logic. All status changes go through here so that every
-change is recorded in task_status_history within the caller's transaction."""
+change is recorded in task_status_history within the caller's transaction.
+
+Kanban order (move_task): a column is the user's tasks with one status,
+ordered by (position, id). Positions are fractional (tasks.position is
+Numeric(20, 10)): a card dropped between two others gets the midpoint of
+their positions, at the top of a column one step below the first card, at
+the bottom one step above the last. Clients never send positions for a move,
+only the card it goes under, so a stale client view cannot produce a
+collision."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Task, TaskStatus, TaskStatusHistory
+from app.models import Task, TaskStatus, TaskStatusHistory, User
 from app.schemas.task import TaskListQuery
 from app.services import projects as project_service
 
@@ -99,6 +108,9 @@ async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
     if fields.get("project_id") is not None:
         await project_service.ensure_assignable(session, user_id, fields["project_id"])
     if fields.get("position") is None:
+        # Under the board lock, so concurrent appends (other creates, or a
+        # move_task below the last card) cannot pick the same max + step.
+        await lock_board(session, user_id)
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
     session.add(task)
@@ -144,3 +156,155 @@ def change_status(session: AsyncSession, task: Task, new_status: TaskStatus) -> 
     elif new_status != TaskStatus.ARCHIVED:
         task.completed_at = None
     return True
+
+
+class TaskNotFound(LookupError):
+    """The task being changed (which="task") or the after_id task
+    (which="after_id") does not exist or belongs to another user."""
+
+    def __init__(self, which: Literal["task", "after_id"]):
+        super().__init__(which)
+        self.which = which
+
+
+class AnchorNotInColumn(ValueError):
+    """The after_id task is not in the target column (the client's view is stale)."""
+
+
+async def lock_board(session: AsyncSession, user_id: int) -> None:
+    """Serialize changes of status or position for one user until the
+    transaction ends: every such writer takes this lock before reading the
+    tasks it changes, so it never builds on a status or position another
+    request is about to change (history chains and positions stay consistent).
+    Appending a task (create_task computing next_position) takes it too,
+    since max(position) is what a drop below the last card builds on.
+
+    FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
+    the FOR KEY SHARE that inserts of the user's tasks, projects and other
+    child rows take, so those are not held up."""
+    await session.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+
+
+async def _user_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
+    task = await session.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        raise TaskNotFound("task")
+    return task
+
+
+async def set_status(
+    session: AsyncSession, user_id: int, task_id: int, status: TaskStatus
+) -> Task:
+    """PATCH /tasks/{id}/status: change_status under the board lock.
+    Raises TaskNotFound. Does not commit."""
+    await lock_board(session, user_id)
+    task = await _user_task(session, user_id, task_id)
+    change_status(session, task, status)
+    return task
+
+
+async def update_task(
+    session: AsyncSession, user_id: int, task_id: int, fields: dict
+) -> Task:
+    """PATCH /tasks/{id}: update_fields plus change_status for "status". A
+    change of status or position takes the board lock first, like move_task.
+    Raises TaskNotFound, InvalidTaskRange, ProjectNotFound / ProjectArchived.
+    Does not commit."""
+    fields = dict(fields)
+    if "status" in fields or "position" in fields:
+        await lock_board(session, user_id)
+    task = await _user_task(session, user_id, task_id)
+    new_status = fields.pop("status", None)
+    await update_fields(session, task, fields)
+    if new_status is not None:
+        change_status(session, task, new_status)
+    return task
+
+
+# The smallest step tasks.position can store.
+_POSITION_QUANTUM = Decimal("1E-10")
+
+
+def _between(prev: Decimal | None, next_: Decimal | None) -> Decimal | None:
+    """A position strictly between the neighbours (None means no neighbour on
+    that side; at least one must be given), or None if the column has no room
+    there: equal neighbours, a gap below 1e-10, or the column's limit."""
+    if next_ is None:
+        assert prev is not None
+        position = prev + POSITION_STEP
+        return position if position < POSITION_LIMIT else None
+    if prev is None:
+        position = next_ - POSITION_STEP
+        return position if position > -POSITION_LIMIT else None
+    position = ((prev + next_) / 2).quantize(_POSITION_QUANTUM)
+    return position if prev < position < next_ else None
+
+
+async def move_task(
+    session: AsyncSession,
+    user_id: int,
+    task_id: int,
+    status: TaskStatus,
+    after_id: int | None,
+) -> Task:
+    """Put the task into the status column right below after_id, or at the top
+    of the column when after_id is None. A column change goes through
+    change_status (history, completed_at). Does not commit.
+
+    Holds the user's board lock (lock_board), so two concurrent drops onto
+    the same spot cannot get the same position.
+
+    Raises TaskNotFound if either task is missing or not the user's, and
+    AnchorNotInColumn if after_id is in another column."""
+    await lock_board(session, user_id)
+
+    task = await _user_task(session, user_id, task_id)
+    anchor = None
+    if after_id is not None:
+        anchor = await session.get(Task, after_id)
+        if anchor is None or anchor.user_id != user_id:
+            raise TaskNotFound("after_id")
+        if anchor.status != status:
+            raise AnchorNotInColumn("after_id task is not in the target column")
+
+    rest = _rest_of_column(user_id, status, task.id)
+    if anchor is not None:
+        rest = rest.where(
+            tuple_(Task.position, Task.id) > tuple_(anchor.position, anchor.id)
+        )
+    below = await session.scalar(rest.limit(1))
+
+    prev = anchor.position if anchor is not None else None
+    next_ = below.position if below is not None else None
+    change_status(session, task, status)
+    if prev is None and next_ is None:
+        return task  # the column is empty: any position will do
+    position = _between(prev, next_)
+    if position is not None:
+        task.position = position
+        return task
+
+    # No room: renumber the whole column with the task in its new place.
+    column = list(await session.scalars(_rest_of_column(user_id, status, task.id)))
+    index = 0 if anchor is None else column.index(anchor) + 1
+    column.insert(index, task)
+    _renumber(column)
+    return task
+
+
+def _rest_of_column(user_id: int, status: TaskStatus, excluded_id: int) -> Select:
+    """The user's tasks in the status column except excluded_id, in board order."""
+    return (
+        select(Task)
+        .where(Task.user_id == user_id, Task.status == status, Task.id != excluded_id)
+        .order_by(Task.position, Task.id)
+    )
+
+
+def _renumber(ordered: list[Task]) -> None:
+    """Give the tasks positions POSITION_STEP, 2 * POSITION_STEP, ... in the
+    given order. A column has far fewer than 10**10 tasks, so this always fits."""
+    for i, task in enumerate(ordered, start=1):
+        task.position = POSITION_STEP * i

@@ -100,3 +100,46 @@ async def test_stats_count_done_tasks_as_completed(client, auth_headers):
     body = (await client.get("/api/v1/stats/overview", headers=auth_headers)).json()
     assert body["tasks_completed"] == 1
     assert body["tasks_pending"] == 1
+
+
+# --- PATCH /tasks/{id}/status (issue #9) -----------------------------------
+
+
+def _status_url(task_id: int) -> str:
+    return f"/api/v1/tasks/{task_id}/status"
+
+
+async def test_status_endpoint_changes_status_and_records_history(
+    client, auth_headers, db_engine
+):
+    task = await _create(client, auth_headers)
+    r = await client.patch(
+        _status_url(task["id"]), json={"status": "done"}, headers=auth_headers
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "done"
+    assert body["completed_at"] is not None
+    # A column change on its own keeps the card's position.
+    assert body["position"] == task["position"]
+    assert await _history(db_engine, task["id"]) == [(None, "todo"), ("todo", "done")]
+
+
+async def test_status_endpoint_same_status_writes_no_history(
+    client, auth_headers, db_engine
+):
+    task = await _create(client, auth_headers)
+    r = await client.patch(
+        _status_url(task["id"]), json={"status": "todo"}, headers=auth_headers
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "todo"
+    assert await _history(db_engine, task["id"]) == [(None, "todo")]
+
+
+@pytest.mark.parametrize("body", [{}, {"status": None}, {"status": "blocked"}])
+async def test_status_endpoint_rejects_invalid_body(client, auth_headers, body):
+    task = await _create(client, auth_headers)
+    r = await client.patch(_status_url(task["id"]), json=body, headers=auth_headers)
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "validation_error"
