@@ -48,7 +48,9 @@ function disableTransitionsTemporarily() {
   document.head.appendChild(style)
 
   return () => {
-    window.getComputedStyle(document.body)
+    // getComputedStyle alone returns a live object without recalculating
+    // styles; reading a property forces the no-transition rule to apply now.
+    void window.getComputedStyle(document.body).opacity
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         style.remove()
