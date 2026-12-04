@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Navigate, Outlet, useLocation } from "react-router"
 
 import { PagePlaceholder } from "@/components/page-placeholder"
@@ -8,17 +9,24 @@ import { useCurrentUser, useLogout, useSession } from "@/features/auth/session"
 
 /**
  * Wraps every route that needs a login. Without a token it sends the user to
- * /login and remembers where they were going. With one, it checks the token
- * by loading the current user before showing the page; a 401 there ends the
- * session (see @/lib/api), which brings the user back here without a token.
+ * /login and remembers where they were going, so login brings them back.
+ * Not when they logged out from this page: the next login, maybe by someone
+ * else on a shared computer, starts on the dashboard. With a token, it checks
+ * it by loading the current user before showing the page; a 401 there ends
+ * the session (see @/lib/api), which brings the user back here without one.
  */
 export function RequireAuth() {
-  const { token } = useSession()
+  const { token, endedBy } = useSession()
   const location = useLocation()
+  // RequireAuth stays mounted while a session ends under it; a page opened
+  // while logged out mounts it anew. So this tells "logged out here" apart
+  // from "opened a link after logging out".
+  const [openedInSession] = useState(token !== null)
   if (token === null) {
-    const state: RedirectState = {
-      from: location.pathname + location.search + location.hash,
-    }
+    const loggedOutHere = openedInSession && endedBy === "logout"
+    const state: RedirectState | undefined = loggedOutHere
+      ? undefined
+      : { from: location.pathname + location.search + location.hash }
     return <Navigate to="/login" replace state={state} />
   }
   return <SessionGate />

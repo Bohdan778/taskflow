@@ -139,6 +139,56 @@ describe("protected routes", () => {
     expect(router.state.location.pathname).toBe("/login")
   })
 
+  it("start the next login on the dashboard after a logout", async () => {
+    // On a shared computer, the next person must not land on the
+    // previous user's page.
+    loggedInApi()
+    const { router } = renderApp("/projects/7", { token: "a" })
+    await heading("Project details")
+    await userEvent.click(screen.getByRole("button", { name: "Log out" }))
+    await heading("Login")
+
+    act(() => tokenStore.setToken("b"))
+
+    expect(await heading("Dashboard")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/")
+  })
+
+  it("still remember a link opened after a logout", async () => {
+    loggedInApi()
+    const { router } = renderApp("/", { token: "a" })
+    await heading("Dashboard")
+    await userEvent.click(screen.getByRole("button", { name: "Log out" }))
+    await heading("Login")
+
+    await act(() => router.navigate("/tasks/42"))
+    await heading("Login")
+    act(() => tokenStore.setToken("b"))
+
+    expect(await heading("Task details")).toBeInTheDocument()
+  })
+
+  it("return to the page after logging in again when the session expired", async () => {
+    let expired = false
+    stubApi({
+      "GET /api/v1/users/me": () =>
+        expired
+          ? apiError(401, "unauthorized", "Invalid or expired token")
+          : json(200, testUser),
+    })
+    const { router, queryClient } = renderApp("/projects/7", { token: "a" })
+    await heading("Project details")
+    expired = true
+    await act(() => queryClient.refetchQueries())
+    await heading("Login")
+
+    expired = false
+    act(() => tokenStore.setToken("b"))
+
+    expect(await heading("Project details")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/projects/7")
+  })
+
   it("offer a retry when the current user cannot be loaded", async () => {
     let up = false
     stubApi({
