@@ -40,7 +40,9 @@ class Task(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         # The database clock, like server_default: created_at and updated_at
-        # must not come from two clocks that can disagree (#65).
+        # must not come from two clocks that can disagree (#65). The value is
+        # computed in the UPDATE, so a flush expires the attribute: refresh
+        # before reading it, or the lazy load fails in an async session.
         onupdate=func.now(),
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
