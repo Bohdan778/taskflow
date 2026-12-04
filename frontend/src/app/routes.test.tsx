@@ -155,6 +155,29 @@ describe("protected routes", () => {
     expect(tokenStore.getToken()).toBe("t")
   })
 
+  it("keep the open page when a background refetch of the user fails", async () => {
+    let up = true
+    stubApi({
+      "GET /api/v1/users/me": () =>
+        up ? json(200, testUser) : apiError(503, "service_unavailable", "Down"),
+    })
+    const { queryClient } = renderApp("/", { token: "t" })
+    await heading("Dashboard")
+
+    // The backend restarts while the user is away; they come back to the tab.
+    up = false
+    await act(async () => {
+      await queryClient.refetchQueries()
+      // TanStack Query notifies observers on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(queryClient.getQueryState(["users", "me"])?.status).toBe("error")
+
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" }))
+    expect(screen.queryByText("Could not load your account")).toBeNull()
+    expect(tokenStore.getToken()).toBe("t")
+  })
+
   it("show the current user's email and log out", async () => {
     loggedInApi()
     const { router } = renderApp("/", { token: "t" })

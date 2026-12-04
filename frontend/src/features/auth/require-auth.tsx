@@ -35,7 +35,10 @@ function SessionGate() {
       </div>
     )
   }
-  if (user.isError) {
+  // Only when the user never loaded: a failed background refetch (a short
+  // outage while the tab was in the background) must not replace an open page.
+  // A real 401 still ends the session through @/lib/api.
+  if (user.isError && user.data === undefined) {
     return (
       <PagePlaceholder
         title="Could not load your account"
