@@ -159,7 +159,7 @@ const { data } = await api.GET("/api/v1/tasks/{task_id}", {
 })
 ```
 
-Помилкова відповідь (не 2xx) кидає `ApiError` з полями `status`, `code`, `message`, `details` (формат помилок backend). Якщо backend недоступний (немає мережі, CORS), клієнт кидає `NetworkError`. TanStack Query повторює запит до трьох разів при `NetworkError`, 5xx, 408 і 429. Інші 4xx і помилки в коді запиту не повторюються. Заголовок `Retry-After` поки не враховується.
+Помилкова відповідь (не 2xx) кидає `ApiError` з полями `status`, `code`, `message`, `details` (формат помилок backend). Якщо backend недоступний (немає мережі, CORS), клієнт кидає `NetworkError`. Обидва класи імпортуються з `@/lib/api`. TanStack Query повторює запит до трьох разів при `NetworkError`, 5xx, 408 і 429. Інші 4xx і помилки в коді запиту не повторюються. Заголовок `Retry-After` поки не враховується.
 
 Після зміни API на backend онови схему і типи (з кореня репозиторію, з активованим venv):
 
