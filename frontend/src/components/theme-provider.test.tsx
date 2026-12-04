@@ -42,6 +42,23 @@ describe("ThemeProvider", () => {
     expect(localStorage.getItem("theme")).toBe("light")
   })
 
+  it("resets to the default theme when another tab clears storage", () => {
+    localStorage.setItem("theme", "dark")
+    render(
+      <ThemeProvider defaultTheme="light">
+        <ThemeProbe />
+      </ThemeProvider>
+    )
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: null, storageArea: localStorage })
+      )
+    })
+
+    expect(screen.getByTestId("theme")).toHaveTextContent("light")
+  })
+
   it("renders with the default theme when the browser blocks storage", () => {
     blockStorage()
 

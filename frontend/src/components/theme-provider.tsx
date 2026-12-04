@@ -144,15 +144,16 @@ export function ThemeProvider({
 
   React.useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
-      if (event.key !== storageKey) {
-        return
-      }
-
       if (event.storageArea === null || event.storageArea !== getStorage()) {
         return
       }
 
-      if (isTheme(event.newValue)) {
+      // key is null when another tab calls localStorage.clear().
+      if (event.key !== null && event.key !== storageKey) {
+        return
+      }
+
+      if (event.key !== null && isTheme(event.newValue)) {
         setThemeState(event.newValue)
         return
       }
