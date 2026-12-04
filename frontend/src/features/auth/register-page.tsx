@@ -121,14 +121,14 @@ export function RegisterPage() {
             <FieldLabel htmlFor="password">Password</FieldLabel>
             <PasswordInput
               autoComplete="new-password"
-              {...form.field("password")}
+              {...form.field("password", { hintId: "password-hint" })}
             />
             {form.errors.password ? (
               <FieldError id="password-error">
                 {form.errors.password}
               </FieldError>
             ) : (
-              <FieldDescription>
+              <FieldDescription id="password-hint">
                 At least {PASSWORD_MIN_LENGTH} characters.
               </FieldDescription>
             )}

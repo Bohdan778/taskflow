@@ -56,6 +56,18 @@ describe("RegisterPage", () => {
     expect(
       await screen.findByText("At least 8 characters.")
     ).toBeInTheDocument()
+    // Read out with the field, before anything goes wrong.
+    expect(password()).toHaveAccessibleDescription("At least 8 characters.")
+  })
+
+  it("describes the password field by its error once there is one", async () => {
+    renderApp("/register")
+    await screen.findByRole("heading", { level: 1, name: "Register" })
+
+    await userEvent.type(password(), "short")
+    await userEvent.tab()
+
+    expect(password()).toHaveAccessibleDescription("Use at least 8 characters.")
   })
 
   it("rejects a short password before sending anything", async () => {

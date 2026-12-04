@@ -50,15 +50,19 @@ export function useAuthForm<F extends string>(
     return Object.keys(next).length === 0
   }
 
-  /** Props for the field's input; its error element gets the id `${name}-error`. */
-  function field(name: F) {
+  /**
+   * Props for the field's input. Its error element gets the id
+   * `${name}-error`; `hintId` names a hint that describes the field while
+   * there is no error.
+   */
+  function field(name: F, { hintId }: { hintId?: string } = {}) {
     const error = errors[name]
     return {
       id: name,
       name,
       value: values[name],
       "aria-invalid": error ? true : undefined,
-      "aria-describedby": error ? `${name}-error` : undefined,
+      "aria-describedby": error ? `${name}-error` : hintId,
       ref: (input: HTMLInputElement | null) => {
         inputs.current[name] = input
       },
