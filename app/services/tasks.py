@@ -230,24 +230,42 @@ async def move_task(
         if anchor.status != status:
             raise AnchorNotInColumn("after_id task is not in the target column")
 
-    rest = select(Task).where(
-        Task.user_id == user_id, Task.status == status, Task.id != task.id
-    )
+    rest = _rest_of_column(user_id, status, task.id)
     if anchor is not None:
         rest = rest.where(
             tuple_(Task.position, Task.id) > tuple_(anchor.position, anchor.id)
         )
-    below = await session.scalar(rest.order_by(Task.position, Task.id).limit(1))
+    below = await session.scalar(rest.limit(1))
 
     prev = anchor.position if anchor is not None else None
     next_ = below.position if below is not None else None
-    if prev is None and next_ is None:
-        position = task.position  # the column is empty: any position will do
-    else:
-        new = _between(prev, next_)
-        assert new is not None, "no room between neighbours"  # renumbering: next task
-        position = new
-
     change_status(session, task, status)
-    task.position = position
+    if prev is None and next_ is None:
+        return task  # the column is empty: any position will do
+    position = _between(prev, next_)
+    if position is not None:
+        task.position = position
+        return task
+
+    # No room: renumber the whole column with the task in its new place.
+    column = list(await session.scalars(_rest_of_column(user_id, status, task.id)))
+    index = 0 if anchor is None else column.index(anchor) + 1
+    column.insert(index, task)
+    _renumber(column)
     return task
+
+
+def _rest_of_column(user_id: int, status: TaskStatus, excluded_id: int) -> Select:
+    """The user's tasks in the status column except excluded_id, in board order."""
+    return (
+        select(Task)
+        .where(Task.user_id == user_id, Task.status == status, Task.id != excluded_id)
+        .order_by(Task.position, Task.id)
+    )
+
+
+def _renumber(ordered: list[Task]) -> None:
+    """Give the tasks positions POSITION_STEP, 2 * POSITION_STEP, ... in the
+    given order. A column has far fewer than 10**10 tasks, so this always fits."""
+    for i, task in enumerate(ordered, start=1):
+        task.position = POSITION_STEP * i

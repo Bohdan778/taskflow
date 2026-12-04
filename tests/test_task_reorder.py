@@ -3,6 +3,9 @@
 A column is the user's tasks with one status, ordered by (position, id), the
 same order GET /tasks?status=<column>&sort=position returns."""
 
+import asyncio
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import text
 
@@ -182,3 +185,83 @@ async def test_ids_outside_integer_range_are_422(client, auth_headers, field, va
     body = {"task_id": a["id"], "status": "todo", "after_id": None, field: value}
     r = await client.patch(REORDER, json=body, headers=auth_headers)
     _assert_body_validation_error(r)
+
+
+# --- No room between neighbours: the column is renumbered -------------------
+
+
+async def _positions(client, headers, status) -> list[Decimal]:
+    r = await client.get(
+        URL, params={"status": status, "sort": "position"}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+    return [Decimal(str(t["position"])) for t in r.json()]
+
+
+def _strictly_increasing(values: list[Decimal]) -> bool:
+    return all(a < b for a, b in zip(values, values[1:], strict=False))
+
+
+async def test_move_between_equal_positions_gives_strict_order(client, auth_headers):
+    a = await _create(client, auth_headers, "a", position="5")
+    await _create(client, auth_headers, "b", position="5")
+    c = await _create(client, auth_headers, "c", position="5")
+
+    r = await _move(client, auth_headers, c["id"], "todo", after_id=a["id"])
+    assert r.status_code == 200, r.text
+    assert await _column(client, auth_headers, "todo") == ["a", "c", "b"]
+    assert _strictly_increasing(await _positions(client, auth_headers, "todo"))
+
+
+async def test_repeated_inserts_at_one_spot_keep_order(client, auth_headers):
+    a = await _create(client, auth_headers, "a")
+    await _create(client, auth_headers, "b")
+
+    # Halving the gap below "a" 40 times needs more than 10 decimal places.
+    for i in range(40):
+        t = await _create(client, auth_headers, f"t{i}")
+        r = await _move(client, auth_headers, t["id"], "todo", after_id=a["id"])
+        assert r.status_code == 200, r.text
+
+    expected = ["a"] + [f"t{i}" for i in reversed(range(40))] + ["b"]
+    assert await _column(client, auth_headers, "todo") == expected
+    assert _strictly_increasing(await _positions(client, auth_headers, "todo"))
+
+
+async def test_move_to_end_near_position_limit(client, auth_headers):
+    a = await _create(client, auth_headers, "a", position="9999999999.5")
+    b = await _create(client, auth_headers, "b", position="1")
+
+    r = await _move(client, auth_headers, b["id"], "todo", after_id=a["id"])
+    assert r.status_code == 200, r.text
+    assert await _column(client, auth_headers, "todo") == ["a", "b"]
+
+
+async def test_move_to_top_near_negative_limit(client, auth_headers):
+    await _create(client, auth_headers, "a", position="-9999999999.5")
+    b = await _create(client, auth_headers, "b", position="1")
+
+    r = await _move(client, auth_headers, b["id"], "todo")
+    assert r.status_code == 200, r.text
+    assert await _column(client, auth_headers, "todo") == ["b", "a"]
+
+
+async def test_concurrent_moves_to_same_spot_get_distinct_positions(
+    client, auth_headers
+):
+    a = await _create(client, auth_headers, "a")
+    await _create(client, auth_headers, "b")
+    x = await _create(client, auth_headers, "x")
+    y = await _create(client, auth_headers, "y")
+
+    rx, ry = await asyncio.gather(
+        _move(client, auth_headers, x["id"], "todo", after_id=a["id"]),
+        _move(client, auth_headers, y["id"], "todo", after_id=a["id"]),
+    )
+    assert rx.status_code == ry.status_code == 200, (rx.text, ry.text)
+
+    column = await _column(client, auth_headers, "todo")
+    assert column[0] == "a"
+    assert column[-1] == "b"
+    assert sorted(column[1:3]) == ["x", "y"]
+    assert _strictly_increasing(await _positions(client, auth_headers, "todo"))
