@@ -204,6 +204,15 @@ async def set_status(session: AsyncSession, user_id: int, task_id: int, status: 
     return task
 
 
+async def delete_task(session: AsyncSession, user_id: int, task_id: int) -> None:
+    """DELETE /tasks/{id} under the board lock: a move that builds on this
+    task (as the card it goes under) finishes first, or runs after the delete
+    and finds it gone. Raises TaskNotFound. Does not commit."""
+    await lock_board(session, user_id)
+    task = await _user_task(session, user_id, task_id)
+    await session.delete(task)
+
+
 async def update_task(session: AsyncSession, user_id: int, task_id: int, fields: dict) -> Task:
     """PATCH /tasks/{id}: update_fields plus change_status for "status". A
     change of status or position takes the board lock first, like move_task.
