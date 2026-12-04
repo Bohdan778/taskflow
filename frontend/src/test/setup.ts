@@ -5,3 +5,18 @@ import { afterEach } from "vitest"
 afterEach(() => {
   cleanup()
 })
+
+// jsdom has no matchMedia; ThemeProvider uses it for prefers-color-scheme.
+if (!window.matchMedia) {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList
+}

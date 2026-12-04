@@ -32,6 +32,16 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/taskflow
           SECRET_KEY: ci-secret-key-not-for-production
+      # The frontend generates its API types from frontend/openapi.json.
+      # If this fails, the API contract changed: run
+      # `python -m scripts.export_openapi frontend/openapi.json` and `npm run gen:api` in frontend/.
+      - name: frontend/openapi.json matches the API
+        run: |
+          python -m scripts.export_openapi "$RUNNER_TEMP/openapi.json"
+          diff -u frontend/openapi.json "$RUNNER_TEMP/openapi.json"
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/taskflow
+          SECRET_KEY: ci-secret-key-not-for-production
 
   tests:
     runs-on: ubuntu-latest
@@ -88,3 +98,5 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+        env:
+          VITE_API_URL: http://localhost:8000

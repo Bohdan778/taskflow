@@ -135,7 +135,7 @@ cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 npm run dev               # http://localhost:5173
 ```
 
-`VITE_API_URL` у `frontend/.env`: адреса backend без `/api/v1` (локально `http://localhost:8000`). Порт 5173 уже дозволено в `CORS_ORIGINS` backend.
+`VITE_API_URL` у `frontend/.env`: адреса backend без `/api/v1` (локально `http://localhost:8000`). Порт 5173 уже дозволено в `CORS_ORIGINS` backend. Без цієї змінної `npm run build` падає, а dev-сервер показує сторінку з помилкою конфігурації.
 
 | Скрипт | Що робить |
 |---|---|
@@ -168,7 +168,7 @@ python -m scripts.export_openapi frontend/openapi.json
 cd frontend && npm run gen:api
 ```
 
-Сервер і база для цього не потрібні, але потрібні змінні з `.env` backend. Закоміть `openapi.json` і `schema.d.ts` разом.
+Сервер і база для цього не потрібні, але потрібні змінні з `.env` backend. Закоміть `openapi.json` і `schema.d.ts` разом. CI перевіряє, що `frontend/openapi.json` збігається з API: якщо змінюєш контракт backend, онови схему в тому ж PR.
 
 ### Структура
 
@@ -195,7 +195,7 @@ pytest
 
 GitHub Actions (`.github/workflows/ci.yml`) запускається на кожен PR і push у `main`:
 
-- **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`);
+- **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`), а також відповідність `frontend/openapi.json` до API;
 - **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow);
 - **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка.
 
