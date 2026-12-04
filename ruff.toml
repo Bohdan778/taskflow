@@ -1,6 +1,7 @@
 target-version = "py311"
 line-length = 100
-extend-exclude = ["venv", "migrations/versions"]
+# .claude holds third-party Claude Code skills (their own scripts and style)
+extend-exclude = ["venv", "migrations/versions", ".claude"]
 
 [lint]
 select = ["E", "F", "I", "W", "UP"]
