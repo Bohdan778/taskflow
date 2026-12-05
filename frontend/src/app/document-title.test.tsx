@@ -1,6 +1,8 @@
-import { act, cleanup, waitFor } from "@testing-library/react"
+import { act, cleanup, render, waitFor } from "@testing-library/react"
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router"
 import { afterEach, describe, expect, it } from "vitest"
 
+import { DocumentTitle } from "@/app/document-title"
 import { NAV_ITEMS, SETTINGS_ITEM } from "@/app/nav-items"
 import { json, renderApp, stubApi, testUser } from "@/test/render-app"
 
@@ -63,5 +65,33 @@ describe("tab title", () => {
     await act(() => router.navigate("/tasks"))
 
     await expectTitle("Tasks · TaskFlow")
+  })
+
+  it("takes the deepest route's title over its parents'", async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <>
+              <DocumentTitle />
+              <Outlet />
+            </>
+          ),
+          handle: { title: "Section" },
+          children: [
+            { path: "/page", element: null, handle: { title: "Page" } },
+            { path: "/untitled", element: null },
+          ],
+        },
+      ],
+      { initialEntries: ["/page"] }
+    )
+    render(<RouterProvider router={router} />)
+    await expectTitle("Page · TaskFlow")
+
+    // A child without a title falls back to the nearest parent with one.
+    await act(() => router.navigate("/untitled"))
+
+    await expectTitle("Section · TaskFlow")
   })
 })
