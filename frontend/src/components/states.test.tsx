@@ -113,10 +113,19 @@ describe("ErrorState", () => {
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
-  it("disables Try again while the retry runs", () => {
-    render(<ErrorState onRetry={() => {}} retrying />)
+  it("keeps Try again focused but inactive while the retry runs", async () => {
+    const onRetry = vi.fn()
+    render(<ErrorState onRetry={onRetry} retrying />)
+    const button = screen.getByRole("button", { name: /Try again/ })
 
-    expect(screen.getByRole("button", { name: /Try again/ })).toBeDisabled()
+    // A disabled button drops keyboard focus to <body>; this one keeps it.
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    button.focus()
+    expect(button).toHaveFocus()
+
+    await userEvent.click(button)
+    expect(onRetry).not.toHaveBeenCalled()
   })
 
   it("has no Try again without a retry handler", () => {

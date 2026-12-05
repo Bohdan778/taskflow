@@ -148,7 +148,9 @@ export function ErrorState({
       {(onRetry || children) && (
         <EmptyContent className="flex-row flex-wrap justify-center">
           {onRetry && (
-            <Button onClick={onRetry} disabled={retrying}>
+            // focusableWhenDisabled: aria-disabled instead of disabled, so a
+            // keyboard user's focus stays on the button while the retry runs.
+            <Button onClick={onRetry} disabled={retrying} focusableWhenDisabled>
               {retrying && (
                 <Spinner data-icon="inline-start" aria-hidden="true" />
               )}
