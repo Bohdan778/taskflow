@@ -11,7 +11,8 @@ import { bootstrap } from "@/app/bootstrap"
  * the outermost act() ends, so the next test rendered nothing and failed too.
  * Importing here, with its own limit, takes the slow import out of act() and
  * keeps the tests at the default limit, so a render that hangs still fails
- * fast.
+ * fast. A timeout inside act() would still break the tests after it, so the
+ * test that renders the app runs last.
  */
 beforeAll(async () => {
   await import("@/app/providers")
@@ -43,13 +44,6 @@ describe("bootstrap", () => {
     expect(container).toHaveTextContent("VITE_API_URL is not set")
   })
 
-  it("renders the app when VITE_API_URL is set", async () => {
-    await start("http://localhost:8000")
-
-    expect(container.querySelector("h1")).toHaveTextContent(/.+/)
-    expect(container).not.toHaveTextContent("VITE_API_URL is not set")
-  })
-
   it("shows a load error instead of a blank page when the app chunk fails to load", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
     const loadApp = () =>
@@ -65,5 +59,14 @@ describe("bootstrap", () => {
     expect(container).toHaveTextContent("Reload the page")
     expect(consoleError).toHaveBeenCalledWith(expect.any(TypeError))
     consoleError.mockRestore()
+  })
+
+  // Keep this test last. If it times out, its act() stays open and swallows
+  // the renders of every later test in the file, which would then fail too.
+  it("renders the app when VITE_API_URL is set", async () => {
+    await start("http://localhost:8000")
+
+    expect(container.querySelector("h1")).toHaveTextContent(/.+/)
+    expect(container).not.toHaveTextContent("VITE_API_URL is not set")
   })
 })
