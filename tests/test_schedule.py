@@ -219,6 +219,63 @@ async def test_list_is_ordered_by_the_real_instant(client, auth_headers):
     assert [e["id"] for e in listed] == [early["id"], late["id"]]
 
 
+# --- #25: listing a range (the calendar loads only what is on screen) -------------
+
+
+async def _listed(client, headers, **params) -> list[int]:
+    r = await client.get(URL, params=params, headers=headers)
+    assert r.status_code == 200, r.text
+    return [e["id"] for e in r.json()]
+
+
+async def test_list_filters_by_range(client, auth_headers):
+    await _create(client, auth_headers, start="2030-01-15T08:00:00Z", end="2030-01-15T09:00:00Z")
+    middle = await _create(
+        client, auth_headers, start="2030-01-15T10:00:00Z", end="2030-01-15T11:00:00Z"
+    )
+    await _create(client, auth_headers, start="2030-01-15T12:00:00Z", end="2030-01-15T13:00:00Z")
+
+    ids = await _listed(
+        client, auth_headers, start="2030-01-15T10:30:00Z", end="2030-01-15T12:00:00Z"
+    )
+    assert ids == [middle["id"]]
+
+
+async def test_list_range_includes_an_event_that_started_before_it(client, auth_headers):
+    await _create(client, auth_headers, start="2030-01-15T20:00:00Z", end="2030-01-15T21:00:00Z")
+    await _create(client, auth_headers, start="2030-01-16T02:00:00Z", end="2030-01-16T03:00:00Z")
+    night = await _create(
+        client, auth_headers, start="2030-01-15T23:00:00Z", end="2030-01-16T01:00:00Z"
+    )
+    # The range starts inside the event, or ends inside it.
+    assert await _listed(
+        client, auth_headers, start="2030-01-16T00:00:00Z", end="2030-01-16T01:30:00Z"
+    ) == [night["id"]]
+    assert await _listed(
+        client, auth_headers, start="2030-01-15T22:00:00Z", end="2030-01-15T23:30:00Z"
+    ) == [night["id"]]
+
+
+async def test_list_range_excludes_events_touching_its_edges(client, auth_headers):
+    await _create(client, auth_headers, start="2030-01-15T09:00:00Z", end="2030-01-15T10:00:00Z")
+    assert await _listed(client, auth_headers, start="2030-01-15T10:00:00Z") == []
+    assert await _listed(client, auth_headers, end="2030-01-15T09:00:00Z") == []
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"start": "2030-01-15T10:00:00Z", "end": "2030-01-15T10:00:00Z"},
+        {"start": "2030-01-15T11:00:00Z", "end": "2030-01-15T10:00:00Z"},
+        {"start": "2030-01-15T10:00:00"},  # naive
+        {"end": "not-a-date"},
+    ],
+)
+async def test_list_range_is_validated(client, auth_headers, params):
+    r = await client.get(URL, params=params, headers=auth_headers)
+    assert r.status_code == 422, r.text
+
+
 # --- #22: validation and PATCH semantics ----------------------------------------
 
 

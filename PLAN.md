@@ -54,7 +54,7 @@
 1. #22 `task_id` і timezone-aware у подіях; разом 13.5 (schedule → `modules/`) і #81 (500 при видаленні події) — зроблено, PR #85
 2. #23 Надійні перетини (exclusion constraint) — після #22; зроблено, PR #87
 3. #24 Вільні слоти — після #10 і #23; зроблено, PR #88
-4. #25 Calendar UI — після #22–#24
+4. #25 Calendar UI — після #22–#24; зроблено, PR #90
 5. #26 Analytics API — після #5 (історія статусів); разом 13.7 (analytics → `modules/`)
 6. #27 Analytics UI — після #26
 7. #28 Habits: timezone-streaks — після #10; разом 13.6 (habits → `modules/`) і #81 (500 при видаленні звички)

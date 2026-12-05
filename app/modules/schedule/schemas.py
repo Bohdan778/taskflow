@@ -61,6 +61,21 @@ class ScheduleEventUpdate(BaseModel):
         return v
 
 
+class EventListQuery(BaseModel):
+    """Query of GET /schedule: only events that intersect [start, end), when
+    given (an event that only touches the range is not in it). Either bound
+    may be left out."""
+
+    start: UtcDatetime | None = None
+    end: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def end_after_start(self):
+        if self.start is not None and self.end is not None and self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
+
+
 FREE_SLOTS_MAX_RANGE = timedelta(days=31)
 # The range must keep a day's margin from both ends of the datetime range:
 # its local dates (UTC±14) and the day after the last one must exist.
