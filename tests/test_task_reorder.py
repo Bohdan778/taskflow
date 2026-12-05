@@ -9,6 +9,8 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
+from tests.locks import blocked_by
+
 URL = "/api/v1/tasks"
 REORDER = f"{URL}/reorder"
 MISSING_ID = 999_999
@@ -299,7 +301,7 @@ async def test_delete_waits_for_board_lock(client, user, auth_headers, db_engine
                 text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]}
             )
             delete = asyncio.create_task(client.delete(f"{URL}/{t['id']}", headers=auth_headers))
-            assert await _blocked_by(conn, until_done=delete), (
+            assert await blocked_by(conn, until_done=delete), (
                 "DELETE did not wait for the board lock"
             )
             await conn.rollback()
@@ -310,26 +312,6 @@ async def test_delete_waits_for_board_lock(client, user, auth_headers, db_engine
             delete.cancel()
     assert r.status_code == 204, r.text
     assert (await client.get(f"{URL}/{t['id']}", headers=auth_headers)).status_code == 404
-
-
-async def _blocked_by(conn, until_done: asyncio.Task, timeout: float = 5.0) -> bool:
-    """Wait until another backend waits on a lock this connection holds.
-    False if until_done finishes first (it did not wait) or on timeout."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while loop.time() < deadline and not until_done.done():
-        # pg_stat_activity is a per-transaction snapshot: refresh it each time.
-        await conn.execute(text("SELECT pg_stat_clear_snapshot()"))
-        waiting = await conn.scalar(
-            text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
-            )
-        )
-        if waiting:
-            return True
-        await asyncio.sleep(0.05)
-    return False
 
 
 async def test_concurrent_delete_of_anchor_and_move_never_fail(client, auth_headers):

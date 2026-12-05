@@ -184,16 +184,36 @@ async def lock_board(session: AsyncSession, user_id: int) -> None:
     since max(position) is what a drop below the last card builds on, and so
     does deleting a task, since a move may build on it as its after_id.
 
+    Every way of deleting a task must take this lock: set_status and
+    move_task read their task without a row lock and rely on it not being
+    deleted until they have written and reloaded it (#78).
+
     FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
     the FOR KEY SHARE that inserts of the user's tasks, projects and other
     child rows take, so those are not held up."""
     await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
-async def _user_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
-    task = await session.get(Task, task_id)
+async def _user_task(
+    session: AsyncSession, user_id: int, task_id: int, *, lock: bool = False
+) -> Task:
+    """The user's task. With lock, its row is locked FOR NO KEY UPDATE until
+    the transaction ends (the lock its UPDATE takes anyway, taken before
+    reading): a DELETE in progress finishes first and the task is not found,
+    or waits until this change commits."""
+    task = await session.get(Task, task_id, with_for_update={"key_share": True} if lock else None)
     if task is None or task.user_id != user_id:
         raise TaskNotFound("task")
+    return task
+
+
+async def _loaded(session: AsyncSession, task: Task) -> Task:
+    """Flush the change and reload the values the database computes
+    (updated_at, completed_at), still inside the transaction and under its
+    locks: after the commit a concurrent DELETE may already have removed the
+    row, and the reload would fail although the change is saved."""
+    await session.flush()
+    await session.refresh(task)
     return task
 
 
@@ -204,17 +224,19 @@ async def get_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
 
 async def set_status(session: AsyncSession, user_id: int, task_id: int, status: TaskStatus) -> Task:
     """PATCH /tasks/{id}/status: change_status under the board lock.
-    Raises TaskNotFound. Does not commit."""
+    Raises TaskNotFound. Does not commit; returns the task as it will be saved."""
     await lock_board(session, user_id)
     task = await _user_task(session, user_id, task_id)
     change_status(session, task, status)
-    return task
+    return await _loaded(session, task)
 
 
 async def delete_task(session: AsyncSession, user_id: int, task_id: int) -> None:
     """DELETE /tasks/{id} under the board lock: a move that builds on this
     task (as the card it goes under) finishes first, or runs after the delete
-    and finds it gone. Raises TaskNotFound. Does not commit."""
+    and finds it gone. The lock also keeps the task in place for set_status
+    and move_task, which do not lock its row (see lock_board). Raises
+    TaskNotFound. Does not commit."""
     await lock_board(session, user_id)
     task = await _user_task(session, user_id, task_id)
     await session.delete(task)
@@ -222,18 +244,20 @@ async def delete_task(session: AsyncSession, user_id: int, task_id: int) -> None
 
 async def update_task(session: AsyncSession, user_id: int, task_id: int, fields: dict) -> Task:
     """PATCH /tasks/{id}: update_fields plus change_status for "status". A
-    change of status or position takes the board lock first, like move_task.
-    Raises TaskNotFound, InvalidTaskRange, ProjectNotFound / ProjectArchived.
-    Does not commit."""
+    change of status or position takes the board lock first, like move_task;
+    every change locks the task's row, so a concurrent DELETE cannot remove
+    it between reading and writing. Raises TaskNotFound, InvalidTaskRange,
+    ProjectNotFound / ProjectArchived. Does not commit; returns the task as
+    it will be saved."""
     fields = dict(fields)
     if "status" in fields or "position" in fields:
         await lock_board(session, user_id)
-    task = await _user_task(session, user_id, task_id)
+    task = await _user_task(session, user_id, task_id, lock=True)
     new_status = fields.pop("status", None)
     await update_fields(session, task, fields)
     if new_status is not None:
         change_status(session, task, new_status)
-    return task
+    return await _loaded(session, task)
 
 
 # The smallest step tasks.position can store.
@@ -264,7 +288,8 @@ async def move_task(
 ) -> Task:
     """Put the task into the status column right below after_id, or at the top
     of the column when after_id is None. A column change goes through
-    change_status (history, completed_at). Does not commit.
+    change_status (history, completed_at). Does not commit; returns the task
+    as it will be saved.
 
     Holds the user's board lock (lock_board), so two concurrent drops onto
     the same spot cannot get the same position.
@@ -291,18 +316,18 @@ async def move_task(
     next_ = below.position if below is not None else None
     change_status(session, task, status)
     if prev is None and next_ is None:
-        return task  # the column is empty: any position will do
+        return await _loaded(session, task)  # the column is empty: any position will do
     position = _between(prev, next_)
     if position is not None:
         task.position = position
-        return task
+        return await _loaded(session, task)
 
     # No room: renumber the whole column with the task in its new place.
     column = list(await session.scalars(_rest_of_column(user_id, status, task.id)))
     index = 0 if anchor is None else column.index(anchor) + 1
     column.insert(index, task)
     _renumber(column)
-    return task
+    return await _loaded(session, task)
 
 
 def _rest_of_column(user_id: int, status: TaskStatus, excluded_id: int) -> Select:
