@@ -31,6 +31,11 @@ async def ensure_assignable(session: AsyncSession, user_id: int, project_id: int
     progress finishes first and is seen here, or waits for the task (#81).
     FOR SHARE, not FOR KEY SHARE, because an archive (an UPDATE of a non-key
     column) does not conflict with FOR KEY SHARE.
+
+    Do not make it stronger: creating a task takes it before the board lock,
+    PATCH /tasks after, and that is free of deadlocks only because FOR SHARE
+    does not conflict with itself. A PATCH of the project (even a rename)
+    waits for such a task to be saved.
     """
     project = await session.scalar(
         select(Project)
