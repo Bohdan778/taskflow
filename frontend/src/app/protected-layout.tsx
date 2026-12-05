@@ -3,7 +3,6 @@ import { Outlet } from "react-router"
 
 import { AppSidebar } from "@/app/app-sidebar"
 import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
-import { Separator } from "@/components/ui/separator"
 import {
   SidebarInset,
   SidebarProvider,
@@ -29,8 +28,8 @@ export function ProtectedLayout() {
       <AppSidebar />
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
-          <SidebarTrigger />
-          <Separator orientation="vertical" className="h-4 md:hidden" />
+          {/* 44 px on phones: a comfortable touch target. */}
+          <SidebarTrigger className="max-md:size-11" />
           <span className="font-semibold tracking-tight md:hidden">
             TaskFlow
           </span>
@@ -60,7 +59,7 @@ function SkipLink() {
         event.preventDefault()
         document.getElementById("main-content")?.focus()
       }}
-      className="sr-only rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md ring-2 ring-ring focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50"
+      className="sr-only rounded-md bg-background text-sm font-medium shadow-md ring-2 ring-ring focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2"
     >
       Skip to main content
     </a>

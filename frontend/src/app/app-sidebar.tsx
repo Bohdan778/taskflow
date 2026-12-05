@@ -85,6 +85,8 @@ function NavLinkItem({ item: { to, label, icon: Icon } }: { item: NavItem }) {
       <SidebarMenuButton
         isActive={active}
         tooltip={label}
+        // 44 px rows on phones, where the list is tapped, not clicked.
+        className="max-md:h-11"
         render={
           <Link
             to={to}
