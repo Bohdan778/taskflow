@@ -7,14 +7,17 @@ its own check sees every committed event and reports what is in the way."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.schedule.free_slots import Interval, free_intervals, working_windows
 from app.modules.schedule.models import NO_OVERLAP, ScheduleEvent
 from app.modules.tasks import service as task_service
+from app.modules.users import service as user_service
 
 # Advisory lock class id of a user's schedule: pg_advisory_xact_lock(SCHEDULE_LOCK, user_id).
 SCHEDULE_LOCK = 23
@@ -213,6 +216,46 @@ async def update_event(
         for name, value in fields.items():
             setattr(event, name, value)
     return event
+
+
+async def find_free_slots(
+    session: AsyncSession,
+    user_id: int,
+    start: datetime,
+    end: datetime,
+    min_duration: timedelta,
+    work_start: time | None = None,
+    work_end: time | None = None,
+) -> list[Interval]:
+    """Free time of the user in [start, end): their working hours (from
+    settings, or work_start / work_end for this call) on their working days,
+    as local times in their timezone, minus their events, keeping intervals
+    of at least min_duration. Raises user_service.InvalidWorkHours if the
+    hours would end before they start. Ordered, in UTC.
+
+    Reads the settings with user_service.get_settings, which creates a
+    missing row: the caller commits."""
+    settings = await user_service.get_settings(session, user_id)
+    day_start = work_start or settings.work_day_start
+    day_end = work_end or settings.work_day_end
+    if day_end <= day_start:
+        raise user_service.InvalidWorkHours("work_end must be after work_start")
+    windows = working_windows(
+        start, end, ZoneInfo(settings.timezone), day_start, day_end, settings.work_days
+    )
+    if not windows:
+        return []
+    rows = await session.execute(
+        select(ScheduleEvent.start_time, ScheduleEvent.end_time)
+        .where(
+            ScheduleEvent.user_id == user_id,
+            ScheduleEvent.end_time > windows[0][0],
+            ScheduleEvent.start_time < windows[-1][1],
+        )
+        .order_by(ScheduleEvent.start_time)
+    )
+    busy = [(row.start_time, row.end_time) for row in rows]
+    return free_intervals(windows, busy, min_duration)
 
 
 async def delete_event(session: AsyncSession, user_id: int, event_id: int) -> None:

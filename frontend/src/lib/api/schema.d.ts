@@ -72,7 +72,9 @@ export interface paths {
         /**
          * Update My Settings
          * @description Change only the fields sent. timezone must be an IANA name (case
-         *     matters), such as Europe/Kyiv; new users start with UTC.
+         *     matters), such as Europe/Kyiv; new users start with UTC. Working hours
+         *     are local times in that timezone (default 09:00-18:00) and the working
+         *     day must end after it starts; work_days are ISO weekdays (default 1-5).
          */
         patch: operations["update_my_settings_api_v1_users_me_settings_patch"];
         trace?: never;
@@ -293,6 +295,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schedule/free-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Free Slots
+         * @description Free time in [start, end) (at most 31 days) inside the user's working
+         *     hours and days (GET /users/me/settings), read in the user's timezone,
+         *     without the user's events, each at least min_duration minutes long.
+         *     Ordered, in UTC.
+         */
+        get: operations["get_free_slots_api_v1_schedule_free_slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedule/{event_id}": {
         parameters: {
             query?: never;
@@ -350,6 +375,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** FreeSlot */
+        FreeSlot: {
+            /**
+             * Start Time
+             * Format: date-time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: date-time
+             */
+            end_time: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -693,6 +731,23 @@ export interface components {
              */
             timezone: string;
             /**
+             * Work Day Start
+             * Format: time
+             * @description Start of the working day, local time. Default 09:00.
+             */
+            work_day_start: string;
+            /**
+             * Work Day End
+             * Format: time
+             * @description End of the working day, local time. Default 18:00.
+             */
+            work_day_end: string;
+            /**
+             * Work Days
+             * @description Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday.
+             */
+            work_days: number[];
+            /**
              * Updated At
              * Format: date-time
              */
@@ -701,10 +756,18 @@ export interface components {
         /**
          * UserSettingsUpdate
          * @description Body of PATCH /users/me/settings: only the fields sent are changed.
+         *     The working day must end after it starts (no overnight hours); a field
+         *     not sent keeps its stored value for that check.
          */
         UserSettingsUpdate: {
             /** Timezone */
             timezone?: string | null;
+            /** Work Day Start */
+            work_day_start?: string | null;
+            /** Work Day End */
+            work_day_end?: string | null;
+            /** Work Days */
+            work_days?: number[] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1451,6 +1514,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleEventRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_free_slots_api_v1_schedule_free_slots_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                /** @description Minutes. */
+                min_duration?: number;
+                work_start?: string | null;
+                work_end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeSlot"][];
                 };
             };
             /** @description Validation Error */

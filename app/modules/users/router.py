@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
@@ -33,10 +33,15 @@ async def update_my_settings(
     current_user: User = Depends(get_current_user),
 ):
     """Change only the fields sent. timezone must be an IANA name (case
-    matters), such as Europe/Kyiv; new users start with UTC."""
-    settings = await user_service.update_settings(
-        session, current_user.id, data.model_dump(exclude_unset=True)
-    )
+    matters), such as Europe/Kyiv; new users start with UTC. Working hours
+    are local times in that timezone (default 09:00-18:00) and the working
+    day must end after it starts; work_days are ISO weekdays (default 1-5)."""
+    try:
+        settings = await user_service.update_settings(
+            session, current_user.id, data.model_dump(exclude_unset=True)
+        )
+    except user_service.InvalidWorkHours as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     await session.commit()
     await session.refresh(settings)
     return settings

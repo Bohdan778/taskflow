@@ -143,7 +143,7 @@
           "users"
         ],
         "summary": "Update My Settings",
-        "description": "Change only the fields sent. timezone must be an IANA name (case\nmatters), such as Europe/Kyiv; new users start with UTC.",
+        "description": "Change only the fields sent. timezone must be an IANA name (case\nmatters), such as Europe/Kyiv; new users start with UTC. Working hours\nare local times in that timezone (default 09:00-18:00) and the working\nday must end after it starts; work_days are ISO weekdays (default 1-5).",
         "operationId": "update_my_settings_api_v1_users_me_settings_patch",
         "requestBody": {
           "content": {
@@ -1273,6 +1273,117 @@
         ]
       }
     },
+    "/api/v1/schedule/free-slots": {
+      "get": {
+        "tags": [
+          "schedule"
+        ],
+        "summary": "Get Free Slots",
+        "description": "Free time in [start, end) (at most 31 days) inside the user's working\nhours and days (GET /users/me/settings), read in the user's timezone,\nwithout the user's events, each at least min_duration minutes long.\nOrdered, in UTC.",
+        "operationId": "get_free_slots_api_v1_schedule_free_slots_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "End"
+            }
+          },
+          {
+            "name": "min_duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1440,
+              "minimum": 1,
+              "description": "Minutes.",
+              "default": 30,
+              "title": "Min Duration"
+            },
+            "description": "Minutes."
+          },
+          {
+            "name": "work_start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Start"
+            }
+          },
+          {
+            "name": "work_end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FreeSlot"
+                  },
+                  "title": "Response Get Free Slots Api V1 Schedule Free Slots Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/schedule/{event_id}": {
       "get": {
         "tags": [
@@ -1464,6 +1575,26 @@
   },
   "components": {
     "schemas": {
+      "FreeSlot": {
+        "properties": {
+          "start_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start Time"
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_time",
+          "end_time"
+        ],
+        "title": "FreeSlot"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2519,6 +2650,26 @@
             "title": "Timezone",
             "description": "IANA timezone name, such as Europe/Kyiv. New users get UTC."
           },
+          "work_day_start": {
+            "type": "string",
+            "format": "time",
+            "title": "Work Day Start",
+            "description": "Start of the working day, local time. Default 09:00."
+          },
+          "work_day_end": {
+            "type": "string",
+            "format": "time",
+            "title": "Work Day End",
+            "description": "End of the working day, local time. Default 18:00."
+          },
+          "work_days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Work Days",
+            "description": "Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -2528,6 +2679,9 @@
         "type": "object",
         "required": [
           "timezone",
+          "work_day_start",
+          "work_day_end",
+          "work_days",
           "updated_at"
         ],
         "title": "UserSettingsRead"
@@ -2545,11 +2699,53 @@
               }
             ],
             "title": "Timezone"
+          },
+          "work_day_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Day Start"
+          },
+          "work_day_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Day End"
+          },
+          "work_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 7.0,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 28,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Days"
           }
         },
         "type": "object",
         "title": "UserSettingsUpdate",
-        "description": "Body of PATCH /users/me/settings: only the fields sent are changed."
+        "description": "Body of PATCH /users/me/settings: only the fields sent are changed.\nThe working day must end after it starts (no overnight hours); a field\nnot sent keeps its stored value for that check."
       },
       "ValidationError": {
         "properties": {
