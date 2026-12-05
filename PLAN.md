@@ -47,6 +47,8 @@
 
 1. #14 Каркас → 2. #15 Auth → 3. #16 Layout → 4. #17 Kanban → 5. #18 Деталі завдання → 6. #19 Projects → 7. #20 Dashboard → 8. #21 Habits (необов'язково для MVP).
 
+Зроблено: #14 (PR #69), #15 (PR #74), #16 (PR #92). Для станів loading/empty/error нові екрани беруть `QueryState`, `LoadingState`, `EmptyState`, `ErrorState` (README, «Layout і стани екранів»).
+
 Ризик: Kanban з optimistic updates — тестувати відкат при помилці API і порядок після перезавантаження.
 Пов'язані задачі backend (#22, #26) можна робити паралельно з frontend.
 
