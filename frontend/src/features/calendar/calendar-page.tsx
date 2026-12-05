@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useSearchParams } from "react-router"
 
 import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert"
@@ -10,15 +11,21 @@ import {
 } from "@/features/calendar/api"
 import { CalendarToolbar } from "@/features/calendar/calendar-toolbar"
 import {
+  fromLocalInput,
   parseDay,
   parseView,
   rangeOf,
   shiftDay,
   titleOf,
+  toLocalInput,
   today,
   visibleDays,
   type CalendarView,
 } from "@/features/calendar/dates"
+import {
+  EventDialog,
+  type EventDialogMode,
+} from "@/features/calendar/event-dialog"
 import { MonthGrid } from "@/features/calendar/month-grid"
 import { TimeGrid } from "@/features/calendar/time-grid"
 
@@ -74,36 +81,43 @@ export function CalendarPage() {
       ) : (
         <Calendar
           tz={settings.data.timezone}
-          firstHour={Math.max(
-            Number(settings.data.work_day_start.slice(0, 2)) - 1,
-            0
-          )}
+          workStart={settings.data.work_day_start.slice(0, 5)}
         />
       )}
     </main>
   )
 }
 
-function Calendar({ tz, firstHour }: { tz: string; firstHour: number }) {
+/** The next full hour on the clock in tz, e.g. 14:00 at 13:20. */
+function nextFullHour(tz: string, now = new Date()): Date {
+  const hour = fromLocalInput(`${toLocalInput(now, tz).slice(0, 13)}:00`, tz)!
+  return new Date(hour.getTime() + 3600_000)
+}
+
+function Calendar({ tz, workStart }: { tz: string; workStart: string }) {
   const [params, setParams] = useSearchParams()
   const view = parseView(params.get("view"))
   const day = parseDay(params.get("date"), tz)
   const days = visibleDays(view, day)
   const events = useEvents(rangeOf(days, tz))
+  const [dialog, setDialog] = useState<EventDialogMode | null>(null)
+  const [conflictIds, setConflictIds] = useState<ReadonlySet<number>>(
+    () => new Set()
+  )
 
   function show(nextView: CalendarView, nextDay: string) {
     setParams({ view: nextView, date: nextDay })
   }
 
-  // Event dialog: filled in by the next step (#25, task 4).
-  function onCreate(start: Date) {
-    void start
-  }
-  function onEdit(event: CalendarEvent) {
-    void event
+  const onCreate = (start: Date) => setDialog({ kind: "create", start })
+  const onEdit = (event: CalendarEvent) => setDialog({ kind: "edit", event })
+  function closeDialog() {
+    setDialog(null)
+    setConflictIds(new Set())
   }
 
   const list = events.data ?? []
+  const firstHour = Math.max(Number(workStart.slice(0, 2)) - 1, 0)
 
   return (
     <>
@@ -114,8 +128,11 @@ function Calendar({ tz, firstHour }: { tz: string; firstHour: number }) {
         onViewChange={(next) => show(next, day)}
         onStep={(step) => show(view, shiftDay(view, day, step))}
         onToday={() => show(view, today(tz))}
-        onNewEvent={() => onCreate(new Date())}
+        onNewEvent={() => onCreate(nextFullHour(tz))}
       />
+      <p id="event-conflict-note" className="sr-only">
+        Overlaps the time of the event being edited.
+      </p>
       {events.isError && (
         <LoadError
           message="Could not load events."
@@ -130,7 +147,11 @@ function Calendar({ tz, firstHour }: { tz: string; firstHour: number }) {
           day={day}
           tz={tz}
           events={list}
-          onCreateOn={(cell) => onCreate(new Date(rangeOf([cell], tz).start))}
+          conflictIds={conflictIds}
+          // A new event on a day starts when the working day does.
+          onCreateOn={(cell) =>
+            onCreate(fromLocalInput(`${cell}T${workStart}`, tz)!)
+          }
           onEdit={onEdit}
           onShowDay={(cell) => show("day", cell)}
         />
@@ -139,9 +160,18 @@ function Calendar({ tz, firstHour }: { tz: string; firstHour: number }) {
           days={days}
           tz={tz}
           events={list}
+          conflictIds={conflictIds}
           firstHour={firstHour}
           onCreate={onCreate}
           onEdit={onEdit}
+        />
+      )}
+      {dialog && (
+        <EventDialog
+          mode={dialog}
+          tz={tz}
+          onClose={closeDialog}
+          onConflictsChange={setConflictIds}
         />
       )}
     </>

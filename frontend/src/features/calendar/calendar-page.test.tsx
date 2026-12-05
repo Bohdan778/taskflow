@@ -1,61 +1,16 @@
-import { configure, screen, waitFor, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
-  json,
-  renderApp,
-  stubApi,
-  testUser,
-  type Handler,
-} from "@/test/render-app"
+  allowSlowCalendarRenders,
+  calendarEvent,
+  renderCalendar,
+  stubCalendar,
+} from "@/test/calendar"
+import { json } from "@/test/render-app"
 
-// A week grid is a few hundred buttons and role queries compute each one's
-// name: under a loaded parallel run the first render can pass the default
-// 1 s. Vitest isolates test files, so this applies to this file only.
-configure({ asyncUtilTimeout: 3000 })
-
-export const kyivSettings = {
-  timezone: "Europe/Kyiv",
-  work_day_start: "09:00:00",
-  work_day_end: "18:00:00",
-  work_days: [1, 2, 3, 4, 5],
-}
-
-export function calendarEvent(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 1,
-    title: "Standup",
-    description: null,
-    // Tuesday 8 Dec, 00:30-01:30 in Kyiv.
-    start_time: "2026-12-07T22:30:00Z",
-    end_time: "2026-12-07T23:30:00Z",
-    task_id: null,
-    ...overrides,
-  }
-}
-
-/** Stubs the calendar's API; records every GET /schedule URL. */
-export function stubCalendar(
-  events: unknown[] = [],
-  extra: Record<string, Handler> = {}
-) {
-  const listed: URL[] = []
-  const fetchMock = stubApi({
-    "GET /api/v1/users/me": () => json(200, testUser),
-    "GET /api/v1/users/me/settings": () => json(200, kyivSettings),
-    "GET /api/v1/schedule": (request) => {
-      listed.push(new URL(request.url))
-      return json(200, events)
-    },
-    ...extra,
-  })
-  return { listed, fetchMock }
-}
-
-export function renderCalendar(search = "?view=week&date=2026-12-07") {
-  return renderApp(`/calendar${search}`, { token: "tok" })
-}
+allowSlowCalendarRenders()
 
 /** Waits for the page heading to read `name` (it says "Calendar" while loading). */
 function heading(name: string) {
