@@ -37,7 +37,7 @@ export function EventChip({
       onClick={() => onEdit(event)}
       style={style}
       className={cn(
-        "flex min-w-0 items-start gap-1 overflow-hidden rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-left text-xs text-foreground outline-none hover:bg-primary/20 focus-visible:ring-3 focus-visible:ring-ring/50",
+        "@container flex min-w-0 items-start gap-1 overflow-hidden rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-left text-xs text-foreground outline-none hover:bg-primary/20 focus-visible:ring-3 focus-visible:ring-ring/50",
         conflict &&
           "border-destructive bg-destructive/10 ring-2 ring-destructive/40 hover:bg-destructive/20",
         className
@@ -58,7 +58,8 @@ export function EventChip({
       {event.task_id !== null && (
         <LinkIcon
           aria-hidden="true"
-          className="mt-0.5 ml-auto size-3 shrink-0 text-muted-foreground"
+          // Hidden in a narrow chip, where the title needs the room.
+          className="mt-0.5 ml-auto hidden size-3 shrink-0 text-muted-foreground @[5rem]:block"
         />
       )}
     </button>

@@ -49,7 +49,10 @@ export function TimeGrid({
   const current = today(tz)
 
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = firstHour * HOUR_PX
+    // A little above the row, so its hour label (drawn over the line) shows.
+    if (scroller.current) {
+      scroller.current.scrollTop = Math.max(firstHour * HOUR_PX - 12, 0)
+    }
   }, [firstHour])
 
   const columns = {
@@ -57,23 +60,46 @@ export function TimeGrid({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
-      <div className="grid border-b bg-muted/40" style={columns}>
+    // A fixed height, so the hours scroll inside the grid (and can start at
+    // the working day) while the toolbar stays in view.
+    <div className="flex h-[max(24rem,calc(100svh-13rem))] flex-col overflow-hidden rounded-lg border">
+      {/* The same scrollbar gutter as the hours below keeps the columns aligned. */}
+      <div
+        className="grid [scrollbar-gutter:stable] overflow-y-hidden border-b bg-muted/40"
+        style={columns}
+      >
         <div />
         {days.map((day) => (
           <div
             key={day}
             aria-current={day === current ? "date" : undefined}
-            className={cn(
-              "truncate px-2 py-2 text-center text-sm font-medium",
-              day === current && "text-primary"
-            )}
+            className="flex justify-center px-0.5 py-2 sm:px-2"
           >
-            {dayLabel(day, days.length === 1 ? "EEEE d MMM" : "EEE d")}
+            <span
+              className={cn(
+                "truncate rounded-md px-2 text-sm font-medium",
+                day === current && "bg-primary text-primary-foreground"
+              )}
+            >
+              {days.length === 1 ? (
+                dayLabel(day, "EEEE d MMM")
+              ) : (
+                // Two lines on a narrow screen, so "Mon" and "30" both fit.
+                <span className="flex flex-col items-center sm:flex-row sm:gap-1">
+                  <span className="text-xs sm:text-sm">
+                    {dayLabel(day, "EEE")}
+                  </span>
+                  <span>{dayLabel(day, "d")}</span>
+                </span>
+              )}
+            </span>
           </div>
         ))}
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto"
+      >
         <div className="grid" style={columns}>
           <div aria-hidden="true">
             {HOURS.map((hour) => (
