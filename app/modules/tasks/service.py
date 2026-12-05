@@ -184,6 +184,10 @@ async def lock_board(session: AsyncSession, user_id: int) -> None:
     since max(position) is what a drop below the last card builds on, and so
     does deleting a task, since a move may build on it as its after_id.
 
+    Every way of deleting a task must take this lock: set_status and
+    move_task read their task without a row lock and rely on it not being
+    deleted until they have written and reloaded it (#78).
+
     FOR NO KEY UPDATE on the users row: it conflicts with itself but not with
     the FOR KEY SHARE that inserts of the user's tasks, projects and other
     child rows take, so those are not held up."""
@@ -230,7 +234,9 @@ async def set_status(session: AsyncSession, user_id: int, task_id: int, status: 
 async def delete_task(session: AsyncSession, user_id: int, task_id: int) -> None:
     """DELETE /tasks/{id} under the board lock: a move that builds on this
     task (as the card it goes under) finishes first, or runs after the delete
-    and finds it gone. Raises TaskNotFound. Does not commit."""
+    and finds it gone. The lock also keeps the task in place for set_status
+    and move_task, which do not lock its row (see lock_board). Raises
+    TaskNotFound. Does not commit."""
     await lock_board(session, user_id)
     task = await _user_task(session, user_id, task_id)
     await session.delete(task)
