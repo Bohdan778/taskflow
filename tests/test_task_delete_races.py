@@ -58,7 +58,11 @@ async def test_patch_of_plain_fields_waits_for_a_delete_and_answers_404(
 def delete_tasks_after_commit(monkeypatch, db_engine):
     """From now on, every commit of a request is followed at once by another
     transaction deleting all tasks: the narrowest window a concurrent DELETE
-    can hit, between the request's commit and its response."""
+    can hit, between the request's commit and its response.
+
+    Assumes a request commits once, after its change: an earlier commit
+    (say, by a dependency) would delete the task before the change, and the
+    request would answer 404 instead of 200."""
     original_commit = AsyncSession.commit
 
     async def commit(self):
