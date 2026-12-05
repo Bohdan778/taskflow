@@ -15,9 +15,9 @@ from pydantic import (
 )
 
 from app.core.database import INT_MAX
+from app.modules.projects.schemas import ProjectId
 from app.modules.tasks.models import TaskStatus
 from app.schemas.common import BodyId
-from app.schemas.project import ProjectId
 
 
 def _to_utc(value: datetime) -> datetime:

@@ -15,10 +15,10 @@ from typing import Literal
 from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.projects import service as project_service
 from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
 from app.modules.tasks.schemas import TaskListQuery
 from app.modules.users.models import User
-from app.services import projects as project_service
 
 POSITION_STEP = Decimal(1)
 # tasks.position is Numeric(20, 10): at most 10 digits before the point.

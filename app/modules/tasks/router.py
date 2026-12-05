@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
+from app.modules.projects import service as project_service
 from app.modules.tasks import service as task_service
 from app.modules.tasks.schemas import (
     TaskCreate,
@@ -16,7 +17,6 @@ from app.modules.tasks.schemas import (
 )
 from app.modules.users.models import User
 from app.schemas.common import PathId
-from app.services import projects as project_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
