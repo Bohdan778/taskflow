@@ -31,9 +31,9 @@ async def run_after_commit_of(conn, request: Awaitable):
     """Start the request while conn's transaction holds its locks, wait until
     the request waits on them, commit conn and return the request's result.
 
-    Waiting only shows that the race window is hit: a request without the
-    fix under test usually waits too (on its UPDATE or FK check). Its result
-    is what tells a fixed request from a broken one."""
+    A request without the fix under test either still waits (on its UPDATE
+    or FK check), and then only its result tells it from a fixed one, or
+    does not wait at all, and then the wait check here fails."""
     task = asyncio.ensure_future(request)
     try:
         assert await blocked_by(conn, until_done=task), "the request did not wait for conn"

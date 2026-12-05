@@ -98,7 +98,10 @@ async def test_task_into_a_project_being_deleted_is_404(client, auth_headers, db
 @pytest.mark.parametrize("how", ["create", "move"])
 async def test_task_into_a_project_being_archived_is_409(client, auth_headers, db_engine, how):
     """Archiving forbids new tasks in the project. A task checked against the
-    project just before an archive committed used to land in it anyway."""
+    project just before an archive committed used to land in it anyway.
+    Without the FOR SHARE lock the request does not wait for the archive
+    (its FK check takes FOR KEY SHARE, which an archive does not block), so
+    the wait check fails."""
     p = await _project(client, auth_headers)
     put = await _put_task_into(client, auth_headers, how, p["id"])
     async with db_engine.connect() as conn:
