@@ -70,9 +70,11 @@ async def test_an_uncommitted_overlapping_event_of_another_writer_makes_it_409(
 async def test_schedule_writes_of_one_user_wait_for_each_other(
     client, auth_headers, user, db_engine, how
 ):
-    """Every API write of a user's events takes the schedule lock first, so
-    the overlap check sees all committed events and two PATCHes moving
-    events into each other's slots cannot deadlock in the constraint check."""
+    """Every API write of a user's event times takes the schedule lock
+    first, so two writes into the same free slot run one after the other
+    instead of possibly deadlocking in the constraint check (see
+    lock_user_schedule). That deadlock has too narrow a window to reproduce
+    reliably, so this pins the lock itself."""
     mine = await _event(client, auth_headers)
     if how == "create":
         request = client.post(
@@ -108,30 +110,26 @@ async def test_schedule_lock_is_per_user(client, auth_headers, other_user, db_en
     assert r.status_code == 201, r.text
 
 
-async def test_events_moved_into_each_others_slots_at_once_never_500(client, auth_headers):
-    """A swap: each PATCH wants the slot the other event is leaving. Without
-    the schedule lock the two constraint checks could wait for each other
-    (deadlock, 500). With it they run one after the other: the first finds
-    the other event still in place."""
-    for _ in range(10):
-        a = await _event(client, auth_headers)
-        b = await _event(
-            client, auth_headers, start_time="2030-01-15T12:00:00Z", end_time="2030-01-15T13:00:00Z"
-        )
-        ra, rb = await asyncio.gather(
-            client.patch(
-                f"{URL}/{a['id']}",
-                json={"start_time": b["start_time"], "end_time": b["end_time"]},
-                headers=auth_headers,
-            ),
-            client.patch(
-                f"{URL}/{b['id']}",
-                json={"start_time": a["start_time"], "end_time": a["end_time"]},
-                headers=auth_headers,
-            ),
-        )
-        assert {ra.status_code, rb.status_code} <= {200, 409}, (ra.text, rb.text)
-        for e in (a, b):
-            assert (
-                await client.delete(f"{URL}/{e['id']}", headers=auth_headers)
-            ).status_code == 204
+async def test_events_swapped_at_once_both_answer_409(client, auth_headers):
+    """A swap: each PATCH wants the slot the other event is leaving. Each
+    check finds the other event still in its slot, so neither moves: a swap
+    needs a free slot in between. (Not a deadlock test: these writes fail
+    their check before they reach the constraint.)"""
+    a = await _event(client, auth_headers)
+    b = await _event(
+        client, auth_headers, start_time="2030-01-15T12:00:00Z", end_time="2030-01-15T13:00:00Z"
+    )
+    ra, rb = await asyncio.gather(
+        client.patch(
+            f"{URL}/{a['id']}",
+            json={"start_time": b["start_time"], "end_time": b["end_time"]},
+            headers=auth_headers,
+        ),
+        client.patch(
+            f"{URL}/{b['id']}",
+            json={"start_time": a["start_time"], "end_time": a["end_time"]},
+            headers=auth_headers,
+        ),
+    )
+    assert (ra.status_code, rb.status_code) == (409, 409), (ra.text, rb.text)
+    assert (await client.get(URL, headers=auth_headers)).json() == [a, b]

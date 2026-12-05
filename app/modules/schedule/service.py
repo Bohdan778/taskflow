@@ -43,18 +43,21 @@ class EventOverlap(ValueError):
 async def lock_user_schedule(session: AsyncSession, user_id: int) -> None:
     """Serialize writes of the user's event times until the transaction ends.
 
-    The exclusion constraint alone keeps overlaps out, but then a request
-    learns about a conflicting event only from a failed write, and two
-    PATCHes that move events into each other's slots can each wait in the
-    constraint check for the other's uncommitted update: a deadlock, which
-    Postgres breaks by failing one of them (500). Under this lock the check
-    below sees every committed event and such moves run one after the other.
+    The exclusion constraint alone keeps overlaps out, but two writes into
+    the same free slot would both pass the check below, and Postgres checks
+    an exclusion constraint after adding the new row to its index: each
+    write can then wait for the other's uncommitted row, a deadlock that
+    Postgres breaks by failing one of them (40P01, a 500). Under this lock
+    such writes run one after the other, and the check sees every committed
+    event, so the 409 names what is in the way.
 
     Take it first, before any row lock. An advisory lock, not a row lock on
     users: it does not wait for Kanban moves (lock_board) or block them.
     Writers outside this module that set event times (calendar sync) must
-    take it too; if one does not, the constraint still refuses the overlap
-    and _written_in_savepoint reports it as EventOverlap."""
+    take it too. One that does not still cannot create an overlap: the
+    constraint refuses it, and _written_in_savepoint answers EventOverlap
+    when this request loses; but the deadlock above stays possible against
+    it, in a narrow window."""
     await session.execute(select(func.pg_advisory_xact_lock(SCHEDULE_LOCK, user_id)))
 
 
