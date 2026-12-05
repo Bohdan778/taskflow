@@ -35,7 +35,6 @@ export function LoadingState({
   return (
     <div
       role="status"
-      aria-busy="true"
       className={cn(
         children
           ? "flex flex-1 flex-col gap-2"

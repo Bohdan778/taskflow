@@ -9,12 +9,14 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api/errors"
 
 describe("LoadingState", () => {
-  it("announces a busy region with a visible label", () => {
+  it("announces loading with a visible label", () => {
     render(<LoadingState label="Loading tasks…" />)
 
     const status = screen.getByRole("status")
-    expect(status).toHaveAttribute("aria-busy", "true")
     expect(status).toHaveTextContent("Loading tasks…")
+    // aria-busy on a live region holds its announcement back until it is
+    // cleared; this region is removed still busy, so it would never be read.
+    expect(status).not.toHaveAttribute("aria-busy")
     // One status region, not a second one from the spinner inside it.
     expect(screen.getAllByRole("status")).toHaveLength(1)
   })
