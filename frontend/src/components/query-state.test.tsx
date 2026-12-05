@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState } from "@/components/states"
@@ -13,8 +13,8 @@ import { ApiError } from "@/lib/api/errors"
 
 type Fetcher = () => Promise<string[]>
 
-function Items({ fetcher }: { fetcher: Fetcher }) {
-  const query = useQuery({ queryKey: ["items"], queryFn: fetcher })
+function Items({ fetcher, enabled }: { fetcher: Fetcher; enabled?: boolean }) {
+  const query = useQuery({ queryKey: ["items"], queryFn: fetcher, enabled })
   return (
     <QueryState
       query={query}
@@ -33,13 +33,13 @@ function Items({ fetcher }: { fetcher: Fetcher }) {
   )
 }
 
-function renderItems(fetcher: Fetcher) {
+function renderItems(fetcher: Fetcher, enabled?: boolean) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(
     <QueryClientProvider client={queryClient}>
-      <Items fetcher={fetcher} />
+      <Items fetcher={fetcher} enabled={enabled} />
     </QueryClientProvider>
   )
   return queryClient
@@ -102,5 +102,19 @@ describe("QueryState", () => {
 
     expect(screen.getByText("Ship it")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("shows nothing, not an endless loading state, for a disabled query", async () => {
+    // e.g. the details of a selection while nothing is selected
+    const fetcher = vi.fn(() => Promise.resolve(["Ship it"]))
+    renderItems(fetcher, false)
+
+    // Give a would-be fetch the chance to start.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("list")).toBeNull()
+    expect(fetcher).not.toHaveBeenCalled()
   })
 })

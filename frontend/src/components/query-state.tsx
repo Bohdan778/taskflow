@@ -20,6 +20,8 @@ type QueryStateProps<T> = EmptyProps<T> & {
  * Loading, error, empty or the data, for one TanStack Query result. Data on
  * screen stays when a background refetch fails (a short outage while the tab
  * was away): the error replaces the page only when nothing ever loaded.
+ * A disabled query (`enabled: false`) that has nothing yet renders nothing:
+ * it is not loading, so it must not spin forever.
  */
 export function QueryState<T>({
   query,
@@ -40,6 +42,7 @@ export function QueryState<T>({
         />
       )
     }
+    if (query.fetchStatus === "idle") return null
     return loading ?? <LoadingState />
   }
   if (isEmpty?.(query.data)) return empty
