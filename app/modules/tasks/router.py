@@ -55,7 +55,6 @@ async def create_task(
     except task_service.NoRoomAtEnd as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     await session.commit()
-    await session.refresh(new_task)
     return new_task
 
 
@@ -115,7 +114,6 @@ async def reorder_task(
     except task_service.AnchorNotInColumn as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     await session.commit()
-    await session.refresh(task)
     return task
 
 
@@ -149,7 +147,6 @@ async def update_task(
     except _PROJECT_ERRORS as e:
         raise _project_error(e) from e
     await session.commit()
-    await session.refresh(task)
     return task
 
 
@@ -167,7 +164,6 @@ async def update_task_status(
     except task_service.TaskNotFound as e:
         raise HTTPException(status_code=404, detail="Task not found") from e
     await session.commit()
-    await session.refresh(task)
     return task
 
 
