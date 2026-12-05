@@ -490,7 +490,7 @@ def test_overlap_migration_stops_on_events_that_end_before_they_start(scratch_db
     up = alembic("upgrade", "head")
 
     assert up.returncode != 0
-    assert "end_time" in up.stderr and "2" in up.stderr, up.stderr
+    assert "events 2 have end_time not after start_time" in up.stderr, up.stderr
     version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
     assert version == BEFORE_NO_OVERLAP
 
