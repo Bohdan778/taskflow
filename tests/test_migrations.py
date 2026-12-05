@@ -515,3 +515,45 @@ def test_overlap_migration_downgrade_removes_constraints(scratch_db):
     run_sql(_EVENT, 1, "a", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
     run_sql(_EVENT, 1, "b", "2030-01-15 10:30Z", "2030-01-15 11:30Z")  # allowed again
     assert len(run_sql("SELECT id FROM schedule_events")) == 2
+
+
+BEFORE_WORK_HOURS = "c1e5a7b9d3f2"  # user_settings has only timezone
+
+
+def test_work_hours_migration_gives_existing_users_the_defaults(scratch_db):
+    assert alembic("upgrade", BEFORE_WORK_HOURS).returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h')")
+    run_sql("INSERT INTO user_settings (user_id, timezone) VALUES (1, 'Europe/Kyiv')")
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql(
+        "SELECT timezone, work_day_start::text AS s, work_day_end::text AS e, work_days "
+        "FROM user_settings"
+    )
+    assert [tuple(r.values()) for r in rows] == [
+        ("Europe/Kyiv", "09:00:00", "18:00:00", [1, 2, 3, 4, 5])
+    ]
+    nullable = run_sql(
+        "SELECT column_name, is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'user_settings' AND column_name LIKE 'work%'"
+    )
+    assert {r["is_nullable"] for r in nullable} == {"NO"}
+    with pytest.raises(asyncpg.exceptions.CheckViolationError):
+        run_sql("UPDATE user_settings SET work_day_end = '08:00'")
+    for bad in ("'{}'", "'{0}'", "'{8}'"):
+        with pytest.raises(asyncpg.exceptions.CheckViolationError):
+            run_sql(f"UPDATE user_settings SET work_days = {bad}")
+
+
+def test_work_hours_migration_downgrade_drops_the_columns(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_WORK_HOURS)
+    assert down.returncode == 0, down.stderr
+
+    cols = run_sql(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'user_settings'"
+    )
+    assert not [r["column_name"] for r in cols if r["column_name"].startswith("work")]

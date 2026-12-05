@@ -1,12 +1,26 @@
-from datetime import datetime
+from datetime import datetime, time
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    SmallInteger,
+    String,
+    Time,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
 # The timezone a user gets until they choose one (issue #10).
 DEFAULT_TIMEZONE = "UTC"
+# Working hours and days a user gets until they choose others (issue #24).
+DEFAULT_WORK_DAY_START = time(9, 0)
+DEFAULT_WORK_DAY_END = time(18, 0)
+DEFAULT_WORK_DAYS = (1, 2, 3, 4, 5)  # Monday to Friday
 
 
 class User(Base):
@@ -24,12 +38,33 @@ class UserSettings(Base):
     timezone is an IANA name; datetimes are stored in UTC and shown in it."""
 
     __tablename__ = "user_settings"
+    __table_args__ = (
+        CheckConstraint("work_day_end > work_day_start", name="ck_user_settings_work_day_order"),
+        CheckConstraint(
+            "cardinality(work_days) > 0 AND work_days <@ '{1,2,3,4,5,6,7}'::smallint[]",
+            name="ck_user_settings_work_days",
+        ),
+    )
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     timezone: Mapped[str] = mapped_column(
         String(64), default=DEFAULT_TIMEZONE, server_default=DEFAULT_TIMEZONE
+    )
+    # Working hours, local time in `timezone` (free slots, #24). The day ends
+    # after it starts: no overnight hours.
+    work_day_start: Mapped[time] = mapped_column(
+        Time, default=DEFAULT_WORK_DAY_START, server_default=text("'09:00'")
+    )
+    work_day_end: Mapped[time] = mapped_column(
+        Time, default=DEFAULT_WORK_DAY_END, server_default=text("'18:00'")
+    )
+    # ISO weekdays (Monday 1 .. Sunday 7), unique and sorted.
+    work_days: Mapped[list[int]] = mapped_column(
+        ARRAY(SmallInteger),
+        default=lambda: list(DEFAULT_WORK_DAYS),
+        server_default=text("'{1,2,3,4,5}'"),
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

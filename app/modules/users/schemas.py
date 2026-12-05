@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, time
 from importlib.resources import files
 from typing import Annotated
 
@@ -19,6 +19,26 @@ def _check_timezone(value: str) -> str:
 Timezone = Annotated[str, Field(max_length=64), AfterValidator(_check_timezone)]
 
 
+def _local_time(value: time) -> time:
+    if value.tzinfo is not None:
+        raise ValueError("a time of day without an offset; it is read in the user's timezone")
+    return value
+
+
+def _unique_sorted(days: list[int]) -> list[int]:
+    return sorted(set(days))
+
+
+# A time of day in the user's timezone, such as "09:00".
+LocalTime = Annotated[time, AfterValidator(_local_time)]
+# ISO weekdays, Monday 1 .. Sunday 7; duplicates are dropped and the list sorted.
+WorkDays = Annotated[
+    list[Annotated[int, Field(ge=1, le=7)]],
+    Field(min_length=1, max_length=7 * 4),
+    AfterValidator(_unique_sorted),
+]
+
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,15 +51,25 @@ class UserSettingsRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     timezone: str = Field(description="IANA timezone name, such as Europe/Kyiv. New users get UTC.")
+    work_day_start: time = Field(description="Start of the working day, local time. Default 09:00.")
+    work_day_end: time = Field(description="End of the working day, local time. Default 18:00.")
+    work_days: list[int] = Field(
+        description="Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday."
+    )
     updated_at: datetime
 
 
 class UserSettingsUpdate(BaseModel):
-    """Body of PATCH /users/me/settings: only the fields sent are changed."""
+    """Body of PATCH /users/me/settings: only the fields sent are changed.
+    The working day must end after it starts (no overnight hours); a field
+    not sent keeps its stored value for that check."""
 
     timezone: Timezone | None = None
+    work_day_start: LocalTime | None = None
+    work_day_end: LocalTime | None = None
+    work_days: WorkDays | None = None
 
-    @field_validator("timezone")
+    @field_validator("timezone", "work_day_start", "work_day_end", "work_days")
     @classmethod
     def not_null(cls, v):
         if v is None:

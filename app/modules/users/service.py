@@ -43,9 +43,19 @@ async def get_settings(session: AsyncSession, user_id: int) -> UserSettings:
     return settings
 
 
+class InvalidWorkHours(ValueError):
+    """The working day would not end after it starts."""
+
+
 async def update_settings(session: AsyncSession, user_id: int, fields: dict) -> UserSettings:
-    """Apply already validated fields to the user's settings."""
+    """Apply already validated fields to the user's settings. Raises
+    InvalidWorkHours if, with the stored value standing in for a field not
+    sent, the working day would not end after it starts."""
     settings = await get_settings(session, user_id)
+    start = fields.get("work_day_start", settings.work_day_start)
+    end = fields.get("work_day_end", settings.work_day_end)
+    if end <= start:
+        raise InvalidWorkHours("work_day_end must be after work_day_start")
     for name, value in fields.items():
         setattr(settings, name, value)
     return settings
