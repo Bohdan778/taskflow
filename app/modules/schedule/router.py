@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
+from app.core.errors import ApiError
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.schemas import (
     ScheduleEventCreate,
@@ -27,8 +28,12 @@ _ERRORS = tuple(_HTTP)
 
 
 def _http_error(e: Exception) -> HTTPException:
-    status, detail = _HTTP[type(e)]
-    return HTTPException(status_code=status, detail=detail)
+    status, message = _HTTP[type(e)]
+    if isinstance(e, schedule_service.EventOverlap):
+        # details: the events in the way, as GET /schedule returns them.
+        details = [ScheduleEventRead.model_validate(c).model_dump(mode="json") for c in e.conflicts]
+        return ApiError(status, message, details)
+    return HTTPException(status_code=status, detail=message)
 
 
 @router.post("", response_model=ScheduleEventRead, status_code=201)

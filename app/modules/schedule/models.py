@@ -1,15 +1,33 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func, literal_column
+from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
 EXTERNAL_ID_MAX = 255  # an id from an external calendar (Phase 6)
+# Constraint names. The service recognizes NO_OVERLAP in database errors.
+NO_OVERLAP = "ex_schedule_events_no_overlap"
+END_AFTER_START = "ck_schedule_events_end_after_start"
 
 
 class ScheduleEvent(Base):
     __tablename__ = "schedule_events"
+    __table_args__ = (
+        CheckConstraint("end_time > start_time", name=END_AFTER_START),
+        # Two events of one user never overlap, whoever writes them (#23).
+        # '[)': an event ending at 11:00 and one starting at 11:00 do not.
+        ExcludeConstraint(
+            ("user_id", "="),
+            (
+                func.tstzrange(literal_column("start_time"), literal_column("end_time"), "[)"),
+                "&&",
+            ),
+            name=NO_OVERLAP,
+            using="gist",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

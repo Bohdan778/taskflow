@@ -7,7 +7,7 @@ Every error body looks like:
 import logging
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -34,11 +34,20 @@ def error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:
     return {"error": {"code": code, "message": message, "details": details}}
 
 
+class ApiError(HTTPException):
+    """An HTTP error whose body carries details (JSON-ready), e.g. the
+    records a 409 conflicts with."""
+
+    def __init__(self, status_code: int, message: str, details: Any = None):
+        super().__init__(status_code=status_code, detail=message)
+        self.details = details
+
+
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     code = _CODES.get(exc.status_code, "internal_error" if exc.status_code >= 500 else "error")
     message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
     return JSONResponse(
-        error_body(code, message),
+        error_body(code, message, getattr(exc, "details", None)),
         status_code=exc.status_code,
         headers=getattr(exc, "headers", None),
     )

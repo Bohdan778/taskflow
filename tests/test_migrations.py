@@ -433,3 +433,85 @@ def test_deleting_a_task_unlinks_its_events(scratch_db):
 
     rows = run_sql("SELECT title, task_id FROM schedule_events")
     assert [(r["title"], r["task_id"]) for r in rows] == [("e", None)]
+
+
+BEFORE_NO_OVERLAP = "b8d4f6a2c1e3"  # schedule_events without overlap / range constraints
+_EVENT = (
+    "INSERT INTO schedule_events (user_id, title, start_time, end_time) "
+    "VALUES ($1, $2, $3::text::timestamptz, $4::text::timestamptz)"
+)
+
+
+def _two_users():
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h'), ('b@x.com', 'h')")
+
+
+def test_overlap_constraint_rejects_overlap_and_allows_adjacent(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    _two_users()
+    run_sql(_EVENT, 1, "first", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
+
+    with pytest.raises(asyncpg.exceptions.ExclusionViolationError):
+        run_sql(_EVENT, 1, "overlap", "2030-01-15 10:59Z", "2030-01-15 12:00Z")
+    with pytest.raises(asyncpg.exceptions.CheckViolationError):
+        run_sql(_EVENT, 1, "inverted", "2030-01-16 11:00Z", "2030-01-16 10:00Z")
+    run_sql(_EVENT, 1, "adjacent", "2030-01-15 11:00Z", "2030-01-15 12:00Z")
+    run_sql(_EVENT, 2, "other user", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
+
+    rows = run_sql("SELECT title FROM schedule_events ORDER BY id")
+    assert [r["title"] for r in rows] == ["first", "adjacent", "other user"]
+
+
+def test_overlap_migration_stops_on_existing_overlaps(scratch_db):
+    """Events that already overlap (the old check had a race) are not
+    changed or deleted: the migration names them and stops."""
+    assert alembic("upgrade", BEFORE_NO_OVERLAP).returncode == 0
+    _two_users()
+    run_sql(_EVENT, 1, "a", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
+    run_sql(_EVENT, 1, "b", "2030-01-15 10:30Z", "2030-01-15 11:30Z")
+    run_sql(_EVENT, 2, "same slot, other user", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
+
+    up = alembic("upgrade", "head")
+
+    assert up.returncode != 0
+    assert "overlap" in up.stderr
+    assert "1 and 2" in up.stderr, up.stderr
+    assert len(run_sql("SELECT id FROM schedule_events")) == 3
+    version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
+    assert version == BEFORE_NO_OVERLAP
+
+
+def test_overlap_migration_stops_on_events_that_end_before_they_start(scratch_db):
+    assert alembic("upgrade", BEFORE_NO_OVERLAP).returncode == 0
+    _two_users()
+    run_sql(_EVENT, 1, "ok", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
+    run_sql(_EVENT, 1, "inverted", "2030-01-16 11:00Z", "2030-01-16 10:00Z")
+
+    up = alembic("upgrade", "head")
+
+    assert up.returncode != 0
+    assert "events 2 have end_time not after start_time" in up.stderr, up.stderr
+    version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
+    assert version == BEFORE_NO_OVERLAP
+
+
+def test_overlap_migration_downgrade_removes_constraints(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_NO_OVERLAP)
+    assert down.returncode == 0, down.stderr
+
+    names = run_sql(
+        "SELECT conname FROM pg_constraint WHERE conrelid = 'schedule_events'::regclass"
+    )
+    assert not {r["conname"] for r in names} & {
+        "ex_schedule_events_no_overlap",
+        "ck_schedule_events_end_after_start",
+    }
+    # The extension may have been there before the upgrade (installed by a
+    # DBA, or in the template database): the downgrade leaves it.
+    assert run_sql("SELECT extname FROM pg_extension WHERE extname = 'btree_gist'")
+    _two_users()
+    run_sql(_EVENT, 1, "a", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
+    run_sql(_EVENT, 1, "b", "2030-01-15 10:30Z", "2030-01-15 11:30Z")  # allowed again
+    assert len(run_sql("SELECT id FROM schedule_events")) == 2
