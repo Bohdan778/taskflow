@@ -57,6 +57,13 @@ describe("EmptyState", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument()
   })
+
+  it("can be the page's main heading", () => {
+    render(<EmptyState title="Page not found" level={1} />)
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Page not found" })
+    ).toBeInTheDocument()
+  })
 })
 
 describe("ErrorState", () => {
@@ -113,6 +120,16 @@ describe("ErrorState", () => {
   it("has no Try again without a retry handler", () => {
     render(<ErrorState />)
     expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("can be the page's main heading", () => {
+    render(<ErrorState title="Could not load your account" level={1} />)
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Could not load your account",
+      })
+    ).toBeInTheDocument()
   })
 
   it("shows extra actions next to Try again", () => {

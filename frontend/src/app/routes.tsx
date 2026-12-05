@@ -20,8 +20,8 @@ import { TasksPage } from "@/features/tasks/tasks-page"
 
 /**
  * Frontend routes from spec 8.2. /login and /register are for logged-out
- * users; every other screen needs a login. The pathless root route catches
- * errors thrown by any page.
+ * users; every other screen needs a login and shows inside the app layout.
+ * The pathless root route catches errors thrown outside that layout.
  */
 export const routes: RouteObject[] = [
   {
@@ -40,19 +40,26 @@ export const routes: RouteObject[] = [
           {
             element: <ProtectedLayout />,
             children: [
-              { path: "/", element: <DashboardPage /> },
-              { path: "/tasks", element: <TasksPage /> },
-              { path: "/tasks/:taskId", element: <TaskDetailsPage /> },
-              { path: "/projects", element: <ProjectsPage /> },
               {
-                path: "/projects/:projectId",
-                element: <ProjectDetailsPage />,
+                // A page that throws shows the error inside the layout, so
+                // the navigation stays there as the way out.
+                errorElement: <RouteErrorPage />,
+                children: [
+                  { path: "/", element: <DashboardPage /> },
+                  { path: "/tasks", element: <TasksPage /> },
+                  { path: "/tasks/:taskId", element: <TaskDetailsPage /> },
+                  { path: "/projects", element: <ProjectsPage /> },
+                  {
+                    path: "/projects/:projectId",
+                    element: <ProjectDetailsPage />,
+                  },
+                  { path: "/calendar", element: <CalendarPage /> },
+                  { path: "/habits", element: <HabitsPage /> },
+                  { path: "/analytics", element: <AnalyticsPage /> },
+                  { path: "/assistant", element: <AssistantPage /> },
+                  { path: "/settings", element: <SettingsPage /> },
+                ],
               },
-              { path: "/calendar", element: <CalendarPage /> },
-              { path: "/habits", element: <HabitsPage /> },
-              { path: "/analytics", element: <AnalyticsPage /> },
-              { path: "/assistant", element: <AssistantPage /> },
-              { path: "/settings", element: <SettingsPage /> },
             ],
           },
         ],

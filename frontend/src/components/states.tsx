@@ -59,9 +59,28 @@ export function LoadingState({
   )
 }
 
+type HeadingLevel = 1 | 2
+
+/** A state that fills the whole page is that page's h1; in a section, h2. */
+function StateTitle({
+  level,
+  children,
+}: {
+  level: HeadingLevel
+  children: string
+}) {
+  const Heading = level === 1 ? "h1" : "h2"
+  return (
+    <EmptyTitle>
+      <Heading>{children}</Heading>
+    </EmptyTitle>
+  )
+}
+
 type EmptyStateProps = {
   icon?: LucideIcon
   title: string
+  level?: HeadingLevel
   description?: ReactNode
   /** The next step, e.g. a button that creates the first item. */
   children?: ReactNode
@@ -71,6 +90,7 @@ type EmptyStateProps = {
 export function EmptyState({
   icon: Icon,
   title,
+  level = 2,
   description,
   children,
   className,
@@ -83,9 +103,7 @@ export function EmptyState({
             <Icon aria-hidden="true" />
           </EmptyMedia>
         )}
-        <EmptyTitle>
-          <h2>{title}</h2>
-        </EmptyTitle>
+        <StateTitle level={level}>{title}</StateTitle>
         {description && <EmptyDescription>{description}</EmptyDescription>}
       </EmptyHeader>
       {children && <EmptyContent>{children}</EmptyContent>}
@@ -95,6 +113,7 @@ export function EmptyState({
 
 type ErrorStateProps = {
   title?: string
+  level?: HeadingLevel
   /** What failed; its message is shown unless `description` is given. */
   error?: unknown
   description?: ReactNode
@@ -108,6 +127,7 @@ type ErrorStateProps = {
 
 export function ErrorState({
   title = "Something went wrong",
+  level = 2,
   error,
   description,
   onRetry,
@@ -121,9 +141,7 @@ export function ErrorState({
         <EmptyMedia variant="icon" className="text-destructive">
           <CircleAlertIcon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle>
-          <h2>{title}</h2>
-        </EmptyTitle>
+        <StateTitle level={level}>{title}</StateTitle>
         <EmptyDescription>
           {description ?? describeError(error)}
         </EmptyDescription>
