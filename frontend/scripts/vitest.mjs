@@ -10,12 +10,18 @@
 // lowercase path. Loading it here, from the uppercase one, does; the workers
 // inherit the corrected directory. Running in this process leaves signals,
 // stdin and the exit code to Vitest itself.
-import { join } from "node:path"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 
-const cwd = process.cwd().replace(/^[a-z]:/, (drive) => drive.toUpperCase())
-process.chdir(cwd)
+const upperDrive = (path) =>
+  path.replace(/^[a-z]:/, (drive) => drive.toUpperCase())
 
-await import(
-  pathToFileURL(join(cwd, "node_modules", "vitest", "vitest.mjs")).href
+process.chdir(upperDrive(process.cwd()))
+
+// The vitest this package depends on, wherever npm put it, found from this
+// file rather than from the current directory.
+const vitestDir = dirname(
+  createRequire(import.meta.url).resolve("vitest/package.json")
 )
+await import(pathToFileURL(upperDrive(join(vitestDir, "vitest.mjs"))).href)
