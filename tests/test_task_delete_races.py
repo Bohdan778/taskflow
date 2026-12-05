@@ -40,6 +40,9 @@ async def test_patch_of_plain_fields_waits_for_a_delete_and_answers_404(
             patch = asyncio.create_task(
                 client.patch(f"{URL}/{t['id']}", json={"title": "renamed"}, headers=auth_headers)
             )
+            # Only checks that the race window is hit: without the row lock
+            # PATCH waits too (on its UPDATE). The fix is what the 404 below
+            # checks; without it the PATCH ends in 500.
             assert await blocked_by(conn, until_done=patch), "PATCH did not wait for the DELETE"
             await conn.commit()
 
