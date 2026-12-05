@@ -111,3 +111,60 @@ async def test_patch_updated_at_uses_database_clock(client, db_engine, user, mon
         id=user["id"],
     )
     assert rows[0].updated_at >= rows[0].created_at
+
+
+# --- #24: working hours and days -------------------------------------------------
+
+
+async def test_new_settings_have_default_working_hours(client, user):
+    body = (await client.get(URL, headers=user["headers"])).json()
+    assert body["work_day_start"] == "09:00:00"
+    assert body["work_day_end"] == "18:00:00"
+    assert body["work_days"] == [1, 2, 3, 4, 5]  # ISO weekdays: Monday is 1
+
+
+async def test_patch_sets_working_hours_and_days(client, user):
+    r = await client.patch(
+        URL,
+        json={"work_day_start": "08:30", "work_day_end": "17:15", "work_days": [7, 1, 3, 1]},
+        headers=user["headers"],
+    )
+    assert r.status_code == 200, r.text
+    again = (await client.get(URL, headers=user["headers"])).json()
+    assert again["work_day_start"] == "08:30:00"
+    assert again["work_day_end"] == "17:15:00"
+    assert again["work_days"] == [1, 3, 7]  # unique, sorted
+    assert again["timezone"] == "UTC"  # untouched
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"work_day_end": "08:00"},  # before the stored start (09:00)
+        {"work_day_start": "18:00"},  # equal to the stored end
+        {"work_day_start": "12:00", "work_day_end": "11:00"},
+    ],
+)
+async def test_working_day_must_end_after_it_starts(client, user, change):
+    r = await client.patch(URL, json=change, headers=user["headers"])
+    assert r.status_code == 422, r.text
+    again = (await client.get(URL, headers=user["headers"])).json()
+    assert (again["work_day_start"], again["work_day_end"]) == ("09:00:00", "18:00:00")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"work_day_start": None},
+        {"work_day_end": None},
+        {"work_days": None},
+        {"work_days": []},
+        {"work_days": [0]},
+        {"work_days": [8]},
+        {"work_day_start": "25:00"},
+        {"work_day_start": "09:00+02:00"},  # a time of day, not an instant
+    ],
+)
+async def test_patch_rejects_bad_working_hours(client, user, change):
+    r = await client.patch(URL, json=change, headers=user["headers"])
+    assert r.status_code == 422, r.text

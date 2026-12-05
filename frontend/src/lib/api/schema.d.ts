@@ -72,7 +72,9 @@ export interface paths {
         /**
          * Update My Settings
          * @description Change only the fields sent. timezone must be an IANA name (case
-         *     matters), such as Europe/Kyiv; new users start with UTC.
+         *     matters), such as Europe/Kyiv; new users start with UTC. Working hours
+         *     are local times in that timezone (default 09:00-18:00) and the working
+         *     day must end after it starts; work_days are ISO weekdays (default 1-5).
          */
         patch: operations["update_my_settings_api_v1_users_me_settings_patch"];
         trace?: never;
@@ -693,6 +695,23 @@ export interface components {
              */
             timezone: string;
             /**
+             * Work Day Start
+             * Format: time
+             * @description Start of the working day, local time. Default 09:00.
+             */
+            work_day_start: string;
+            /**
+             * Work Day End
+             * Format: time
+             * @description End of the working day, local time. Default 18:00.
+             */
+            work_day_end: string;
+            /**
+             * Work Days
+             * @description Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday.
+             */
+            work_days: number[];
+            /**
              * Updated At
              * Format: date-time
              */
@@ -701,10 +720,18 @@ export interface components {
         /**
          * UserSettingsUpdate
          * @description Body of PATCH /users/me/settings: only the fields sent are changed.
+         *     The working day must end after it starts (no overnight hours); a field
+         *     not sent keeps its stored value for that check.
          */
         UserSettingsUpdate: {
             /** Timezone */
             timezone?: string | null;
+            /** Work Day Start */
+            work_day_start?: string | null;
+            /** Work Day End */
+            work_day_end?: string | null;
+            /** Work Days */
+            work_days?: number[] | null;
         };
         /** ValidationError */
         ValidationError: {

@@ -143,7 +143,7 @@
           "users"
         ],
         "summary": "Update My Settings",
-        "description": "Change only the fields sent. timezone must be an IANA name (case\nmatters), such as Europe/Kyiv; new users start with UTC.",
+        "description": "Change only the fields sent. timezone must be an IANA name (case\nmatters), such as Europe/Kyiv; new users start with UTC. Working hours\nare local times in that timezone (default 09:00-18:00) and the working\nday must end after it starts; work_days are ISO weekdays (default 1-5).",
         "operationId": "update_my_settings_api_v1_users_me_settings_patch",
         "requestBody": {
           "content": {
@@ -2519,6 +2519,26 @@
             "title": "Timezone",
             "description": "IANA timezone name, such as Europe/Kyiv. New users get UTC."
           },
+          "work_day_start": {
+            "type": "string",
+            "format": "time",
+            "title": "Work Day Start",
+            "description": "Start of the working day, local time. Default 09:00."
+          },
+          "work_day_end": {
+            "type": "string",
+            "format": "time",
+            "title": "Work Day End",
+            "description": "End of the working day, local time. Default 18:00."
+          },
+          "work_days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Work Days",
+            "description": "Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -2528,6 +2548,9 @@
         "type": "object",
         "required": [
           "timezone",
+          "work_day_start",
+          "work_day_end",
+          "work_days",
           "updated_at"
         ],
         "title": "UserSettingsRead"
@@ -2545,11 +2568,53 @@
               }
             ],
             "title": "Timezone"
+          },
+          "work_day_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Day Start"
+          },
+          "work_day_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Day End"
+          },
+          "work_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 7.0,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 28,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Days"
           }
         },
         "type": "object",
         "title": "UserSettingsUpdate",
-        "description": "Body of PATCH /users/me/settings: only the fields sent are changed."
+        "description": "Body of PATCH /users/me/settings: only the fields sent are changed.\nThe working day must end after it starts (no overnight hours); a field\nnot sent keeps its stored value for that check."
       },
       "ValidationError": {
         "properties": {
