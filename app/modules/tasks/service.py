@@ -222,6 +222,29 @@ async def get_task(session: AsyncSession, user_id: int, task_id: int) -> Task:
     return await _user_task(session, user_id, task_id)
 
 
+async def ensure_linkable(session: AsyncSession, user_id: int, task_id: int) -> None:
+    """Check that another row (a schedule event) may reference this task:
+    it is the user's. Raises TaskNotFound.
+
+    The task's row is locked FOR KEY SHARE until the transaction ends, so it
+    still exists when the referencing row is written: a DELETE of the task in
+    progress finishes first and the task is not found here, or waits for the
+    referencing row (#81). It is the lock the foreign key check takes anyway,
+    taken before the check instead of at the write; it blocks only a DELETE
+    (or a change of the id), not edits of the task or the board lock.
+
+    A caller that already holds a row deleting this task would update (an
+    event linking to it, SET NULL) must not call this for the same task, or
+    the two can deadlock."""
+    found = await session.scalar(
+        select(Task.id)
+        .where(Task.id == task_id, Task.user_id == user_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    if found is None:
+        raise TaskNotFound("task")
+
+
 async def set_status(session: AsyncSession, user_id: int, task_id: int, status: TaskStatus) -> Task:
     """PATCH /tasks/{id}/status: change_status under the board lock.
     Raises TaskNotFound. Does not commit; returns the task as it will be saved."""

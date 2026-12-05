@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks import service as task_service
-from app.modules.tasks.models import Task
 
 
 class EventNotFound(LookupError):
@@ -74,28 +73,6 @@ async def has_overlap(
     return await session.scalar(query.limit(1)) is not None
 
 
-async def _ensure_own_task(session: AsyncSession, user_id: int, task_id: int) -> None:
-    """Raises task_service.TaskNotFound unless the task is the user's.
-
-    The task's row is locked FOR KEY SHARE until the transaction ends, so it
-    still exists when the event is written: a DELETE of the task in progress
-    finishes first and the task is not found here, or waits for the event
-    (#81). It is the lock the foreign key check takes anyway, taken before
-    the check instead of at the write; it blocks only a DELETE (or a change
-    of the id), not edits of the task.
-
-    Take it after the event's own row lock: deleting a task updates the
-    events that link to it (SET NULL), but update_event checks a task only
-    when the link changes, so the event it holds never links to that task."""
-    found = await session.scalar(
-        select(Task.id)
-        .where(Task.id == task_id, Task.user_id == user_id)
-        .with_for_update(read=True, key_share=True)
-    )
-    if found is None:
-        raise task_service.TaskNotFound("task")
-
-
 async def _check_slot(
     session: AsyncSession,
     user_id: int,
@@ -116,7 +93,7 @@ async def create_event(session: AsyncSession, user_id: int, **fields) -> Schedul
     without reading it back after the commit (#81). The task is checked
     before the time: a missing task is reported even if the slot is taken."""
     if fields.get("task_id") is not None:
-        await _ensure_own_task(session, user_id, fields["task_id"])
+        await task_service.ensure_linkable(session, user_id, fields["task_id"])
     await _check_slot(session, user_id, fields["start_time"], fields["end_time"])
     event = ScheduleEvent(user_id=user_id, **fields)
     session.add(event)
@@ -135,8 +112,10 @@ async def update_event(
     task is checked before the time, as in create_event."""
     event = await _locked_event(session, user_id, event_id)
     new_task = fields.get("task_id")
+    # Only a new link is checked: deleting the task this event already links
+    # to would wait for the event's row lock held here (see ensure_linkable).
     if new_task is not None and new_task != event.task_id:
-        await _ensure_own_task(session, user_id, new_task)
+        await task_service.ensure_linkable(session, user_id, new_task)
     await _check_slot(
         session,
         user_id,
