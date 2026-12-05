@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Outlet, useLocation } from "react-router"
 
 import { AppSidebar } from "@/app/app-sidebar"
@@ -27,6 +27,7 @@ export function ProtectedLayout() {
     >
       <SkipLink />
       <CloseNavigationOnNavigate />
+      <FocusMainOnNavigate />
       <AppSidebar />
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
@@ -59,6 +60,27 @@ function CloseNavigationOnNavigate() {
   useEffect(() => {
     setOpenMobile(false)
   }, [key, setOpenMobile])
+  return null
+}
+
+/**
+ * After a move to another page, focus goes to the page, as the skip link
+ * does: a screen reader starts reading the new page, and the next Tab goes
+ * through the page instead of on through the navigation. Only a new pathname
+ * counts: the calendar's ?view and ?date keep focus on its own buttons, and
+ * the link of the page already open leaves focus on itself. Nothing moves on
+ * the first render, so a page opened by URL starts from the top as usual.
+ */
+function FocusMainOnNavigate() {
+  const { pathname } = useLocation()
+  // The pathname focus was last settled for; set on the first render, so
+  // StrictMode's repeated effect is not taken for a navigation.
+  const settledPathname = useRef(pathname)
+  useEffect(() => {
+    if (settledPathname.current === pathname) return
+    settledPathname.current = pathname
+    document.getElementById("main-content")?.focus()
+  }, [pathname])
   return null
 }
 

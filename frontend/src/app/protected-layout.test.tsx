@@ -2,6 +2,7 @@ import { act, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { renderCalendar, stubCalendar } from "@/test/calendar"
 import { json, renderApp, stubApi, testUser } from "@/test/render-app"
 
 const SIDEBAR_STORAGE_KEY = "taskflow.sidebar"
@@ -104,6 +105,81 @@ describe("app layout", () => {
     ).toBeInTheDocument()
     // The URL stays as it was: no #main-content for the router to see.
     expect(router.state.location.hash).toBe("")
+  })
+
+  describe("focus after navigation", () => {
+    const mainContent = () => document.getElementById("main-content")
+
+    it("moves to the page after a sidebar link", async () => {
+      renderLoggedIn("/")
+
+      await userEvent.click(
+        within(await mainNav()).getByRole("link", { name: "Tasks" })
+      )
+
+      await screen.findByRole("heading", { level: 1, name: "Tasks" })
+      expect(mainContent()).toHaveFocus()
+    })
+
+    it("moves to the page after going back in the browser", async () => {
+      const { router } = renderLoggedIn("/")
+      const tasks = within(await mainNav()).getByRole("link", { name: "Tasks" })
+      await userEvent.click(tasks)
+      await screen.findByRole("heading", { level: 1, name: "Tasks" })
+      tasks.focus()
+
+      await act(() => router.navigate(-1))
+
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      expect(mainContent()).toHaveFocus()
+    })
+
+    it("stays where it was when the app opens", async () => {
+      renderLoggedIn("/tasks")
+      await screen.findByRole("heading", { level: 1, name: "Tasks" })
+
+      expect(document.body).toHaveFocus()
+    })
+
+    it("stays on the link of the section already open", async () => {
+      renderLoggedIn("/tasks")
+      const tasks = within(await mainNav()).getByRole("link", { name: "Tasks" })
+
+      await userEvent.click(tasks)
+
+      expect(tasks).toHaveFocus()
+    })
+
+    it("stays on calendar buttons that change only the query", async () => {
+      stubCalendar()
+      const { router } = renderCalendar()
+      const next = await screen.findByRole(
+        "button",
+        { name: "Next week" },
+        { timeout: 3000 }
+      )
+
+      await userEvent.click(next)
+
+      expect(router.state.location.search).toContain("date=2026-12-14")
+      expect(next).toHaveFocus()
+    })
+
+    it("moves to the page after a link in the phone navigation", async () => {
+      emulatePhoneViewport()
+      renderLoggedIn("/")
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Toggle navigation" })
+      )
+      const sheet = await screen.findByRole("dialog", { name: "Navigation" })
+
+      await userEvent.click(within(sheet).getByRole("link", { name: "Tasks" }))
+
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull()
+      )
+      expect(mainContent()).toHaveFocus()
+    })
   })
 
   describe("on a wide screen", () => {
