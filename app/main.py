@@ -6,9 +6,10 @@ from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.modules.auth.router import router as auth_router
 from app.modules.projects.router import router as projects_router
+from app.modules.schedule.router import router as schedule_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
-from app.routers import habits, schedule, stats
+from app.routers import habits, stats
 
 
 class TaskFlowAPI(FastAPI):
@@ -37,7 +38,7 @@ for _router in (
     habits.router,
     tasks_router,
     projects_router,
-    schedule.router,
+    schedule_router,
     stats.router,
 ):
     api_v1.include_router(_router)
