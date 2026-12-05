@@ -82,7 +82,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint("ex_schedule_events_no_overlap", "schedule_events")
-    # Nothing else in the schema uses it. If something added by hand does, the
-    # DROP fails (no CASCADE) and the downgrade stops instead of breaking it.
-    op.execute("DROP EXTENSION IF EXISTS btree_gist")
+    # btree_gist stays: upgrade used IF NOT EXISTS, so it may have been there
+    # before (installed by a DBA, or in the template database), and dropping
+    # it needs ownership. Leaving an unused extension is harmless.
     op.drop_constraint("ck_schedule_events_end_after_start", "schedule_events")

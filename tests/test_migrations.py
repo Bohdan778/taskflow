@@ -508,6 +508,9 @@ def test_overlap_migration_downgrade_removes_constraints(scratch_db):
         "ex_schedule_events_no_overlap",
         "ck_schedule_events_end_after_start",
     }
+    # The extension may have been there before the upgrade (installed by a
+    # DBA, or in the template database): the downgrade leaves it.
+    assert run_sql("SELECT extname FROM pg_extension WHERE extname = 'btree_gist'")
     _two_users()
     run_sql(_EVENT, 1, "a", "2030-01-15 10:00Z", "2030-01-15 11:00Z")
     run_sql(_EVENT, 1, "b", "2030-01-15 10:30Z", "2030-01-15 11:30Z")  # allowed again
