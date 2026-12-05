@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Project, ProjectStatus
+from app.modules.projects.models import Project, ProjectStatus
 
 
 async def get_user_project(session: AsyncSession, user_id: int, project_id: int) -> Project | None:

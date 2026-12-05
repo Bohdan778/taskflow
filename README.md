@@ -228,16 +228,16 @@ app/
   main.py          # створення FastAPI-застосунку, підключення роутерів
   core/            # спільне ядро, яке імпортують усі модулі
     config.py      # типізовані налаштування (pydantic-settings)
-    database.py    # engine, сесія, Base, ID_MAX
+    database.py    # engine, сесія, Base, INT_MAX, ID_MAX
     security.py    # Argon2, створення і перевірка JWT
     dependencies.py  # FastAPI-залежності (get_current_user)
     errors.py      # єдиний формат помилок і обробники винятків
   modules/         # модулі, вже перенесені з routers/services/schemas (#13)
     <name>/        # router.py (HTTP), service.py (логіка і SQL), schemas.py, models.py
-                   # зараз: auth (реєстрація, логін), users (/users/me, налаштування), tasks
+                   # зараз: auth (реєстрація, логін), users (/users/me, налаштування), tasks, projects
   models/          # реєстр усіх моделей для Alembic; моделі ще не перенесених модулів
   schemas/         # Pydantic-схеми ще не перенесених модулів
-  routers/         # HTTP endpoints ще не перенесених модулів (projects, habits, schedule, stats)
+  routers/         # HTTP endpoints ще не перенесених модулів (habits, schedule, stats)
   services/        # бізнес-логіка ще не перенесених модулів (напр. розрахунок streaks)
 tests/             # pytest: інтеграційні тести API
 migrations/        # міграції Alembic

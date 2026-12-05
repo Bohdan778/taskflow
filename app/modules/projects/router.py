@@ -1,16 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import ID_MAX, get_session
+from app.core.database import INT_MAX, get_session
 from app.core.dependencies import get_current_user
-from app.models import Project, ProjectStatus, User
+from app.modules.projects import service as project_service
+from app.modules.projects.models import Project, ProjectStatus
+from app.modules.projects.schemas import ProjectCreate, ProjectRead, ProjectUpdate
+from app.modules.users.models import User
 from app.schemas.common import PathId
-from app.schemas.project import (
-    ProjectCreate,
-    ProjectRead,
-    ProjectUpdate,
-)
-from app.services import projects as project_service
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -38,7 +35,7 @@ async def create_project(
 async def list_projects(
     status: ProjectStatus | None = None,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0, le=ID_MAX),
+    offset: int = Query(0, ge=0, le=INT_MAX),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

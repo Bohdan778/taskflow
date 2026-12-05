@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import text
 
-import app.models.project as project_model
+import app.modules.projects.models as project_model
 import app.modules.tasks.models as task_model
 import app.modules.tasks.service as task_service
 
