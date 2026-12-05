@@ -75,7 +75,7 @@ export const routes: RouteObject[] = [
                     // The task's own name comes with the task details (#18).
                     path: "/tasks/:taskId",
                     element: <TaskDetailsPage />,
-                    handle: { title: "Task" },
+                    handle: { title: "Task details" },
                   },
                   {
                     path: "/projects",
@@ -86,7 +86,7 @@ export const routes: RouteObject[] = [
                     // The project's own name comes with the project page (#19).
                     path: "/projects/:projectId",
                     element: <ProjectDetailsPage />,
-                    handle: { title: "Project" },
+                    handle: { title: "Project details" },
                   },
                   {
                     path: "/calendar",

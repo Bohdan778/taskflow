@@ -23,9 +23,9 @@ describe("tab title", () => {
   it.each([
     ["/", "Dashboard"],
     ["/tasks", "Tasks"],
-    ["/tasks/42", "Task"],
+    ["/tasks/42", "Task details"],
     ["/projects", "Projects"],
-    ["/projects/7", "Project"],
+    ["/projects/7", "Project details"],
     ["/calendar", "Calendar"],
     ["/habits", "Habits"],
     ["/analytics", "Analytics"],
