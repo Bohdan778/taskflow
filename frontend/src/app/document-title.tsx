@@ -17,13 +17,16 @@ export function formatTitle(title?: string): string {
  * Names the browser tab after the page: the title of the deepest matched
  * route that has one, so a page inside the layout names itself, not the
  * layout. Lives in the root route, so it covers the pages outside the layout
- * too (login, register, 404).
+ * too (login, register, 404). A fixed `title` wins over the routes': for the
+ * root error page, which replaces the root route's element and this with it.
  */
-export function DocumentTitle() {
+export function DocumentTitle({ title: fixedTitle }: { title?: string }) {
   const matches = useMatches()
-  const title = matches
-    .map((match) => (match.handle as RouteHandle | undefined)?.title)
-    .findLast((title) => title !== undefined)
+  const title =
+    fixedTitle ??
+    matches
+      .map((match) => (match.handle as RouteHandle | undefined)?.title)
+      .findLast((title) => title !== undefined)
 
   useEffect(() => {
     document.title = formatTitle(title)

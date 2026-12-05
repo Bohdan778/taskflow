@@ -33,7 +33,12 @@ export const routes: RouteObject[] = [
         <Outlet />
       </>
     ),
-    errorElement: <RouteErrorPage />,
+    errorElement: (
+      <>
+        <DocumentTitle title="Something went wrong" />
+        <RouteErrorPage />
+      </>
+    ),
     children: [
       {
         element: <GuestOnly />,
