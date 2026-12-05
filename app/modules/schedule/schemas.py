@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from pydantic import (
@@ -62,6 +62,10 @@ class ScheduleEventUpdate(BaseModel):
 
 
 FREE_SLOTS_MAX_RANGE = timedelta(days=31)
+# The range must keep a day's margin from both ends of the datetime range:
+# its local dates (UTC±14) and the day after the last one must exist.
+FREE_SLOTS_EARLIEST = datetime(1, 1, 2, tzinfo=UTC)
+FREE_SLOTS_LATEST = datetime(9999, 12, 30, tzinfo=UTC)
 
 
 class FreeSlotsQuery(BaseModel):
@@ -81,6 +85,8 @@ class FreeSlotsQuery(BaseModel):
             raise ValueError("end must be after start")
         if self.end - self.start > FREE_SLOTS_MAX_RANGE:
             raise ValueError("the range must not exceed 31 days")
+        if self.start < FREE_SLOTS_EARLIEST or self.end > FREE_SLOTS_LATEST:
+            raise ValueError("the range must be within 0001-01-02 and 9999-12-30 (UTC)")
         return self
 
 

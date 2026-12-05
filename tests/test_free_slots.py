@@ -242,6 +242,9 @@ async def test_events_of_other_users_do_not_block(client, auth_headers, other_au
         },
         {"start": "2030-01-14T00:00:00Z", "end": "2030-01-15T00:00:00Z", "work_end": "08:00"},
         {"end": "2030-01-15T00:00:00Z"},  # start is required
+        # Days next to the ends of the datetime range (local dates overflow).
+        {"start": "9999-12-30T00:00:00Z", "end": "9999-12-31T23:00:00Z"},
+        {"start": "0001-01-01T01:00:00Z", "end": "0001-01-02T00:00:00Z"},
     ],
 )
 async def test_bad_query_is_422(client, auth_headers, params):
