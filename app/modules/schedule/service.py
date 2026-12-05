@@ -113,10 +113,11 @@ async def create_event(session: AsyncSession, user_id: int, **fields) -> Schedul
     """Add an event. Raises InvalidEventRange, EventOverlap, or
     task_service.TaskNotFound for a task_id that is not the user's task.
     Does not commit; the event is flushed, so the caller can answer with it
-    without reading it back after the commit (#81)."""
-    await _check_slot(session, user_id, fields["start_time"], fields["end_time"])
+    without reading it back after the commit (#81). The task is checked
+    before the time: a missing task is reported even if the slot is taken."""
     if fields.get("task_id") is not None:
         await _ensure_own_task(session, user_id, fields["task_id"])
+    await _check_slot(session, user_id, fields["start_time"], fields["end_time"])
     event = ScheduleEvent(user_id=user_id, **fields)
     session.add(event)
     await session.flush()
@@ -130,8 +131,12 @@ async def update_event(
     times. Raises EventNotFound, InvalidEventRange, EventOverlap,
     task_service.TaskNotFound. Re-sending the current task_id is not a
     change and is not checked again. Does not commit; returns the event as it
-    will be saved. The event's row is locked first (see _locked_event)."""
+    will be saved. The event's row is locked first (see _locked_event), the
+    task is checked before the time, as in create_event."""
     event = await _locked_event(session, user_id, event_id)
+    new_task = fields.get("task_id")
+    if new_task is not None and new_task != event.task_id:
+        await _ensure_own_task(session, user_id, new_task)
     await _check_slot(
         session,
         user_id,
@@ -139,9 +144,6 @@ async def update_event(
         fields.get("end_time", event.end_time),
         exclude_id=event.id,
     )
-    new_task = fields.get("task_id")
-    if new_task is not None and new_task != event.task_id:
-        await _ensure_own_task(session, user_id, new_task)
     for name, value in fields.items():
         setattr(event, name, value)
     await session.flush()

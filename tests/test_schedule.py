@@ -272,3 +272,20 @@ async def test_event_stays_when_its_task_is_deleted(client, auth_headers):
     got = await client.get(f"{URL}/{event['id']}", headers=auth_headers)
     assert got.status_code == 200, got.text
     assert got.json()["task_id"] is None
+
+
+@pytest.mark.parametrize("how", ["create", "patch"])
+async def test_missing_task_is_reported_before_an_overlap(client, auth_headers, how):
+    """A request wrong in both ways gets the 404 for the task first: fixing
+    only the time would not make it succeed."""
+    taken = await _create(client, auth_headers)
+    body = {"task_id": 999999, "start_time": taken["start_time"], "end_time": taken["end_time"]}
+    if how == "create":
+        r = await client.post(URL, json={"title": "e", **body}, headers=auth_headers)
+    else:
+        other = await _create(
+            client, auth_headers, start="2030-01-15T12:00:00Z", end="2030-01-15T13:00:00Z"
+        )
+        r = await client.patch(f"{URL}/{other['id']}", json=body, headers=auth_headers)
+    assert r.status_code == 404, r.text
+    assert r.json()["error"]["message"] == "Task not found"
