@@ -1,6 +1,6 @@
 import { Outlet, type RouteObject } from "react-router"
 
-import { DocumentTitle } from "@/app/document-title"
+import { DocumentTitle, type RouteHandle } from "@/app/document-title"
 import { ProtectedLayout } from "@/app/protected-layout"
 import { NotFoundPage } from "@/components/not-found-page"
 import { RouteErrorPage } from "@/components/route-error-page"
@@ -46,12 +46,12 @@ export const routes: RouteObject[] = [
           {
             path: "/login",
             element: <LoginPage />,
-            handle: { title: "Login" },
+            handle: { title: "Login" } satisfies RouteHandle,
           },
           {
             path: "/register",
             element: <RegisterPage />,
-            handle: { title: "Register" },
+            handle: { title: "Register" } satisfies RouteHandle,
           },
         ],
       },
@@ -69,54 +69,54 @@ export const routes: RouteObject[] = [
                   {
                     path: "/",
                     element: <DashboardPage />,
-                    handle: { title: "Dashboard" },
+                    handle: { title: "Dashboard" } satisfies RouteHandle,
                   },
                   {
                     path: "/tasks",
                     element: <TasksPage />,
-                    handle: { title: "Tasks" },
+                    handle: { title: "Tasks" } satisfies RouteHandle,
                   },
                   {
                     // The task's own name comes with the task details (#18).
                     path: "/tasks/:taskId",
                     element: <TaskDetailsPage />,
-                    handle: { title: "Task details" },
+                    handle: { title: "Task details" } satisfies RouteHandle,
                   },
                   {
                     path: "/projects",
                     element: <ProjectsPage />,
-                    handle: { title: "Projects" },
+                    handle: { title: "Projects" } satisfies RouteHandle,
                   },
                   {
                     // The project's own name comes with the project page (#19).
                     path: "/projects/:projectId",
                     element: <ProjectDetailsPage />,
-                    handle: { title: "Project details" },
+                    handle: { title: "Project details" } satisfies RouteHandle,
                   },
                   {
                     path: "/calendar",
                     element: <CalendarPage />,
-                    handle: { title: "Calendar" },
+                    handle: { title: "Calendar" } satisfies RouteHandle,
                   },
                   {
                     path: "/habits",
                     element: <HabitsPage />,
-                    handle: { title: "Habits" },
+                    handle: { title: "Habits" } satisfies RouteHandle,
                   },
                   {
                     path: "/analytics",
                     element: <AnalyticsPage />,
-                    handle: { title: "Analytics" },
+                    handle: { title: "Analytics" } satisfies RouteHandle,
                   },
                   {
                     path: "/assistant",
                     element: <AssistantPage />,
-                    handle: { title: "AI Assistant" },
+                    handle: { title: "AI Assistant" } satisfies RouteHandle,
                   },
                   {
                     path: "/settings",
                     element: <SettingsPage />,
-                    handle: { title: "Settings" },
+                    handle: { title: "Settings" } satisfies RouteHandle,
                   },
                 ],
               },
@@ -127,7 +127,7 @@ export const routes: RouteObject[] = [
       {
         path: "*",
         element: <NotFoundPage />,
-        handle: { title: "Page not found" },
+        handle: { title: "Page not found" } satisfies RouteHandle,
       },
     ],
   },
