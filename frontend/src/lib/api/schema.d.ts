@@ -295,6 +295,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schedule/free-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Free Slots
+         * @description Free time in [start, end) (at most 31 days) inside the user's working
+         *     hours and days (GET /users/me/settings), read in the user's timezone,
+         *     without the user's events, each at least min_duration minutes long.
+         *     Ordered, in UTC.
+         */
+        get: operations["get_free_slots_api_v1_schedule_free_slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedule/{event_id}": {
         parameters: {
             query?: never;
@@ -352,6 +375,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** FreeSlot */
+        FreeSlot: {
+            /**
+             * Start Time
+             * Format: date-time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: date-time
+             */
+            end_time: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1478,6 +1514,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleEventRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_free_slots_api_v1_schedule_free_slots_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                /** @description Minutes. */
+                min_duration?: number;
+                work_start?: string | null;
+                work_end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeSlot"][];
                 };
             };
             /** @description Validation Error */

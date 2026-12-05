@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
@@ -6,11 +9,14 @@ from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.schemas import (
+    FreeSlot,
+    FreeSlotsQuery,
     ScheduleEventCreate,
     ScheduleEventRead,
     ScheduleEventUpdate,
 )
 from app.modules.tasks import service as task_service
+from app.modules.users import service as user_service
 from app.modules.users.models import User
 from app.schemas.common import PathId
 
@@ -56,6 +62,33 @@ async def get_events(
     current_user: User = Depends(get_current_user),
 ):
     return await schedule_service.list_user_events(session, current_user.id)
+
+
+# Before /{event_id}: that route would take "free-slots" as an id (422).
+@router.get("/free-slots", response_model=list[FreeSlot])
+async def get_free_slots(
+    params: Annotated[FreeSlotsQuery, Query()],
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Free time in [start, end) (at most 31 days) inside the user's working
+    hours and days (GET /users/me/settings), read in the user's timezone,
+    without the user's events, each at least min_duration minutes long.
+    Ordered, in UTC."""
+    try:
+        slots = await schedule_service.find_free_slots(
+            session,
+            current_user.id,
+            params.start,
+            params.end,
+            timedelta(minutes=params.min_duration),
+            params.work_start,
+            params.work_end,
+        )
+    except user_service.InvalidWorkHours as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    await session.commit()  # get_settings may have created the settings row
+    return [FreeSlot(start_time=s, end_time=e) for s, e in slots]
 
 
 @router.get("/{event_id}", response_model=ScheduleEventRead)

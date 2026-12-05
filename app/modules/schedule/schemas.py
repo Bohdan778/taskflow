@@ -1,8 +1,16 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
+from app.modules.users.schemas import LocalTime
 from app.schemas.common import BodyId, UtcDatetime
 
 TITLE_MAX = 200  # schedule_events.title is String(200)
@@ -51,3 +59,31 @@ class ScheduleEventUpdate(BaseModel):
         if v is None:
             raise ValueError("cannot be null")
         return v
+
+
+FREE_SLOTS_MAX_RANGE = timedelta(days=31)
+
+
+class FreeSlotsQuery(BaseModel):
+    """Query of GET /schedule/free-slots: free time in [start, end) within
+    the user's working hours and days (settings), in the user's timezone.
+    work_start / work_end replace the stored hours for this request only."""
+
+    start: UtcDatetime
+    end: UtcDatetime
+    min_duration: int = Field(default=30, ge=1, le=24 * 60, description="Minutes.")
+    work_start: LocalTime | None = None
+    work_end: LocalTime | None = None
+
+    @model_validator(mode="after")
+    def bounded_range(self):
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        if self.end - self.start > FREE_SLOTS_MAX_RANGE:
+            raise ValueError("the range must not exceed 31 days")
+        return self
+
+
+class FreeSlot(BaseModel):
+    start_time: datetime
+    end_time: datetime

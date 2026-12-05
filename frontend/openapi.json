@@ -1273,6 +1273,117 @@
         ]
       }
     },
+    "/api/v1/schedule/free-slots": {
+      "get": {
+        "tags": [
+          "schedule"
+        ],
+        "summary": "Get Free Slots",
+        "description": "Free time in [start, end) (at most 31 days) inside the user's working\nhours and days (GET /users/me/settings), read in the user's timezone,\nwithout the user's events, each at least min_duration minutes long.\nOrdered, in UTC.",
+        "operationId": "get_free_slots_api_v1_schedule_free_slots_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "End"
+            }
+          },
+          {
+            "name": "min_duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1440,
+              "minimum": 1,
+              "description": "Minutes.",
+              "default": 30,
+              "title": "Min Duration"
+            },
+            "description": "Minutes."
+          },
+          {
+            "name": "work_start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Start"
+            }
+          },
+          {
+            "name": "work_end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FreeSlot"
+                  },
+                  "title": "Response Get Free Slots Api V1 Schedule Free Slots Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/schedule/{event_id}": {
       "get": {
         "tags": [
@@ -1464,6 +1575,26 @@
   },
   "components": {
     "schemas": {
+      "FreeSlot": {
+        "properties": {
+          "start_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start Time"
+          },
+          "end_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_time",
+          "end_time"
+        ],
+        "title": "FreeSlot"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
