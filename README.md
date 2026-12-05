@@ -152,8 +152,10 @@ npm run dev               # http://localhost:5173
 | `npm run lint` | ESLint |
 | `npm run format` / `format:check` | Prettier (з сортуванням Tailwind-класів) |
 | `npm run typecheck` | TypeScript без збірки |
-| `npm test` | Vitest + Testing Library |
+| `npm test` / `test:watch` | Vitest + Testing Library (через `scripts/vitest.mjs`, див. нижче) |
 | `npm run gen:api` | типи API з `openapi.json` у `src/lib/api/schema.d.ts` |
+
+Тести запускайте через `npm test`, а не `npx vitest`. На Windows оболонка (наприклад, `cmd.exe`) може стартувати в `c:\…` з малою літерою диска. Тоді Vitest завантажує себе двічі, і кожен файл падає з `Vitest failed to find the current suite`. `scripts/vitest.mjs` запускає Vitest з тієї ж теки, але з великою літерою диска (#102).
 
 ### Перевірка в браузері (Claude Code)
 
