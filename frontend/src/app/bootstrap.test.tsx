@@ -1,8 +1,21 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { bootstrap } from "@/app/bootstrap"
+
+/**
+ * The first import of the app pulls in every route; in a full parallel run it
+ * takes several seconds, near the 5 s per-test limit. Inside a test it ran in
+ * act(), and a timeout left that act() open: React flushes renders only when
+ * the outermost act() ends, so the next test rendered nothing and failed too.
+ * Importing here, with its own limit, takes the slow import out of act() and
+ * keeps the tests at the default limit, so a render that hangs still fails
+ * fast.
+ */
+beforeAll(async () => {
+  await import("@/app/providers")
+}, 15_000)
 
 let container: HTMLDivElement
 let unmount = () => {}
