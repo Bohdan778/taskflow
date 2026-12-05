@@ -25,8 +25,19 @@ async def ensure_assignable(session: AsyncSession, user_id: int, project_id: int
     """The user's active project that a task may be linked to.
 
     Raises ProjectNotFound (missing / foreign) or ProjectArchived.
+
+    The project's row is locked FOR SHARE until the transaction ends, so it
+    stays as checked until the task is saved: a DELETE or an archive in
+    progress finishes first and is seen here, or waits for the task (#81).
+    FOR SHARE, not FOR KEY SHARE, because an archive (an UPDATE of a non-key
+    column) does not conflict with FOR KEY SHARE.
     """
-    project = await get_user_project(session, user_id, project_id)
+    project = await session.scalar(
+        select(Project)
+        .where(Project.id == project_id, Project.user_id == user_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
     if project is None:
         raise ProjectNotFound(project_id)
     if project.status == ProjectStatus.ARCHIVED:
@@ -57,13 +68,31 @@ async def create_project(session: AsyncSession, user_id: int, **fields) -> Proje
     return project
 
 
-def update_project(project: Project, fields: dict) -> None:
-    """Apply a partial update (only the fields present in `fields`).
+async def update_project(
+    session: AsyncSession, user_id: int, project_id: int, fields: dict
+) -> Project:
+    """PATCH /projects/{id}: apply a partial update (only the fields present
+    in `fields`). Raises ProjectNotFound. Does not commit; returns the
+    project as it will be saved, reloaded before the commit (#81).
+
+    The row is locked FOR NO KEY UPDATE (the lock its UPDATE takes anyway)
+    before it is read: a DELETE in progress finishes first and the project
+    is not found, or waits until this change commits.
 
     Archiving only blocks linking *new* tasks (see ensure_assignable); tasks
     already in the project keep their project_id and stay editable."""
+    project = await session.scalar(
+        select(Project)
+        .where(Project.id == project_id, Project.user_id == user_id)
+        .with_for_update(key_share=True)
+    )
+    if project is None:
+        raise ProjectNotFound(project_id)
     for name, value in fields.items():
         setattr(project, name, value)
+    await session.flush()
+    await session.refresh(project)  # load the database-computed updated_at
+    return project
 
 
 async def delete_project(session: AsyncSession, project: Project) -> None:

@@ -27,7 +27,6 @@ async def create_project(
 ):
     project = await project_service.create_project(session, current_user.id, **data.model_dump())
     await session.commit()
-    await session.refresh(project)
     return project
 
 
@@ -60,10 +59,13 @@ async def update_project(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    project = await get_user_project(project_id, session, current_user)
-    project_service.update_project(project, data.model_dump(exclude_unset=True))
+    try:
+        project = await project_service.update_project(
+            session, current_user.id, project_id, data.model_dump(exclude_unset=True)
+        )
+    except project_service.ProjectNotFound as e:
+        raise HTTPException(status_code=404, detail="Project not found") from e
     await session.commit()
-    await session.refresh(project)
     return project
 
 
