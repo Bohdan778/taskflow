@@ -44,9 +44,13 @@ export function stubApi(handlers: Record<string, Handler>) {
   return fetchMock
 }
 
-/** Renders the app's routes at a path (or a location with state), optionally logged in. */
+/**
+ * Renders the app's routes at a path (or a location with state), optionally
+ * logged in. A location with a key stands for a restored history entry, as
+ * after a reload; without one the router gives the first entry "default".
+ */
 export function renderApp(
-  entry: string | { pathname: string; state?: unknown },
+  entry: string | { pathname: string; state?: unknown; key?: string },
   options: { token?: string } = {}
 ) {
   if (options.token) tokenStore.setToken(options.token)

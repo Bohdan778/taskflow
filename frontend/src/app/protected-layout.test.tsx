@@ -134,8 +134,57 @@ describe("app layout", () => {
       expect(mainContent()).toHaveFocus()
     })
 
+    it("moves to the page after logging in", async () => {
+      stubApi({
+        "POST /api/v1/auth/login": () =>
+          json(200, { access_token: "tok", token_type: "bearer" }),
+        "GET /api/v1/users/me": () => json(200, testUser),
+      })
+      renderApp("/login")
+      await userEvent.type(
+        await screen.findByLabelText("Email"),
+        "ann@example.com"
+      )
+      await userEvent.type(screen.getByLabelText("Password"), "secret")
+
+      await userEvent.click(screen.getByRole("button", { name: "Log in" }))
+
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      expect(mainContent()).toHaveFocus()
+    })
+
+    it("moves to the page after leaving the 404 page", async () => {
+      renderLoggedIn("/no-such-page")
+
+      await userEvent.click(
+        await screen.findByRole("link", { name: "Go to dashboard" })
+      )
+
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      expect(mainContent()).toHaveFocus()
+    })
+
+    // Opening /login while logged in redirects into the app: a navigation
+    // too, so the page gets focus, as after logging in.
+    it("moves to the page after a redirect from the login page", async () => {
+      renderLoggedIn("/login")
+
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      expect(mainContent()).toHaveFocus()
+    })
+
     it("stays where it was when the app opens", async () => {
       renderLoggedIn("/tasks")
+      await screen.findByRole("heading", { level: 1, name: "Tasks" })
+
+      expect(document.body).toHaveFocus()
+    })
+
+    it("stays where it was after a reload", async () => {
+      // The browser keeps the entry's history state over a reload, so the
+      // router reopens the page with the key it had before, not "default".
+      stubApi({ "GET /api/v1/users/me": () => json(200, testUser) })
+      renderApp({ pathname: "/tasks", key: "before-reload" }, { token: "t" })
       await screen.findByRole("heading", { level: 1, name: "Tasks" })
 
       expect(document.body).toHaveFocus()

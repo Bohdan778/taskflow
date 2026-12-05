@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Outlet, useLocation } from "react-router"
+import { Outlet, useLocation, useNavigationType } from "react-router"
 
 import { AppSidebar } from "@/app/app-sidebar"
 import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
@@ -68,14 +68,22 @@ function CloseNavigationOnNavigate() {
  * does: a screen reader starts reading the new page, and the next Tab goes
  * through the page instead of on through the navigation. Only a new pathname
  * counts: the calendar's ?view and ?date keep focus on its own buttons, and
- * the link of the page already open leaves focus on itself. Nothing moves on
- * the first render, so a page opened by URL starts from the top as usual.
+ * the link of the page already open leaves focus on itself.
+ *
+ * The layout itself can appear through a navigation (logging in, leaving the
+ * 404 page, a redirect), and then the page gets focus too. A page the app
+ * opened at, or reloaded, arrives as a POP and keeps focus where the browser
+ * put it, so it starts from the top as usual.
  */
 function FocusMainOnNavigate() {
   const { pathname } = useLocation()
-  // The pathname focus was last settled for; set on the first render, so
-  // StrictMode's repeated effect is not taken for a navigation.
-  const settledPathname = useRef(pathname)
+  const navigationType = useNavigationType()
+  // The pathname focus was last settled for: the opening page's own, or none
+  // when the layout arrived by navigation. A ref, so StrictMode's repeated
+  // effect is not taken for another navigation.
+  const settledPathname = useRef<string | null>(
+    navigationType === "POP" ? pathname : null
+  )
   useEffect(() => {
     if (settledPathname.current === pathname) return
     settledPathname.current = pathname
