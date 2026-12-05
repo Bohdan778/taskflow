@@ -3,14 +3,12 @@
 Such a request must answer as if it ran entirely before or entirely after the
 DELETE (its change, or 404), never 500."""
 
-import asyncio
 from datetime import datetime
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.locks import blocked_by
+from tests.locks import delete_all_after_commit, run_after_commit_of
 
 URL = "/api/v1/tasks"
 
@@ -29,51 +27,25 @@ async def test_patch_of_plain_fields_waits_for_a_delete_and_answers_404(
     committed: an UPDATE of a row that is gone then changes nothing, and the
     request used to fail with 500."""
     t = await _create(client, auth_headers, "t")
-    patch = None
-    try:
-        async with db_engine.connect() as conn:
-            # What DELETE /tasks/{id} does, short of committing.
-            await conn.execute(
-                text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]}
-            )
-            await conn.execute(text("DELETE FROM tasks WHERE id = :id"), {"id": t["id"]})
-            patch = asyncio.create_task(
-                client.patch(f"{URL}/{t['id']}", json={"title": "renamed"}, headers=auth_headers)
-            )
-            # Only checks that the race window is hit: without the row lock
-            # PATCH waits too (on its UPDATE). The fix is what the 404 below
-            # checks; without it the PATCH ends in 500.
-            assert await blocked_by(conn, until_done=patch), "PATCH did not wait for the DELETE"
-            await conn.commit()
-
-        r = await asyncio.wait_for(patch, timeout=10)
-    finally:
-        if patch is not None and not patch.done():
-            patch.cancel()
+    async with db_engine.connect() as conn:
+        # What DELETE /tasks/{id} does, short of committing.
+        await conn.execute(
+            text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]}
+        )
+        await conn.execute(text("DELETE FROM tasks WHERE id = :id"), {"id": t["id"]})
+        # Without the row lock PATCH waits too (on its UPDATE) and ends in 500.
+        r = await run_after_commit_of(
+            conn, client.patch(f"{URL}/{t['id']}", json={"title": "renamed"}, headers=auth_headers)
+        )
     assert r.status_code == 404, r.text
     assert r.json()["error"]["message"] == "Task not found"
 
 
 @pytest.fixture
 def delete_tasks_after_commit(monkeypatch, db_engine):
-    """From now on, every commit of a request is followed at once by another
-    transaction deleting all tasks: the narrowest window a concurrent DELETE
-    can hit, between the request's commit and its response.
-
-    Assumes a request commits once, after its change: an earlier commit
-    (say, by a dependency) would delete the task before the change, and the
-    request would answer 404 instead of 200."""
-    original_commit = AsyncSession.commit
-
-    async def commit(self):
-        await original_commit(self)
-        async with db_engine.begin() as conn:
-            await conn.execute(text("DELETE FROM tasks"))
-
-    def enable():
-        monkeypatch.setattr(AsyncSession, "commit", commit)
-
-    return enable
+    """Call to delete all tasks right after every later commit
+    (see delete_all_after_commit)."""
+    return lambda: delete_all_after_commit(monkeypatch, db_engine, "tasks")
 
 
 async def test_create_answers_with_the_task_even_if_deleted_right_after_commit(
