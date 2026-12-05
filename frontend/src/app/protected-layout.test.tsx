@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { act, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -16,7 +16,7 @@ async function mainNav() {
 }
 
 /** Pretends the window is a phone: every max-width query up to 767px matches. */
-function useMobileViewport() {
+function emulatePhoneViewport() {
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query: string) =>
       ({
@@ -155,7 +155,7 @@ describe("app layout", () => {
 
   describe("on a phone", () => {
     it("hides the navigation until the menu button opens it", async () => {
-      useMobileViewport()
+      emulatePhoneViewport()
       renderLoggedIn("/")
       await screen.findByRole("heading", { level: 1, name: "Dashboard" })
 
@@ -172,7 +172,7 @@ describe("app layout", () => {
     })
 
     it("closes the navigation after following a link", async () => {
-      useMobileViewport()
+      emulatePhoneViewport()
       const { router } = renderLoggedIn("/")
       await userEvent.click(
         await screen.findByRole("button", { name: "Toggle navigation" })
@@ -188,6 +188,54 @@ describe("app layout", () => {
       await vi.waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull()
       )
+    })
+  })
+
+  describe("on a phone, the navigation also closes", () => {
+    async function openSheetOn(path: string) {
+      emulatePhoneViewport()
+      const app = renderLoggedIn(path)
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Toggle navigation" })
+      )
+      const sheet = await screen.findByRole("dialog", { name: "Navigation" })
+      return { ...app, sheet }
+    }
+
+    async function expectSheetClosed() {
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull()
+      )
+    }
+
+    it("after the TaskFlow link", async () => {
+      const { router, sheet } = await openSheetOn("/tasks")
+
+      await userEvent.click(
+        within(sheet).getByRole("link", { name: "TaskFlow" })
+      )
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      ).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe("/")
+      await expectSheetClosed()
+    })
+
+    it("after going back in the browser", async () => {
+      emulatePhoneViewport()
+      const { router } = renderLoggedIn("/")
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      await act(() => router.navigate("/tasks"))
+      await userEvent.click(
+        screen.getByRole("button", { name: "Toggle navigation" })
+      )
+      await screen.findByRole("dialog", { name: "Navigation" })
+
+      await act(() => router.navigate(-1))
+
+      expect(router.state.location.pathname).toBe("/")
+      await expectSheetClosed()
     })
   })
 

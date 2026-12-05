@@ -18,7 +18,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from "@/components/ui/sidebar"
 
 /**
@@ -77,7 +76,6 @@ export function AppSidebar() {
 
 function NavLinkItem({ item: { to, label, icon: Icon } }: { item: NavItem }) {
   const { pathname } = useLocation()
-  const { isMobile, setOpenMobile } = useSidebar()
   const active = isNavItemActive(to, pathname)
 
   return (
@@ -87,16 +85,7 @@ function NavLinkItem({ item: { to, label, icon: Icon } }: { item: NavItem }) {
         tooltip={label}
         // 44 px rows on phones, where the list is tapped, not clicked.
         className="max-md:h-11"
-        render={
-          <Link
-            to={to}
-            aria-current={active ? "page" : undefined}
-            // On a phone the sheet covers the page: close it on the way there.
-            onClick={() => {
-              if (isMobile) setOpenMobile(false)
-            }}
-          />
-        }
+        render={<Link to={to} aria-current={active ? "page" : undefined} />}
       >
         <Icon aria-hidden="true" />
         <span>{label}</span>

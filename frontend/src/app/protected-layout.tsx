@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { Outlet } from "react-router"
+import { useEffect, useState } from "react"
+import { Outlet, useLocation } from "react-router"
 
 import { AppSidebar } from "@/app/app-sidebar"
 import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
@@ -7,6 +7,7 @@ import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar"
 
 /**
@@ -25,6 +26,7 @@ export function ProtectedLayout() {
       }}
     >
       <SkipLink />
+      <CloseNavigationOnNavigate />
       <AppSidebar />
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
@@ -44,6 +46,20 @@ export function ProtectedLayout() {
       </SidebarInset>
     </SidebarProvider>
   )
+}
+
+/**
+ * On a phone the navigation sheet covers the page, so every navigation closes
+ * it: a link in the sheet, the TaskFlow link, the browser's Back button. The
+ * location key changes even when a link leads to the page already open.
+ */
+function CloseNavigationOnNavigate() {
+  const { key } = useLocation()
+  const { setOpenMobile } = useSidebar()
+  useEffect(() => {
+    setOpenMobile(false)
+  }, [key, setOpenMobile])
+  return null
 }
 
 /**
