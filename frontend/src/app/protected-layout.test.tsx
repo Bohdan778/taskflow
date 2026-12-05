@@ -214,6 +214,21 @@ describe("app layout", () => {
       expect(next).toHaveFocus()
     })
 
+    it("stays on the calendar view switch, which changes only ?view", async () => {
+      stubCalendar()
+      const { router } = renderCalendar()
+      const day = await screen.findByRole(
+        "button",
+        { name: "Day" },
+        { timeout: 3000 }
+      )
+
+      await userEvent.click(day)
+
+      expect(router.state.location.search).toContain("view=day")
+      expect(day).toHaveFocus()
+    })
+
     it("moves to the page after a link in the phone navigation", async () => {
       emulatePhoneViewport()
       renderLoggedIn("/")
