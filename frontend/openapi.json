@@ -1797,6 +1797,8 @@
         "properties": {
           "title": {
             "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Title"
           },
           "description": {
@@ -1819,6 +1821,19 @@
             "type": "string",
             "format": "date-time",
             "title": "End Time"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
           }
         },
         "type": "object",
@@ -1859,6 +1874,17 @@
             "type": "string",
             "format": "date-time",
             "title": "End Time"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
           }
         },
         "type": "object",
@@ -1867,7 +1893,8 @@
           "title",
           "description",
           "start_time",
-          "end_time"
+          "end_time",
+          "task_id"
         ],
         "title": "ScheduleEventRead"
       },
@@ -1876,7 +1903,9 @@
           "title": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -1918,10 +1947,24 @@
               }
             ],
             "title": "End Time"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
           }
         },
         "type": "object",
-        "title": "ScheduleEventUpdate"
+        "title": "ScheduleEventUpdate",
+        "description": "Only the fields sent change. null clears description and task_id;\ntitle, start_time and end_time cannot be null. end_time must stay after\nstart_time, the stored value standing in for the one not sent."
       },
       "StatsOverview": {
         "properties": {
