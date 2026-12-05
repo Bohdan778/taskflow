@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.schedule.models import ScheduleEvent
+from app.modules.schedule.models import NO_OVERLAP, ScheduleEvent
 from app.modules.tasks import service as task_service
 
 # Advisory lock class id of a user's schedule: pg_advisory_xact_lock(SCHEDULE_LOCK, user_id).
@@ -129,6 +129,17 @@ async def _check_slot(
         raise EventOverlap(conflicts)
 
 
+def _is_overlap_violation(e: IntegrityError) -> bool:
+    """Whether the database refused the write because of NO_OVERLAP, not
+    some other exclusion constraint. e.orig is the driver adapter's error;
+    asyncpg's own, with the constraint name, is its cause."""
+    driver_error = e.orig.__cause__ if e.orig is not None else None
+    return (
+        getattr(e.orig, "sqlstate", None) == _EXCLUSION_VIOLATION
+        and getattr(driver_error, "constraint_name", None) == NO_OVERLAP
+    )
+
+
 @asynccontextmanager
 async def _written_in_savepoint(
     session: AsyncSession,
@@ -153,7 +164,7 @@ async def _written_in_savepoint(
             yield
             await session.flush()
     except IntegrityError as e:
-        if getattr(e.orig, "sqlstate", None) != _EXCLUSION_VIOLATION:
+        if not _is_overlap_violation(e):
             raise
         conflicts = await conflicting_events(session, user_id, start_time, end_time, exclude_id)
         raise EventOverlap(conflicts) from e

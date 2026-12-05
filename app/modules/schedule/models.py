@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 EXTERNAL_ID_MAX = 255  # an id from an external calendar (Phase 6)
-# Names the service recognizes in database errors.
+# Constraint names. The service recognizes NO_OVERLAP in database errors.
 NO_OVERLAP = "ex_schedule_events_no_overlap"
 END_AFTER_START = "ck_schedule_events_end_after_start"
 
