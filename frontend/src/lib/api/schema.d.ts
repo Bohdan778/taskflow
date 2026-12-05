@@ -284,7 +284,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Events */
+        /**
+         * Get Events
+         * @description The user's events by start time; start / end keep only those that
+         *     intersect [start, end).
+         */
         get: operations["get_events_api_v1_schedule_get"];
         put?: never;
         /** Create Event */
@@ -1476,7 +1480,10 @@ export interface operations {
     };
     get_events_api_v1_schedule_get: {
         parameters: {
-            query?: never;
+            query?: {
+                start?: string | null;
+                end?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1490,6 +1497,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleEventRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
