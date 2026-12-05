@@ -5,7 +5,13 @@
  * events on the server.
  */
 import { TZDate } from "@date-fns/tz"
-import { addDays, addMonths, endOfMonth, format, startOfMonth } from "date-fns"
+// Per-function modules, not the "date-fns" barrel: the barrel pulls in
+// every function (hundreds of modules) wherever the app is loaded unbundled.
+import { addDays } from "date-fns/addDays"
+import { addMonths } from "date-fns/addMonths"
+import { endOfMonth } from "date-fns/endOfMonth"
+import { format } from "date-fns/format"
+import { startOfMonth } from "date-fns/startOfMonth"
 
 export type CalendarView = "day" | "week" | "month"
 export type Interval = { start: Date; end: Date }
