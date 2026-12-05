@@ -36,6 +36,9 @@ async def ensure_assignable(session: AsyncSession, user_id: int, project_id: int
         select(Project)
         .where(Project.id == project_id, Project.user_id == user_id)
         .with_for_update(read=True)
+        # A project already loaded into the session would otherwise come
+        # back with its old values, and the status check below would miss
+        # an archive this locking read has waited for.
         .execution_options(populate_existing=True)
     )
     if project is None:
