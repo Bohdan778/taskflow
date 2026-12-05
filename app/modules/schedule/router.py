@@ -42,7 +42,6 @@ async def create_event(
     except _ERRORS as e:
         raise _http_error(e) from e
     await session.commit()
-    await session.refresh(event)
     return event
 
 
@@ -80,7 +79,6 @@ async def update_event(
     except _ERRORS as e:
         raise _http_error(e) from e
     await session.commit()
-    await session.refresh(event)
     return event
 
 
