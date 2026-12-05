@@ -1,12 +1,26 @@
-"""Schedule business logic. Every lookup is scoped to the owning user."""
+"""Schedule business logic. Every lookup is scoped to the owning user.
 
+Two events of one user never overlap: the database refuses it (exclusion
+constraint ex_schedule_events_no_overlap, #23). Every write that sets an
+event's time takes the user's schedule lock first (lock_user_schedule), so
+its own check sees every committed event and reports what is in the way."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks import service as task_service
+
+# Advisory lock class id of a user's schedule: pg_advisory_xact_lock(SCHEDULE_LOCK, user_id).
+SCHEDULE_LOCK = 23
+# At most this many conflicting events are reported in an EventOverlap.
+CONFLICTS_SHOWN = 10
+_EXCLUSION_VIOLATION = "23P01"  # SQLSTATE
 
 
 class EventNotFound(LookupError):
@@ -18,7 +32,30 @@ class InvalidEventRange(ValueError):
 
 
 class EventOverlap(ValueError):
-    """The event would intersect another event of the same user."""
+    """The event would intersect other events of the same user: conflicts
+    holds the earliest of them (at most CONFLICTS_SHOWN), by start_time."""
+
+    def __init__(self, conflicts: list[ScheduleEvent]):
+        super().__init__([e.id for e in conflicts])
+        self.conflicts = conflicts
+
+
+async def lock_user_schedule(session: AsyncSession, user_id: int) -> None:
+    """Serialize writes of the user's event times until the transaction ends.
+
+    The exclusion constraint alone keeps overlaps out, but then a request
+    learns about a conflicting event only from a failed write, and two
+    PATCHes that move events into each other's slots can each wait in the
+    constraint check for the other's uncommitted update: a deadlock, which
+    Postgres breaks by failing one of them (500). Under this lock the check
+    below sees every committed event and such moves run one after the other.
+
+    Take it first, before any row lock. An advisory lock, not a row lock on
+    users: it does not wait for Kanban moves (lock_board) or block them.
+    Writers outside this module that set event times (calendar sync) must
+    take it too; if one does not, the constraint still refuses the overlap
+    and _written_in_savepoint reports it as EventOverlap."""
+    await session.execute(select(func.pg_advisory_xact_lock(SCHEDULE_LOCK, user_id)))
 
 
 async def get_user_event(
@@ -54,23 +91,28 @@ async def list_user_events(session: AsyncSession, user_id: int) -> list[Schedule
     return list(result)
 
 
-async def has_overlap(
+async def conflicting_events(
     session: AsyncSession,
     user_id: int,
     start_time: datetime,
     end_time: datetime,
     exclude_id: int | None = None,
-) -> bool:
-    """Whether another event of the user intersects [start_time, end_time).
-    Events that only touch (one ends when the other starts) do not."""
-    query = select(ScheduleEvent.id).where(
+) -> list[ScheduleEvent]:
+    """The user's events that intersect [start_time, end_time), earliest
+    first, at most CONFLICTS_SHOWN. Events that only touch (one ends when the
+    other starts) do not intersect."""
+    query = select(ScheduleEvent).where(
         ScheduleEvent.user_id == user_id,
         ScheduleEvent.end_time > start_time,
         ScheduleEvent.start_time < end_time,
     )
     if exclude_id is not None:
         query = query.where(ScheduleEvent.id != exclude_id)
-    return await session.scalar(query.limit(1)) is not None
+    with session.no_autoflush:  # the event being written must not be flushed by this read
+        result = await session.scalars(
+            query.order_by(ScheduleEvent.start_time, ScheduleEvent.id).limit(CONFLICTS_SHOWN)
+        )
+        return list(result)
 
 
 async def _check_slot(
@@ -82,8 +124,39 @@ async def _check_slot(
 ) -> None:
     if end_time <= start_time:
         raise InvalidEventRange("end_time must be after start_time")
-    if await has_overlap(session, user_id, start_time, end_time, exclude_id):
-        raise EventOverlap
+    conflicts = await conflicting_events(session, user_id, start_time, end_time, exclude_id)
+    if conflicts:
+        raise EventOverlap(conflicts)
+
+
+@asynccontextmanager
+async def _written_in_savepoint(
+    session: AsyncSession,
+    user_id: int,
+    start_time: datetime,
+    end_time: datetime,
+    exclude_id: int | None = None,
+) -> AsyncIterator[None]:
+    """Make the change in the body, then flush it, all inside a savepoint.
+    If the exclusion constraint still refuses it (an overlapping event of a
+    writer that skipped the schedule lock, committed meanwhile), raise
+    EventOverlap with that event, which this transaction can now see,
+    instead of a database error.
+
+    The change must be made inside the body, not before: begin_nested()
+    first flushes what is pending, and a failure there is outside the
+    savepoint and aborts the whole transaction. The slot is passed in: after
+    the savepoint is rolled back the event's attributes are expired and
+    cannot be read in an async session."""
+    try:
+        async with session.begin_nested():
+            yield
+            await session.flush()
+    except IntegrityError as e:
+        if getattr(e.orig, "sqlstate", None) != _EXCLUSION_VIOLATION:
+            raise
+        conflicts = await conflicting_events(session, user_id, start_time, end_time, exclude_id)
+        raise EventOverlap(conflicts) from e
 
 
 async def create_event(session: AsyncSession, user_id: int, **fields) -> ScheduleEvent:
@@ -92,12 +165,13 @@ async def create_event(session: AsyncSession, user_id: int, **fields) -> Schedul
     Does not commit; the event is flushed, so the caller can answer with it
     without reading it back after the commit (#81). The task is checked
     before the time: a missing task is reported even if the slot is taken."""
+    await lock_user_schedule(session, user_id)
     if fields.get("task_id") is not None:
         await task_service.ensure_linkable(session, user_id, fields["task_id"])
     await _check_slot(session, user_id, fields["start_time"], fields["end_time"])
     event = ScheduleEvent(user_id=user_id, **fields)
-    session.add(event)
-    await session.flush()
+    async with _written_in_savepoint(session, user_id, fields["start_time"], fields["end_time"]):
+        session.add(event)
     return event
 
 
@@ -108,30 +182,29 @@ async def update_event(
     times. Raises EventNotFound, InvalidEventRange, EventOverlap,
     task_service.TaskNotFound. Re-sending the current task_id is not a
     change and is not checked again. Does not commit; returns the event as it
-    will be saved. The event's row is locked first (see _locked_event), the
-    task is checked before the time, as in create_event."""
+    will be saved. Locks: the user's schedule, then the event's row (see
+    _locked_event), then the task; the task is checked before the time, as
+    in create_event."""
+    await lock_user_schedule(session, user_id)
     event = await _locked_event(session, user_id, event_id)
     new_task = fields.get("task_id")
     # Only a new link is checked: deleting the task this event already links
     # to would wait for the event's row lock held here (see ensure_linkable).
     if new_task is not None and new_task != event.task_id:
         await task_service.ensure_linkable(session, user_id, new_task)
-    await _check_slot(
-        session,
-        user_id,
-        fields.get("start_time", event.start_time),
-        fields.get("end_time", event.end_time),
-        exclude_id=event.id,
-    )
-    for name, value in fields.items():
-        setattr(event, name, value)
-    await session.flush()
+    start_time = fields.get("start_time", event.start_time)
+    end_time = fields.get("end_time", event.end_time)
+    await _check_slot(session, user_id, start_time, end_time, exclude_id=event.id)
+    async with _written_in_savepoint(session, user_id, start_time, end_time, exclude_id=event_id):
+        for name, value in fields.items():
+            setattr(event, name, value)
     return event
 
 
 async def delete_event(session: AsyncSession, user_id: int, event_id: int) -> None:
     """Raises EventNotFound, also when a concurrent DELETE removes the event
     first: the row is locked before it is read (see _locked_event). Does not
-    commit."""
+    commit. Needs no schedule lock: removing an event cannot create an
+    overlap."""
     event = await _locked_event(session, user_id, event_id)
     await session.delete(event)

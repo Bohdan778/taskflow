@@ -97,6 +97,73 @@ async def test_patch_into_overlap_conflicts(client, auth_headers):
     assert r.status_code == 409
 
 
+# --- #23: what a conflict tells the client ----------------------------------------
+
+
+async def test_conflict_names_the_events_in_the_way(client, auth_headers):
+    """The 409 lists the user's events the new time collides with, as GET
+    returns them, ordered by start_time."""
+    later = await _create(
+        client, auth_headers, start="2030-01-15T12:00:00Z", end="2030-01-15T13:00:00Z"
+    )
+    earlier = await _create(client, auth_headers)  # 10:00-11:00
+    await _create(client, auth_headers, start="2030-01-15T14:00:00Z", end="2030-01-15T15:00:00Z")
+
+    r = await client.post(
+        URL, json=_event("2030-01-15T10:30:00Z", "2030-01-15T12:30:00Z"), headers=auth_headers
+    )
+
+    assert r.status_code == 409, r.text
+    error = r.json()["error"]
+    assert error["code"] == "conflict"
+    assert error["message"] == "This time overlaps with another event"
+    assert error["details"] == [earlier, later]
+
+
+async def test_patch_conflict_names_the_events_in_the_way_but_not_itself(client, auth_headers):
+    first = await _create(client, auth_headers)  # 10:00-11:00
+    second = await _create(
+        client, auth_headers, start="2030-01-15T12:00:00Z", end="2030-01-15T13:00:00Z"
+    )
+
+    r = await client.patch(
+        f"{URL}/{second['id']}", json={"start_time": "2030-01-15T10:30:00Z"}, headers=auth_headers
+    )
+
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["details"] == [first]
+
+
+async def test_conflict_details_are_capped_at_ten_earliest_events(client, auth_headers):
+    created = [
+        await _create(
+            client, auth_headers, start=f"2030-01-15T{h:02}:00:00Z", end=f"2030-01-15T{h:02}:30:00Z"
+        )
+        for h in range(12)
+    ]
+
+    r = await client.post(
+        URL, json=_event("2030-01-15T00:00:00Z", "2030-01-15T23:00:00Z"), headers=auth_headers
+    )
+
+    assert r.status_code == 409, r.text
+    assert [e["id"] for e in r.json()["error"]["details"]] == [e["id"] for e in created[:10]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"title": "Renamed"},
+        {"start_time": "2030-01-15T10:15:00Z"},  # shrink inside its own slot
+        {"start_time": "2030-01-15T09:00:00Z", "end_time": "2030-01-15T11:00:00Z"},  # grow
+    ],
+)
+async def test_an_event_does_not_conflict_with_itself(client, auth_headers, change):
+    event = await _create(client, auth_headers)  # 10:00-11:00
+    r = await client.patch(f"{URL}/{event['id']}", json=change, headers=auth_headers)
+    assert r.status_code == 200, r.text
+
+
 async def test_event_of_another_user_is_hidden_and_does_not_conflict(
     client, auth_headers, other_auth_headers
 ):
