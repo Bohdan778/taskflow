@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, func, select
@@ -46,7 +46,7 @@ async def get_overview(
         best_current_streak = max(best_current_streak, current)
 
     # Розклад: скільки подій у найближчі 7 днів
-    now = datetime.now()
+    now = datetime.now(UTC)  # start_time is timestamptz: compare with an aware instant
     upcoming_count = (
         await session.execute(
             select(func.count(ScheduleEvent.id)).where(

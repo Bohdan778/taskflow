@@ -57,8 +57,7 @@ async def _seed(client, headers, label):
         "/tasks",
         {"title": f"{label} task", "project_id": project["id"]},
     )
-    # Naive, like the rest of the schedule tests: aware datetimes are #22.
-    start = datetime(2030, 1, 1, 9)
+    start = datetime(2030, 1, 1, 9, tzinfo=UTC)
     event = await _post(
         client,
         headers,
@@ -299,7 +298,7 @@ async def test_stats_overview_counts_only_own_data(
         headers=auth_headers,
     )
     assert r.status_code == 200, r.text
-    soon = datetime.now() + timedelta(days=1)
+    soon = datetime.now(UTC) + timedelta(days=1)
     await _post(
         client,
         auth_headers,

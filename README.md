@@ -234,10 +234,10 @@ app/
     errors.py      # єдиний формат помилок і обробники винятків
   modules/         # модулі, вже перенесені з routers/services/schemas (#13)
     <name>/        # router.py (HTTP), service.py (логіка і SQL), schemas.py, models.py
-                   # зараз: auth (реєстрація, логін), users (/users/me, налаштування), tasks, projects
+                   # зараз: auth (реєстрація, логін), users (/users/me, налаштування), tasks, projects, schedule
   models/          # реєстр усіх моделей для Alembic; моделі ще не перенесених модулів
   schemas/         # Pydantic-схеми ще не перенесених модулів
-  routers/         # HTTP endpoints ще не перенесених модулів (habits, schedule, stats)
+  routers/         # HTTP endpoints ще не перенесених модулів (habits, stats)
   services/        # бізнес-логіка ще не перенесених модулів (напр. розрахунок streaks)
 tests/             # pytest: інтеграційні тести API
 migrations/        # міграції Alembic

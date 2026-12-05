@@ -1,10 +1,8 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import (
-    AfterValidator,
-    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -17,14 +15,7 @@ from pydantic import (
 from app.core.database import INT_MAX
 from app.modules.projects.schemas import ProjectId
 from app.modules.tasks.models import TaskStatus
-from app.schemas.common import BodyId
-
-
-def _to_utc(value: datetime) -> datetime:
-    try:
-        return value.astimezone(UTC)
-    except OverflowError:  # e.g. 0001-01-01T00:00+01:00 is before year 1 in UTC
-        raise ValueError("datetime is out of range") from None
+from app.schemas.common import BodyId, UtcDatetime
 
 
 def _blank_to_none(value):
@@ -33,8 +24,6 @@ def _blank_to_none(value):
     return value
 
 
-# Timezone-aware input only (naive values are rejected), normalized to UTC.
-UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 Minutes = Annotated[int, Field(gt=0, le=INT_MAX)]
 Position = Annotated[Decimal, Field(max_digits=20, decimal_places=10)]
 Priority = Annotated[int, Field(ge=1, le=5)]

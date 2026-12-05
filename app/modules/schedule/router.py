@@ -1,0 +1,95 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_session
+from app.core.dependencies import get_current_user
+from app.modules.schedule import service as schedule_service
+from app.modules.schedule.schemas import (
+    ScheduleEventCreate,
+    ScheduleEventRead,
+    ScheduleEventUpdate,
+)
+from app.modules.tasks import service as task_service
+from app.modules.users.models import User
+from app.schemas.common import PathId
+
+router = APIRouter(prefix="/schedule", tags=["schedule"])
+
+
+# Service errors and the HTTP answer for each.
+_HTTP: dict[type[Exception], tuple[int, str]] = {
+    schedule_service.EventNotFound: (404, "Event not found"),
+    task_service.TaskNotFound: (404, "Task not found"),
+    schedule_service.InvalidEventRange: (422, "end_time must be after start_time"),
+    schedule_service.EventOverlap: (409, "This time overlaps with another event"),
+}
+_ERRORS = tuple(_HTTP)
+
+
+def _http_error(e: Exception) -> HTTPException:
+    status, detail = _HTTP[type(e)]
+    return HTTPException(status_code=status, detail=detail)
+
+
+@router.post("", response_model=ScheduleEventRead, status_code=201)
+async def create_event(
+    data: ScheduleEventCreate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        event = await schedule_service.create_event(session, current_user.id, **data.model_dump())
+    except _ERRORS as e:
+        raise _http_error(e) from e
+    await session.commit()
+    return event
+
+
+@router.get("", response_model=list[ScheduleEventRead])
+async def get_events(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    return await schedule_service.list_user_events(session, current_user.id)
+
+
+@router.get("/{event_id}", response_model=ScheduleEventRead)
+async def get_event(
+    event_id: PathId,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    event = await schedule_service.get_user_event(session, current_user.id, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return event
+
+
+@router.patch("/{event_id}", response_model=ScheduleEventRead)
+async def update_event(
+    event_id: PathId,
+    data: ScheduleEventUpdate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        event = await schedule_service.update_event(
+            session, current_user.id, event_id, data.model_dump(exclude_unset=True)
+        )
+    except _ERRORS as e:
+        raise _http_error(e) from e
+    await session.commit()
+    return event
+
+
+@router.delete("/{event_id}", status_code=204)
+async def delete_event(
+    event_id: PathId,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        await schedule_service.delete_event(session, current_user.id, event_id)
+    except schedule_service.EventNotFound as e:
+        raise _http_error(e) from e
+    await session.commit()

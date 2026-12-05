@@ -357,3 +357,79 @@ def test_settings_rows_are_deleted_with_their_user(scratch_db):
     run_sql("DELETE FROM users")
 
     assert run_sql("SELECT count(*) AS n FROM user_settings")[0]["n"] == 0
+
+
+BEFORE_EVENT_TASK = "1aecec0dc4c2"  # schedule_events: naive times, no task_id
+
+
+def _seed_naive_event():
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO schedule_events (user_id, title, start_time, end_time) "
+        "VALUES (1, 'old', '2030-01-15 10:00', '2030-01-15 11:30')"
+    )
+
+
+def test_event_migration_reads_old_times_as_utc_and_adds_nullable_links(scratch_db):
+    assert alembic("upgrade", BEFORE_EVENT_TASK).returncode == 0
+    _seed_naive_event()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql(
+        "SELECT title, (start_time AT TIME ZONE 'UTC')::text AS s, "
+        "(end_time AT TIME ZONE 'UTC')::text AS e, task_id, external_event_id "
+        "FROM schedule_events"
+    )
+    assert [tuple(r.values()) for r in rows] == [
+        ("old", "2030-01-15 10:00:00", "2030-01-15 11:30:00", None, None)
+    ]
+    cols = run_sql(
+        "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'schedule_events'"
+    )
+    info = {r["column_name"]: (r["data_type"], r["is_nullable"]) for r in cols}
+    assert info["start_time"] == ("timestamp with time zone", "NO")
+    assert info["end_time"] == ("timestamp with time zone", "NO")
+    assert info["task_id"] == ("integer", "YES")
+    assert info["external_event_id"][1] == "YES"
+    idx = run_sql(
+        "SELECT indexdef FROM pg_indexes WHERE tablename = 'schedule_events' "
+        "AND indexdef LIKE '%(task_id)%'"
+    )
+    assert len(idx) == 1
+
+
+def test_event_migration_downgrade_restores_naive_utc_times(scratch_db):
+    assert alembic("upgrade", BEFORE_EVENT_TASK).returncode == 0
+    _seed_naive_event()
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_EVENT_TASK)
+    assert down.returncode == 0, down.stderr
+
+    rows = run_sql("SELECT start_time::text AS s, end_time::text AS e FROM schedule_events")
+    assert [(r["s"], r["e"]) for r in rows] == [("2030-01-15 10:00:00", "2030-01-15 11:30:00")]
+    cols = run_sql(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'schedule_events'"
+    )
+    assert not {r["column_name"] for r in cols} & {"task_id", "external_event_id"}
+
+
+def test_deleting_a_task_unlinks_its_events(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO tasks (title, priority, status, position, user_id) "
+        "VALUES ('t', 3, 'todo', 1, 1)"
+    )
+    run_sql(
+        "INSERT INTO schedule_events (user_id, title, start_time, end_time, task_id) "
+        "VALUES (1, 'e', '2030-01-15 10:00Z', '2030-01-15 11:00Z', 1)"
+    )
+
+    run_sql("DELETE FROM tasks")
+
+    rows = run_sql("SELECT title, task_id FROM schedule_events")
+    assert [(r["title"], r["task_id"]) for r in rows] == [("e", None)]

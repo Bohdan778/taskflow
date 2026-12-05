@@ -477,6 +477,8 @@ export interface components {
              * Format: date-time
              */
             end_time: string;
+            /** Task Id */
+            task_id?: number | null;
         };
         /** ScheduleEventRead */
         ScheduleEventRead: {
@@ -496,8 +498,15 @@ export interface components {
              * Format: date-time
              */
             end_time: string;
+            /** Task Id */
+            task_id: number | null;
         };
-        /** ScheduleEventUpdate */
+        /**
+         * ScheduleEventUpdate
+         * @description Only the fields sent change. null clears description and task_id;
+         *     title, start_time and end_time cannot be null. end_time must stay after
+         *     start_time, the stored value standing in for the one not sent.
+         */
         ScheduleEventUpdate: {
             /** Title */
             title?: string | null;
@@ -507,6 +516,8 @@ export interface components {
             start_time?: string | null;
             /** End Time */
             end_time?: string | null;
+            /** Task Id */
+            task_id?: number | null;
         };
         /** StatsOverview */
         StatsOverview: {
