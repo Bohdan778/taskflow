@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest"
 
 import {
   allowSlowCalendarRenders,
-  warmUpCalendar,
   calendarEvent,
   renderCalendar,
   stubCalendar,
+  warmUpCalendar,
   type TestEvent,
 } from "@/test/calendar"
 import { apiError, json, type Handler } from "@/test/render-app"

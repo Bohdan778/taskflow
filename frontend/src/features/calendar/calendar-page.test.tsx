@@ -4,11 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   allowSlowCalendarRenders,
-  warmUpCalendar,
   calendarEvent,
   kyivSettings,
   renderCalendar,
   stubCalendar,
+  warmUpCalendar,
 } from "@/test/calendar"
 import { scheduleKey, settingsKey } from "@/features/calendar/api"
 import { apiError, json } from "@/test/render-app"
