@@ -57,6 +57,8 @@ type TaskCardProps = {
   handle?: ReactNode
   /** The card's menu, after the title. */
   actions?: ReactNode
+  /** For a copy of the card (the one under the pointer while dragging). */
+  titleId?: string
   className?: string
 } & Omit<ComponentProps<"article">, "children">
 
@@ -67,10 +69,10 @@ export function TaskCard({
   tz,
   handle,
   actions,
+  titleId = `task-${task.id}-title`,
   className,
   ...props
 }: TaskCardProps) {
-  const titleId = `task-${task.id}-title`
   return (
     <article
       aria-labelledby={titleId}

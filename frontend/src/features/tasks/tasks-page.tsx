@@ -114,7 +114,14 @@ export function TasksPage() {
             list.filter((task) => matchesFilters(task, filters))
           )
           if (view === "board") {
-            return <KanbanBoard columns={columns} projects={projects} tz={tz} />
+            return (
+              <KanbanBoard
+                tasks={list}
+                columns={columns}
+                projects={projects}
+                tz={tz}
+              />
+            )
           }
           const empty = COLUMNS.every(({ status }) => !columns[status].length)
           return empty ? (
