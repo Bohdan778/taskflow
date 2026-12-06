@@ -1023,7 +1023,34 @@ describe("TasksPage menu focus", () => {
 
     await screen.findByRole("alert")
     await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    // Let the effects run before looking.
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(menuOf("Plan sprint")).toHaveFocus()
+  })
+
+  it("leaves focus on the card's menu when a later move of it keeps it in place", async () => {
+    const replies = [deferred(), deferred()]
+    stubRefusals(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+      ],
+      replies
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Write spec", "Move to Done")
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+    // The first move is refused; the second, still on its way, keeps the
+    // card in Done.
+    replies[0].resolve(refused())
+
+    await screen.findByRole("alert")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(cards("Done")).toEqual(["Write spec"])
+    expect(menuOf("Write spec")).toHaveFocus()
   })
 })
 
