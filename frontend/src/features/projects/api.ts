@@ -54,10 +54,10 @@ export function useProject(id: number | null) {
 
 /**
  * Reloads the projects after a write, all but the written one's own query,
- * which holds the server's answer already (or, after a delete, stays as it
- * was: its page, still on screen until it is left, would turn into
- * "Project not found"). Not awaited: the write is done once the server
- * answers, however long the reload takes.
+ * which holds the server's answer already (or, after a delete, is dropped
+ * once its page is left: reloaded while that page is still on screen, it
+ * would turn into "Project not found"). Not awaited: the write is done once
+ * the server answers, however long the reload takes.
  */
 function reloadProjects(queryClient: QueryClient, id: number) {
   const own = projectKey(id)
@@ -148,7 +148,37 @@ export function useSetProjectStatus() {
 }
 
 /**
- * Deletes a project (DELETE /projects/{id}): it leaves the list at once.
+ * Drops a deleted project's own query, so that its page, opened again (a
+ * bookmark, the history from before), does not show the project until the
+ * server says it is gone. A page that shows it now keeps it until it is
+ * left: dropped from under that page, it would load again and turn into
+ * "Project not found" for a moment.
+ */
+function forgetProject(queryClient: QueryClient, id: number) {
+  const cache = queryClient.getQueryCache()
+  const query = cache.find({ queryKey: projectKey(id), exact: true })
+  if (!query) return
+  if (query.getObserversCount() === 0) {
+    cache.remove(query)
+    return
+  }
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.query !== query) return
+    if (event.type === "removed") {
+      unsubscribe()
+    } else if (
+      event.type === "observerRemoved" &&
+      query.getObserversCount() === 0
+    ) {
+      unsubscribe()
+      cache.remove(query)
+    }
+  })
+}
+
+/**
+ * Deletes a project (DELETE /projects/{id}): it leaves the list at once,
+ * and its own query once its page is not on screen.
  * Its tasks stay, without a project, so they reload with the projects.
  */
 export function useDeleteProject() {
@@ -163,6 +193,7 @@ export function useDeleteProject() {
       queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
         list?.filter((project) => project.id !== id)
       )
+      forgetProject(queryClient, id)
       reloadProjects(queryClient, id)
       void queryClient.invalidateQueries({ queryKey: tasksKey })
     },

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -274,5 +274,29 @@ describe("Project page actions", () => {
     await screen.findByRole("heading", { level: 1, name: "Projects" })
     observer.disconnect()
     expect(seen).toEqual([])
+  })
+
+  it("does not show the project when its page is opened again after the delete", async () => {
+    const { stallReads } = stubProjects([work, home])
+    const { router } = renderProjects("/projects/2")
+
+    await choose("Delete")
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete project",
+      })
+    )
+    expect(await screen.findByRole("link", { name: "Home" })).toBeVisible()
+
+    // A bookmark leads back; the server is slow to say the project is gone,
+    // and until then the page must not show it.
+    stallReads()
+    await act(() => router.navigate("/projects/2"))
+    expect(
+      await screen.findByRole("link", { name: "Back to projects" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Work" })
+    ).not.toBeInTheDocument()
   })
 })
