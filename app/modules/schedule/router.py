@@ -9,6 +9,7 @@ from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.schemas import (
+    EventListQuery,
     FreeSlot,
     FreeSlotsQuery,
     ScheduleEventCreate,
@@ -58,10 +59,15 @@ async def create_event(
 
 @router.get("", response_model=list[ScheduleEventRead])
 async def get_events(
+    params: Annotated[EventListQuery, Query()],
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await schedule_service.list_user_events(session, current_user.id)
+    """The user's events by start time; start / end keep only those that
+    intersect [start, end)."""
+    return await schedule_service.list_user_events(
+        session, current_user.id, params.start, params.end
+    )
 
 
 # Before /{event_id}: that route would take "free-slots" as an id (422).

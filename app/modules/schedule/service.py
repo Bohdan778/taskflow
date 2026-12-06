@@ -88,12 +88,20 @@ async def _locked_event(session: AsyncSession, user_id: int, event_id: int) -> S
     return event
 
 
-async def list_user_events(session: AsyncSession, user_id: int) -> list[ScheduleEvent]:
-    result = await session.scalars(
-        select(ScheduleEvent)
-        .where(ScheduleEvent.user_id == user_id)
-        .order_by(ScheduleEvent.start_time)
-    )
+async def list_user_events(
+    session: AsyncSession,
+    user_id: int,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> list[ScheduleEvent]:
+    """The user's events by start_time; with start / end, only those that
+    intersect [start, end) (half-open, like the events themselves)."""
+    query = select(ScheduleEvent).where(ScheduleEvent.user_id == user_id)
+    if start is not None:
+        query = query.where(ScheduleEvent.end_time > start)
+    if end is not None:
+        query = query.where(ScheduleEvent.start_time < end)
+    result = await session.scalars(query.order_by(ScheduleEvent.start_time))
     return list(result)
 
 
