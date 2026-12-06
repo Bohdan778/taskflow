@@ -144,7 +144,14 @@ export function KanbanBoard({
   tz,
   newTaskDefaults,
 }: KanbanBoardProps) {
-  const move = useMoveTask()
+  // The last move the server refused, until dismissed or a new move starts.
+  const [failure, setFailure] = useState<{
+    title: string
+    error: Error
+  } | null>(null)
+  const move = useMoveTask({
+    onFailure: (error, { title }) => setFailure({ title, error }),
+  })
   const [preview, setPreviewState] = useState<Preview | null>(null)
   // The drag handlers read this: two events can come before a re-render.
   const latest = useRef<Preview | null>(null)
@@ -196,6 +203,7 @@ export function KanbanBoard({
   function onMove(task: Task, spot: Spot) {
     if (sameSpot(spot, moveOf(columns, task.id))) return
     refocus.current = { ...spot, task_id: task.id }
+    setFailure(null)
     move.mutate({ ...spot, task_id: task.id, title: task.title })
   }
 
@@ -245,6 +253,7 @@ export function KanbanBoard({
     const dropped = { ...preview, columns: final, dragging: false }
     setPreview(dropped)
     const task = byId.get(preview.activeId)!
+    setFailure(null)
     move.mutate(
       { ...spot, task_id: task.id, title: task.title },
       {
@@ -286,12 +295,16 @@ export function KanbanBoard({
 
   return (
     <>
-      {move.isError && (
+      {failure && (
         <Alert variant="destructive">
-          <AlertTitle>Could not move "{move.variables.title}"</AlertTitle>
-          <AlertDescription>{describeError(move.error)}</AlertDescription>
+          <AlertTitle>Could not move "{failure.title}"</AlertTitle>
+          <AlertDescription>{describeError(failure.error)}</AlertDescription>
           <AlertAction>
-            <Button size="sm" variant="outline" onClick={() => move.reset()}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setFailure(null)}
+            >
               Dismiss
             </Button>
           </AlertAction>

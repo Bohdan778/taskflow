@@ -68,8 +68,14 @@ export type MoveRequest = Move & { title: string }
  * left in flight the tasks are reloaded for the positions the server chose:
  * reloading after each one would put back cards that a later move has
  * already moved on screen. Moves reach the server one at a time, in order.
+ *
+ * onFailure hears of every move the server refuses. The mutation's own
+ * error state follows only the latest move: the first of two queued moves
+ * failing would go unseen.
  */
-export function useMoveTask() {
+export function useMoveTask({
+  onFailure,
+}: { onFailure?(error: Error, move: MoveRequest): void } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: moveKey,
@@ -92,10 +98,11 @@ export function useMoveTask() {
       }
       return { previous }
     },
-    onError: (_error, _move, context) => {
+    onError: (error, move, context) => {
       if (context?.previous) {
         queryClient.setQueryData(boardKey, context.previous)
       }
+      onFailure?.(error, move)
     },
     onSettled: () => {
       // This move still counts as in flight here. The reload is not awaited:

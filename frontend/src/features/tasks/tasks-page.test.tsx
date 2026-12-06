@@ -569,6 +569,37 @@ describe("TasksPage move order", () => {
       after_id: null,
     })
   })
+  it("says why the first of two moves failed while the second waits", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          if (move.task_id === 1) return first.promise
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return json(200, {})
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    first.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent('Could not move "Write spec"')
+    expect(alert).toHaveTextContent("after_id task is not in the target column")
+  })
+
   it("keeps a task created while the board reloads after a move", async () => {
     const tasks = [
       task({ id: 1, title: "Write spec", status: "todo" }),
