@@ -1,6 +1,6 @@
 """Users and their settings. Nothing here commits: the caller commits."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -58,15 +58,31 @@ class InvalidWorkHours(ValueError):
     """The working day would not end after it starts."""
 
 
+# An end of the working day at 00:00 is the midnight that closes the day
+# (24:00), so 16:00-00:00 is possible (#89). The same rule is the CHECK
+# ck_user_settings_work_day_order.
+MIDNIGHT = time(0)
+
+
+def ends_after_start(start: time, end: time) -> bool:
+    """Whether working hours start..end are a working day: the end is later
+    than the start or is 00:00, the end of the day. Hours that run over
+    midnight (22:00-06:00) are not."""
+    return end == MIDNIGHT or end > start
+
+
 async def update_settings(session: AsyncSession, user_id: int, fields: dict) -> UserSettings:
     """Apply already validated fields to the user's settings. Raises
     InvalidWorkHours if, with the stored value standing in for a field not
-    sent, the working day would not end after it starts."""
+    sent, the working day would not end after it starts (00:00 as the end is
+    the end of the day)."""
     settings = await get_settings(session, user_id)
     start = fields.get("work_day_start", settings.work_day_start)
     end = fields.get("work_day_end", settings.work_day_end)
-    if end <= start:
-        raise InvalidWorkHours("work_day_end must be after work_day_start")
+    if not ends_after_start(start, end):
+        raise InvalidWorkHours(
+            "work_day_end must be after work_day_start, or 00:00 for the end of the day"
+        )
     for name, value in fields.items():
         setattr(settings, name, value)
     return settings

@@ -28,13 +28,17 @@ def working_windows(
 ) -> list[Interval]:
     """The working hours of every working day (ISO weekdays) touched by
     [start, end), taken as local times in tz, clipped to the range, in UTC,
-    ordered. work_start must be before work_end (no overnight hours)."""
+    ordered. work_start must be before work_end (no overnight hours), except
+    that a work_end of 00:00 is the midnight that ends the day (#89)."""
+    # The day after `last` must exist: the schemas keep the range a day away
+    # from the end of the datetime range (FREE_SLOTS_LATEST).
+    end_offset = timedelta(days=1) if work_end == time(0) else timedelta(0)
     windows = []
     day, last = start.astimezone(tz).date(), end.astimezone(tz).date()
     while day <= last:
         if day.isoweekday() in work_days:
             begin = max(_instant(day, work_start, tz), start)
-            finish = min(_instant(day, work_end, tz), end)
+            finish = min(_instant(day + end_offset, work_end, tz), end)
             if begin < finish:
                 windows.append((begin, finish))
         day += timedelta(days=1)

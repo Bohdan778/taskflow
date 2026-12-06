@@ -54,7 +54,10 @@ class UserSettingsRead(BaseModel):
 
     timezone: str = Field(description="IANA timezone name, such as Europe/Kyiv. New users get UTC.")
     work_day_start: time = Field(description="Start of the working day, local time. Default 09:00.")
-    work_day_end: time = Field(description="End of the working day, local time. Default 18:00.")
+    work_day_end: time = Field(
+        description="End of the working day, local time: after the start, or 00:00 for the end "
+        "of the day (midnight). Default 18:00."
+    )
     work_days: list[int] = Field(
         description="Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday."
     )
@@ -63,8 +66,9 @@ class UserSettingsRead(BaseModel):
 
 class UserSettingsUpdate(BaseModel):
     """Body of PATCH /users/me/settings: only the fields sent are changed.
-    The working day must end after it starts (no overnight hours); a field
-    not sent keeps its stored value for that check."""
+    The working day must end after it starts, or at 00:00, the end of the
+    day (16:00-00:00); overnight hours such as 22:00-06:00 are not
+    supported. A field not sent keeps its stored value for that check."""
 
     timezone: Timezone | NotSent = None
     work_day_start: LocalTime | NotSent = None

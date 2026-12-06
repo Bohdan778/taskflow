@@ -39,7 +39,11 @@ class UserSettings(Base):
 
     __tablename__ = "user_settings"
     __table_args__ = (
-        CheckConstraint("work_day_end > work_day_start", name="ck_user_settings_work_day_order"),
+        # users.service.ends_after_start: 00:00 as the end is the end of the day.
+        CheckConstraint(
+            "work_day_end > work_day_start OR work_day_end = '00:00'",
+            name="ck_user_settings_work_day_order",
+        ),
         CheckConstraint(
             "cardinality(work_days) > 0 AND work_days <@ '{1,2,3,4,5,6,7}'::smallint[]",
             name="ck_user_settings_work_days",
@@ -53,7 +57,8 @@ class UserSettings(Base):
         String(64), default=DEFAULT_TIMEZONE, server_default=DEFAULT_TIMEZONE
     )
     # Working hours, local time in `timezone` (free slots, #24). The day ends
-    # after it starts: no overnight hours.
+    # after it starts, or at 00:00, the midnight that ends it (#89): no
+    # overnight hours.
     work_day_start: Mapped[time] = mapped_column(
         Time, default=DEFAULT_WORK_DAY_START, server_default=text("'09:00'")
     )

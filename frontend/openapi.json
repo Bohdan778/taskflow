@@ -3085,7 +3085,7 @@
             "type": "string",
             "format": "time",
             "title": "Work Day End",
-            "description": "End of the working day, local time. Default 18:00."
+            "description": "End of the working day, local time: after the start, or 00:00 for the end of the day (midnight). Default 18:00."
           },
           "work_days": {
             "items": {
@@ -3142,7 +3142,7 @@
         },
         "type": "object",
         "title": "UserSettingsUpdate",
-        "description": "Body of PATCH /users/me/settings: only the fields sent are changed.\nThe working day must end after it starts (no overnight hours); a field\nnot sent keeps its stored value for that check."
+        "description": "Body of PATCH /users/me/settings: only the fields sent are changed.\nThe working day must end after it starts, or at 00:00, the end of the\nday (16:00-00:00); overnight hours such as 22:00-06:00 are not\nsupported. A field not sent keeps its stored value for that check."
       },
       "ValidationError": {
         "properties": {

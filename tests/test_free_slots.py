@@ -64,6 +64,25 @@ def test_windows_are_clipped_to_the_range():
     ]
 
 
+def test_a_midnight_end_closes_the_window_at_the_end_of_the_day():
+    # #89: 16:00-00:00 is 16:00 to the next midnight, local time (Kyiv is
+    # UTC+2 in January, so 14:00-22:00 UTC).
+    windows = working_windows(
+        utc(2030, 1, 14), utc(2030, 1, 16), ZoneInfo("Europe/Kyiv"), time(16), time(0), (1,)
+    )
+    assert windows == [(utc(2030, 1, 14, 14), utc(2030, 1, 14, 22))]
+
+
+def test_a_midnight_end_from_midnight_is_the_whole_day():
+    windows = working_windows(
+        utc(2030, 1, 14), utc(2030, 1, 16), ZoneInfo("UTC"), time(0), time(0), WEEKDAYS
+    )
+    assert windows == [
+        (utc(2030, 1, 14), utc(2030, 1, 15)),
+        (utc(2030, 1, 15), utc(2030, 1, 16)),
+    ]
+
+
 def test_a_range_outside_working_hours_has_no_windows():
     assert (
         working_windows(
@@ -217,6 +236,37 @@ async def test_endpoint_hours_can_be_overridden_per_request(client, auth_headers
     assert slots == [(utc(2030, 1, 14, 7), utc(2030, 1, 14, 8))]
 
 
+async def test_endpoint_hours_can_end_at_midnight_per_request(client, auth_headers):
+    slots = await _slots(
+        client,
+        auth_headers,
+        start="2030-01-14T00:00:00Z",
+        end="2030-01-16T00:00:00Z",
+        work_start="22:00",
+        work_end="00:00",
+    )
+    assert slots == [
+        (utc(2030, 1, 14, 22), utc(2030, 1, 15)),
+        (utc(2030, 1, 15, 22), utc(2030, 1, 16)),
+    ]
+
+
+async def test_endpoint_uses_stored_hours_that_end_at_midnight(client, auth_headers):
+    r = await client.patch(
+        SETTINGS, json={"work_day_start": "16:00", "work_day_end": "00:00"}, headers=auth_headers
+    )
+    assert r.status_code == 200, r.text
+    await _event(client, auth_headers, "2030-01-14T23:00:00Z", "2030-01-14T23:30:00Z")
+    slots = await _slots(
+        client, auth_headers, start="2030-01-14T00:00:00Z", end="2030-01-15T00:00:00Z"
+    )
+    # The last half hour of the day is offered too, up to 24:00.
+    assert slots == [
+        (utc(2030, 1, 14, 16), utc(2030, 1, 14, 23)),
+        (utc(2030, 1, 14, 23, 30), utc(2030, 1, 15)),
+    ]
+
+
 async def test_events_of_other_users_do_not_block(client, auth_headers, other_auth_headers):
     await _event(client, other_auth_headers, "2030-01-14T09:00:00Z", "2030-01-14T18:00:00Z")
     slots = await _slots(
@@ -241,6 +291,12 @@ async def test_events_of_other_users_do_not_block(client, auth_headers, other_au
             "work_end": "11:00",
         },
         {"start": "2030-01-14T00:00:00Z", "end": "2030-01-15T00:00:00Z", "work_end": "08:00"},
+        {  # overnight hours are still not supported (#89 allows only 00:00)
+            "start": "2030-01-14T00:00:00Z",
+            "end": "2030-01-15T00:00:00Z",
+            "work_start": "22:00",
+            "work_end": "06:00",
+        },
         {"end": "2030-01-15T00:00:00Z"},  # start is required
         # Days next to the ends of the datetime range (local dates overflow).
         {"start": "9999-12-30T00:00:00Z", "end": "9999-12-31T23:00:00Z"},

@@ -143,6 +143,7 @@ async def test_patch_sets_working_hours_and_days(client, user):
         {"work_day_end": "08:00"},  # before the stored start (09:00)
         {"work_day_start": "18:00"},  # equal to the stored end
         {"work_day_start": "12:00", "work_day_end": "11:00"},
+        {"work_day_start": "22:00", "work_day_end": "06:00"},  # overnight: not supported
     ],
 )
 async def test_working_day_must_end_after_it_starts(client, user, change):
@@ -168,3 +169,38 @@ async def test_working_day_must_end_after_it_starts(client, user, change):
 async def test_patch_rejects_bad_working_hours(client, user, change):
     r = await client.patch(URL, json=change, headers=user["headers"])
     assert r.status_code == 422, r.text
+
+
+# --- #89: a working day that ends at midnight ------------------------------------
+
+
+@pytest.mark.parametrize("start", ["16:00", "00:00"])  # 00:00-00:00 is the whole day
+async def test_working_day_can_end_at_midnight(client, user, start):
+    r = await client.patch(
+        URL, json={"work_day_start": start, "work_day_end": "00:00"}, headers=user["headers"]
+    )
+    assert r.status_code == 200, r.text
+    again = (await client.get(URL, headers=user["headers"])).json()
+    assert (again["work_day_start"], again["work_day_end"]) == (f"{start}:00", "00:00:00")
+
+
+async def test_a_midnight_end_is_kept_when_only_the_start_changes(client, user):
+    headers = user["headers"]
+    r = await client.patch(URL, json={"work_day_end": "00:00"}, headers=headers)
+    assert r.status_code == 200, r.text
+    r = await client.patch(URL, json={"work_day_start": "23:30"}, headers=headers)
+    assert r.status_code == 200, r.text
+    again = (await client.get(URL, headers=headers)).json()
+    assert (again["work_day_start"], again["work_day_end"]) == ("23:30:00", "00:00:00")
+
+
+async def test_an_end_before_the_start_is_still_refused_after_a_midnight_end(client, user):
+    headers = user["headers"]
+    r = await client.patch(
+        URL, json={"work_day_start": "16:00", "work_day_end": "00:00"}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+    r = await client.patch(URL, json={"work_day_end": "15:00"}, headers=headers)
+    assert r.status_code == 422, r.text
+    again = (await client.get(URL, headers=headers)).json()
+    assert (again["work_day_start"], again["work_day_end"]) == ("16:00:00", "00:00:00")

@@ -552,6 +552,61 @@ def test_work_hours_migration_gives_existing_users_the_defaults(scratch_db):
             run_sql(f"UPDATE user_settings SET work_days = {bad}")
 
 
+BEFORE_MIDNIGHT_END = "e9b3d5f7a1c2"  # the working day must end after it starts
+
+
+def _settings_row(start: str, end: str) -> None:
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h')")
+    run_sql(
+        "INSERT INTO user_settings (user_id, work_day_start, work_day_end) "
+        f"VALUES (1, '{start}', '{end}')"
+    )
+
+
+def _hours() -> list[tuple]:
+    rows = run_sql("SELECT work_day_start::text AS s, work_day_end::text AS e FROM user_settings")
+    return [tuple(r.values()) for r in rows]
+
+
+def test_midnight_end_migration_allows_a_day_that_ends_at_midnight(scratch_db):
+    assert alembic("upgrade", BEFORE_MIDNIGHT_END).returncode == 0
+    _settings_row("16:00", "23:59")
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    assert _hours() == [("16:00:00", "23:59:00")]  # existing hours are kept
+    run_sql("UPDATE user_settings SET work_day_end = '00:00'")
+    run_sql("UPDATE user_settings SET work_day_start = '00:00'")  # the whole day
+    assert _hours() == [("00:00:00", "00:00:00")]
+    for start, end in (("22:00", "06:00"), ("09:00", "09:00")):
+        with pytest.raises(asyncpg.exceptions.CheckViolationError):
+            run_sql(f"UPDATE user_settings SET work_day_start = '{start}', work_day_end = '{end}'")
+
+
+def test_midnight_end_migration_downgrade_ends_the_day_at_23_59(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    _settings_row("16:00", "00:00")
+
+    down = alembic("downgrade", BEFORE_MIDNIGHT_END)
+    assert down.returncode == 0, down.stderr
+
+    # The old CHECK has no 24:00: 23:59 was the way to say it.
+    assert _hours() == [("16:00:00", "23:59:00")]
+    with pytest.raises(asyncpg.exceptions.CheckViolationError):
+        run_sql("UPDATE user_settings SET work_day_end = '00:00'")
+
+
+def test_midnight_end_migration_downgrade_keeps_a_day_that_starts_at_23_59(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    _settings_row("23:59", "00:00")
+
+    down = alembic("downgrade", BEFORE_MIDNIGHT_END)
+    assert down.returncode == 0, down.stderr
+
+    assert _hours() == [("23:59:00", "23:59:59.999999")]  # the last moment of the day
+
+
 def test_work_hours_migration_downgrade_drops_the_columns(scratch_db):
     assert alembic("upgrade", "head").returncode == 0
 

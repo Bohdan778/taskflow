@@ -86,7 +86,8 @@ FREE_SLOTS_LATEST = datetime(9999, 12, 30, tzinfo=UTC)
 class FreeSlotsQuery(BaseModel):
     """Query of GET /schedule/free-slots: free time in [start, end) within
     the user's working hours and days (settings), in the user's timezone.
-    work_start / work_end replace the stored hours for this request only."""
+    work_start / work_end replace the stored hours for this request only;
+    a work_end of 00:00 is the end of the day."""
 
     start: UtcDatetime
     end: UtcDatetime
