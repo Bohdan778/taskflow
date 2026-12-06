@@ -57,3 +57,15 @@ export function toApiError(status: number, body: unknown): ApiError {
     null
   )
 }
+
+/**
+ * A message to show the user for a failed request. The backend's and the
+ * network error's messages are written for people; any other error is a bug
+ * in the page, and its message (e.g. "x is undefined") means nothing to them.
+ */
+export function describeError(error: unknown): string {
+  if (error instanceof ApiError || error instanceof NetworkError) {
+    return error.message
+  }
+  return "Something went wrong. Try again."
+}

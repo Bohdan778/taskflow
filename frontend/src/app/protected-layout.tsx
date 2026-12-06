@@ -1,34 +1,83 @@
-import { LogOutIcon } from "lucide-react"
-import { Link, Outlet } from "react-router"
+import { useEffect, useState } from "react"
+import { Outlet, useLocation } from "react-router"
 
-import { Button } from "@/components/ui/button"
-import { useCurrentUser, useLogout } from "@/features/auth/session"
+import { AppSidebar } from "@/app/app-sidebar"
+import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar"
 
 /**
- * A minimal frame for logged-in pages: who is logged in and a way out.
- * The full layout with navigation replaces it in #16.
+ * The frame of every logged-in page: navigation for the sections of spec 8.2
+ * and a topbar. Pages render their own <main> inside #main-content.
  */
 export function ProtectedLayout() {
-  const { data: user } = useCurrentUser()
-  const logout = useLogout()
+  const [open, setOpen] = useState(readSidebarOpen)
 
   return (
-    <div className="flex min-h-svh flex-col">
-      <header className="flex items-center justify-between gap-4 border-b px-6 py-3">
-        <Link to="/" className="font-semibold tracking-tight">
-          TaskFlow
-        </Link>
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="truncate text-sm text-muted-foreground">
-            {user?.email}
+    <SidebarProvider
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        storeSidebarOpen(next)
+      }}
+    >
+      <SkipLink />
+      <CloseNavigationOnNavigate />
+      <AppSidebar />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
+          {/* 44 px on phones: a comfortable touch target. */}
+          <SidebarTrigger className="max-md:size-11" />
+          <span className="font-semibold tracking-tight md:hidden">
+            TaskFlow
           </span>
-          <Button variant="ghost" onClick={logout}>
-            <LogOutIcon data-icon="inline-start" />
-            Log out
-          </Button>
+        </header>
+        <div
+          id="main-content"
+          tabIndex={-1}
+          className="flex flex-1 flex-col outline-none"
+        >
+          <Outlet />
         </div>
-      </header>
-      <Outlet />
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}
+
+/**
+ * On a phone the navigation sheet covers the page, so every navigation closes
+ * it: a link in the sheet, the TaskFlow link, the browser's Back button. The
+ * location key changes even when a link leads to the page already open.
+ */
+function CloseNavigationOnNavigate() {
+  const { key } = useLocation()
+  const { setOpenMobile } = useSidebar()
+  useEffect(() => {
+    setOpenMobile(false)
+  }, [key, setOpenMobile])
+  return null
+}
+
+/**
+ * The first stop for keyboard users: past the navigation to the page.
+ * It moves focus itself instead of following #main-content, so the URL and
+ * the router's location stay as they were.
+ */
+function SkipLink() {
+  return (
+    <a
+      href="#main-content"
+      onClick={(event) => {
+        event.preventDefault()
+        document.getElementById("main-content")?.focus()
+      }}
+      className="sr-only rounded-md bg-background text-sm font-medium shadow-md ring-2 ring-ring focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2"
+    >
+      Skip to main content
+    </a>
   )
 }

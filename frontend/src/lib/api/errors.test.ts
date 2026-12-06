@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { ApiError, toApiError } from "@/lib/api/errors"
+import {
+  ApiError,
+  describeError,
+  NetworkError,
+  toApiError,
+} from "@/lib/api/errors"
 
 describe("toApiError", () => {
   it("reads code, message and details from the backend error body", () => {
@@ -34,5 +39,23 @@ describe("toApiError", () => {
 
     expect(error.code).toBe("http_404")
     expect(error.message).toBe("Request failed with status 404")
+  })
+})
+
+describe("describeError", () => {
+  it("shows the backend's message for an API error", () => {
+    const error = new ApiError(404, "not_found", "Task not found", null)
+    expect(describeError(error)).toBe("Task not found")
+  })
+
+  it("asks to check the connection for a network error", () => {
+    expect(describeError(new NetworkError(new TypeError("fetch")))).toBe(
+      "Could not reach the server. Check your connection."
+    )
+  })
+
+  it("hides a programming error's own message from the user", () => {
+    const error = new TypeError("Cannot read properties of undefined")
+    expect(describeError(error)).toBe("Something went wrong. Try again.")
   })
 })

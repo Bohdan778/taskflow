@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { vi } from "vitest"
 
 import { routes } from "@/app/routes"
+import { ThemeProvider } from "@/components/theme-provider"
 import { SessionCacheReset } from "@/features/auth/session"
 import { tokenStore } from "@/lib/auth/token-store"
 
@@ -53,11 +54,14 @@ export function renderApp(
     defaultOptions: { queries: { retry: false } },
   })
   const router = createMemoryRouter(routes, { initialEntries: [entry] })
+  // The same providers as AppProviders, with a fresh query client and router.
   render(
-    <QueryClientProvider client={queryClient}>
-      <SessionCacheReset />
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <SessionCacheReset />
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ThemeProvider>
   )
   return { router, queryClient }
 }

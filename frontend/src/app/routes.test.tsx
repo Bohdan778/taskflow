@@ -12,6 +12,14 @@ function loggedInApi() {
   return stubApi({ "GET /api/v1/users/me": () => json(200, testUser) })
 }
 
+/** Logs out the way a user does: from the account menu. */
+async function logOut() {
+  await userEvent.click(screen.getByRole("button", { name: /Account menu/ }))
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Log out" })
+  )
+}
+
 async function heading(name: string) {
   return screen.findByRole("heading", { level: 1, name })
 }
@@ -145,7 +153,7 @@ describe("protected routes", () => {
     loggedInApi()
     const { router } = renderApp("/projects/7", { token: "a" })
     await heading("Project details")
-    await userEvent.click(screen.getByRole("button", { name: "Log out" }))
+    await logOut()
     await heading("Login")
 
     act(() => tokenStore.setToken("b"))
@@ -158,7 +166,7 @@ describe("protected routes", () => {
     loggedInApi()
     const { router } = renderApp("/", { token: "a" })
     await heading("Dashboard")
-    await userEvent.click(screen.getByRole("button", { name: "Log out" }))
+    await logOut()
     await heading("Login")
 
     await act(() => router.navigate("/tasks/42"))
@@ -233,7 +241,7 @@ describe("protected routes", () => {
     const { router } = renderApp("/", { token: "t" })
     expect(await screen.findByText(testUser.email)).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("button", { name: "Log out" }))
+    await logOut()
 
     expect(await heading("Login")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/login")

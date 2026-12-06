@@ -1,0 +1,281 @@
+import { act, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { json, renderApp, stubApi, testUser } from "@/test/render-app"
+
+const SIDEBAR_STORAGE_KEY = "taskflow.sidebar"
+
+function renderLoggedIn(path: string) {
+  stubApi({ "GET /api/v1/users/me": () => json(200, testUser) })
+  return renderApp(path, { token: "t" })
+}
+
+async function mainNav() {
+  return screen.findByRole("navigation", { name: "Main" })
+}
+
+/** Pretends the window is a phone: every max-width query up to 767px matches. */
+function emulatePhoneViewport() {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: /max-width:\s*767px/.test(query),
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList
+  )
+}
+
+// Screen names and routes verbatim from spec 8.2, in its order.
+const sections: Array<[label: string, href: string]> = [
+  ["Dashboard", "/"],
+  ["Tasks", "/tasks"],
+  ["Projects", "/projects"],
+  ["Calendar", "/calendar"],
+  ["Habits", "/habits"],
+  ["Analytics", "/analytics"],
+  ["AI Assistant", "/assistant"],
+  ["Settings", "/settings"],
+]
+
+describe("app layout", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+    document.documentElement.classList.remove("light", "dark")
+  })
+
+  it("links every section from spec 8.2, in its order", async () => {
+    renderLoggedIn("/")
+    const links = within(await mainNav()).getAllByRole("link")
+
+    expect(links.map((link) => link.textContent)).toEqual(
+      sections.map(([label]) => label)
+    )
+    for (const [label, href] of sections) {
+      expect(
+        within(screen.getByRole("navigation", { name: "Main" })).getByRole(
+          "link",
+          { name: label }
+        )
+      ).toHaveAttribute("href", href)
+    }
+  })
+
+  it.each([
+    ["/", "Dashboard"],
+    ["/tasks", "Tasks"],
+    ["/tasks/42", "Tasks"],
+    ["/projects/7", "Projects"],
+    ["/settings", "Settings"],
+  ])("marks only the current section on %s", async (path, label) => {
+    renderLoggedIn(path)
+    const nav = await mainNav()
+
+    expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .filter((link) => link.hasAttribute("aria-current"))
+    ).toHaveLength(1)
+  })
+
+  it("moves focus past the navigation with the skip link", async () => {
+    const { router } = renderLoggedIn("/tasks")
+    await mainNav()
+
+    await userEvent.click(
+      screen.getByRole("link", { name: "Skip to main content" })
+    )
+
+    const main = document.getElementById("main-content")
+    expect(main).toHaveFocus()
+    expect(
+      within(main!).getByRole("heading", { level: 1, name: "Tasks" })
+    ).toBeInTheDocument()
+    // The URL stays as it was: no #main-content for the router to see.
+    expect(router.state.location.hash).toBe("")
+  })
+
+  describe("on a wide screen", () => {
+    it("collapses the sidebar and remembers it", async () => {
+      renderLoggedIn("/")
+      await mainNav()
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Toggle navigation" })
+      )
+
+      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+        "data-state",
+        "collapsed"
+      )
+      expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe("collapsed")
+    })
+
+    it("opens collapsed after it was collapsed before", async () => {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, "collapsed")
+      renderLoggedIn("/")
+      await mainNav()
+
+      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+        "data-state",
+        "collapsed"
+      )
+    })
+
+    it("still works when the browser blocks storage", async () => {
+      const blocked = () => {
+        throw new DOMException("The operation is insecure.", "SecurityError")
+      }
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked)
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked)
+      renderLoggedIn("/")
+      await mainNav()
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Toggle navigation" })
+      )
+
+      expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+        "data-state",
+        "collapsed"
+      )
+    })
+  })
+
+  describe("on a phone", () => {
+    it("hides the navigation until the menu button opens it", async () => {
+      emulatePhoneViewport()
+      renderLoggedIn("/")
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+
+      expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull()
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Toggle navigation" })
+      )
+
+      const sheet = await screen.findByRole("dialog", { name: "Navigation" })
+      expect(
+        within(sheet).getByRole("navigation", { name: "Main" })
+      ).toBeInTheDocument()
+    })
+
+    it("closes the navigation after following a link", async () => {
+      emulatePhoneViewport()
+      const { router } = renderLoggedIn("/")
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Toggle navigation" })
+      )
+      const sheet = await screen.findByRole("dialog", { name: "Navigation" })
+
+      await userEvent.click(within(sheet).getByRole("link", { name: "Tasks" }))
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Tasks" })
+      ).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe("/tasks")
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull()
+      )
+    })
+  })
+
+  describe("on a phone, the navigation also closes", () => {
+    async function openSheetOn(path: string) {
+      emulatePhoneViewport()
+      const app = renderLoggedIn(path)
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Toggle navigation" })
+      )
+      const sheet = await screen.findByRole("dialog", { name: "Navigation" })
+      return { ...app, sheet }
+    }
+
+    async function expectSheetClosed() {
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull()
+      )
+    }
+
+    it("after the TaskFlow link", async () => {
+      const { router, sheet } = await openSheetOn("/tasks")
+
+      await userEvent.click(
+        within(sheet).getByRole("link", { name: "TaskFlow" })
+      )
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      ).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe("/")
+      await expectSheetClosed()
+    })
+
+    it("after going back in the browser", async () => {
+      emulatePhoneViewport()
+      const { router } = renderLoggedIn("/")
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+      await act(() => router.navigate("/tasks"))
+      await userEvent.click(
+        screen.getByRole("button", { name: "Toggle navigation" })
+      )
+      await screen.findByRole("dialog", { name: "Navigation" })
+
+      await act(() => router.navigate(-1))
+
+      expect(router.state.location.pathname).toBe("/")
+      await expectSheetClosed()
+    })
+  })
+
+  describe("account menu", () => {
+    async function openAccountMenu() {
+      await userEvent.click(
+        await screen.findByRole("button", { name: /Account menu/ })
+      )
+      return screen.findByRole("menu")
+    }
+
+    it("shows who is logged in", async () => {
+      renderLoggedIn("/")
+      const menu = await openAccountMenu()
+      expect(within(menu).getByText(testUser.email)).toBeInTheDocument()
+    })
+
+    it("switches to the dark theme and remembers it", async () => {
+      renderLoggedIn("/")
+      const menu = await openAccountMenu()
+
+      await userEvent.click(
+        within(menu).getByRole("menuitemradio", { name: "Dark" })
+      )
+
+      expect(document.documentElement).toHaveClass("dark")
+      expect(localStorage.getItem("theme")).toBe("dark")
+    })
+
+    it("marks the theme in use", async () => {
+      localStorage.setItem("theme", "light")
+      renderLoggedIn("/")
+      const menu = await openAccountMenu()
+
+      expect(
+        within(menu).getByRole("menuitemradio", { name: "Light" })
+      ).toBeChecked()
+      expect(
+        within(menu).getByRole("menuitemradio", { name: "System" })
+      ).not.toBeChecked()
+    })
+  })
+})

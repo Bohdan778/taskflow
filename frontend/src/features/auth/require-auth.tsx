@@ -1,9 +1,8 @@
 import { useState } from "react"
 import { Navigate, Outlet, useLocation } from "react-router"
 
-import { PagePlaceholder } from "@/components/page-placeholder"
+import { ErrorState, LoadingState } from "@/components/states"
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import type { RedirectState } from "@/features/auth/guest-only"
 import { useCurrentUser, useLogout, useSession } from "@/features/auth/session"
 
@@ -42,28 +41,26 @@ function SessionGate() {
   const logout = useLogout()
 
   if (user.isPending) {
-    return (
-      <div className="flex flex-1 items-center justify-center">
-        <Spinner className="size-6 text-muted-foreground" />
-      </div>
-    )
+    return <LoadingState label="Loading your account…" className="min-h-svh" />
   }
   // Only when the user never loaded: a failed background refetch (a short
   // outage while the tab was in the background) must not replace an open page.
   // A real 401 still ends the session through @/lib/api.
   if (user.isError && user.data === undefined) {
     return (
-      <PagePlaceholder
-        title="Could not load your account"
-        description={user.error.message}
-      >
-        <div className="flex gap-2">
-          <Button onClick={() => void user.refetch()}>Try again</Button>
+      <main className="flex min-h-svh flex-col p-4 md:p-6">
+        <ErrorState
+          level={1}
+          title="Could not load your account"
+          error={user.error}
+          onRetry={() => void user.refetch()}
+          retrying={user.isFetching}
+        >
           <Button variant="outline" onClick={logout}>
             Log out
           </Button>
-        </div>
-      </PagePlaceholder>
+        </ErrorState>
+      </main>
     )
   }
   return <Outlet />

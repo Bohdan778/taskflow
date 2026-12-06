@@ -187,12 +187,41 @@ cd frontend && npm run gen:api
 
 Сервер і база для цього не потрібні, але потрібні змінні з `.env` backend. Закоміть `openapi.json` і `schema.d.ts` разом. CI перевіряє, що `frontend/openapi.json` збігається з API: якщо змінюєш контракт backend, онови схему в тому ж PR.
 
+### Layout і стани екранів
+
+Сторінки після входу показуються в `ProtectedLayout` (`src/app/`). Sidebar містить розділи з ТЗ 8.2. На ширині від 768 px його можна згорнути до іконок кнопкою в topbar або Ctrl/Cmd+B, і стан зберігається в `localStorage`. На вужчому екрані розділи відкриваються шторкою з кнопки в topbar. Унизу sidebar є меню акаунта: email, тема (Light/Dark/System) і вихід. Сторінка сама рендерить свій `<main>` з `<h1>`, а layout його не додає. Якщо сторінка падає, помилка показується всередині layout, і навігація лишається.
+
+Стани завантаження, порожнечі й помилки (Додаток B ТЗ) беріть зі спільних компонентів, а не верстайте вручну:
+
+| Компонент | Коли |
+|---|---|
+| `QueryState` (`@/components/query-state`) | результат `useQuery`: завантаження, помилка з «Try again», порожньо або дані. Якщо фоновий refetch не вдався, дані лишаються на екрані. Вимкнений запит (`enabled: false`) без даних нічого не рендерить |
+| `LoadingState` (`@/components/states`) | завантаження: спінер з підписом або власний `Skeleton` сторінки (`children`) |
+| `EmptyState` | даних ще немає: що сталося і наступна дія (`children`, наприклад кнопка «New task») |
+| `ErrorState` | помилка: текст з `ApiError`/`NetworkError` (помилки в коді користувач не бачить), «Try again» через `onRetry` |
+
+```tsx
+const tasks = useQuery(...)
+return (
+  <QueryState
+    query={tasks}
+    errorTitle="Could not load tasks"
+    isEmpty={(list) => list.length === 0}
+    empty={<EmptyState title="No tasks yet" description="Create the first one." />}
+  >
+    {(list) => <TaskList tasks={list} />}
+  </QueryState>
+)
+```
+
+Заголовок стану за замовчуванням `h2`. Якщо стан займає всю сторінку, передайте `level={1}`.
+
 ### Структура
 
 ```
 frontend/src/
-  app/          # провайдери, маршрути (routes.tsx: маршрути з ТЗ 8.2)
-  components/   # спільні компоненти; ui/ належить shadcn (npx shadcn@latest add ...)
+  app/          # провайдери, маршрути (routes.tsx: маршрути з ТЗ 8.2), layout і навігація
+  components/   # спільні компоненти (стани екранів у states.tsx); ui/ належить shadcn (npx shadcn@latest add ...)
   features/     # екрани за модулями: tasks/, projects/, dashboard/ ...
   lib/          # API-клієнт, QueryClient, env, утиліти
 ```
