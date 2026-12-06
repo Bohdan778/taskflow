@@ -270,6 +270,8 @@ GitHub Actions (`.github/workflows/ci.yml`) запускається на кож
 - **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow);
 - **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка.
 
+Окремий workflow **Windows** (`.github/workflows/windows.yml`) на `windows-latest` запускає лише `frontend/vitest.drive-letter.test.ts`: тест, що Vitest, запущений з теки з малою літерою диска (`c:\…`), завантажує себе один раз (#104). На Ubuntu цей тест пропускається. Workflow запускається не на кожен PR, а лише коли змінено те, від чого тест залежить: файли в корені `frontend/` (зокрема `package-lock.json` і `vite.config.ts`), `frontend/src/test/`, `frontend/src/lib/env*` або сам workflow. Вручну для будь-якої гілки: `gh workflow run windows.yml --ref <гілка>`. Не робіть його обов'язковою перевіркою (required check) у захисті гілки: на PR без цих змін він не запускається, і обов'язкова перевірка чекала б на нього вічно.
+
 Локально те саме:
 
 ```bash
