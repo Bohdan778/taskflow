@@ -171,6 +171,41 @@ describe("CalendarPage", () => {
     expect(second).toHaveClass("focus-visible:z-10")
   })
 
+  it("draws a long event after a short one at full width, just below it", async () => {
+    // Standup 09:45-10:00 in Kyiv is drawn 18 px tall, 6 px past 10:00.
+    stubCalendar([
+      calendarEvent({
+        id: 1,
+        title: "Standup",
+        start_time: "2026-12-07T07:45:00Z",
+        end_time: "2026-12-07T08:00:00Z",
+      }),
+      calendarEvent({
+        id: 2,
+        title: "Planning",
+        start_time: "2026-12-07T08:00:00Z",
+        end_time: "2026-12-07T10:00:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const monday = await screen.findByRole("group", { name: "Mon 7 Dec" })
+    const standup = await within(monday).findByRole("button", {
+      name: "Standup, 09:45 – 10:00",
+    })
+    const planning = within(monday).getByRole("button", {
+      name: "Planning, 10:00 – 12:00",
+    })
+    expect(standup.style.getPropertyValue("--columns")).toBe("1")
+    expect(planning.style.getPropertyValue("--columns")).toBe("1")
+    // 09:45 is 468 px down (48 px an hour) and the standup ends at 486 px.
+    expect(standup.style.top).toBe("468px")
+    expect(standup.style.height).toBe("18px")
+    // 10:00 is 480 px; the planning starts 6 px lower and is as much shorter.
+    expect(planning.style.top).toBe("486px")
+    expect(planning.style.height).toBe("88px")
+  })
+
   it("shows a short event on one line", async () => {
     stubCalendar([
       calendarEvent({
