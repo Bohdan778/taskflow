@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { renderCalendar, stubCalendar } from "@/test/calendar"
 import { json, renderApp, stubApi, testUser } from "@/test/render-app"
+import { renderTasks, stubTasks, task } from "@/test/tasks"
 
 const SIDEBAR_STORAGE_KEY = "taskflow.sidebar"
 
@@ -227,6 +228,20 @@ describe("app layout", () => {
 
       expect(router.state.location.search).toContain("view=day")
       expect(day).toHaveFocus()
+    })
+
+    // The task panel opens over the board at /tasks/:taskId: the board is
+    // still the page, and the panel manages focus itself.
+    it("leaves focus alone when a task opens over the board and closes", async () => {
+      stubTasks([task({ id: 5, title: "Buy milk" })])
+      const { router } = renderTasks()
+      await screen.findByRole("heading", { level: 1, name: "Tasks" })
+
+      await act(() => router.navigate("/tasks/5"))
+      expect(mainContent()).not.toHaveFocus()
+
+      await act(() => router.navigate("/tasks"))
+      expect(mainContent()).not.toHaveFocus()
     })
 
     it("moves to the page after a link in the phone navigation", async () => {
