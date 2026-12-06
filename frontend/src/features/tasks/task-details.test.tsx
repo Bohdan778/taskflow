@@ -136,6 +136,8 @@ describe("task details panel", () => {
     renderTasks()
     const panel = await openFromBoard()
     const estimate = within(panel).getByLabelText("Estimate (minutes)")
+    // A whole number of minutes: the estimate points at its duration.
+    expect(estimate).toHaveAccessibleDescription("1 h 30 min")
 
     await userEvent.clear(estimate)
     await userEvent.type(estimate, "1.5")
