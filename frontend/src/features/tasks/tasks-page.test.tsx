@@ -827,6 +827,56 @@ describe("TasksPage menu focus", () => {
     await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
   })
 
+  it("gives focus back to the card's title when its move is refused", async () => {
+    const reply = deferred()
+    stubRefusals(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+      ],
+      [reply]
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+    const link = () => screen.getByRole("link", { name: "Write spec" })
+
+    await pick("Write spec", "Move to In progress")
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+    link().focus()
+    reply.resolve(refused())
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    await waitFor(() => expect(link()).toHaveFocus())
+  })
+
+  it("gives focus to the card's menu button when its open menu goes with a refusal", async () => {
+    const reply = deferred()
+    stubRefusals(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+      ],
+      [reply]
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+    // The menu again, open while the move waits for its answer.
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute("role", "menuitem")
+    )
+    reply.resolve(refused())
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    expect(screen.queryByRole("menu")).toBeNull()
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+  })
+
   it("gives focus back to the card's menu when its queued move is refused", async () => {
     const replies = [deferred(), deferred()]
     stubRefusals(

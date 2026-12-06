@@ -129,12 +129,25 @@ type KanbanBoardProps = {
 type Failure = { taskId: number; title: string; error: Error }
 
 /** A card's controls that keep focus when the card moves. */
-const CONTROLS = ["menu", "handle"] as const
+const CONTROLS = ["menu", "handle", "link"] as const
 type Control = (typeof CONTROLS)[number]
 
-/** The card's menu trigger (data-task-menu) or drag handle (data-task-handle). */
+/**
+ * The card's menu trigger (data-task-menu), drag handle (data-task-handle)
+ * or title link (data-task-link).
+ */
 const controlOf = (taskId: number, control: Control) =>
   document.querySelector<HTMLElement>(`[data-task-${control}="${taskId}"]`)
+
+/** The card's control that has focus; an item of its open menu counts as the menu. */
+function focusedControl(taskId: number): Control | undefined {
+  const focused = document.activeElement
+  if (!focused) return undefined
+  const open =
+    controlOf(taskId, "menu")?.getAttribute("aria-expanded") === "true"
+  if (open && focused.closest('[role="menu"]')) return "menu"
+  return CONTROLS.find((name) => focused === controlOf(taskId, name))
+}
 
 /** Where a card's control gets focus back once the card is there. */
 type Refocus = {
@@ -184,19 +197,16 @@ export function KanbanBoard({
   // or a new move starts. Queued moves can be refused one after another.
   const [failures, setFailures] = useState<Failure[]>([])
   // The move a card's menu just made, or the column a refused move puts the
-  // card back in. In another column the card is a new element: the menu
-  // trigger or handle that had focus is gone with the old one.
+  // card back in. In another column the card is a new element: the control
+  // that had focus is gone with the old one.
   const refocus = useRef<Refocus | null>(null)
   const move = useMoveTask({
     onFailure: (error, { task_id, title }, back) => {
       // Put back into another column, the card is a new element again. If
-      // its menu trigger or handle has focus (the board does not show the
-      // card back yet), it gets focus there. The column only: the card goes
-      // below its old neighbour on the whole board, which the filters may
-      // hide.
-      const control = CONTROLS.find(
-        (control) => document.activeElement === controlOf(task_id, control)
-      )
+      // one of its controls has focus (the board does not show the card back
+      // yet), it gets focus there. The column only: the card goes below its
+      // old neighbour on the whole board, which the filters may hide.
+      const control = focusedControl(task_id)
       if (back && control) {
         refocus.current = { task_id, control, status: back }
       }
