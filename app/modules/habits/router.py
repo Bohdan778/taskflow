@@ -13,8 +13,6 @@ from app.modules.habits.schemas import (
     HabitStats,
     HabitWithLogs,
 )
-from app.modules.habits.streaks import calculate_streaks
-from app.modules.users import service as user_service
 from app.modules.users.models import User
 from app.schemas.common import PathId
 
@@ -62,11 +60,8 @@ async def log_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    today = await user_service.today(session, current_user.id)
     try:
-        log = await habit_service.log_habit(
-            session, current_user.id, habit_id, log_date or today, today
-        )
+        log = await habit_service.log_habit(session, current_user.id, habit_id, log_date)
     except _ERRORS as e:
         raise _http_error(e) from e
     await session.commit()
@@ -81,9 +76,8 @@ async def unlog_habit(
     current_user: User = Depends(get_current_user),
 ):
     """Cancel the mark for log_date, by default the user's today."""
-    day = log_date or await user_service.today(session, current_user.id)
     try:
-        await habit_service.unlog_habit(session, current_user.id, habit_id, day)
+        await habit_service.unlog_habit(session, current_user.id, habit_id, log_date)
     except _ERRORS as e:
         raise _http_error(e) from e
     await session.commit()
@@ -109,17 +103,6 @@ async def get_habit_stats(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        habit = await habit_service.get_user_habit(session, current_user.id, habit_id)
+        return await habit_service.habit_stats(session, current_user.id, habit_id)
     except _ERRORS as e:
         raise _http_error(e) from e
-    log_dates = await habit_service.log_dates(session, habit.id)
-
-    today = await user_service.today(session, current_user.id)
-    current, longest = calculate_streaks(log_dates, today)
-    return HabitStats(
-        habit_id=habit.id,
-        total_logs=len(log_dates),
-        current_streak=current,
-        longest_streak=longest,
-        done_today=today in log_dates,
-    )

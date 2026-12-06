@@ -12,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.models import Habit, HabitLog
+from app.modules.habits.schemas import HabitStats
+from app.modules.habits.streaks import calculate_streaks
+from app.modules.users import service as user_service
 
 _UNIQUE_VIOLATION = "23505"  # SQLSTATE
 
@@ -94,11 +97,14 @@ def _is_unique_violation(e: IntegrityError) -> bool:
 
 
 async def log_habit(
-    session: AsyncSession, user_id: int, habit_id: int, day: date, today: date
+    session: AsyncSession, user_id: int, habit_id: int, day: date | None = None
 ) -> HabitLog:
-    """Mark the habit done on day. Raises HabitNotFound, FutureDate (day is
-    after today) or AlreadyLogged, also when a concurrent request marked the
-    same day first."""
+    """Mark the habit done on day, by default the user's today (in their
+    timezone, #99). Raises HabitNotFound, FutureDate (day is after the
+    user's today) or AlreadyLogged, also when a concurrent request marked
+    the same day first."""
+    today = await user_service.today(session, user_id)
+    day = day or today
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
     if day > today:
         raise FutureDate(day)
@@ -114,8 +120,12 @@ async def log_habit(
     return log
 
 
-async def unlog_habit(session: AsyncSession, user_id: int, habit_id: int, day: date) -> None:
-    """Cancel the habit's mark for day. Raises HabitNotFound or MarkNotFound."""
+async def unlog_habit(
+    session: AsyncSession, user_id: int, habit_id: int, day: date | None = None
+) -> None:
+    """Cancel the habit's mark for day, by default the user's today. Raises
+    HabitNotFound or MarkNotFound."""
+    day = day or await user_service.today(session, user_id)
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
     deleted = await session.scalar(
         delete(HabitLog)
@@ -126,7 +136,22 @@ async def unlog_habit(session: AsyncSession, user_id: int, habit_id: int, day: d
         raise MarkNotFound(day)
 
 
-async def log_dates(session: AsyncSession, habit_id: int) -> list[date]:
-    """Every day the habit is marked done."""
+async def _log_dates(session: AsyncSession, habit_id: int) -> list[date]:
     result = await session.scalars(select(HabitLog.log_date).where(HabitLog.habit_id == habit_id))
     return list(result)
+
+
+async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> HabitStats:
+    """Marks and streaks of the habit, up to the user's today. Raises
+    HabitNotFound."""
+    habit = await get_user_habit(session, user_id, habit_id)
+    dates = await _log_dates(session, habit.id)
+    today = await user_service.today(session, user_id)
+    current, longest = calculate_streaks(dates, today)
+    return HabitStats(
+        habit_id=habit.id,
+        total_logs=len(dates),
+        current_streak=current,
+        longest_streak=longest,
+        done_today=today in dates,
+    )
