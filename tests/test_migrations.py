@@ -607,6 +607,19 @@ def test_midnight_end_migration_downgrade_keeps_a_day_that_starts_at_23_59(scrat
     assert _hours() == [("23:59:00", "23:59:59.999999")]  # the last moment of the day
 
 
+def test_midnight_end_migration_downgrade_keeps_a_day_that_starts_at_the_last_moment(
+    scratch_db,
+):
+    assert alembic("upgrade", "head").returncode == 0
+    _settings_row("23:59:59.999999", "00:00")
+
+    down = alembic("downgrade", BEFORE_MIDNIGHT_END)
+    assert down.returncode == 0, down.stderr
+
+    # No later end exists: the start moves back the least it can.
+    assert _hours() == [("23:59:59.999998", "23:59:59.999999")]
+
+
 def test_work_hours_migration_downgrade_drops_the_columns(scratch_db):
     assert alembic("upgrade", "head").returncode == 0
 
