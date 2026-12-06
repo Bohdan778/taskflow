@@ -4,6 +4,8 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.schemas.common import NotSent
+
 # The zone names of the pinned tzdata package: the same list on every OS.
 # zoneinfo's own lookup is not enough: on Windows it accepts "europe/kyiv"
 # (case-insensitive file system), and it can load non-zones like "localtime".
@@ -64,10 +66,10 @@ class UserSettingsUpdate(BaseModel):
     The working day must end after it starts (no overnight hours); a field
     not sent keeps its stored value for that check."""
 
-    timezone: Timezone | None = None
-    work_day_start: LocalTime | None = None
-    work_day_end: LocalTime | None = None
-    work_days: WorkDays | None = None
+    timezone: Timezone | NotSent = None
+    work_day_start: LocalTime | NotSent = None
+    work_day_end: LocalTime | NotSent = None
+    work_days: WorkDays | NotSent = None
 
     @field_validator("timezone", "work_day_start", "work_day_end", "work_days")
     @classmethod
