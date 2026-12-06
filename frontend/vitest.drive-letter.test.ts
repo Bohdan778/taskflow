@@ -66,6 +66,10 @@ describe.skipIf(process.platform !== "win32")(
           lowerDrive(join(vitestDir, "vitest.mjs")),
           "run",
           "src/lib/env.test.ts",
+          // In the config's vmThreads pool Vitest loads test modules itself,
+          // and this run passes even without the hook (#115). Forks is the
+          // pool the hook is for, so only a run there shows it still works.
+          "--pool=forks",
         ],
         {
           cwd: lowerDrive(import.meta.dirname),
