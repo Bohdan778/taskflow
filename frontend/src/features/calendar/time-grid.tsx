@@ -18,7 +18,9 @@ import { cn } from "@/lib/utils"
  * 16 px and an hour 48 px.
  */
 const HOUR_REM = 3
-// The least height of a chip: one text-xs line, with no vertical padding.
+// The least height of a chip: one text-xs line, with no vertical padding,
+// and its 2 px border (0.125rem at 16 px). Below a 16 px root the border
+// takes more of it: at 12 px the line loses about 0.25 px top and bottom.
 const MIN_EVENT_REM = 1.125
 // The gap left under a chip, so chips one after another do not touch.
 const CHIP_GAP_REM = 0.125
