@@ -410,6 +410,31 @@ describe("TasksPage quick add", () => {
     expect(input).toHaveFocus()
   })
 
+  it("announces the task it added", async () => {
+    const tasks = [task({ id: 1, title: "Write spec" })]
+    stubTasks(tasks, {
+      extra: {
+        "POST /api/v1/tasks": async (request) => {
+          const created = task({ id: 50, ...(await request.json()) })
+          tasks.push(created)
+          return json(200, created)
+        },
+      },
+    })
+    renderTasks()
+    const title = await openQuickAdd()
+
+    await userEvent.type(title, "Buy milk{Enter}")
+
+    const todo = screen.getByRole("region", { name: "To do" })
+    await waitFor(() =>
+      expect(within(todo).getByRole("status")).toHaveTextContent(
+        'Added "Buy milk" to To do'
+      )
+    )
+    expect(title).toHaveValue("")
+  })
+
   it.each([
     ["3", '"Home" is archived: tasks cannot be added to it.'],
     ["999", "This project does not exist: tasks cannot be added to it."],
