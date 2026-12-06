@@ -69,9 +69,24 @@ async def _create_database_if_missing() -> None:
         await conn.close()
 
 
+async def _reset_ids() -> None:
+    """Empty the tables and restart their id sequences, once per session.
+
+    db_engine empties the tables before every test with DELETE, which keeps
+    the sequences going; tests use 999999 as an id that does not exist, and
+    a local test database kept across runs would reach it (#115)."""
+    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    conn = await asyncpg.connect(TEST_DATABASE_URL.replace("+asyncpg", ""))
+    try:
+        await conn.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+    finally:
+        await conn.close()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def migrated_database():
-    """Create the test database (if needed) and apply all migrations."""
+    """Create the test database (if needed), apply all migrations and restart
+    the id sequences."""
     asyncio.run(_create_database_if_missing())
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -79,6 +94,7 @@ def migrated_database():
         check=True,
         env=os.environ.copy(),
     )
+    asyncio.run(_reset_ids())
 
 
 @pytest.fixture(autouse=True)
@@ -100,8 +116,8 @@ async def db_engine(migrated_database):
     engine = create_async_engine(TEST_DATABASE_URL)
     # DELETE, not TRUNCATE: on tables this small TRUNCATE costs about 200 ms
     # (new files for every table and index) against a few ms (#115). Children
-    # go first, so no foreign key sees a missing parent. Ids are not reset:
-    # tests take them from the responses.
+    # go first, so no foreign key sees a missing parent. Ids are not reset
+    # here; migrated_database restarts them once per session.
     async with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             await conn.exec_driver_sql(f'DELETE FROM "{table.name}"')
