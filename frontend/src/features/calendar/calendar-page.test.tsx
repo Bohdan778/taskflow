@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   allowSlowCalendarRenders,
+  warmUpCalendar,
   calendarEvent,
   kyivSettings,
   renderCalendar,
@@ -13,6 +14,7 @@ import { scheduleKey, settingsKey } from "@/features/calendar/api"
 import { apiError, json } from "@/test/render-app"
 
 allowSlowCalendarRenders()
+warmUpCalendar()
 
 /** Waits for the page heading to read `name` (it says "Calendar" while loading). */
 function heading(name: string) {

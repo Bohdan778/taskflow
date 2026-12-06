@@ -1,6 +1,7 @@
-import { configure } from "@testing-library/react"
-import { vi } from "vitest"
+import { cleanup, configure, screen } from "@testing-library/react"
+import { beforeAll, vi } from "vitest"
 
+import { tokenStore } from "@/lib/auth/token-store"
 import {
   json,
   renderApp,
@@ -19,6 +20,34 @@ import {
 export function allowSlowCalendarRenders() {
   configure({ asyncUtilTimeout: 3000 })
   vi.setConfig({ testTimeout: 15_000 })
+}
+
+const WARM_UP_TIMEOUT_MS = 15_000
+
+/**
+ * The first render of the calendar in a file is the slowest by far: React,
+ * the router and the date code run cold, and the grid takes 2-4 times as long
+ * as in later tests (#98). Inside the first test that cost came out of one
+ * findBy* limit, so on a busy machine only that test missed the hour button.
+ * Rendering the calendar once here, with its own limit, pays the cost before
+ * any test starts, so every test gets the same margin and a render that
+ * hangs still fails within the usual limit. Call it at the top of a calendar
+ * test file, next to allowSlowCalendarRenders().
+ */
+export function warmUpCalendar() {
+  beforeAll(async () => {
+    stubCalendar()
+    renderCalendar()
+    await screen.findByRole(
+      "group",
+      { name: "Mon 7 Dec" },
+      { timeout: WARM_UP_TIMEOUT_MS }
+    )
+    // What setup.ts does after each test: no render, stub or session leaks.
+    cleanup()
+    vi.unstubAllGlobals()
+    tokenStore.clearToken("logout")
+  }, WARM_UP_TIMEOUT_MS + 5000)
 }
 
 export const kyivSettings = {

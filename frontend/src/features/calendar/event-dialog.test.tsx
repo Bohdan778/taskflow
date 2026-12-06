@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   allowSlowCalendarRenders,
+  warmUpCalendar,
   calendarEvent,
   renderCalendar,
   stubCalendar,
@@ -13,6 +14,7 @@ import {
 import { apiError, json, type Handler } from "@/test/render-app"
 
 allowSlowCalendarRenders()
+warmUpCalendar()
 
 // Monday 7 Dec, 09:00-09:30 in Kyiv (UTC+2).
 const standup = () =>
