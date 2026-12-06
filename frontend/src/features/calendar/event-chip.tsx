@@ -41,7 +41,7 @@ export function EventChip({
       onClick={() => onEdit(event)}
       style={style}
       className={cn(
-        "@container flex min-w-0 gap-1 overflow-hidden rounded-md border border-primary/30 bg-primary/10 px-1.5 text-left text-xs text-foreground outline-none hover:bg-primary/20 focus-visible:ring-3 focus-visible:ring-ring/50",
+        "@container flex min-w-0 gap-1 overflow-hidden rounded-md border border-primary/30 bg-primary/10 px-1.5 text-left text-xs text-foreground outline-none hover:bg-primary/20 focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/50",
         compact ? "items-center" : "items-start py-0.5",
         conflict &&
           "border-destructive bg-destructive/10 ring-2 ring-destructive/40 hover:bg-destructive/20",

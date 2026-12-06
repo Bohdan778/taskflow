@@ -146,6 +146,11 @@ describe("CalendarPage", () => {
     expect(place(second)).toEqual(["1", "2"])
     // A chip that overlaps nothing keeps the whole width.
     expect(place(later)).toEqual(["0", "1"])
+    // A chip in a later column paints over the right edge of its left
+    // neighbour's focus ring; the focused one must come up above it. jsdom
+    // does not paint, so the class is the handle.
+    expect(first).toHaveClass("focus-visible:z-10")
+    expect(second).toHaveClass("focus-visible:z-10")
   })
 
   it("shows a short event on one line", async () => {
