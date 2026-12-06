@@ -1,7 +1,9 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.modules.habits.service as habit_service
 import app.modules.users.service as user_service
 
 
@@ -115,7 +117,7 @@ async def test_streak_counts_up_to_the_users_today(client, auth_headers, fixed_c
     assert stats.json()["current_streak"] == 3
     assert stats.json()["done_today"] is True
 
-    overview = await client.get("/api/v1/stats/overview", headers=auth_headers)
+    overview = await client.get("/api/v1/analytics/overview", headers=auth_headers)
     assert overview.json()["best_current_streak"] == 3
 
 
@@ -168,3 +170,19 @@ async def test_unmark_on_another_users_habit_is_404(client, auth_headers, other_
     assert r.json()["error"]["message"] == "Habit not found"
     listed = (await client.get("/api/v1/habits", headers=auth_headers)).json()
     assert len(listed[0]["logs"]) == 1
+
+
+async def test_service_callers_get_the_users_today_too(client, user, db_engine, fixed_clock):
+    """A caller outside HTTP (the bot, AI tools) uses the same service and must
+    not have to know the user's timezone (#99)."""
+    await _set_timezone(client, user["headers"], "Europe/Kyiv")
+    habit = await _create_habit(client, user["headers"])
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        log = await habit_service.log_habit(session, user["id"], habit["id"])
+        stats = await habit_service.habit_stats(session, user["id"], habit["id"])
+        await session.commit()
+
+    assert log.log_date == date(2026, 3, 11)
+    assert stats.done_today is True
+    assert stats.current_streak == 1

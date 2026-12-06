@@ -97,7 +97,7 @@ async def test_stats_count_done_tasks_as_completed(client, auth_headers):
     await client.patch(
         f"/api/v1/tasks/{first['id']}", json={"status": "done"}, headers=auth_headers
     )
-    body = (await client.get("/api/v1/stats/overview", headers=auth_headers)).json()
+    body = (await client.get("/api/v1/analytics/overview", headers=auth_headers)).json()
     assert body["tasks_completed"] == 1
     assert body["tasks_pending"] == 1
 

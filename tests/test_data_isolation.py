@@ -38,7 +38,7 @@ OWNER_VIEWS = (
     "/projects",
     "/schedule",
     "/habits",
-    "/stats/overview",
+    "/analytics/overview",
 )
 
 
@@ -94,7 +94,7 @@ async def _snapshot(client, headers):
         views[path] = r.json()
     # Depends on the wall clock (a log from today stops counting the day
     # after tomorrow), not on other users; habit logs are compared via /habits.
-    views["/stats/overview"].pop("best_current_streak")
+    views["/analytics/overview"].pop("best_current_streak")
     return views
 
 
@@ -314,12 +314,12 @@ async def test_stats_overview_counts_only_own_data(
     )
 
     # The owner's data really is counted, so the zeros below mean isolation.
-    owner = (await client.get(f"{API}/stats/overview", headers=auth_headers)).json()
+    owner = (await client.get(f"{API}/analytics/overview", headers=auth_headers)).json()
     assert owner["tasks_total"] == owner["tasks_completed"] == 1
     assert owner["habits_total"] == 1
     assert owner["upcoming_events"] >= 1
 
-    empty = (await client.get(f"{API}/stats/overview", headers=other_auth_headers)).json()
+    empty = (await client.get(f"{API}/analytics/overview", headers=other_auth_headers)).json()
     assert empty == {
         "tasks_total": 0,
         "tasks_completed": 0,
@@ -330,7 +330,7 @@ async def test_stats_overview_counts_only_own_data(
     }
 
     await _post(client, other_auth_headers, "/tasks", {"title": "mine"})
-    mine = (await client.get(f"{API}/stats/overview", headers=other_auth_headers)).json()
+    mine = (await client.get(f"{API}/analytics/overview", headers=other_auth_headers)).json()
     assert mine["tasks_total"] == 1
     assert mine["tasks_completed"] == 0
     assert mine["habits_total"] == 0
@@ -363,7 +363,7 @@ def test_protected_routes_are_discovered():
         f"{API}/projects/1",
         f"{API}/schedule/1",
         f"{API}/habits/1/logs",
-        f"{API}/stats/overview",
+        f"{API}/analytics/overview",
     ):
         assert expected in paths
 

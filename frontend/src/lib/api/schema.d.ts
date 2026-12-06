@@ -345,15 +345,40 @@ export interface paths {
         patch: operations["update_event_api_v1_schedule__event_id__patch"];
         trace?: never;
     };
-    "/api/v1/stats/overview": {
+    "/api/v1/analytics/overview": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Overview */
-        get: operations["get_overview_api_v1_stats_overview_get"];
+        /**
+         * Get Overview
+         * @description Current totals; see README, "Analytics", for each figure.
+         */
+        get: operations["get_overview_api_v1_analytics_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Period
+         * @description Figures for a week, month or year (the one that contains date, by
+         *     default today) or for start..end, in the user's timezone. Historical
+         *     figures come from the task status history; see README, "Analytics".
+         */
+        get: operations["get_period_api_v1_analytics_period_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -383,6 +408,58 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AnalyticsOverview
+         * @description Current totals; not tied to a period.
+         */
+        AnalyticsOverview: {
+            /** Tasks Total */
+            tasks_total: number;
+            /** Tasks Completed */
+            tasks_completed: number;
+            /** Tasks Pending */
+            tasks_pending: number;
+            /** Habits Total */
+            habits_total: number;
+            /** Best Current Streak */
+            best_current_streak: number;
+            /** Upcoming Events */
+            upcoming_events: number;
+        };
+        /**
+         * AnalyticsPeriod
+         * @description Figures for a period; see README, "Analytics", for each formula.
+         */
+        AnalyticsPeriod: {
+            /** Period */
+            period: ("week" | "month" | "year") | "custom";
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Granularity
+             * @enum {string}
+             */
+            granularity: "day" | "week";
+            tasks: components["schemas"]["TaskFigures"];
+            /** Trend */
+            trend: components["schemas"]["TrendBucket"][];
+            /** Projects */
+            projects: components["schemas"]["ProjectFigures"][];
+            /** Time Allocation */
+            time_allocation: components["schemas"]["TimeAllocation"][];
+            /** Habits */
+            habits: components["schemas"]["HabitFigures"][];
+        };
         /** FreeSlot */
         FreeSlot: {
             /**
@@ -407,6 +484,22 @@ export interface components {
             name: string;
             /** Description */
             description?: string | null;
+        };
+        /**
+         * HabitFigures
+         * @description Marks inside the period; streaks up to the user's today.
+         */
+        HabitFigures: {
+            /** Habit Id */
+            habit_id: number;
+            /** Name */
+            name: string;
+            /** Marks */
+            marks: number;
+            /** Current Streak */
+            current_streak: number;
+            /** Longest Streak */
+            longest_streak: number;
         };
         /** HabitLogRead */
         HabitLogRead: {
@@ -469,6 +562,21 @@ export interface components {
             description?: string | null;
             /** Color */
             color?: string | null;
+        };
+        /**
+         * ProjectFigures
+         * @description Tasks created and completed in the period, by the task's project now;
+         *     project_id null for tasks without a project.
+         */
+        ProjectFigures: {
+            /** Project Id */
+            project_id: number | null;
+            /** Name */
+            name: string | null;
+            /** Created */
+            created: number;
+            /** Completed */
+            completed: number;
         };
         /** ProjectRead */
         ProjectRead: {
@@ -565,21 +673,6 @@ export interface components {
             /** Task Id */
             task_id?: number | null;
         };
-        /** StatsOverview */
-        StatsOverview: {
-            /** Tasks Total */
-            tasks_total: number;
-            /** Tasks Completed */
-            tasks_completed: number;
-            /** Tasks Pending */
-            tasks_pending: number;
-            /** Habits Total */
-            habits_total: number;
-            /** Best Current Streak */
-            best_current_streak: number;
-            /** Upcoming Events */
-            upcoming_events: number;
-        };
         /** TaskCreate */
         TaskCreate: {
             /** Title */
@@ -603,6 +696,17 @@ export interface components {
             category?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /** TaskFigures */
+        TaskFigures: {
+            /** Created */
+            created: number;
+            /** Completed */
+            completed: number;
+            /** Completion Rate */
+            completion_rate: number | null;
+            /** Overdue */
+            overdue: number;
         };
         /** TaskRead */
         TaskRead: {
@@ -686,6 +790,19 @@ export interface components {
             /** Project Id */
             project_id?: number | null;
         };
+        /**
+         * TimeAllocation
+         * @description Minutes of events inside the period, by the project of the event's
+         *     task now; project_id null for events without a task or project.
+         */
+        TimeAllocation: {
+            /** Project Id */
+            project_id: number | null;
+            /** Name */
+            name: string | null;
+            /** Minutes */
+            minutes: number;
+        };
         /** Token */
         Token: {
             /** Access Token */
@@ -695,6 +812,22 @@ export interface components {
              * @default bearer
              */
             token_type: string;
+        };
+        /**
+         * TrendBucket
+         * @description One day, or one week from its Monday (the first one cut at the period
+         *     start): tasks created and completed in it.
+         */
+        TrendBucket: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Created */
+            created: number;
+            /** Completed */
+            completed: number;
         };
         /** UserCreate */
         UserCreate: {
@@ -1709,7 +1842,7 @@ export interface operations {
             };
         };
     };
-    get_overview_api_v1_stats_overview_get: {
+    get_overview_api_v1_analytics_overview_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1724,7 +1857,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StatsOverview"];
+                    "application/json": components["schemas"]["AnalyticsOverview"];
+                };
+            };
+        };
+    };
+    get_period_api_v1_analytics_period_get: {
+        parameters: {
+            query?: {
+                period?: ("week" | "month" | "year") | null;
+                date?: string | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsPeriod"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

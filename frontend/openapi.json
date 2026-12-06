@@ -1635,20 +1635,21 @@
         }
       }
     },
-    "/api/v1/stats/overview": {
+    "/api/v1/analytics/overview": {
       "get": {
         "tags": [
-          "stats"
+          "analytics"
         ],
         "summary": "Get Overview",
-        "operationId": "get_overview_api_v1_stats_overview_get",
+        "description": "Current totals; see README, \"Analytics\", for each figure.",
+        "operationId": "get_overview_api_v1_analytics_overview_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatsOverview"
+                  "$ref": "#/components/schemas/AnalyticsOverview"
                 }
               }
             }
@@ -1659,6 +1660,117 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/analytics/period": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Get Period",
+        "description": "Figures for a week, month or year (the one that contains date, by\ndefault today) or for start..end, in the user's timezone. Historical\nfigures come from the task status history; see README, \"Analytics\".",
+        "operationId": "get_period_api_v1_analytics_period_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "week",
+                    "month",
+                    "year"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Period"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsPeriod"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/": {
@@ -1680,6 +1792,134 @@
   },
   "components": {
     "schemas": {
+      "AnalyticsOverview": {
+        "properties": {
+          "tasks_total": {
+            "type": "integer",
+            "title": "Tasks Total"
+          },
+          "tasks_completed": {
+            "type": "integer",
+            "title": "Tasks Completed"
+          },
+          "tasks_pending": {
+            "type": "integer",
+            "title": "Tasks Pending"
+          },
+          "habits_total": {
+            "type": "integer",
+            "title": "Habits Total"
+          },
+          "best_current_streak": {
+            "type": "integer",
+            "title": "Best Current Streak"
+          },
+          "upcoming_events": {
+            "type": "integer",
+            "title": "Upcoming Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks_total",
+          "tasks_completed",
+          "tasks_pending",
+          "habits_total",
+          "best_current_streak",
+          "upcoming_events"
+        ],
+        "title": "AnalyticsOverview",
+        "description": "Current totals; not tied to a period."
+      },
+      "AnalyticsPeriod": {
+        "properties": {
+          "period": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "custom"
+              }
+            ],
+            "title": "Period"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week"
+            ],
+            "title": "Granularity"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/TaskFigures"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/TrendBucket"
+            },
+            "type": "array",
+            "title": "Trend"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFigures"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "time_allocation": {
+            "items": {
+              "$ref": "#/components/schemas/TimeAllocation"
+            },
+            "type": "array",
+            "title": "Time Allocation"
+          },
+          "habits": {
+            "items": {
+              "$ref": "#/components/schemas/HabitFigures"
+            },
+            "type": "array",
+            "title": "Habits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "start",
+          "end",
+          "timezone",
+          "granularity",
+          "tasks",
+          "trend",
+          "projects",
+          "time_allocation",
+          "habits"
+        ],
+        "title": "AnalyticsPeriod",
+        "description": "Figures for a period; see README, \"Analytics\", for each formula."
+      },
       "FreeSlot": {
         "properties": {
           "start_time": {
@@ -1738,6 +1978,40 @@
           "name"
         ],
         "title": "HabitCreate"
+      },
+      "HabitFigures": {
+        "properties": {
+          "habit_id": {
+            "type": "integer",
+            "title": "Habit Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "marks": {
+            "type": "integer",
+            "title": "Marks"
+          },
+          "current_streak": {
+            "type": "integer",
+            "title": "Current Streak"
+          },
+          "longest_streak": {
+            "type": "integer",
+            "title": "Longest Streak"
+          }
+        },
+        "type": "object",
+        "required": [
+          "habit_id",
+          "name",
+          "marks",
+          "current_streak",
+          "longest_streak"
+        ],
+        "title": "HabitFigures",
+        "description": "Marks inside the period; streaks up to the user's today."
       },
       "HabitLogRead": {
         "properties": {
@@ -1909,6 +2183,49 @@
           "name"
         ],
         "title": "ProjectCreate"
+      },
+      "ProjectFigures": {
+        "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "created",
+          "completed"
+        ],
+        "title": "ProjectFigures",
+        "description": "Tasks created and completed in the period, by the task's project now;\nproject_id null for tasks without a project."
       },
       "ProjectRead": {
         "properties": {
@@ -2202,44 +2519,6 @@
         "title": "ScheduleEventUpdate",
         "description": "Only the fields sent change. null clears description and task_id;\ntitle, start_time and end_time cannot be null. end_time must stay after\nstart_time, the stored value standing in for the one not sent."
       },
-      "StatsOverview": {
-        "properties": {
-          "tasks_total": {
-            "type": "integer",
-            "title": "Tasks Total"
-          },
-          "tasks_completed": {
-            "type": "integer",
-            "title": "Tasks Completed"
-          },
-          "tasks_pending": {
-            "type": "integer",
-            "title": "Tasks Pending"
-          },
-          "habits_total": {
-            "type": "integer",
-            "title": "Habits Total"
-          },
-          "best_current_streak": {
-            "type": "integer",
-            "title": "Best Current Streak"
-          },
-          "upcoming_events": {
-            "type": "integer",
-            "title": "Upcoming Events"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tasks_total",
-          "tasks_completed",
-          "tasks_pending",
-          "habits_total",
-          "best_current_streak",
-          "upcoming_events"
-        ],
-        "title": "StatsOverview"
-      },
       "TaskCreate": {
         "properties": {
           "title": {
@@ -2349,6 +2628,41 @@
           "title"
         ],
         "title": "TaskCreate"
+      },
+      "TaskFigures": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          },
+          "completion_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Rate"
+          },
+          "overdue": {
+            "type": "integer",
+            "title": "Overdue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "completed",
+          "completion_rate",
+          "overdue"
+        ],
+        "title": "TaskFigures"
       },
       "TaskRead": {
         "properties": {
@@ -2665,6 +2979,44 @@
         "type": "object",
         "title": "TaskUpdate"
       },
+      "TimeAllocation": {
+        "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "minutes"
+        ],
+        "title": "TimeAllocation",
+        "description": "Minutes of events inside the period, by the project of the event's\ntask now; project_id null for events without a task or project."
+      },
       "Token": {
         "properties": {
           "access_token": {
@@ -2682,6 +3034,31 @@
           "access_token"
         ],
         "title": "Token"
+      },
+      "TrendBucket": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "created",
+          "completed"
+        ],
+        "title": "TrendBucket",
+        "description": "One day, or one week from its Monday (the first one cut at the period\nstart): tasks created and completed in it."
       },
       "UserCreate": {
         "properties": {

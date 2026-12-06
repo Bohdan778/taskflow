@@ -4,7 +4,7 @@ import pytest
 
 
 @pytest.mark.parametrize(
-    "path", ["/auth/login", "/tasks", "/habits", "/schedule", "/stats/overview"]
+    "path", ["/auth/login", "/tasks", "/habits", "/schedule", "/analytics/overview"]
 )
 async def test_unversioned_paths_are_gone(client, path):
     r = await client.get(path)
@@ -12,7 +12,7 @@ async def test_unversioned_paths_are_gone(client, path):
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/v1/tasks", "/api/v1/habits", "/api/v1/schedule", "/api/v1/stats/overview"]
+    "path", ["/api/v1/tasks", "/api/v1/habits", "/api/v1/schedule", "/api/v1/analytics/overview"]
 )
 async def test_all_routers_mounted_under_api_v1(client, auth_headers, path):
     r = await client.get(path, headers=auth_headers)
