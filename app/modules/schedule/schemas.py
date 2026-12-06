@@ -92,8 +92,16 @@ class FreeSlotsQuery(BaseModel):
     start: UtcDatetime
     end: UtcDatetime
     min_duration: int = Field(default=30, ge=1, le=24 * 60, description="Minutes.")
-    work_start: LocalTime | None = None
-    work_end: LocalTime | None = None
+    work_start: LocalTime | None = Field(
+        default=None,
+        description="Start of the working day for this request only, local time. "
+        "Default: the stored work_day_start.",
+    )
+    work_end: LocalTime | None = Field(
+        default=None,
+        description="End of the working day for this request only, local time: after the "
+        "start, or 00:00 for the end of the day (midnight). Default: the stored work_day_end.",
+    )
 
     @model_validator(mode="after")
     def bounded_range(self):

@@ -1733,7 +1733,9 @@ export interface operations {
                 end: string;
                 /** @description Minutes. */
                 min_duration?: number;
+                /** @description Start of the working day for this request only, local time. Default: the stored work_day_start. */
                 work_start?: string | null;
+                /** @description End of the working day for this request only, local time: after the start, or 00:00 for the end of the day (midnight). Default: the stored work_day_end. */
                 work_end?: string | null;
             };
             header?: never;
