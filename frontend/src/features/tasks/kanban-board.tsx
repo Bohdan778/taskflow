@@ -15,12 +15,9 @@ import {
   type DragStartEvent,
   type UniqueIdentifier,
 } from "@dnd-kit/core"
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable"
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { cn } from "cn"
+import { GripVerticalIcon, MoreHorizontalIcon } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 
 import {
@@ -30,7 +27,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   useMoveTask,
   type Project,
@@ -48,7 +45,8 @@ import {
   type Task,
 } from "@/features/tasks/board"
 import { QuickAdd } from "@/features/tasks/quick-add"
-import { SortableCard } from "@/features/tasks/sortable-card"
+import { boardKeyboardCoordinates } from "@/features/tasks/keyboard"
+import { HANDLE_CLASS, SortableCard } from "@/features/tasks/sortable-card"
 import { TaskCard } from "@/features/tasks/task-card"
 import { TaskMenu } from "@/features/tasks/task-menu"
 import { describeError } from "@/lib/api/errors"
@@ -160,7 +158,7 @@ export function KanbanBoard({
     useSensor(TouchSensor, {
       activationConstraint: { delay: 200, tolerance: 5 },
     }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates })
   )
 
   // After a drop the preview stays until the move reaches the cache (the
@@ -236,24 +234,26 @@ export function KanbanBoard({
 
   const titleOf = (id: UniqueIdentifier) =>
     `"${byId.get(Number(id))?.title ?? "task"}"`
-  const placeOf = (id: UniqueIdentifier) => {
-    const at = preview ? locate(preview.columns, id) : null
-    return at ? columnTitle(at.status) : "the board"
+  /** Where the card lands if dropped on target: "position 2 of 3 in Done". */
+  const spotOf = (activeId: UniqueIdentifier, target: UniqueIdentifier) => {
+    const at = locate(shown, target)
+    if (!at) return "outside the board"
+    const column = shown[at.status]
+    const total =
+      column.length + (column.some((task) => task.id === activeId) ? 0 : 1)
+    const position = at.onCard ? at.index + 1 : total
+    return `position ${position} of ${total} in ${columnTitle(at.status)}`
   }
   const announcements: Announcements = {
     onDragStart: ({ active }) =>
-      `Picked up ${titleOf(active.id)} in ${placeOf(active.id)}.`,
+      `Picked up ${titleOf(active.id)} at ${spotOf(active.id, active.id)}.`,
     onDragOver: ({ active, over }) =>
       over
-        ? `${titleOf(active.id)} is over ${
-            locate(shown, over.id)?.onCard
-              ? `${titleOf(over.id)} in ${placeOf(over.id)}`
-              : placeOf(over.id)
-          }.`
+        ? `${titleOf(active.id)} is at ${spotOf(active.id, over.id)}.`
         : `${titleOf(active.id)} is not over a column.`,
     onDragEnd: ({ active, over }) =>
       over
-        ? `Dropped ${titleOf(active.id)} in ${placeOf(over.id)}.`
+        ? `Dropped ${titleOf(active.id)} at ${spotOf(active.id, over.id)}.`
         : `${titleOf(active.id)} was dropped outside the board and stays where it was.`,
     onDragCancel: ({ active }) =>
       `Moving ${titleOf(active.id)} was cancelled; it stays where it was.`,
@@ -295,6 +295,8 @@ export function KanbanBoard({
               }
             >
               <SortableContext
+                // The card's column for the arrow keys (boardKeyboardCoordinates).
+                id={columnId(status)}
                 items={shown[status].map((task) => task.id)}
                 strategy={verticalListSortingStrategy}
               >
@@ -336,6 +338,22 @@ export function KanbanBoard({
                 tz={tz}
                 titleId={`task-${active.id}-title-dragging`}
                 className="cursor-grabbing shadow-lg"
+                // Look like the card it stands for, so the title stays put.
+                handle={
+                  <span className={HANDLE_CLASS}>
+                    <GripVerticalIcon className="size-4" />
+                  </span>
+                }
+                actions={
+                  <span
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                      "-my-1 shrink-0"
+                    )}
+                  >
+                    <MoreHorizontalIcon />
+                  </span>
+                }
               />
             </div>
           )}

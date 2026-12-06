@@ -8,6 +8,9 @@ import { TaskCard } from "@/features/tasks/task-card"
 
 type SortableCardProps = ComponentProps<typeof TaskCard>
 
+export const HANDLE_CLASS =
+  "-my-0.5 -ml-1 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+
 /**
  * A card that can be dragged. A mouse or a finger drags the whole card (a
  * click still opens the link); the keyboard drags with the handle: Space
@@ -42,7 +45,7 @@ export function SortableCard({ task, className, ...props }: SortableCardProps) {
           <button
             ref={setActivatorNodeRef}
             type="button"
-            className="-my-0.5 -ml-1 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className={HANDLE_CLASS}
             {...attributes}
             aria-label={`Drag "${task.title}"`}
             onKeyDown={onHandleKeyDown}
