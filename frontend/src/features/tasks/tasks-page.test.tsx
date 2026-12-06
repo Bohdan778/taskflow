@@ -820,7 +820,7 @@ describe("TasksPage move order", () => {
     ]
     const first = deferred()
     const second = deferred()
-    stubTasks(tasks, {
+    const { requests } = stubTasks(tasks, {
       extra: {
         "PATCH /api/v1/tasks/reorder": async (request) => {
           const move = (await request.clone().json()) as Move
@@ -831,6 +831,7 @@ describe("TasksPage move order", () => {
         },
       },
     })
+    const loads = () => requests.filter((r) => r.method === "GET")
     renderTasks()
     await screen.findByText("Write spec")
 
@@ -842,13 +843,15 @@ describe("TasksPage move order", () => {
     await screen.findByRole("alert")
 
     // The second move is still on its way: the refused card is back already
-    // and the other one stays where it went.
+    // without a reload, and the other one stays where it went.
+    expect(loads()).toHaveLength(1)
     expect(cards("To do")).toEqual(["Write spec"])
     expect(cards("In progress")).toEqual(["Review PR"])
     expect(cards("Done")).toEqual(["Plan sprint"])
 
+    // Once it is saved the board reloads, and the server agrees.
     second.resolve(json(200, {}))
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await waitFor(() => expect(loads()).toHaveLength(2))
     expect(cards("To do")).toEqual(["Write spec"])
     expect(cards("Done")).toEqual(["Plan sprint"])
   })
