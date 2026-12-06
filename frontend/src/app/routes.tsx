@@ -86,7 +86,7 @@ export const routes: RouteObject[] = [
                     handle: { title: "Projects" } satisfies RouteHandle,
                   },
                   {
-                    // The project's own name comes with the project page (#19).
+                    // Until the project loads: then its page names the tab after it.
                     path: "/projects/:projectId",
                     element: <ProjectDetailsPage />,
                     handle: { title: "Project details" } satisfies RouteHandle,

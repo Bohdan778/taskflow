@@ -7,9 +7,18 @@ import { routes } from "@/app/routes"
 import { safeFrom } from "@/features/auth/guest-only"
 import { TOKEN_STORAGE_KEY, tokenStore } from "@/lib/auth/token-store"
 import { apiError, json, renderApp, stubApi, testUser } from "@/test/render-app"
+import { project } from "@/test/tasks"
+
+// /projects/7 is a page of its own (not the dashboard) for the tests below;
+// its h1 is the project's name.
+const launch = project({ id: 7, name: "Launch" })
+const projectSeven = { "GET /api/v1/projects/7": () => json(200, launch) }
 
 function loggedInApi() {
-  return stubApi({ "GET /api/v1/users/me": () => json(200, testUser) })
+  return stubApi({
+    "GET /api/v1/users/me": () => json(200, testUser),
+    ...projectSeven,
+  })
 }
 
 /** Logs out the way a user does: from the account menu. */
@@ -34,7 +43,7 @@ const protectedScreens: Array<[path: string, heading: string]> = [
   ["/", "Dashboard"],
   ["/tasks", "Tasks"],
   ["/projects", "Projects"],
-  ["/projects/7", "Project details"],
+  ["/projects/7", "Launch"],
   ["/calendar", "Calendar"],
   ["/habits", "Habits"],
   ["/analytics", "Analytics"],
@@ -79,7 +88,7 @@ describe("routes (spec 8.2)", () => {
   it("passes the project id from a deep link to the page", async () => {
     loggedInApi()
     renderApp("/projects/7", { token: "t" })
-    expect(await screen.findByText(/#7/)).toBeInTheDocument()
+    expect(await heading("Launch")).toBeInTheDocument()
   })
 
   it("shows a not-found page for an unknown URL", async () => {
@@ -157,7 +166,7 @@ describe("protected routes", () => {
     // previous user's page.
     loggedInApi()
     const { router } = renderApp("/projects/7", { token: "a" })
-    await heading("Project details")
+    await heading("Launch")
     await logOut()
     await heading("Login")
 
@@ -189,9 +198,10 @@ describe("protected routes", () => {
         expired
           ? apiError(401, "unauthorized", "Invalid or expired token")
           : json(200, testUser),
+      ...projectSeven,
     })
     const { router, queryClient } = renderApp("/projects/7", { token: "a" })
-    await heading("Project details")
+    await heading("Launch")
     expired = true
     await act(() => queryClient.refetchQueries())
     await heading("Login")
@@ -199,7 +209,7 @@ describe("protected routes", () => {
     expired = false
     act(() => tokenStore.setToken("b"))
 
-    expect(await heading("Project details")).toBeInTheDocument()
+    expect(await heading("Launch")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/projects/7")
   })
 

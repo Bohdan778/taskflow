@@ -449,7 +449,7 @@ describe("task details panel", () => {
     )
   })
 
-  it.each(["abc", "0"])(
+  it.each(["abc", "0", "2147483648"])(
     "says a malformed task id (%s) is not found, without asking the server",
     async (id) => {
       const { requests } = stubTasks([milk()])

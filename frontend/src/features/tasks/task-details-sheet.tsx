@@ -52,6 +52,7 @@ import {
 } from "@/features/tasks/task-form"
 import { ApiError } from "@/lib/api"
 import { describeError } from "@/lib/api/errors"
+import { parseRouteId } from "@/lib/route-id"
 
 // The panel slides in from the right and fades its backdrop; leaving is a
 // little quicker than arriving. MotionConfig turns both off for a user who
@@ -62,10 +63,6 @@ const ENTER = {
   duration: 0.28,
 } as const
 const EXIT = { type: "tween", ease: "easeIn", duration: 0.18 } as const
-
-function parseId(value: string | undefined): number | null {
-  return value && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null
-}
 
 type TaskDetailsSheetProps = {
   /** The :taskId of the route; undefined when no task is open. */
@@ -87,7 +84,7 @@ export function TaskDetailsSheet({
   const navigate = useNavigate()
   const location = useLocation()
   const open = taskId !== undefined
-  const id = parseId(taskId)
+  const id = parseRouteId(taskId)
 
   function close() {
     // Opened from the board: going back keeps the history as it was, so
