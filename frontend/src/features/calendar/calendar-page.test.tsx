@@ -38,8 +38,26 @@ function rendered() {
   return act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
+/** Pretends the window is a phone: the app's mobile query is (max-width: 767px). */
+function emulatePhoneViewport() {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: /max-width:\s*767px/.test(query),
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList
+  )
+}
+
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe("CalendarPage", () => {
@@ -244,6 +262,48 @@ describe("CalendarPage", () => {
     expect(
       screen.getAllByRole("group", { name: /^\w{3} \d{1,2} \w{3}$/ })
     ).toHaveLength(1)
+  })
+
+  it("shows three days from the chosen day and steps by three", async () => {
+    stubCalendar([calendarEvent()])
+    const { router } = renderCalendar()
+    const user = userEvent.setup()
+    await heading("7 – 13 Dec 2026")
+
+    await user.click(screen.getByRole("button", { name: "3 days" }))
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+    expect(router.state.location.search).toBe("?view=3day&date=2026-12-07")
+    expect(
+      screen.getAllByRole("group", { name: /^\w{3} \d{1,2} \w{3}$/ })
+    ).toHaveLength(3)
+    expect(
+      await screen.findByRole("button", { name: "Standup, 00:30 – 01:30" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Next 3 days" }))
+    expect(await heading("10 – 12 Dec 2026")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Previous 3 days" }))
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+  })
+
+  it("opens three days on a phone when the URL names no view", async () => {
+    emulatePhoneViewport()
+    stubCalendar()
+    renderCalendar("?date=2026-12-07")
+
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "3 days" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("keeps the view the URL names on a phone", async () => {
+    emulatePhoneViewport()
+    stubCalendar()
+    renderCalendar("?view=week&date=2026-12-07")
+
+    expect(await heading("7 – 13 Dec 2026")).toBeInTheDocument()
   })
 
   it("shows at most three events in a month cell and opens the day for the rest", async () => {

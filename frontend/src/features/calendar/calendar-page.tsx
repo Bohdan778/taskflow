@@ -36,6 +36,7 @@ import {
 } from "@/features/calendar/event-dialog"
 import { MonthGrid } from "@/features/calendar/month-grid"
 import { TimeGrid } from "@/features/calendar/time-grid"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { describeError } from "@/lib/api/errors"
 
 function GridSkeleton() {
@@ -51,6 +52,8 @@ function GridSkeleton() {
  * /calendar: the user's events by day, week or month, in the timezone from
  * their settings. The view and the day shown live in the URL
  * (?view=week&date=2026-12-07), so a period can be linked to and Back works.
+ * With no view in the URL a phone opens three days and a wider screen a week:
+ * seven columns on a phone are too narrow to read (#123).
  * Settings that fail to refresh in the background keep the calendar (and an
  * open event form) on screen: QueryState shows the error only when none loaded.
  */
@@ -91,7 +94,7 @@ function nextFullHour(tz: string, now = new Date()): Date {
 
 function Calendar({ tz, workStart }: { tz: string; workStart: string }) {
   const [params, setParams] = useSearchParams()
-  const view = parseView(params.get("view"))
+  const view = parseView(params.get("view"), useIsMobile() ? "3day" : "week")
   const day = parseDay(params.get("date"), tz)
   const days = visibleDays(view, day)
   const events = useEvents(rangeOf(days, tz))
