@@ -1,16 +1,18 @@
 import {
+  type DefaultOptions,
   onlineManager,
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState } from "@/components/states"
 import { ApiError } from "@/lib/api/errors"
+import { shouldRetry } from "@/lib/query-client"
 
 type Fetcher = () => Promise<string[]>
 
@@ -43,10 +45,14 @@ function Items({
   )
 }
 
-function renderItems(fetcher: Fetcher, enabled?: boolean, errorLevel?: 1 | 2) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+function renderItems(
+  fetcher: Fetcher,
+  enabled?: boolean,
+  errorLevel?: 1 | 2,
+  // No retries by default: most tests watch one request at a time.
+  queries: DefaultOptions["queries"] = { retry: false }
+) {
+  const queryClient = new QueryClient({ defaultOptions: { queries } })
   // As in ProtectedLayout: the navigation, then the page in #main-content.
   render(
     <QueryClientProvider client={queryClient}>
@@ -255,6 +261,43 @@ describe("QueryState", () => {
 
     expect(await screen.findByText("Ship it")).toBeInTheDocument()
     expect(document.getElementById("main-content")).toHaveFocus()
+  })
+
+  it("keeps focus on Try again through the app's own retries of a 5xx", async () => {
+    // The app retries a 5xx up to 3 times before the error shows, and a press
+    // on Try again runs all of those again: the button waits through them.
+    let calls = 0
+    const slowlyDown = () => {
+      calls += 1
+      return new Promise<string[]>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new ApiError(503, "unavailable", "Service unavailable", null)
+            ),
+          5
+        )
+      )
+    }
+    renderItems(slowlyDown, undefined, undefined, {
+      retry: shouldRetry,
+      retryDelay: 0,
+    })
+    const retry = await screen.findByRole(
+      "button",
+      { name: "Try again" },
+      { timeout: 2000 }
+    )
+    expect(calls).toBe(4)
+
+    retry.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(retry).toHaveAttribute("aria-disabled", "true")
+
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "false"))
+    expect(calls).toBe(8)
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable")
+    expect(retry).toHaveFocus()
   })
 
   it("leaves focus alone when the user moved on before the retry succeeded", async () => {
