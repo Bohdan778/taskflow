@@ -34,9 +34,9 @@ import {
   EventDialog,
   type EventDialogMode,
 } from "@/features/calendar/event-dialog"
-import { describeError } from "@/lib/api/errors"
 import { MonthGrid } from "@/features/calendar/month-grid"
 import { TimeGrid } from "@/features/calendar/time-grid"
+import { describeError } from "@/lib/api/errors"
 
 function GridSkeleton() {
   return (
