@@ -72,6 +72,9 @@ export function applyMove(tasks: Task[], move: Move): Task[] {
  * board before it moved), and everything else as it is now: the moves made
  * since and the tasks added stay. The task goes right below the nearest card
  * that was above it then and is in that column still, or at the top.
+ * That is close to the server's order, not always the same: a card moved
+ * into the column since, right below that neighbour, goes above the task
+ * on the server but below it here.
  */
 export function putBack(tasks: Task[], before: Task[], taskId: number): Task[] {
   const was = before.find((task) => task.id === taskId)

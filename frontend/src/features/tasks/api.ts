@@ -71,7 +71,8 @@ type MoveState = MutationState<Task, Error, MoveRequest, MoveContext>
 /**
  * Moves a card (PATCH /tasks/reorder). The board shows the move at once;
  * if the server refuses, the card goes back to where it was at once, and
- * the moves made after it stay on screen.
+ * the moves made after it stay on screen (the order around it may differ
+ * from the server's a little until the reload).
  * Once no move is left in flight the tasks are reloaded for the positions
  * the server chose:
  * reloading after each one would put back cards that a later move has
@@ -124,9 +125,10 @@ export function useMoveTask({
           )
         }
         // The later moves' boards had this card moved: put it back there
-        // too, so a later refusal puts its card back next to it as the
-        // server has them. From the card's own next move on, those boards
-        // have it where that move puts it, as the server will.
+        // too, so a later refusal puts its card back next to it, close to
+        // the server's order (see putBack; the reload after the last move
+        // settles it). From the card's own next move on, those boards have
+        // it where that move puts it, as the server will.
         for (const state of later) {
           if (state.context) {
             state.context.previous &&= putBack(
