@@ -1,4 +1,5 @@
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
   useQuery,
@@ -152,6 +153,26 @@ describe("QueryState", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Still unavailable")
     expect(retry).toHaveAttribute("aria-disabled", "false")
     expect(retry).toHaveFocus()
+  })
+
+  it("keeps the error and the focused button while a retry waits for the network", async () => {
+    // Offline, TanStack Query pauses the retry (fetchStatus "paused", not
+    // "fetching"): the loading state in its place would drop the button.
+    renderItems(down)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    onlineManager.setOnline(false)
+    try {
+      retry.focus()
+      await userEvent.keyboard("{Enter}")
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable")
+      expect(screen.queryByText("Loading…")).toBeNull()
+      expect(retry).toHaveAttribute("aria-disabled", "true")
+      expect(retry).toHaveFocus()
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   it("leaves focus alone when the user moved on before the retry succeeded", async () => {

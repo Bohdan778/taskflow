@@ -61,9 +61,11 @@ export function QueryState<T>({
   }, [hasData])
 
   if (data === undefined) {
+    // A fetch that runs or waits for the network ("paused", when offline).
+    const fetching = query.fetchStatus !== "idle"
     // errorUpdateCount: this query has failed before, so a fetch without data
     // is a retry of that error, not a first load.
-    const retrying = query.isFetching && query.errorUpdateCount > 0
+    const retrying = fetching && query.errorUpdateCount > 0
     if (query.isError || retrying) {
       return (
         <ErrorState
@@ -74,7 +76,7 @@ export function QueryState<T>({
             retried.current = true
             void query.refetch()
           }}
-          retrying={query.isFetching}
+          retrying={fetching}
         />
       )
     }
