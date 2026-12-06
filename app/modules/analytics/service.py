@@ -260,6 +260,7 @@ async def _time_allocation(
     allocation = [
         TimeAllocation(project_id=pid, name=names[pid], minutes=round(total / 60))
         for pid, total in seconds.items()
+        if round(total / 60) > 0
     ]
     return sorted(allocation, key=lambda a: (-a.minutes, *_by_project_order(a)))
 

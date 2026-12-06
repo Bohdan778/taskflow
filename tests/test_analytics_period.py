@@ -337,3 +337,9 @@ async def test_task_created_after_its_due_time_is_overdue(client, auth_headers, 
     )
     body = await _period(client, auth_headers, period="week")
     assert body["tasks"]["overdue"] == 1
+
+
+async def test_time_allocation_leaves_out_what_rounds_to_zero_minutes(client, auth_headers, kyiv):
+    await _event(client, auth_headers, "2026-03-09T08:00:00Z", "2026-03-09T08:00:20Z")
+    body = await _period(client, auth_headers, period="week")
+    assert body["time_allocation"] == []
