@@ -57,14 +57,25 @@ def _schemas() -> dict:
     return app.openapi()["components"]["schemas"]
 
 
-def _allows_null(schema: dict) -> bool:
+def _allows_null(schema: dict, schemas: dict) -> bool:
+    if "$ref" in schema:
+        return _allows_null(schemas[schema["$ref"].rsplit("/", 1)[-1]], schemas)
     if schema.get("type") == "null" or "null" in (schema.get("type") or []):
         return True
-    return any(_allows_null(s) for s in schema.get("anyOf", []) + schema.get("oneOf", []))
+    return any(_allows_null(s, schemas) for s in schema.get("anyOf", []) + schema.get("oneOf", []))
 
 
 def _field(model: str, field: str) -> dict:
     return _schemas()[model]["properties"][field]
+
+
+def test_a_ref_to_a_nullable_schema_allows_null():
+    schemas = {
+        "Maybe": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "Sure": {"type": "string"},
+    }
+    assert _allows_null({"$ref": "#/components/schemas/Maybe"}, schemas)
+    assert not _allows_null({"$ref": "#/components/schemas/Sure"}, schemas)
 
 
 def test_the_search_finds_every_known_not_null_field():
@@ -77,10 +88,10 @@ def test_the_search_finds_every_known_not_null_field():
 )
 def test_patch_field_that_rejects_null_is_not_nullable(model, field):
     schema = _field(model, field)
-    assert not _allows_null(schema), schema
+    assert not _allows_null(schema, _schemas()), schema
     assert field not in _schemas()[model].get("required", [])
 
 
 @pytest.mark.parametrize("model, field", [(m, f) for m, fields in NULLABLE.items() for f in fields])
 def test_patch_field_where_null_clears_stays_nullable(model, field):
-    assert _allows_null(_field(model, field))
+    assert _allows_null(_field(model, field), _schemas())
