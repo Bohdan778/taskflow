@@ -137,4 +137,20 @@ describe("layoutDay", () => {
     expect(layout.get(3)?.offset).toBe(0)
     expect(layout.get(3)?.columns).toBe(layout.get(1)?.columns)
   })
+
+  it("does not push an event when the next one starts above where it would go", () => {
+    // 09:15 would be pushed to 09:22:30, but 09:16 starts above that: pushed,
+    // the 09:16 chip would land on the full-width 09:00 one. All side by side.
+    const layout = layoutDay(
+      [
+        { id: 1, top: 540, height: 15 },
+        { id: 2, top: 555, height: 105 },
+        { id: 3, top: 556, height: 14 },
+      ],
+      MIN_HEIGHT
+    )
+    expect(layout.get(1)).toEqual({ column: 0, columns: 3, offset: 0 })
+    expect(layout.get(2)).toEqual({ column: 1, columns: 3, offset: 0 })
+    expect(layout.get(3)).toEqual({ column: 2, columns: 3, offset: 0 })
+  })
 })

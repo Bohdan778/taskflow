@@ -55,15 +55,21 @@ export function layoutDay(
     columnEnds = []
   }
 
-  for (const segment of sorted) {
+  for (const [i, segment] of sorted.entries()) {
     let offset = 0
+    // Sorted by top, so the next segment is the first that could start
+    // above where this one would be pushed to.
+    const next = sorted[i + 1]
     if (segment.top >= clusterEnd) {
       closeCluster()
     } else if (
       realEnd <= segment.top &&
-      drawnEnd(segment) - clusterEnd > minHeight
+      drawnEnd(segment) - clusterEnd > minHeight &&
+      (next === undefined || next.top >= clusterEnd)
     ) {
-      // Overlaps only drawn overflow, and stays taller than a chip below it.
+      // Overlaps only drawn overflow, stays taller than a chip below it, and
+      // no later chip starts above it: that one would land on the chips
+      // before, which keep the full width once the cluster closes.
       offset = clusterEnd - segment.top
       closeCluster()
     }
