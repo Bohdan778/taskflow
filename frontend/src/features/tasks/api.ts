@@ -86,7 +86,9 @@ type MoveState = MutationState<Task, Error, MoveRequest, MoveContext>
  *
  * onFailure hears of every move the server refuses, with the column the
  * card goes back to (none if a later move of the card keeps it where that
- * one puts it). It runs before the board shows the card back. The
+ * one puts it). It runs before the board shows the card back: TanStack
+ * Query tells the board of the new data on a later tick (its default
+ * notifyManager scheduler, setTimeout 0; do not change it). The
  * mutation's own error state follows only the latest move: the first of
  * two queued moves failing would go unseen.
  */

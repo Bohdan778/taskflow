@@ -205,7 +205,9 @@ export function KanbanBoard({
       // Put back into another column, the card is a new element again. If
       // one of its controls has focus (the board does not show the card back
       // yet), it gets focus there. The column only: the card goes below its
-      // old neighbour on the whole board, which the filters may hide.
+      // old neighbour on the whole board, which the filters may hide. Put
+      // back within its column the card stays the same element; the target
+      // is then reached at the next render, with focus still in place.
       const control = focusedControl(task_id)
       if (back && control) {
         refocus.current = { task_id, control, status: back }
