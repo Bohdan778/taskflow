@@ -2,7 +2,7 @@
 
 The test database is TEST_DATABASE_URL, or the DATABASE_URL from .env with
 "_test" appended to the database name. It is created automatically and
-migrated with Alembic once per test session. Tables are truncated before every
+migrated with Alembic once per test session. Tables are emptied before every
 test, so tests never share data and the dev database is never touched.
 """
 
@@ -52,7 +52,6 @@ os.environ["CORS_ORIGINS"] = "http://localhost:5173"  # don't depend on local .e
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
-from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.core.database import Base, get_session  # noqa: E402
 from app.main import app  # noqa: E402
@@ -70,9 +69,24 @@ async def _create_database_if_missing() -> None:
         await conn.close()
 
 
+async def _reset_ids() -> None:
+    """Empty the tables and restart their id sequences, once per session.
+
+    db_engine empties the tables before every test with DELETE, which keeps
+    the sequences going; tests use 999999 as an id that does not exist, and
+    a local test database kept across runs would reach it (#115)."""
+    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    conn = await asyncpg.connect(TEST_DATABASE_URL.replace("+asyncpg", ""))
+    try:
+        await conn.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+    finally:
+        await conn.close()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def migrated_database():
-    """Create the test database (if needed) and apply all migrations."""
+    """Create the test database (if needed), apply all migrations and restart
+    the id sequences."""
     asyncio.run(_create_database_if_missing())
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -80,6 +94,7 @@ def migrated_database():
         check=True,
         env=os.environ.copy(),
     )
+    asyncio.run(_reset_ids())
 
 
 @pytest.fixture(autouse=True)
@@ -94,10 +109,18 @@ def fast_password_hashing(monkeypatch):
 
 @pytest_asyncio.fixture
 async def db_engine(migrated_database):
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
-    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    # One engine per test, so its pooled connections never outlive the test's
+    # event loop. The pool matters on Windows: there Postgres starts a process
+    # for every connection (100-200 ms), and without a pool every request of a
+    # test opened its own connection (#115).
+    engine = create_async_engine(TEST_DATABASE_URL)
+    # DELETE, not TRUNCATE: on tables this small TRUNCATE costs about 200 ms
+    # (new files for every table and index) against a few ms (#115). Children
+    # go first, so no foreign key sees a missing parent. Ids are not reset
+    # here; migrated_database restarts them once per session.
     async with engine.begin() as conn:
-        await conn.exec_driver_sql(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+        for table in reversed(Base.metadata.sorted_tables):
+            await conn.exec_driver_sql(f'DELETE FROM "{table.name}"')
     yield engine
     await engine.dispose()
 
