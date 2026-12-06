@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
 import { renderProjects, stubProjects } from "@/test/projects"
-import { apiError } from "@/test/render-app"
+import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders, project, task } from "@/test/tasks"
 
 allowSlowBoardRenders()
@@ -142,6 +142,74 @@ describe("Project page actions", () => {
       await screen.findByRole("heading", { level: 1, name: "Office" })
     ).toBeVisible()
     await waitFor(() => expect(document.title).toBe("Office · TaskFlow"))
+  })
+
+  it("shows the new name without waiting for the reload", async () => {
+    const { stallReads } = stubProjects([work])
+    renderProjects("/projects/2")
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Work" })
+    ).toBeVisible()
+    stallReads()
+
+    await choose("Edit")
+    const dialog = await screen.findByRole("dialog", { name: "Edit project" })
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Office" })
+    ).toBeVisible()
+  })
+
+  it("keeps the saved name when an older load of the page comes back after it", async () => {
+    // A reload of the project (e.g. on window focus) set out before the
+    // save and answers after it, with the project as it was.
+    let loads = 0
+    let answerOld: () => void = () => {}
+    stubProjects([work], {
+      extra: {
+        "GET /api/v1/projects/2": () => {
+          loads += 1
+          if (loads === 1) return json(200, work)
+          return new Promise<Response>((resolve) => {
+            answerOld = () => resolve(json(200, work))
+          })
+        },
+      },
+    })
+    const { queryClient } = renderProjects("/projects/2")
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Work" })
+    ).toBeVisible()
+    void queryClient.refetchQueries({ queryKey: ["projects", "detail", 2] })
+    await waitFor(() => expect(loads).toBe(2))
+
+    await choose("Edit")
+    const dialog = await screen.findByRole("dialog", { name: "Edit project" })
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Office" })
+    ).toBeVisible()
+
+    answerOld()
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Office" })
+    ).toBeVisible()
   })
 
   it("archives it: the page says so, and so does the board's filter", async () => {
