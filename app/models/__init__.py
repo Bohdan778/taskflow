@@ -2,7 +2,7 @@
 with it Alembic) sees all tables. Models of modules already moved to
 app/modules/<name>/models.py are imported from there."""
 
-from app.models.habit import Habit, HabitLog
+from app.modules.habits.models import Habit, HabitLog
 from app.modules.projects.models import Project, ProjectStatus
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory

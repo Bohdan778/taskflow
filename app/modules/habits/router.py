@@ -8,16 +8,17 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
-from app.models import Habit, HabitLog, User
-from app.schemas.common import PathId
-from app.schemas.habit import (
+from app.modules.habits.models import Habit, HabitLog
+from app.modules.habits.schemas import (
     HabitCreate,
     HabitLogRead,
     HabitRead,
     HabitStats,
     HabitWithLogs,
 )
-from app.services.habit_stats import calculate_streaks
+from app.modules.habits.streaks import calculate_streaks
+from app.modules.users.models import User
+from app.schemas.common import PathId
 
 router = APIRouter(prefix="/habits", tags=["habits"])
 
