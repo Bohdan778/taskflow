@@ -213,12 +213,40 @@ async def test_weekly_trend_starts_on_mondays_inside_the_range(client, auth_head
     assert starts == ["2026-01-01", "2026-01-05", "2026-01-12", "2026-01-19", "2026-01-26"]
 
 
-async def test_other_users_tasks_do_not_count(
+async def test_other_users_data_does_not_count(
     client, auth_headers, other_auth_headers, db_engine, kyiv
 ):
-    await _task(client, other_auth_headers, db_engine, "2026-03-09T10:00:00Z")
+    other, db = other_auth_headers, db_engine
+    await _task(client, other, db, "2026-03-09T10:00:00Z", (DONE, "2026-03-09T11:00:00Z"))
+    late = await _task(client, other, db, "2026-03-01T10:00:00Z", due="2026-03-10T08:00:00Z")
+    r = await client.post("/api/v1/projects", json={"name": "Theirs"}, headers=other)
+    await client.patch(f"/api/v1/tasks/{late}", json={"project_id": r.json()["id"]}, headers=other)
+    r = await client.post(
+        "/api/v1/schedule",
+        json={
+            "title": "e",
+            "start_time": "2026-03-09T08:00:00Z",
+            "end_time": "2026-03-09T09:00:00Z",
+            "task_id": late,
+        },
+        headers=other,
+    )
+    assert r.status_code == 201, r.text
+    habit = (await client.post("/api/v1/habits", json={"name": "Run"}, headers=other)).json()
+    await client.post(
+        f"/api/v1/habits/{habit['id']}/logs", params={"log_date": "2026-03-09"}, headers=other
+    )
+    # The other user does see their own figures: the setup is not vacuous.
+    theirs = await _period(client, other, period="week")
+    assert theirs["tasks"]["completed"] == 1 and theirs["tasks"]["overdue"] == 1
+
     body = await _period(client, auth_headers, period="week")
-    assert body["tasks"]["created"] == 0
+
+    assert body["tasks"] == {"created": 0, "completed": 0, "completion_rate": None, "overdue": 0}
+    assert sum(b["created"] + b["completed"] for b in body["trend"]) == 0
+    assert body["projects"] == []
+    assert body["time_allocation"] == []
+    assert body["habits"] == []
 
 
 # Projects, time and habits
