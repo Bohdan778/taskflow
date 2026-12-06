@@ -14,9 +14,10 @@ import { cn } from "@/lib/utils"
 const HOUR_PX = 48
 // The least height of a chip: one text-xs line, with no vertical padding.
 const MIN_EVENT_PX = 18
-// Below this a chip cannot fit two text-xs lines with their padding, so it
-// shows its title and start time on one line.
-const COMPACT_BELOW_PX = 36
+// Below this a chip cannot fit two text-xs lines (2 x 16 px) with its
+// padding (4 px) and border (2 px), so it shows its title and start time on
+// one line.
+const COMPACT_BELOW_PX = 38
 
 /**
  * Where a chip sits across its day: `--column` of `--columns` (set inline).

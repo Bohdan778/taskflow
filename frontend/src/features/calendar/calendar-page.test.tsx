@@ -162,6 +162,13 @@ describe("CalendarPage", () => {
         start_time: "2026-12-07T09:00:00Z",
         end_time: "2026-12-07T10:00:00Z",
       }),
+      // 48 minutes draw 36.4 px: too short for two lines (38 px).
+      calendarEvent({
+        id: 3,
+        title: "Mid",
+        start_time: "2026-12-07T12:00:00Z",
+        end_time: "2026-12-07T12:48:00Z",
+      }),
     ])
     renderCalendar()
 
@@ -178,6 +185,14 @@ describe("CalendarPage", () => {
     expect(within(quick).getByText("Quick").parentElement).toHaveTextContent(
       "Quick 09:00"
     )
+    // The title keeps its room: the start time shows only in a chip wide
+    // enough for both (jsdom has no container queries: check the classes).
+    const time = within(quick).getByText("09:00")
+    expect(time).toHaveClass("hidden", "@[6rem]:block")
+    expect(within(quick).getByText("Quick")).not.toHaveClass("hidden")
+    expect(
+      within(monday).getByRole("button", { name: "Mid, 14:00 – 14:48" })
+    ).toHaveAttribute("data-compact")
     expect(long).not.toHaveAttribute("data-compact")
     expect(long).toHaveTextContent("Long11:00 – 12:00")
   })

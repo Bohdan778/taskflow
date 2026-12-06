@@ -61,7 +61,10 @@ export function EventChip({
         <span className="flex min-w-0 items-baseline gap-1">
           <span className="truncate font-medium">{event.title}</span>
           {/* A space for the text; the flex gap does the spacing. */}{" "}
-          <span className="shrink-0 text-muted-foreground">
+          {/* The title comes first: the time shows only when the chip is wide
+              enough (6rem of content, about 60 px for the title after the
+              time) for a few words of both; the label and position have it. */}
+          <span className="hidden shrink-0 text-muted-foreground @[6rem]:block">
             {timeOf(event.start, tz)}
           </span>
         </span>
