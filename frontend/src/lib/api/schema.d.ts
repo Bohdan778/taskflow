@@ -365,6 +365,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Period
+         * @description Figures for a week, month or year (the one that contains date, by
+         *     default today) or for start..end, in the user's timezone. Historical
+         *     figures come from the task status history; see README, "Analytics".
+         */
+        get: operations["get_period_api_v1_analytics_period_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -403,6 +425,34 @@ export interface components {
             best_current_streak: number;
             /** Upcoming Events */
             upcoming_events: number;
+        };
+        /**
+         * AnalyticsPeriod
+         * @description Figures for a period; see README, "Analytics", for each formula.
+         */
+        AnalyticsPeriod: {
+            /** Period */
+            period: ("week" | "month" | "year") | "custom";
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Granularity
+             * @enum {string}
+             */
+            granularity: "day" | "week";
+            tasks: components["schemas"]["TaskFigures"];
+            /** Trend */
+            trend: components["schemas"]["TrendBucket"][];
         };
         /** FreeSlot */
         FreeSlot: {
@@ -610,6 +660,17 @@ export interface components {
             /** Project Id */
             project_id?: number | null;
         };
+        /** TaskFigures */
+        TaskFigures: {
+            /** Created */
+            created: number;
+            /** Completed */
+            completed: number;
+            /** Completion Rate */
+            completion_rate: number | null;
+            /** Overdue */
+            overdue: number;
+        };
         /** TaskRead */
         TaskRead: {
             /** Id */
@@ -701,6 +762,22 @@ export interface components {
              * @default bearer
              */
             token_type: string;
+        };
+        /**
+         * TrendBucket
+         * @description One day, or one week from its Monday (the first one cut at the period
+         *     start): tasks created and completed in it.
+         */
+        TrendBucket: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Created */
+            created: number;
+            /** Completed */
+            completed: number;
         };
         /** UserCreate */
         UserCreate: {
@@ -1731,6 +1808,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalyticsOverview"];
+                };
+            };
+        };
+    };
+    get_period_api_v1_analytics_period_get: {
+        parameters: {
+            query?: {
+                period?: ("week" | "month" | "year") | null;
+                date?: string | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsPeriod"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

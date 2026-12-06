@@ -1,16 +1,26 @@
 """Analytics: read-only figures about the user's tasks, habits and schedule.
 Every query is scoped to the user; nothing here writes."""
 
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.analytics.schemas import AnalyticsOverview
+from app.modules.analytics.schemas import (
+    AnalyticsOverview,
+    AnalyticsPeriod,
+    PeriodQuery,
+    TaskFigures,
+    TrendBucket,
+)
 from app.modules.habits import service as habit_service
 from app.modules.habits.models import Habit
 from app.modules.schedule.models import ScheduleEvent
-from app.modules.tasks.models import Task, TaskStatus
+from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
+from app.modules.users import service as user_service
 
 UPCOMING_DAYS = 7
 
@@ -45,4 +55,140 @@ async def overview(session: AsyncSession, user_id: int) -> AnalyticsOverview:
         habits_total=habits_total or 0,
         best_current_streak=await habit_service.best_current_streak(session, user_id),
         upcoming_events=upcoming or 0,
+    )
+
+
+# Up to this many days the trend is by day, beyond it by week.
+DAILY_TREND_MAX_DAYS = 31
+
+
+@dataclass(frozen=True)
+class Period:
+    kind: Literal["week", "month", "year", "custom"]
+    first: date
+    last: date  # included
+    granularity: Literal["day", "week"]
+
+
+def resolve_period(query: PeriodQuery, today: date) -> Period:
+    """The days of the period the (already validated) query asks for: weeks
+    start on Monday."""
+    if query.period is None:
+        assert query.start is not None and query.end is not None
+        return _period("custom", query.start, query.end)
+    day, kind = query.date or today, query.period
+    if kind == "week":
+        first = day - timedelta(days=day.weekday())
+        return _period(kind, first, first + timedelta(days=6))
+    if kind == "month":
+        first = day.replace(day=1)
+        return _period(kind, first, (first + timedelta(days=32)).replace(day=1) - timedelta(days=1))
+    return _period(kind, date(day.year, 1, 1), date(day.year, 12, 31))
+
+
+def _period(kind, first: date, last: date) -> Period:
+    granularity: Literal["day", "week"] = (
+        "day" if (last - first).days + 1 <= DAILY_TREND_MAX_DAYS else "week"
+    )
+    return Period(kind, first, last, granularity)
+
+
+def _midnight(day: date, tz: ZoneInfo) -> datetime:
+    """The instant the day starts in tz (DST-safe: midnight exists or is
+    moved forward by zoneinfo)."""
+    return datetime.combine(day, time(), tz).astimezone(UTC)
+
+
+def _bucket_start(day: date, period: Period) -> date:
+    if period.granularity == "day":
+        return day
+    return max(day - timedelta(days=day.weekday()), period.first)
+
+
+def _bucket_starts(period: Period) -> list[date]:
+    starts: list[date] = []
+    day = period.first
+    while day <= period.last:
+        bucket = _bucket_start(day, period)
+        if not starts or starts[-1] != bucket:
+            starts.append(bucket)
+        day += timedelta(days=1)
+    return starts
+
+
+def _completion_moves(user_id: int, start: datetime, end: datetime):
+    """Per task, the last move into done inside [start, end): task_id, when."""
+    return (
+        select(TaskStatusHistory.task_id, func.max(TaskStatusHistory.changed_at).label("done_at"))
+        .join(Task, Task.id == TaskStatusHistory.task_id)
+        .where(
+            Task.user_id == user_id,
+            TaskStatusHistory.new_status == TaskStatus.DONE,
+            TaskStatusHistory.changed_at >= start,
+            TaskStatusHistory.changed_at < end,
+        )
+        .group_by(TaskStatusHistory.task_id)
+    )
+
+
+async def _overdue(session: AsyncSession, user_id: int, start: datetime, end: datetime) -> int:
+    """Tasks due inside [start, min(end, now)) whose status at their due time,
+    by the history, was not done."""
+    until = min(end, datetime.now(UTC))
+    status_at_due = (
+        select(TaskStatusHistory.new_status)
+        .where(TaskStatusHistory.task_id == Task.id, TaskStatusHistory.changed_at <= Task.due_at)
+        .order_by(TaskStatusHistory.changed_at.desc(), TaskStatusHistory.id.desc())
+        .limit(1)
+        .correlate(Task)
+        .scalar_subquery()
+    )
+    count = await session.scalar(
+        select(func.count(Task.id)).where(
+            Task.user_id == user_id,
+            Task.due_at >= start,
+            Task.due_at < until,
+            func.coalesce(status_at_due != TaskStatus.DONE, True),
+        )
+    )
+    return count or 0
+
+
+async def period_figures(
+    session: AsyncSession, user_id: int, query: PeriodQuery
+) -> AnalyticsPeriod:
+    settings = await user_service.get_settings(session, user_id)
+    tz = ZoneInfo(settings.timezone)
+    period = resolve_period(query, datetime.now(tz).date())
+    start, end = _midnight(period.first, tz), _midnight(period.last + timedelta(days=1), tz)
+
+    created_rows = await session.execute(
+        select(Task.id, Task.created_at).where(
+            Task.user_id == user_id, Task.created_at >= start, Task.created_at < end
+        )
+    )
+    created: dict[int, datetime] = {task_id: at for task_id, at in created_rows}
+    completed_rows = await session.execute(_completion_moves(user_id, start, end))
+    completed: dict[int, datetime] = {task_id: at for task_id, at in completed_rows}
+
+    trend = {s: TrendBucket(start=s, created=0, completed=0) for s in _bucket_starts(period)}
+    for at in created.values():
+        trend[_bucket_start(at.astimezone(tz).date(), period)].created += 1
+    for at in completed.values():
+        trend[_bucket_start(at.astimezone(tz).date(), period)].completed += 1
+
+    done_of_created = sum(1 for task_id in created if task_id in completed)
+    return AnalyticsPeriod(
+        period=period.kind,
+        start=period.first,
+        end=period.last,
+        timezone=settings.timezone,
+        granularity=period.granularity,
+        tasks=TaskFigures(
+            created=len(created),
+            completed=len(completed),
+            completion_rate=done_of_created / len(created) if created else None,
+            overdue=await _overdue(session, user_id, start, end),
+        ),
+        trend=list(trend.values()),
     )
