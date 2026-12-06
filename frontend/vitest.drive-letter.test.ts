@@ -67,7 +67,14 @@ describe.skipIf(process.platform !== "win32")(
           "run",
           "src/lib/env.test.ts",
         ],
-        { cwd: lowerDrive(import.meta.dirname), env, encoding: "utf8" }
+        {
+          cwd: lowerDrive(import.meta.dirname),
+          env,
+          encoding: "utf8",
+          // spawnSync blocks this worker, so Vitest's own timeout cannot stop
+          // a hung run; this one kills it, and the status check below fails.
+          timeout: 110_000,
+        }
       )
       const output = `${run.stdout}${run.stderr}`
 
