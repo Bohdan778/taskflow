@@ -8,6 +8,7 @@ import {
   moveOf,
   newTaskDefaults,
   parseFilters,
+  replaceTask,
   sameSpot,
   type Task,
 } from "@/features/tasks/board"
@@ -199,5 +200,20 @@ describe("newTaskDefaults", () => {
     expect(newTaskDefaults({ project: null, priorities: [2, 1] })).toEqual({
       priority: 1,
     })
+  })
+})
+
+describe("replaceTask", () => {
+  const board = [task({ id: 1 }), task({ id: 2 }), task({ id: 3 })]
+
+  it("puts the new version of the task in its place", () => {
+    const next = replaceTask(board, task({ id: 2, title: "Renamed" }))
+    expect(ids(next)).toEqual([1, 2, 3])
+    expect(next[1].title).toBe("Renamed")
+    expect(next[0]).toBe(board[0])
+  })
+
+  it("leaves the board as it is when the task is not on it", () => {
+    expect(replaceTask(board, task({ id: 9 }))).toBe(board)
   })
 })
