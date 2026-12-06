@@ -222,13 +222,11 @@ describe("Edit project", () => {
   it("reloads the projects but not the board", async () => {
     // Tasks carry only project_id: their project's name and color come
     // from the projects.
-    const { requests } = stubProjects([work])
+    const { loads } = stubProjects([work])
     renderProjects()
     expect(
       await screen.findByText("0 to do · 0 in progress · 0 done")
     ).toBeVisible()
-    const loads = (path: string) =>
-      requests.filter((r) => new URL(r.url).pathname === path).length
     const projectLoads = loads("/api/v1/projects")
     const boardLoads = loads("/api/v1/tasks")
 
@@ -327,10 +325,13 @@ describe("Without waiting for the reload", () => {
   }
 
   it("closes once a new project is created and shows its card", async () => {
-    const { stallReads } = stubProjects([project({ id: 2, name: "Work" })])
+    const { stallReads, loads } = stubProjects([
+      project({ id: 2, name: "Work" }),
+    ])
     renderProjects()
     await loaded()
     stallReads()
+    const before = loads("/api/v1/projects")
 
     const dialog = await openNew()
     await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
@@ -347,13 +348,18 @@ describe("Without waiting for the reload", () => {
         .getAllByRole("link")
         .map((link) => link.textContent)
     ).toEqual(["Work", "Garden"])
+    // The projects still reload, in the background.
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
   })
 
   it("closes once a change is saved and shows it on the card", async () => {
-    const { stallReads } = stubProjects([project({ id: 2, name: "Work" })])
+    const { stallReads, loads } = stubProjects([
+      project({ id: 2, name: "Work" }),
+    ])
     renderProjects()
     await loaded()
     stallReads()
+    const before = loads("/api/v1/projects")
 
     const dialog = await openEdit("Work")
     const name = within(dialog).getByLabelText("Name")
@@ -368,5 +374,6 @@ describe("Without waiting for the reload", () => {
     )
     expect(screen.getByRole("link", { name: "Office" })).toBeVisible()
     expect(screen.getByText('Saved "Office"')).toBeInTheDocument()
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
   })
 })

@@ -95,6 +95,13 @@ export function stubProjects(
     projects,
     tasks,
     writes,
+    /** How many GET requests went to a path so far, e.g. "/api/v1/projects". */
+    loads(path: string) {
+      return stub.requests.filter(
+        (request) =>
+          request.method === "GET" && new URL(request.url).pathname === path
+      ).length
+    },
     /**
      * From now on GET of projects and tasks never answers, as on a slow
      * or lost network: what a write shows must not wait for a reload.

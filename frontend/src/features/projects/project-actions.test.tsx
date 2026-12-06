@@ -211,10 +211,11 @@ describe("Without waiting for the reload", () => {
   }
 
   it("moves an archived card and gives its menu focus", async () => {
-    const { stallReads } = stubProjects([work])
+    const { stallReads, loads } = stubProjects([work])
     renderProjects()
     await loaded()
     stallReads()
+    const before = loads("/api/v1/projects")
 
     await choose("Work", "Archive")
 
@@ -227,13 +228,16 @@ describe("Without waiting for the reload", () => {
       ).toHaveFocus()
     )
     expect(screen.getByText('Archived "Work"')).toBeInTheDocument()
+    // The projects still reload, in the background.
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
   })
 
   it("closes the confirmation and removes the deleted card", async () => {
-    const { stallReads } = stubProjects([work, old])
+    const { stallReads, loads } = stubProjects([work, old])
     renderProjects()
     await loaded()
     stallReads()
+    const before = loads("/api/v1/projects")
 
     await choose("Work", "Delete")
     await userEvent.click(
@@ -248,5 +252,6 @@ describe("Without waiting for the reload", () => {
     expect(screen.queryByRole("link", { name: "Work" })).toBeNull()
     expect(screen.getByRole("link", { name: "Old stuff" })).toBeVisible()
     expect(screen.getByText('Deleted "Work"')).toBeInTheDocument()
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
   })
 })
