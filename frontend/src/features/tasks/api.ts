@@ -125,7 +125,8 @@ export function useMoveTask({
         }
         // The later moves' boards had this card moved: put it back there
         // too, so a later refusal puts its card back next to it as the
-        // server has them.
+        // server has them. From the card's own next move on, those boards
+        // have it where that move puts it, as the server will.
         for (const state of later) {
           if (state.context) {
             state.context.previous &&= putBack(
@@ -134,6 +135,7 @@ export function useMoveTask({
               move.task_id
             )
           }
+          if (state.variables?.task_id === move.task_id) break
         }
       }
       onFailure?.(error, move)

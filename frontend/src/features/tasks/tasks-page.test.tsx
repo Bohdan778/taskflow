@@ -935,6 +935,54 @@ describe("TasksPage move order", () => {
     expect(cards("To do")).toEqual([])
   })
 
+  it("keeps a card where its own later move put it when a move after that fails", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Fix login bug", status: "todo" }),
+    ]
+    const replies = [deferred(), deferred(), deferred()]
+    let patches = 0
+    let loads = 0
+    stubTasks(tasks, {
+      extra: {
+        // The reload after the moves fails, so only the board itself can
+        // put the cards where the server has them.
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        "PATCH /api/v1/tasks/reorder": () => replies[patches++].promise,
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to Done")
+    await pick("Write spec", "Move to To do")
+    await pick("Plan sprint", "Move to In progress")
+    expect(cards("To do")).toEqual(["Fix login bug", "Write spec"])
+
+    // Refused; then the card's own later move (to the end of To do) is
+    // saved; then the third move is refused.
+    replies[0].resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+    await screen.findByRole("alert")
+    replies[1].resolve(json(200, {}))
+    await waitFor(() => expect(patches).toBe(3))
+    replies[2].resolve(apiError(404, "not_found", "Task not found"))
+
+    // The server has To do as Plan sprint, Fix login bug, Write spec.
+    await waitFor(() =>
+      expect(cards("To do")).toEqual([
+        "Plan sprint",
+        "Fix login bug",
+        "Write spec",
+      ])
+    )
+  })
+
   it("keeps a task created while the board reloads after a move", async () => {
     const tasks = [
       task({ id: 1, title: "Write spec", status: "todo" }),
