@@ -238,16 +238,19 @@ async def find_free_slots(
     """Free time of the user in [start, end): their working hours (from
     settings, or work_start / work_end for this call) on their working days,
     as local times in their timezone, minus their events, keeping intervals
-    of at least min_duration. Raises user_service.InvalidWorkHours if the
-    hours would end before they start. Ordered, in UTC.
+    of at least min_duration. An end at 00:00 is the end of the day (#89).
+    Raises user_service.InvalidWorkHours if the hours would not end after
+    they start. Ordered, in UTC.
 
     Reads the settings with user_service.get_settings, which creates a
     missing row: the caller commits."""
     settings = await user_service.get_settings(session, user_id)
-    day_start = work_start or settings.work_day_start
-    day_end = work_end or settings.work_day_end
-    if day_end <= day_start:
-        raise user_service.InvalidWorkHours("work_end must be after work_start")
+    day_start = settings.work_day_start if work_start is None else work_start
+    day_end = settings.work_day_end if work_end is None else work_end
+    if not user_service.ends_after_start(day_start, day_end):
+        raise user_service.InvalidWorkHours(
+            "work_end must be after work_start, or 00:00 for the end of the day"
+        )
     windows = working_windows(
         start, end, ZoneInfo(settings.timezone), day_start, day_end, settings.work_days
     )

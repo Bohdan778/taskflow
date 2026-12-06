@@ -86,13 +86,22 @@ FREE_SLOTS_LATEST = datetime(9999, 12, 30, tzinfo=UTC)
 class FreeSlotsQuery(BaseModel):
     """Query of GET /schedule/free-slots: free time in [start, end) within
     the user's working hours and days (settings), in the user's timezone.
-    work_start / work_end replace the stored hours for this request only."""
+    work_start / work_end replace the stored hours for this request only;
+    a work_end of 00:00 is the end of the day."""
 
     start: UtcDatetime
     end: UtcDatetime
     min_duration: int = Field(default=30, ge=1, le=24 * 60, description="Minutes.")
-    work_start: LocalTime | None = None
-    work_end: LocalTime | None = None
+    work_start: LocalTime | None = Field(
+        default=None,
+        description="Start of the working day for this request only, local time. "
+        "Default: the stored work_day_start.",
+    )
+    work_end: LocalTime | None = Field(
+        default=None,
+        description="End of the working day for this request only, local time: after the "
+        "start, or 00:00 for the end of the day (midnight). Default: the stored work_day_end.",
+    )
 
     @model_validator(mode="after")
     def bounded_range(self):
