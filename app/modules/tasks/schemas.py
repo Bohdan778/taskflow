@@ -15,7 +15,7 @@ from pydantic import (
 from app.core.database import INT_MAX
 from app.modules.projects.schemas import ProjectId
 from app.modules.tasks.models import TaskStatus
-from app.schemas.common import BodyId, UtcDatetime
+from app.schemas.common import BodyId, NotSent, UtcDatetime
 
 
 def _blank_to_none(value):
@@ -79,14 +79,14 @@ class TaskRead(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    title: Title | None = None
+    title: Title | NotSent = None
     description: str | None = None
     start_at: UtcDatetime | None = None
     due_at: UtcDatetime | None = None
     estimated_duration: Minutes | None = None
-    position: Position | None = None
-    priority: Priority | None = None
-    status: TaskStatus | None = None
+    position: Position | NotSent = None
+    priority: Priority | NotSent = None
+    status: TaskStatus | NotSent = None
     category: OptionalCategory = None
     project_id: ProjectId | None = None  # null detaches the task from its project
 

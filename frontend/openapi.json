@@ -2296,16 +2296,9 @@
       "ProjectUpdate": {
         "properties": {
           "name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Name"
           },
           "description": {
@@ -2333,14 +2326,8 @@
             "title": "Color"
           },
           "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ProjectStatus",
+            "title": "Status"
           }
         },
         "type": "object",
@@ -2454,16 +2441,9 @@
       "ScheduleEventUpdate": {
         "properties": {
           "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Title"
           },
           "description": {
@@ -2478,27 +2458,13 @@
             "title": "Description"
           },
           "start_time": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "date-time",
             "title": "Start Time"
           },
           "end_time": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "date-time",
             "title": "End Time"
           },
           "task_id": {
@@ -2852,16 +2818,9 @@
       "TaskUpdate": {
         "properties": {
           "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Title"
           },
           "description": {
@@ -2919,35 +2878,19 @@
               },
               {
                 "type": "string"
-              },
-              {
-                "type": "null"
               }
             ],
             "title": "Position"
           },
           "priority": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 5.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
             "title": "Priority"
           },
           "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TaskStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/TaskStatus",
+            "title": "Status"
           },
           "category": {
             "anyOf": [
@@ -3171,57 +3114,29 @@
       "UserSettingsUpdate": {
         "properties": {
           "timezone": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 64,
             "title": "Timezone"
           },
           "work_day_start": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "time",
             "title": "Work Day Start"
           },
           "work_day_end": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "time",
             "title": "Work Day End"
           },
           "work_days": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer",
-                  "maximum": 7.0,
-                  "minimum": 1.0
-                },
-                "type": "array",
-                "maxItems": 28,
-                "minItems": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "items": {
+              "type": "integer",
+              "maximum": 7.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 28,
+            "minItems": 1,
             "title": "Work Days"
           }
         },
