@@ -12,12 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.analytics.schemas import (
     AnalyticsOverview,
     AnalyticsPeriod,
+    HabitFigures,
     PeriodQuery,
+    ProjectFigures,
     TaskFigures,
+    TimeAllocation,
     TrendBucket,
 )
 from app.modules.habits import service as habit_service
 from app.modules.habits.models import Habit
+from app.modules.habits.streaks import calculate_streaks
+from app.modules.projects.models import Project
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
 from app.modules.users import service as user_service
@@ -191,4 +196,77 @@ async def period_figures(
             overdue=await _overdue(session, user_id, start, end),
         ),
         trend=list(trend.values()),
+        projects=await _projects(session, created, completed),
+        time_allocation=await _time_allocation(session, user_id, start, end),
+        habits=await _habits(session, user_id, period),
     )
+
+
+def _by_project_order(item) -> tuple:
+    """Named projects by name, then the entry without a project."""
+    return (item.project_id is None, (item.name or "").casefold(), item.project_id or 0)
+
+
+async def _projects(
+    session: AsyncSession, created: dict[int, datetime], completed: dict[int, datetime]
+) -> list[ProjectFigures]:
+    ids = set(created) | set(completed)
+    if not ids:
+        return []
+    rows = await session.execute(
+        select(Task.id, Task.project_id, Project.name)
+        .outerjoin(Project, Project.id == Task.project_id)
+        .where(Task.id.in_(ids))
+    )
+    figures: dict[int | None, ProjectFigures] = {}
+    for task_id, project_id, name in rows:
+        entry = figures.setdefault(
+            project_id, ProjectFigures(project_id=project_id, name=name, created=0, completed=0)
+        )
+        entry.created += task_id in created
+        entry.completed += task_id in completed
+    return sorted(figures.values(), key=_by_project_order)
+
+
+async def _time_allocation(
+    session: AsyncSession, user_id: int, start: datetime, end: datetime
+) -> list[TimeAllocation]:
+    rows = await session.execute(
+        select(ScheduleEvent.start_time, ScheduleEvent.end_time, Task.project_id, Project.name)
+        .outerjoin(Task, Task.id == ScheduleEvent.task_id)
+        .outerjoin(Project, Project.id == Task.project_id)
+        .where(
+            ScheduleEvent.user_id == user_id,
+            ScheduleEvent.end_time > start,
+            ScheduleEvent.start_time < end,
+        )
+    )
+    seconds: dict[int | None, float] = {}
+    names: dict[int | None, str | None] = {}
+    for event_start, event_end, project_id, name in rows:
+        inside = min(event_end, end) - max(event_start, start)
+        seconds[project_id] = seconds.get(project_id, 0) + inside.total_seconds()
+        names[project_id] = name
+    allocation = [
+        TimeAllocation(project_id=pid, name=names[pid], minutes=round(total / 60))
+        for pid, total in seconds.items()
+    ]
+    return sorted(allocation, key=lambda a: (-a.minutes, *_by_project_order(a)))
+
+
+async def _habits(session: AsyncSession, user_id: int, period: Period) -> list[HabitFigures]:
+    today = await user_service.today(session, user_id)
+    figures = []
+    for habit in await habit_service.list_user_habits(session, user_id):
+        dates = [log.log_date for log in habit.logs]
+        current, longest = calculate_streaks(dates, today)
+        figures.append(
+            HabitFigures(
+                habit_id=habit.id,
+                name=habit.name,
+                marks=sum(period.first <= d <= period.last for d in dates),
+                current_streak=current,
+                longest_streak=longest,
+            )
+        )
+    return figures

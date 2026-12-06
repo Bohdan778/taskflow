@@ -69,6 +69,35 @@ class TrendBucket(BaseModel):
     completed: int
 
 
+class ProjectFigures(BaseModel):
+    """Tasks created and completed in the period, by the task's project now;
+    project_id null for tasks without a project."""
+
+    project_id: int | None
+    name: str | None
+    created: int
+    completed: int
+
+
+class TimeAllocation(BaseModel):
+    """Minutes of events inside the period, by the project of the event's
+    task now; project_id null for events without a task or project."""
+
+    project_id: int | None
+    name: str | None
+    minutes: int
+
+
+class HabitFigures(BaseModel):
+    """Marks inside the period; streaks up to the user's today."""
+
+    habit_id: int
+    name: str
+    marks: int
+    current_streak: int
+    longest_streak: int
+
+
 class AnalyticsPeriod(BaseModel):
     """Figures for a period; see README, "Analytics", for each formula."""
 
@@ -79,3 +108,6 @@ class AnalyticsPeriod(BaseModel):
     granularity: Literal["day", "week"]
     tasks: TaskFigures
     trend: list[TrendBucket]
+    projects: list[ProjectFigures]
+    time_allocation: list[TimeAllocation]
+    habits: list[HabitFigures]

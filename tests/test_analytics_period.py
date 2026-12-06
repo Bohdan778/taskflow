@@ -204,3 +204,79 @@ async def test_other_users_tasks_do_not_count(
     await _task(client, other_auth_headers, db_engine, "2026-03-09T10:00:00Z")
     body = await _period(client, auth_headers, period="week")
     assert body["tasks"]["created"] == 0
+
+
+# Projects, time and habits
+
+
+async def _project(client, headers, name):
+    r = await client.post("/api/v1/projects", json={"name": name}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _event(client, headers, start, end, task_id=None):
+    body = {"title": "e", "start_time": start, "end_time": end, "task_id": task_id}
+    r = await client.post("/api/v1/schedule", json=body, headers=headers)
+    assert r.status_code == 201, r.text
+
+
+async def _move_to_project(client, headers, task_id, project_id):
+    r = await client.patch(
+        f"/api/v1/tasks/{task_id}", json={"project_id": project_id}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+
+
+async def test_projects_split_the_task_figures(client, auth_headers, db_engine, kyiv):
+    h, db = auth_headers, db_engine
+    work = await _project(client, h, "Work")
+    await _project(client, h, "Idle")  # nothing in the period: not listed
+    in_work = await _task(client, h, db, "2026-03-09T08:00:00Z", (DONE, "2026-03-09T09:00:00Z"))
+    await _move_to_project(client, h, in_work, work)
+    await _task(client, h, db, "2026-03-09T08:00:00Z")  # no project
+
+    body = await _period(client, h, period="week")
+
+    assert body["projects"] == [
+        {"project_id": work, "name": "Work", "created": 1, "completed": 1},
+        {"project_id": None, "name": None, "created": 1, "completed": 0},
+    ]
+    assert sum(p["created"] for p in body["projects"]) == body["tasks"]["created"]
+    assert sum(p["completed"] for p in body["projects"]) == body["tasks"]["completed"]
+
+
+async def test_time_allocation_is_event_minutes_inside_the_period(
+    client, auth_headers, db_engine, kyiv
+):
+    h, db = auth_headers, db_engine
+    work = await _project(client, h, "Work")
+    task = await _task(client, h, db, "2026-03-01T08:00:00Z")
+    await _move_to_project(client, h, task, work)
+    await _event(client, h, "2026-03-09T08:00:00Z", "2026-03-09T09:30:00Z", task)  # 90
+    # Sunday 23:00 to Monday 01:00 in Kyiv: only the hour inside the week.
+    await _event(client, h, "2026-03-08T21:00:00Z", "2026-03-08T23:00:00Z", task)  # 60
+    await _event(client, h, "2026-03-10T08:00:00Z", "2026-03-10T08:45:00Z")  # 45, no task
+    await _event(client, h, "2026-03-20T08:00:00Z", "2026-03-20T09:00:00Z")  # outside
+
+    body = await _period(client, h, period="week")
+
+    assert body["time_allocation"] == [
+        {"project_id": work, "name": "Work", "minutes": 150},
+        {"project_id": None, "name": None, "minutes": 45},
+    ]
+
+
+async def test_habits_show_marks_in_the_period_and_streaks(client, auth_headers, kyiv):
+    h = auth_headers
+    r = await client.post("/api/v1/habits", json={"name": "Read"}, headers=h)
+    habit = r.json()["id"]
+    for day in ("2026-03-01", "2026-03-09", "2026-03-10", "2026-03-11"):
+        r = await client.post(f"/api/v1/habits/{habit}/logs", params={"log_date": day}, headers=h)
+        assert r.status_code == 201, r.text
+
+    body = await _period(client, h, period="week")
+
+    assert body["habits"] == [
+        {"habit_id": habit, "name": "Read", "marks": 3, "current_streak": 3, "longest_streak": 3}
+    ]

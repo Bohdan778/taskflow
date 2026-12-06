@@ -453,6 +453,12 @@ export interface components {
             tasks: components["schemas"]["TaskFigures"];
             /** Trend */
             trend: components["schemas"]["TrendBucket"][];
+            /** Projects */
+            projects: components["schemas"]["ProjectFigures"][];
+            /** Time Allocation */
+            time_allocation: components["schemas"]["TimeAllocation"][];
+            /** Habits */
+            habits: components["schemas"]["HabitFigures"][];
         };
         /** FreeSlot */
         FreeSlot: {
@@ -478,6 +484,22 @@ export interface components {
             name: string;
             /** Description */
             description?: string | null;
+        };
+        /**
+         * HabitFigures
+         * @description Marks inside the period; streaks up to the user's today.
+         */
+        HabitFigures: {
+            /** Habit Id */
+            habit_id: number;
+            /** Name */
+            name: string;
+            /** Marks */
+            marks: number;
+            /** Current Streak */
+            current_streak: number;
+            /** Longest Streak */
+            longest_streak: number;
         };
         /** HabitLogRead */
         HabitLogRead: {
@@ -540,6 +562,21 @@ export interface components {
             description?: string | null;
             /** Color */
             color?: string | null;
+        };
+        /**
+         * ProjectFigures
+         * @description Tasks created and completed in the period, by the task's project now;
+         *     project_id null for tasks without a project.
+         */
+        ProjectFigures: {
+            /** Project Id */
+            project_id: number | null;
+            /** Name */
+            name: string | null;
+            /** Created */
+            created: number;
+            /** Completed */
+            completed: number;
         };
         /** ProjectRead */
         ProjectRead: {
@@ -752,6 +789,19 @@ export interface components {
             category?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /**
+         * TimeAllocation
+         * @description Minutes of events inside the period, by the project of the event's
+         *     task now; project_id null for events without a task or project.
+         */
+        TimeAllocation: {
+            /** Project Id */
+            project_id: number | null;
+            /** Name */
+            name: string | null;
+            /** Minutes */
+            minutes: number;
         };
         /** Token */
         Token: {

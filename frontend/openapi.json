@@ -1881,6 +1881,27 @@
             },
             "type": "array",
             "title": "Trend"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFigures"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "time_allocation": {
+            "items": {
+              "$ref": "#/components/schemas/TimeAllocation"
+            },
+            "type": "array",
+            "title": "Time Allocation"
+          },
+          "habits": {
+            "items": {
+              "$ref": "#/components/schemas/HabitFigures"
+            },
+            "type": "array",
+            "title": "Habits"
           }
         },
         "type": "object",
@@ -1891,7 +1912,10 @@
           "timezone",
           "granularity",
           "tasks",
-          "trend"
+          "trend",
+          "projects",
+          "time_allocation",
+          "habits"
         ],
         "title": "AnalyticsPeriod",
         "description": "Figures for a period; see README, \"Analytics\", for each formula."
@@ -1954,6 +1978,40 @@
           "name"
         ],
         "title": "HabitCreate"
+      },
+      "HabitFigures": {
+        "properties": {
+          "habit_id": {
+            "type": "integer",
+            "title": "Habit Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "marks": {
+            "type": "integer",
+            "title": "Marks"
+          },
+          "current_streak": {
+            "type": "integer",
+            "title": "Current Streak"
+          },
+          "longest_streak": {
+            "type": "integer",
+            "title": "Longest Streak"
+          }
+        },
+        "type": "object",
+        "required": [
+          "habit_id",
+          "name",
+          "marks",
+          "current_streak",
+          "longest_streak"
+        ],
+        "title": "HabitFigures",
+        "description": "Marks inside the period; streaks up to the user's today."
       },
       "HabitLogRead": {
         "properties": {
@@ -2125,6 +2183,49 @@
           "name"
         ],
         "title": "ProjectCreate"
+      },
+      "ProjectFigures": {
+        "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "created",
+          "completed"
+        ],
+        "title": "ProjectFigures",
+        "description": "Tasks created and completed in the period, by the task's project now;\nproject_id null for tasks without a project."
       },
       "ProjectRead": {
         "properties": {
@@ -2877,6 +2978,44 @@
         },
         "type": "object",
         "title": "TaskUpdate"
+      },
+      "TimeAllocation": {
+        "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "minutes"
+        ],
+        "title": "TimeAllocation",
+        "description": "Minutes of events inside the period, by the project of the event's\ntask now; project_id null for events without a task or project."
       },
       "Token": {
         "properties": {
