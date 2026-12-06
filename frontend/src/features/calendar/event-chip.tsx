@@ -85,7 +85,7 @@ export function EventChip({
           </span>
         </span>
       ) : (
-        // Exactly `lines` lines tall: the title wraps over up to all of them
+        // At most `lines` lines tall: the title wraps over up to all of them
         // (an ellipsis on the last), and the time takes a line the title
         // leaves free or is cut off whole (the label and position have it).
         <span
