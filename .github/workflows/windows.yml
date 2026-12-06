@@ -5,12 +5,16 @@ name: Windows
 # #106). The rest of CI runs on Ubuntu, where this test is skipped.
 #
 # Windows runners are slower, so this workflow runs only when a change can
-# break the test. Keep the paths in step with what the test loads:
+# break the test. Keep the paths in step with what decides how "vitest" is
+# resolved in the run the test starts:
 #   frontend/*            package.json and package-lock.json (Vitest version),
 #                         vite.config.ts (test.execArgv), tsconfig*.json,
 #                         vitest.drive-letter*.ts (the hook and the test)
 #   frontend/src/test/**  the setup file, which imports "vitest"
 #   frontend/src/lib/env* the test file the test runs Vitest on, and its module
+# App modules the setup file imports (src/lib/auth/token-store.ts) are left
+# out: they do not import "vitest", so they cannot load it twice, and the
+# Ubuntu CI tests them.
 # Not a required check: on a PR that touches none of these paths it does not
 # run at all, and a required check would wait for it forever.
 
