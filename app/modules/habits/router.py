@@ -1,14 +1,11 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
-from app.modules.habits.models import Habit, HabitLog
+from app.modules.habits import service as habit_service
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitLogRead,
@@ -23,11 +20,18 @@ from app.schemas.common import PathId
 router = APIRouter(prefix="/habits", tags=["habits"])
 
 
-async def get_user_habit(habit_id: int, session: AsyncSession, current_user: User) -> Habit:
-    habit = await session.get(Habit, habit_id)
-    if habit is None or habit.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Habit not found")
-    return habit
+# Service errors and the HTTP answer for each.
+_HTTP: dict[type[Exception], tuple[int, str]] = {
+    habit_service.HabitNotFound: (404, "Habit not found"),
+    habit_service.FutureDate: (400, "Cannot log a future date"),
+    habit_service.AlreadyLogged: (409, "Already logged for this date"),
+}
+_ERRORS = tuple(_HTTP)
+
+
+def _http_error(e: Exception) -> HTTPException:
+    status, message = _HTTP[type(e)]
+    return HTTPException(status_code=status, detail=message)
 
 
 @router.post("", response_model=HabitRead, status_code=201)
@@ -36,10 +40,8 @@ async def create_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = Habit(name=data.name, description=data.description, user_id=current_user.id)
-    session.add(habit)
+    habit = await habit_service.create_habit(session, current_user.id, data.name, data.description)
     await session.commit()
-    await session.refresh(habit)
     return habit
 
 
@@ -48,13 +50,7 @@ async def get_habits(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    result = await session.execute(
-        select(Habit)
-        .where(Habit.user_id == current_user.id)
-        .options(selectinload(Habit.logs))
-        .order_by(Habit.id)
-    )
-    return result.scalars().all()
+    return await habit_service.list_user_habits(session, current_user.id)
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)
@@ -64,19 +60,14 @@ async def log_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = await get_user_habit(habit_id, session, current_user)
-    day = log_date or date.today()
-    if day > date.today():
-        raise HTTPException(status_code=400, detail="Cannot log a future date")
-
-    log = HabitLog(habit_id=habit.id, log_date=day)
-    session.add(log)
+    today = date.today()
     try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        raise HTTPException(status_code=409, detail="Already logged for this date")
-    await session.refresh(log)
+        log = await habit_service.log_habit(
+            session, current_user.id, habit_id, log_date or today, today
+        )
+    except _ERRORS as e:
+        raise _http_error(e) from e
+    await session.commit()
     return log
 
 
@@ -86,8 +77,10 @@ async def delete_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = await get_user_habit(habit_id, session, current_user)
-    await session.delete(habit)
+    try:
+        await habit_service.delete_habit(session, current_user.id, habit_id)
+    except _ERRORS as e:
+        raise _http_error(e) from e
     await session.commit()
 
 
@@ -97,9 +90,11 @@ async def get_habit_stats(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = await get_user_habit(habit_id, session, current_user)
-    result = await session.execute(select(HabitLog.log_date).where(HabitLog.habit_id == habit.id))
-    log_dates = list(result.scalars().all())
+    try:
+        habit = await habit_service.get_user_habit(session, current_user.id, habit_id)
+    except _ERRORS as e:
+        raise _http_error(e) from e
+    log_dates = await habit_service.log_dates(session, habit.id)
 
     today = date.today()
     current, longest = calculate_streaks(log_dates, today)
