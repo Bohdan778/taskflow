@@ -9,6 +9,11 @@ from zoneinfo import ZoneInfo
 
 Interval = tuple[datetime, datetime]
 
+# A working day that ends at 00:00 ends at the next midnight (#89); the same
+# rule as users.service.MIDNIGHT / ends_after_start, kept here so this pure
+# module needs no users import.
+MIDNIGHT = time(0)
+
 
 def _instant(day: date, at: time, tz: ZoneInfo) -> datetime:
     """The UTC instant of a local wall time. A wall time that a DST change
@@ -33,7 +38,7 @@ def working_windows(
     whose hours touch (00:00-00:00) are merged into one window."""
     # The day after `last` must exist: the schemas keep the range a day away
     # from the end of the datetime range (FREE_SLOTS_LATEST).
-    end_offset = timedelta(days=1) if work_end == time(0) else timedelta(0)
+    end_offset = timedelta(days=1) if work_end == MIDNIGHT else timedelta(0)
     windows = []
     day, last = start.astimezone(tz).date(), end.astimezone(tz).date()
     while day <= last:
