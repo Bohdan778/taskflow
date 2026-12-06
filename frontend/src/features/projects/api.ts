@@ -71,8 +71,9 @@ function reloadProjects(queryClient: QueryClient, id: number) {
 /**
  * Puts a changed project, as the server returned it, into its own query and
  * the list, so the change shows at once (an archived card is in the other
- * list before focus goes to its menu); then reloads the projects, and the
- * tasks, which show their project's name and color, without waiting.
+ * list before focus goes to its menu); then reloads the projects without
+ * waiting. Not the tasks: they carry only the project's id, and take its
+ * name, color and status from the projects.
  */
 function storeProject(queryClient: QueryClient, project: Project) {
   const own = projectKey(project.id)
@@ -84,7 +85,6 @@ function storeProject(queryClient: QueryClient, project: Project) {
     list?.map((item) => (item.id === project.id ? project : item))
   )
   reloadProjects(queryClient, project.id)
-  void queryClient.invalidateQueries({ queryKey: tasksKey })
 }
 
 /** Creates a project (POST /projects). */

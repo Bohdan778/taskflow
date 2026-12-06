@@ -219,6 +219,32 @@ describe("Edit project", () => {
     expect(screen.getByText('Saved "Office"')).toHaveAttribute("role", "status")
   })
 
+  it("reloads the projects but not the board", async () => {
+    // Tasks carry only project_id: their project's name and color come
+    // from the projects.
+    const { requests } = stubProjects([work])
+    renderProjects()
+    expect(
+      await screen.findByText("0 to do · 0 in progress · 0 done")
+    ).toBeVisible()
+    const loads = (path: string) =>
+      requests.filter((r) => new URL(r.url).pathname === path).length
+    const projectLoads = loads("/api/v1/projects")
+    const boardLoads = loads("/api/v1/tasks")
+
+    const dialog = await openEdit("Work")
+    await userEvent.type(within(dialog).getByLabelText("Name"), " 2")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(loads("/api/v1/projects")).toBeGreaterThan(projectLoads)
+    )
+    expect(await screen.findByRole("link", { name: "Work 2" })).toBeVisible()
+    expect(loads("/api/v1/tasks")).toBe(boardLoads)
+  })
+
   it("keeps a custom color tried against another and chosen again", async () => {
     const { writes } = stubProjects([work])
     renderProjects()
