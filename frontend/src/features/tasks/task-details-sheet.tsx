@@ -39,7 +39,7 @@ import {
   type Project,
 } from "@/features/tasks/api"
 import { PRIORITIES, type Task } from "@/features/tasks/board"
-import { PriorityBadge } from "@/features/tasks/task-card"
+import { PriorityBadge, taskLinkAttribute } from "@/features/tasks/task-card"
 import {
   changes,
   formatDuration,
@@ -52,9 +52,6 @@ import {
 } from "@/features/tasks/task-form"
 import { ApiError } from "@/lib/api"
 import { describeError } from "@/lib/api/errors"
-
-/** Where the link to a task on the page is, for focus after the panel. */
-export const taskLinkAttribute = "data-task-link"
 
 // The panel slides in from the right and fades its backdrop; leaving is a
 // little quicker than arriving. MotionConfig turns both off for a user who
@@ -127,13 +124,7 @@ export function TaskDetailsSheet({
                 }
               />
               <Dialog.Popup
-                // Back to the task's link on the page: it may have moved to
-                // another column or been re-rendered meanwhile.
-                finalFocus={() =>
-                  document.querySelector<HTMLElement>(
-                    `[${taskLinkAttribute}="${id}"]`
-                  ) ?? document.getElementById("main-content")
-                }
+                finalFocus={() => focusAfterClose(id)}
                 className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:max-w-lg"
                 render={
                   <motion.div
@@ -160,6 +151,26 @@ export function TaskDetailsSheet({
       </Dialog.Root>
     </MotionConfig>
   )
+}
+
+/**
+ * Where focus goes when the panel closes: back to the task's link on the
+ * page (it may have moved to another column or been re-rendered meanwhile).
+ * If the link is gone, say filtered out after a save, focus goes to the page
+ * itself, as after a navigation. Base UI would move it to the first tabbable
+ * element inside the page instead (#main-content is not tabbable), so the
+ * panel focuses the page itself and tells Base UI to leave focus alone.
+ */
+function focusAfterClose(id: number | null): HTMLElement | false {
+  const link = document.querySelector<HTMLElement>(
+    `[${taskLinkAttribute}="${id}"]`
+  )
+  if (link) return link
+  // Base UI returns focus in a microtask too, once the popup is gone.
+  queueMicrotask(() =>
+    document.getElementById("main-content")?.focus({ preventScroll: true })
+  )
+  return false
 }
 
 function CloseButton() {
@@ -423,6 +434,9 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
     (project) => String(project.id) === base.projectId
   )
   const minutes = Number(values.estimate)
+  // A duration shows only for a whole number of minutes: the estimate
+  // points at it only then.
+  const showDuration = Number.isInteger(minutes) && minutes > 0
   const describedBy = (field: FieldName, extra?: string) =>
     [errors[field] && `task-${field}-error`, extra].filter(Boolean).join(" ") ||
     undefined
@@ -543,6 +557,7 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
                 <Button
                   type="button"
                   variant="ghost"
+                  aria-label="Clear deadline"
                   onClick={() => set("due", "")}
                 >
                   Clear
@@ -602,11 +617,11 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
                 aria-invalid={!!errors.estimate || undefined}
                 aria-describedby={describedBy(
                   "estimate",
-                  minutes > 0 ? "task-estimate-text" : undefined
+                  showDuration ? "task-estimate-text" : undefined
                 )}
                 onChange={(e) => set("estimate", e.target.value)}
               />
-              {Number.isInteger(minutes) && minutes > 0 && (
+              {showDuration && (
                 <FieldDescription id="task-estimate-text">
                   {formatDuration(minutes)}
                 </FieldDescription>

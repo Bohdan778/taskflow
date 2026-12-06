@@ -131,6 +131,23 @@ describe("task details panel", () => {
     ).toBeInTheDocument()
   })
 
+  it("does not point the estimate at a missing description", async () => {
+    serve([milk()])
+    renderTasks()
+    const panel = await openFromBoard()
+    const estimate = within(panel).getByLabelText("Estimate (minutes)")
+    // A whole number of minutes: the estimate points at its duration.
+    expect(estimate).toHaveAccessibleDescription("1 h 30 min")
+
+    await userEvent.clear(estimate)
+    await userEvent.type(estimate, "1.5")
+
+    const ids = estimate.getAttribute("aria-describedby")?.split(" ") ?? []
+    for (const id of ids) {
+      expect(document.getElementById(id), id).not.toBeNull()
+    }
+  })
+
   it("saves only the edited fields and shows them on the board", async () => {
     const { requests } = serve([milk()])
     renderTasks()
@@ -152,6 +169,21 @@ describe("task details panel", () => {
     expect(
       await screen.findByRole("link", { name: "Buy oat milk", hidden: true })
     ).toBeInTheDocument()
+  })
+
+  it("clears the deadline with its Clear button", async () => {
+    const { requests } = serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+
+    await userEvent.click(panel.getByRole("button", { name: "Clear deadline" }))
+    expect(panel.getByLabelText("Deadline")).toHaveValue("")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+    expect(await panel.findByText("Changes saved")).toBeInTheDocument()
+    expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
+      due_at: null,
+    })
   })
 
   it("keeps keyboard focus on Save after saving", async () => {
@@ -381,6 +413,56 @@ describe("task details panel", () => {
       expect(screen.getByRole("link", { name: "Buy milk" })).toHaveFocus()
     )
   })
+
+  it("puts focus on the Close button when the panel opens", async () => {
+    serve([milk()])
+    renderTasks()
+
+    const panel = within(await openFromBoard())
+
+    await waitFor(() =>
+      expect(panel.getByRole("button", { name: "Close" })).toHaveFocus()
+    )
+  })
+
+  it("puts focus on the page when the task's card is gone after closing", async () => {
+    serve([milk()])
+    renderTasks("?priority=2")
+    const panel = within(await openFromBoard())
+
+    await userEvent.selectOptions(panel.getByLabelText("Priority"), "4")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+    await panel.findByText("Changes saved")
+    // The board's filter now hides the task's card.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("link", { name: "Buy milk", hidden: true })
+      ).not.toBeInTheDocument()
+    )
+    await userEvent.keyboard("{Escape}")
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(document.getElementById("main-content")).toHaveFocus()
+    )
+  })
+
+  it.each(["abc", "0"])(
+    "says a malformed task id (%s) is not found, without asking the server",
+    async (id) => {
+      const { requests } = stubTasks([milk()])
+      renderApp(`/tasks/${id}`, { token: "t" })
+
+      expect(
+        await screen.findByRole("dialog", { name: "Task not found" })
+      ).toBeInTheDocument()
+      expect(
+        requests.some((r) => new URL(r.url).pathname === `/api/v1/tasks/${id}`)
+      ).toBe(false)
+    }
+  )
 
   it("closes a deep-linked task to the board with its view", async () => {
     serve([milk()])
