@@ -119,7 +119,10 @@ type KanbanBoardProps = {
   tz?: string
   /** Fields of a task made with Add task, so the filters still show it. */
   newTaskDefaults: Omit<TaskCreate, "title">
-  /** Why tasks cannot be added here (an archived project), if they cannot. */
+  /**
+   * Why tasks cannot be added here (the filter names an archived or an
+   * unknown project), if they cannot.
+   */
   addBlocked?: string
 }
 
