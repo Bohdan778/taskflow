@@ -8,6 +8,9 @@
 // Spelling every drive letter the same way leaves one copy, however Vitest was
 // started: see vitest.drive-letter-hook.ts, which applies this to every module
 // Node loads.
+//
+// A workaround: once a Vitest release fixes #11872, remove both files, their
+// test and `test.execArgv` in vite.config.ts.
 
 export function upperDriveLetter(url: string): string {
   return url.replace(
