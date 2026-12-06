@@ -1,6 +1,6 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { bootstrap } from "@/app/bootstrap"
 
@@ -30,13 +30,6 @@ describe("bootstrap", () => {
     expect(container).toHaveTextContent("VITE_API_URL is not set")
   })
 
-  it("renders the app when VITE_API_URL is set", async () => {
-    await start("http://localhost:8000")
-
-    expect(container.querySelector("h1")).toHaveTextContent(/.+/)
-    expect(container).not.toHaveTextContent("VITE_API_URL is not set")
-  })
-
   it("shows a load error instead of a blank page when the app chunk fails to load", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
     const loadApp = () =>
@@ -52,5 +45,28 @@ describe("bootstrap", () => {
     expect(container).toHaveTextContent("Reload the page")
     expect(consoleError).toHaveBeenCalledWith(expect.any(TypeError))
     consoleError.mockRestore()
+  })
+
+  // Keep these tests last. If one times out, its act() stays open and
+  // swallows the renders of every later test in the file, which would then
+  // fail too.
+  describe("with the app imported", () => {
+    /**
+     * The first import of the app pulls in every route; in a full parallel
+     * run it takes several seconds, near the 5 s per-test limit. Importing
+     * here, with its own limit, keeps it out of the test and its act(), so
+     * the test keeps the default limit and a render that hangs still fails
+     * fast. Only these tests need the app, so a slow import skips only them.
+     */
+    beforeAll(async () => {
+      await import("@/app/providers")
+    }, 15_000)
+
+    it("renders the app when VITE_API_URL is set", async () => {
+      await start("http://localhost:8000")
+
+      expect(container.querySelector("h1")).toHaveTextContent(/.+/)
+      expect(container).not.toHaveTextContent("VITE_API_URL is not set")
+    })
   })
 })
