@@ -2,7 +2,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react"
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router"
 import { afterEach, describe, expect, it } from "vitest"
 
-import { DocumentTitle } from "@/app/document-title"
+import { DocumentTitle, PageTitle } from "@/app/document-title"
 import { NAV_ITEMS, SETTINGS_ITEM } from "@/app/nav-items"
 import { json, renderApp, stubApi, testUser } from "@/test/render-app"
 
@@ -25,7 +25,7 @@ describe("tab title", () => {
   it.each([
     ["/", "Dashboard"],
     ["/tasks", "Tasks"],
-    ["/tasks/42", "Task details"],
+    ["/tasks/42", "Tasks"],
     ["/projects", "Projects"],
     ["/projects/7", "Project details"],
     ["/calendar", "Calendar"],
@@ -93,5 +93,35 @@ describe("tab title", () => {
     await act(() => router.navigate("/untitled"))
 
     await expectTitle("Section · TaskFlow")
+  })
+
+  it("takes a page's own title while the page shows it", async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <>
+              <DocumentTitle />
+              <Outlet />
+            </>
+          ),
+          children: [
+            { path: "/list", element: null, handle: { title: "Tasks" } },
+            {
+              path: "/list/5",
+              element: <PageTitle title="Buy milk" />,
+              handle: { title: "Tasks" },
+            },
+          ],
+        },
+      ],
+      { initialEntries: ["/list/5"] }
+    )
+    render(<RouterProvider router={router} />)
+    await expectTitle("Buy milk · TaskFlow")
+
+    await act(() => router.navigate("/list"))
+
+    await expectTitle("Tasks · TaskFlow")
   })
 })

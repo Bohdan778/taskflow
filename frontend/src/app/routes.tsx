@@ -16,7 +16,6 @@ import { HabitsPage } from "@/features/habits/habits-page"
 import { ProjectDetailsPage } from "@/features/projects/project-details-page"
 import { ProjectsPage } from "@/features/projects/projects-page"
 import { SettingsPage } from "@/features/settings/settings-page"
-import { TaskDetailsPage } from "@/features/tasks/task-details-page"
 import { TasksPage } from "@/features/tasks/tasks-page"
 
 /**
@@ -72,15 +71,14 @@ export const routes: RouteObject[] = [
                     handle: { title: "Dashboard" } satisfies RouteHandle,
                   },
                   {
-                    path: "/tasks",
+                    // /tasks/:taskId opens the task's details over the board
+                    // (spec 4.3.2); the panel names the tab after the task.
+                    path: "/tasks/:taskId?",
                     element: <TasksPage />,
-                    handle: { title: "Tasks" } satisfies RouteHandle,
-                  },
-                  {
-                    // The task's own name comes with the task details (#18).
-                    path: "/tasks/:taskId",
-                    element: <TaskDetailsPage />,
-                    handle: { title: "Task details" } satisfies RouteHandle,
+                    handle: {
+                      title: "Tasks",
+                      page: "tasks",
+                    } satisfies RouteHandle,
                   },
                   {
                     path: "/projects",

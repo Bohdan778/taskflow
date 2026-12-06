@@ -1,5 +1,3 @@
-import { Link } from "react-router"
-
 import {
   Table,
   TableBody,
@@ -15,6 +13,7 @@ import {
   PriorityBadge,
   ProjectLabel,
   shortDate,
+  TaskLink,
 } from "@/features/tasks/task-card"
 
 type TaskListProps = {
@@ -47,9 +46,7 @@ export function TaskList({ columns, projects, tz }: TaskListProps) {
             return (
               <TableRow key={task.id}>
                 <TableCell className="max-w-80 min-w-48 font-medium whitespace-normal">
-                  <Link to={`/tasks/${task.id}`} className="hover:underline">
-                    {task.title}
-                  </Link>
+                  <TaskLink task={task} className="hover:underline" />
                 </TableCell>
                 <TableCell>{title}</TableCell>
                 <TableCell>

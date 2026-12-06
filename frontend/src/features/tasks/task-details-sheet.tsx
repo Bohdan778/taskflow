@@ -1,0 +1,660 @@
+import { Dialog } from "@base-ui/react/dialog"
+import { format } from "date-fns/format"
+import { TZDate } from "@date-fns/tz"
+import { CircleCheckIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { AnimatePresence, motion, MotionConfig } from "motion/react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useBlocker, useLocation, useNavigate } from "react-router"
+
+import { PageTitle } from "@/app/document-title"
+import { Alert, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { formErrorFrom } from "@/features/auth/validation"
+import {
+  useSetTaskStatus,
+  useTask,
+  useUpdateTask,
+  type Project,
+} from "@/features/tasks/api"
+import { PRIORITIES, type Task } from "@/features/tasks/board"
+import { PriorityBadge } from "@/features/tasks/task-card"
+import {
+  changes,
+  formatDuration,
+  formValues,
+  PRIORITY_LABELS,
+  STATUS_LABELS,
+  validate,
+  type FormErrors,
+  type FormValues,
+} from "@/features/tasks/task-form"
+import { ApiError } from "@/lib/api"
+import { describeError } from "@/lib/api/errors"
+
+/** Where the link to a task on the page is, for focus after the panel. */
+export const taskLinkAttribute = "data-task-link"
+
+// The panel slides in from the right and fades its backdrop; leaving is a
+// little quicker than arriving. MotionConfig turns both off for a user who
+// asked the system for reduced motion.
+const ENTER = {
+  type: "tween",
+  ease: [0.32, 0.72, 0, 1],
+  duration: 0.28,
+} as const
+const EXIT = { type: "tween", ease: "easeIn", duration: 0.18 } as const
+
+function parseId(value: string | undefined): number | null {
+  return value && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null
+}
+
+type TaskDetailsSheetProps = {
+  /** The :taskId of the route; undefined when no task is open. */
+  taskId: string | undefined
+  tz: string
+  projects: Project[] | undefined
+}
+
+/**
+ * A task's details and editing (spec 4.3.2), in a panel over the Tasks page
+ * at /tasks/:taskId. Closing goes back to the board it came from (its view
+ * and filters are in the URL's search), asking first if edits are unsaved.
+ */
+export function TaskDetailsSheet({
+  taskId,
+  tz,
+  projects,
+}: TaskDetailsSheetProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const open = taskId !== undefined
+  const id = parseId(taskId)
+
+  function close() {
+    // Opened from the board: going back keeps the history as it was, so
+    // Back after closing does not reopen the task.
+    if ((location.state as { fromTasks?: boolean } | null)?.fromTasks) {
+      void navigate(-1)
+    } else {
+      void navigate(
+        { pathname: "/tasks", search: location.search },
+        { replace: true }
+      )
+    }
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <Dialog.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) close()
+        }}
+      >
+        <AnimatePresence>
+          {open && (
+            <Dialog.Portal keepMounted>
+              <Dialog.Backdrop
+                className="fixed inset-0 z-50 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
+                render={
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1, transition: ENTER }}
+                    exit={{ opacity: 0, transition: EXIT }}
+                  />
+                }
+              />
+              <Dialog.Popup
+                // Back to the task's link on the page: it may have moved to
+                // another column or been re-rendered meanwhile.
+                finalFocus={() =>
+                  document.querySelector<HTMLElement>(
+                    `[${taskLinkAttribute}="${id}"]`
+                  ) ?? document.getElementById("main-content")
+                }
+                className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:max-w-lg"
+                render={
+                  <motion.div
+                    initial={{ x: "100%" }}
+                    animate={{ x: 0, transition: ENTER }}
+                    exit={{ x: "100%", transition: EXIT }}
+                  />
+                }
+              >
+                {id === null ? (
+                  <NotFound onClose={close} />
+                ) : (
+                  <TaskDetails
+                    id={id}
+                    tz={tz}
+                    projects={projects}
+                    onClose={close}
+                  />
+                )}
+              </Dialog.Popup>
+            </Dialog.Portal>
+          )}
+        </AnimatePresence>
+      </Dialog.Root>
+    </MotionConfig>
+  )
+}
+
+function CloseButton() {
+  return (
+    <Dialog.Close
+      render={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close"
+          className="shrink-0 max-md:size-11"
+        />
+      }
+    >
+      <XIcon aria-hidden="true" />
+    </Dialog.Close>
+  )
+}
+
+function NotFound({ onClose }: { onClose(): void }) {
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <Dialog.Title className="text-lg font-semibold">
+          Task not found
+        </Dialog.Title>
+        <CloseButton />
+      </div>
+      <Dialog.Description className="text-muted-foreground">
+        It may have been deleted, or the link is wrong.
+      </Dialog.Description>
+      <Button className="self-start" onClick={onClose}>
+        Back to tasks
+      </Button>
+    </div>
+  )
+}
+
+type TaskDetailsProps = {
+  id: number
+  tz: string
+  projects: Project[] | undefined
+  onClose(): void
+}
+
+function TaskDetails({ id, tz, projects, onClose }: TaskDetailsProps) {
+  const query = useTask(id)
+
+  if (query.data) {
+    return <TaskForm key={id} task={query.data} tz={tz} projects={projects} />
+  }
+  if (query.error instanceof ApiError && query.error.status === 404) {
+    return <NotFound onClose={onClose} />
+  }
+  if (query.isError) {
+    return (
+      <div className="flex flex-1 flex-col gap-4 p-4" role="alert">
+        <div className="flex items-start justify-between gap-2">
+          <Dialog.Title className="text-lg font-semibold">
+            Could not load the task
+          </Dialog.Title>
+          <CloseButton />
+        </div>
+        <Dialog.Description className="text-muted-foreground">
+          {describeError(query.error)}
+        </Dialog.Description>
+        <Button
+          className="self-start"
+          disabled={query.isFetching}
+          focusableWhenDisabled
+          onClick={() => void query.refetch()}
+        >
+          {query.isFetching && (
+            <Spinner data-icon="inline-start" aria-hidden="true" />
+          )}
+          Try again
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4" aria-busy="true">
+      <div className="flex items-start justify-between gap-2">
+        <Dialog.Title className="sr-only">Loading task</Dialog.Title>
+        <Skeleton className="h-7 w-2/3" />
+        <CloseButton />
+      </div>
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-24 w-full" />
+      <Skeleton className="h-9 w-full" />
+    </div>
+  )
+}
+
+/** "10 Dec 2026, 10:00" in tz. */
+function dateTime(at: string, tz: string): string {
+  return format(new TZDate(at, tz), "d MMM yyyy, HH:mm")
+}
+
+type FieldName = keyof FormErrors
+
+/** Where the server's refusal of a save belongs: a field, or the whole form. */
+function refusalOf(
+  error: unknown
+): { field: FieldName; message: string } | null {
+  if (!(error instanceof ApiError)) return null
+  if (error.status === 422 && error.message.includes("start_at")) {
+    return {
+      field: "due",
+      message: "The deadline is before the task's start. Pick a later one.",
+    }
+  }
+  if (error.status === 409 && error.message === "Project is archived") {
+    return {
+      field: "project",
+      message: "This project is archived. Pick another.",
+    }
+  }
+  if (error.status === 404 && error.message === "Project not found") {
+    return {
+      field: "project",
+      message: "This project no longer exists. Pick another.",
+    }
+  }
+  return null
+}
+
+type TaskFormProps = {
+  task: Task
+  tz: string
+  projects: Project[] | undefined
+}
+
+/**
+ * The task's fields as a form. Only the fields the user edits are held
+ * here, over the task as the server last sent it: a reload shows other
+ * changes, and saving sends only what differs (changes()).
+ */
+function TaskForm({ task, tz, projects }: TaskFormProps) {
+  const [edits, setEdits] = useState<Partial<FormValues>>({})
+  const [errors, setErrors] = useState<FormErrors>({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const [notice, setNotice] = useState("")
+  const update = useUpdateTask(task.id)
+  const setStatus = useSetTaskStatus(task.id)
+  const titleRef = useRef<HTMLInputElement>(null)
+  const dueRef = useRef<HTMLInputElement>(null)
+  const estimateRef = useRef<HTMLInputElement>(null)
+  const projectRef = useRef<HTMLSelectElement>(null)
+
+  const base = formValues(task, tz)
+  const values: FormValues = { ...base, ...edits }
+  const dirty = (Object.keys(edits) as (keyof FormValues)[]).some(
+    (name) => edits[name] !== base[name]
+  )
+  const done = task.status === "done"
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty &&
+      currentLocation.pathname === `/tasks/${task.id}` &&
+      nextLocation.pathname !== currentLocation.pathname
+  )
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
+
+  function set<K extends keyof FormValues>(name: K, value: FormValues[K]) {
+    setEdits((current) => ({ ...current, [name]: value }))
+    setNotice("")
+    const field = name === "projectId" ? "project" : name
+    if (field in errors) {
+      setErrors((current) => ({ ...current, [field]: undefined }))
+    }
+  }
+
+  function focusField(field: FieldName) {
+    const refs = {
+      title: titleRef,
+      due: dueRef,
+      estimate: estimateRef,
+      project: projectRef,
+    }
+    refs[field].current?.focus()
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setFormError(null)
+    setNotice("")
+    const found = validate(values, tz)
+    setErrors(found)
+    const first = (["title", "due", "estimate"] as const).find((n) => found[n])
+    if (first) {
+      focusField(first)
+      return
+    }
+    const body = changes(task, values, base, tz)
+    if (Object.keys(body).length === 0) {
+      setEdits({})
+      return
+    }
+    update.mutate(body, {
+      onSuccess() {
+        setEdits({})
+        setNotice("Changes saved")
+      },
+      onError(error) {
+        const refusal = refusalOf(error)
+        if (refusal) {
+          setErrors({ [refusal.field]: refusal.message })
+          focusField(refusal.field)
+        } else if (error instanceof ApiError && error.status === 404) {
+          setFormError("This task no longer exists.")
+        } else {
+          setFormError(formErrorFrom(error))
+        }
+      },
+    })
+  }
+
+  function toggleDone() {
+    setFormError(null)
+    setNotice("")
+    setStatus.mutate(done ? "todo" : "done", {
+      onSuccess() {
+        // The status the user picked in the form gives way to this one.
+        setEdits((current) => {
+          const rest = { ...current }
+          delete rest.status
+          return rest
+        })
+        setNotice(done ? "Marked as not done" : "Marked as done")
+      },
+      onError(error) {
+        setFormError(formErrorFrom(error))
+      },
+    })
+  }
+
+  const activeProjects = (projects ?? []).filter(
+    (project) => project.status !== "archived"
+  )
+  const currentProject = projects?.find(
+    (project) => String(project.id) === values.projectId
+  )
+  const minutes = Number(values.estimate)
+  const describedBy = (field: FieldName, extra?: string) =>
+    [errors[field] && `task-${field}-error`, extra].filter(Boolean).join(" ") ||
+    undefined
+
+  return (
+    <>
+      <PageTitle title={task.title} />
+      <header className="flex flex-col gap-3 border-b p-4">
+        <div className="flex items-start gap-2">
+          <Dialog.Title className="min-w-0 flex-1 text-lg leading-snug font-semibold wrap-break-word">
+            {task.title}
+          </Dialog.Title>
+          <CloseButton />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={done ? "outline" : "default"}
+            disabled={setStatus.isPending}
+            focusableWhenDisabled
+            onClick={toggleDone}
+          >
+            {setStatus.isPending ? (
+              <Spinner data-icon="inline-start" aria-hidden="true" />
+            ) : done ? (
+              <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
+            ) : (
+              <CircleCheckIcon data-icon="inline-start" aria-hidden="true" />
+            )}
+            {done ? "Mark as not done" : "Mark as done"}
+          </Button>
+          <Dialog.Description className="flex items-center gap-2 text-muted-foreground">
+            <span>{STATUS_LABELS[task.status]}</span>
+            <PriorityBadge priority={task.priority} />
+          </Dialog.Description>
+        </div>
+      </header>
+      <form
+        id="task-details-form"
+        onSubmit={onSubmit}
+        noValidate
+        className="flex-1 overflow-y-auto p-4"
+      >
+        <FieldGroup>
+          {formError && (
+            <Alert variant="destructive">
+              <AlertTitle>{formError}</AlertTitle>
+            </Alert>
+          )}
+          <Field data-invalid={!!errors.title || undefined}>
+            <FieldLabel htmlFor="task-title">Title</FieldLabel>
+            <Input
+              id="task-title"
+              ref={titleRef}
+              value={values.title}
+              aria-invalid={!!errors.title || undefined}
+              aria-describedby={describedBy("title")}
+              onChange={(e) => set("title", e.target.value)}
+            />
+            <FieldError id="task-title-error">{errors.title}</FieldError>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="task-description">Description</FieldLabel>
+            <Textarea
+              id="task-description"
+              rows={4}
+              value={values.description}
+              onChange={(e) => set("description", e.target.value)}
+            />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="task-status">Status</FieldLabel>
+              <NativeSelect
+                id="task-status"
+                className="w-full"
+                value={values.status}
+                onChange={(e) =>
+                  set("status", e.target.value as FormValues["status"])
+                }
+              >
+                {Object.entries(STATUS_LABELS).map(([status, label]) => (
+                  <NativeSelectOption key={status} value={status}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="task-priority">Priority</FieldLabel>
+              <NativeSelect
+                id="task-priority"
+                className="w-full"
+                value={values.priority}
+                onChange={(e) => set("priority", e.target.value)}
+              >
+                {PRIORITIES.map((priority) => (
+                  <NativeSelectOption key={priority} value={String(priority)}>
+                    P{priority} · {PRIORITY_LABELS[priority]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+          </div>
+          <Field data-invalid={!!errors.due || undefined}>
+            <FieldLabel htmlFor="task-due">Deadline</FieldLabel>
+            <div className="flex gap-2">
+              <Input
+                id="task-due"
+                type="datetime-local"
+                ref={dueRef}
+                value={values.due}
+                aria-invalid={!!errors.due || undefined}
+                aria-describedby={describedBy("due", "task-due-zone")}
+                onChange={(e) => set("due", e.target.value)}
+              />
+              {values.due && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => set("due", "")}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+            <FieldDescription id="task-due-zone">
+              Times in {tz}
+            </FieldDescription>
+            <FieldError id="task-due-error">{errors.due}</FieldError>
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field data-invalid={!!errors.project || undefined}>
+              <FieldLabel htmlFor="task-project">Project</FieldLabel>
+              <NativeSelect
+                id="task-project"
+                className="w-full"
+                ref={projectRef}
+                value={values.projectId}
+                disabled={projects === undefined}
+                aria-invalid={!!errors.project || undefined}
+                aria-describedby={describedBy("project")}
+                onChange={(e) => set("projectId", e.target.value)}
+              >
+                <NativeSelectOption value="">No project</NativeSelectOption>
+                {activeProjects.map((project) => (
+                  <NativeSelectOption
+                    key={project.id}
+                    value={String(project.id)}
+                  >
+                    {project.name}
+                  </NativeSelectOption>
+                ))}
+                {/* An archived project only while the task is in it. */}
+                {currentProject?.status === "archived" && (
+                  <NativeSelectOption value={values.projectId}>
+                    {currentProject.name} (archived)
+                  </NativeSelectOption>
+                )}
+                {values.projectId && projects && !currentProject && (
+                  <NativeSelectOption value={values.projectId}>
+                    Project #{values.projectId}
+                  </NativeSelectOption>
+                )}
+              </NativeSelect>
+              <FieldError id="task-project-error">{errors.project}</FieldError>
+            </Field>
+            <Field data-invalid={!!errors.estimate || undefined}>
+              <FieldLabel htmlFor="task-estimate">
+                Estimate (minutes)
+              </FieldLabel>
+              <Input
+                id="task-estimate"
+                inputMode="numeric"
+                ref={estimateRef}
+                value={values.estimate}
+                aria-invalid={!!errors.estimate || undefined}
+                aria-describedby={describedBy(
+                  "estimate",
+                  minutes > 0 ? "task-estimate-text" : undefined
+                )}
+                onChange={(e) => set("estimate", e.target.value)}
+              />
+              {Number.isInteger(minutes) && minutes > 0 && (
+                <FieldDescription id="task-estimate-text">
+                  {formatDuration(minutes)}
+                </FieldDescription>
+              )}
+              <FieldError id="task-estimate-error">
+                {errors.estimate}
+              </FieldError>
+            </Field>
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <dt>Created</dt>
+            <dd>{dateTime(task.created_at, tz)}</dd>
+            {task.completed_at && (
+              <>
+                <dt>Completed</dt>
+                <dd>{dateTime(task.completed_at, tz)}</dd>
+              </>
+            )}
+          </dl>
+        </FieldGroup>
+      </form>
+      <footer className="flex items-center justify-end gap-3 border-t p-4">
+        <p role="status" className="mr-auto text-muted-foreground">
+          {notice}
+        </p>
+        <Button
+          type="submit"
+          form="task-details-form"
+          disabled={!dirty || update.isPending}
+        >
+          {update.isPending && (
+            <Spinner data-icon="inline-start" aria-hidden="true" />
+          )}
+          Save changes
+        </Button>
+      </footer>
+      <AlertDialog
+        open={blocker.state === "blocked"}
+        onOpenChange={(next) => {
+          if (!next && blocker.state === "blocked") blocker.reset()
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your edits to “{task.title}” are not saved yet.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => blocker.state === "blocked" && blocker.proceed()}
+            >
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

@@ -67,6 +67,12 @@ export function applyMove(tasks: Task[], move: Move): Task[] {
   return [...rest.slice(0, index), moved, ...rest.slice(index)]
 }
 
+/** The board list with the task's new version in its place; as is without it. */
+export function replaceTask(tasks: Task[], task: Task): Task[] {
+  if (!tasks.some((other) => other.id === task.id)) return tasks
+  return tasks.map((other) => (other.id === task.id ? task : other))
+}
+
 function columnOf(columns: Columns, taskId: number): BoardStatus | undefined {
   return BOARD_STATUSES.find((status) =>
     columns[status].some((task) => task.id === taskId)

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { renderCalendar, stubCalendar } from "@/test/calendar"
 import { json, renderApp, stubApi, testUser } from "@/test/render-app"
+import { renderTasks, stubTasks, task } from "@/test/tasks"
 
 const SIDEBAR_STORAGE_KEY = "taskflow.sidebar"
 
@@ -77,15 +78,18 @@ describe("app layout", () => {
     ["/settings", "Settings"],
   ])("marks only the current section on %s", async (path, label) => {
     renderLoggedIn(path)
-    const nav = await mainNav()
+    // hidden: on /tasks/42 the task panel is open and hides the page behind.
+    const nav = await screen.findByRole("navigation", {
+      name: "Main",
+      hidden: true,
+    })
 
-    expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
+    expect(
+      within(nav).getByRole("link", { name: label, hidden: true })
+    ).toHaveAttribute("aria-current", "page")
     expect(
       within(nav)
-        .getAllByRole("link")
+        .getAllByRole("link", { hidden: true })
         .filter((link) => link.hasAttribute("aria-current"))
     ).toHaveLength(1)
   })
@@ -227,6 +231,20 @@ describe("app layout", () => {
 
       expect(router.state.location.search).toContain("view=day")
       expect(day).toHaveFocus()
+    })
+
+    // The task panel opens over the board at /tasks/:taskId: the board is
+    // still the page, and the panel manages focus itself.
+    it("leaves focus alone when a task opens over the board and closes", async () => {
+      stubTasks([task({ id: 5, title: "Buy milk" })])
+      const { router } = renderTasks()
+      await screen.findByRole("heading", { level: 1, name: "Tasks" })
+
+      await act(() => router.navigate("/tasks/5"))
+      expect(mainContent()).not.toHaveFocus()
+
+      await act(() => router.navigate("/tasks"))
+      expect(mainContent()).not.toHaveFocus()
     })
 
     it("moves to the page after a link in the phone navigation", async () => {
