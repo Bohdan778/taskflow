@@ -1,5 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query"
-import type { ReactNode } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 
 import { ErrorState, LoadingState } from "@/components/states"
 
@@ -24,6 +24,12 @@ type QueryStateProps<T> = EmptyProps<T> & {
  * was away): the error replaces the page only when nothing ever loaded.
  * A disabled query (`enabled: false`) that has nothing yet renders nothing:
  * it is not loading, so it must not spin forever.
+ *
+ * A retry keeps the error on screen with a waiting Try again, so the button
+ * keeps a keyboard user's focus: TanStack Query clears the error as the
+ * refetch starts, and the loading state in its place would drop the button.
+ * When the retry brings data, the button goes, and focus moves to the page
+ * (#main-content, as after a navigation) instead of falling to <body> (#110).
  */
 export function QueryState<T>({
   query,
@@ -34,14 +40,40 @@ export function QueryState<T>({
   isEmpty,
   empty,
 }: QueryStateProps<T>) {
-  if (query.data === undefined) {
-    if (query.isError) {
+  // The error being retried: query.error is null while the retry runs.
+  // Kept in state, updated while rendering as React allows for a value
+  // derived from props.
+  const [lastError, setLastError] = useState<unknown>(null)
+  if (query.error && query.error !== lastError) setLastError(query.error)
+  // Set by Try again; the data that answers it settles focus.
+  const retried = useRef(false)
+  const data = query.data
+  const hasData = data !== undefined
+
+  useEffect(() => {
+    if (!hasData || !retried.current) return
+    retried.current = false
+    // Only focus that was lost with the button: if the user moved on while
+    // the retry ran, focus stays where they put it.
+    if (document.activeElement === document.body) {
+      document.getElementById("main-content")?.focus()
+    }
+  }, [hasData])
+
+  if (data === undefined) {
+    // errorUpdateCount: this query has failed before, so a fetch without data
+    // is a retry of that error, not a first load.
+    const retrying = query.isFetching && query.errorUpdateCount > 0
+    if (query.isError || retrying) {
       return (
         <ErrorState
           title={errorTitle}
           level={errorLevel}
-          error={query.error}
-          onRetry={() => void query.refetch()}
+          error={query.error ?? lastError}
+          onRetry={() => {
+            retried.current = true
+            void query.refetch()
+          }}
           retrying={query.isFetching}
         />
       )
@@ -49,6 +81,6 @@ export function QueryState<T>({
     if (query.fetchStatus === "idle") return null
     return loading ?? <LoadingState />
   }
-  if (isEmpty?.(query.data)) return empty
-  return children(query.data)
+  if (isEmpty?.(data)) return empty
+  return children(data)
 }

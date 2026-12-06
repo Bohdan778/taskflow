@@ -46,12 +46,31 @@ function renderItems(fetcher: Fetcher, enabled?: boolean, errorLevel?: 1 | 2) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  // As in ProtectedLayout: the navigation, then the page in #main-content.
   render(
     <QueryClientProvider client={queryClient}>
-      <Items fetcher={fetcher} enabled={enabled} errorLevel={errorLevel} />
+      <nav>
+        <a href="/tasks">Tasks</a>
+      </nav>
+      <div id="main-content" tabIndex={-1}>
+        <Items fetcher={fetcher} enabled={enabled} errorLevel={errorLevel} />
+      </div>
     </QueryClientProvider>
   )
   return queryClient
+}
+
+/** A fetcher that fails until up(), then returns the items. */
+function failingUntilUp(items: string[]) {
+  let isUp = false
+  let resolve: (items: string[]) => void = () => {}
+  return {
+    fetcher: () =>
+      isUp ? new Promise<string[]>((r) => (resolve = r)) : down(),
+    up: () => (isUp = true),
+    /** Lets the pending retry succeed. */
+    arrive: () => act(() => resolve(items)),
+  }
 }
 
 const down = () =>
@@ -83,6 +102,82 @@ describe("QueryState", () => {
 
     expect(await screen.findByText("Ship it")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("moves focus to the page when a successful Try again removes the button", async () => {
+    // Without this the focused button unmounts and focus falls to <body>:
+    // the next Tab starts from the top of the document (#110).
+    const server = failingUntilUp(["Ship it"])
+    renderItems(server.fetcher)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    server.up()
+    retry.focus()
+    await userEvent.keyboard("{Enter}")
+    // Focus stays on the button while the retry runs.
+    expect(retry).toHaveFocus()
+
+    await server.arrive()
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(document.getElementById("main-content")).toHaveFocus()
+  })
+
+  it("keeps the error and the focused button while a retry runs and fails", async () => {
+    // TanStack Query clears the error when a retry starts; showing the
+    // loading state then would drop the button and its focus (#110).
+    let reject: (error: unknown) => void = () => {}
+    let first = true
+    renderItems(() => {
+      if (first) {
+        first = false
+        return down()
+      }
+      return new Promise((_, r) => (reject = r))
+    })
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    retry.focus()
+    await userEvent.keyboard("{Enter}")
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable")
+    expect(retry).toHaveAttribute("aria-disabled", "true")
+    expect(retry).toHaveFocus()
+
+    await act(async () => {
+      reject(new ApiError(503, "unavailable", "Still unavailable", null))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Still unavailable")
+    expect(retry).toHaveAttribute("aria-disabled", "false")
+    expect(retry).toHaveFocus()
+  })
+
+  it("leaves focus alone when the user moved on before the retry succeeded", async () => {
+    const server = failingUntilUp(["Ship it"])
+    renderItems(server.fetcher)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    server.up()
+    await userEvent.click(retry)
+    const elsewhere = screen.getByRole("link", { name: "Tasks" })
+    elsewhere.focus()
+
+    await server.arrive()
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(elsewhere).toHaveFocus()
+  })
+
+  it("does not take focus when the data loads without a retry", async () => {
+    let resolve: (items: string[]) => void = () => {}
+    renderItems(() => new Promise((r) => (resolve = r)))
+
+    await act(() => resolve(["Ship it"]))
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(document.body).toHaveFocus()
   })
 
   it("titles the error as a section by default", async () => {
