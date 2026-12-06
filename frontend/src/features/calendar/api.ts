@@ -1,9 +1,4 @@
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
 import type { Interval } from "@/features/calendar/dates"
@@ -57,13 +52,16 @@ function eventsQuery(start: string, end: string) {
   }
 }
 
-/** The user's events that intersect the range, by start time. */
+/**
+ * The user's events that intersect the range, by start time. A period not
+ * loaded yet is pending (the page shows its loading state): the previous
+ * period's events would not fall on the new days, and an empty grid would
+ * read as a free week. A period seen before comes from the cache at once.
+ */
 export function useEvents(range: Interval) {
-  return useQuery({
-    ...eventsQuery(range.start.toISOString(), range.end.toISOString()),
-    // Keep the previous period on screen while the next one loads.
-    placeholderData: keepPreviousData,
-  })
+  return useQuery(
+    eventsQuery(range.start.toISOString(), range.end.toISOString())
+  )
 }
 
 function useDebounced<T>(value: T, delayMs: number): T {

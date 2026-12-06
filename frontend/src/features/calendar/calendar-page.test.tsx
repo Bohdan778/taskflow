@@ -143,6 +143,34 @@ describe("CalendarPage", () => {
     expect(await heading("7 – 13 Dec 2026")).toBeInTheDocument()
   })
 
+  it("shows the loading state, not an empty grid, while the next period loads", async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    stubCalendar([], {
+      "GET /api/v1/schedule": async (request) => {
+        // The next week (from 13 Dec 22:00Z) answers only when released.
+        const start = new URL(request.url).searchParams.get("start")
+        if (start === "2026-12-13T22:00:00.000Z") await gate
+        return json(200, [])
+      },
+    })
+    renderCalendar()
+    const user = userEvent.setup()
+    await screen.findByRole("group", { name: "Mon 7 Dec" })
+
+    await user.click(screen.getByRole("button", { name: "Next week" }))
+
+    expect(
+      await screen.findByRole("status", { name: "Loading events" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: "Mon 7 Dec" })).toBeNull()
+    expect(screen.queryByRole("group", { name: "Mon 14 Dec" })).toBeNull()
+    release()
+    expect(
+      await screen.findByRole("group", { name: "Mon 14 Dec" })
+    ).toBeInTheDocument()
+  })
+
   it("shows a loading state, then the error with a retry", async () => {
     let fail = true
     let release: () => void = () => {}
