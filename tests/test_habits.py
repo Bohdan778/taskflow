@@ -1,4 +1,8 @@
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+import app.modules.users.service as user_service
 
 
 async def _create_habit(client, headers, name="Read"):
@@ -9,7 +13,7 @@ async def _create_habit(client, headers, name="Read"):
 
 async def test_habit_log_and_stats(client, auth_headers):
     habit = await _create_habit(client, auth_headers)
-    today = date.today()
+    today = datetime.now(UTC).date()
 
     for day in (today - timedelta(days=1), today):
         r = await client.post(
@@ -40,7 +44,7 @@ async def test_habit_log_rejects_duplicate_and_future_date(client, auth_headers)
     assert (await client.post(url, headers=auth_headers)).status_code == 201
     assert (await client.post(url, headers=auth_headers)).status_code == 409
 
-    future = (date.today() + timedelta(days=1)).isoformat()
+    future = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
     r = await client.post(url, params={"log_date": future}, headers=auth_headers)
     assert r.status_code == 400
 
@@ -54,3 +58,62 @@ async def test_habit_delete_and_isolation(client, auth_headers, other_auth_heade
 
     assert (await client.delete(url, headers=auth_headers)).status_code == 204
     assert (await client.get("/api/v1/habits", headers=auth_headers)).json() == []
+
+
+# "Today" is the user's, in the timezone from their settings (#28). The clock
+# reads 22:30 UTC on 10 March 2026: already 11 March in Kyiv (UTC+2), still
+# 10 March in UTC and in Pago Pago (UTC-11), where it is 11:30.
+NOW = datetime(2026, 3, 10, 22, 30, tzinfo=UTC)
+
+
+class FixedClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.astimezone(tz) if tz is not None else NOW.replace(tzinfo=None)
+
+
+@pytest.fixture
+def fixed_clock(monkeypatch):
+    monkeypatch.setattr(user_service, "datetime", FixedClock)
+
+
+async def _set_timezone(client, headers, tz):
+    r = await client.patch("/api/v1/users/me/settings", json={"timezone": tz}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
+async def _mark(client, headers, habit_id, day=None):
+    params = {"log_date": day} if day else None
+    return await client.post(f"/api/v1/habits/{habit_id}/logs", params=params, headers=headers)
+
+
+async def test_mark_without_a_date_is_for_the_users_today(client, auth_headers, fixed_clock):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _create_habit(client, auth_headers)
+
+    r = await _mark(client, auth_headers, habit["id"])
+
+    assert r.status_code == 201, r.text
+    assert r.json()["log_date"] == "2026-03-11"
+
+
+async def test_a_day_after_the_users_today_is_in_the_future(client, auth_headers, fixed_clock):
+    await _set_timezone(client, auth_headers, "Pacific/Pago_Pago")
+    habit = await _create_habit(client, auth_headers)
+
+    assert (await _mark(client, auth_headers, habit["id"], "2026-03-10")).status_code == 201
+    assert (await _mark(client, auth_headers, habit["id"], "2026-03-11")).status_code == 400
+
+
+async def test_streak_counts_up_to_the_users_today(client, auth_headers, fixed_clock):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _create_habit(client, auth_headers)
+    for day in ("2026-03-09", "2026-03-10", "2026-03-11"):
+        assert (await _mark(client, auth_headers, habit["id"], day)).status_code == 201
+
+    stats = await client.get(f"/api/v1/habits/{habit['id']}/stats", headers=auth_headers)
+    assert stats.json()["current_streak"] == 3
+    assert stats.json()["done_today"] is True
+
+    overview = await client.get("/api/v1/stats/overview", headers=auth_headers)
+    assert overview.json()["best_current_streak"] == 3

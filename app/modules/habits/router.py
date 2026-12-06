@@ -14,6 +14,7 @@ from app.modules.habits.schemas import (
     HabitWithLogs,
 )
 from app.modules.habits.streaks import calculate_streaks
+from app.modules.users import service as user_service
 from app.modules.users.models import User
 from app.schemas.common import PathId
 
@@ -60,7 +61,7 @@ async def log_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    today = date.today()
+    today = await user_service.today(session, current_user.id)
     try:
         log = await habit_service.log_habit(
             session, current_user.id, habit_id, log_date or today, today
@@ -96,7 +97,7 @@ async def get_habit_stats(
         raise _http_error(e) from e
     log_dates = await habit_service.log_dates(session, habit.id)
 
-    today = date.today()
+    today = await user_service.today(session, current_user.id)
     current, longest = calculate_streaks(log_dates, today)
     return HabitStats(
         habit_id=habit.id,
