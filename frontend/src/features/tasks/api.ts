@@ -1,8 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 
 import {
   applyMove,
   BOARD_STATUSES,
+  replaceTask,
   type Move,
   type Task,
 } from "@/features/tasks/board"
@@ -14,6 +20,7 @@ export type Project = components["schemas"]["ProjectRead"]
 export const tasksKey = ["tasks"] as const
 export const boardKey = [...tasksKey, "board"] as const
 export const projectOptionsKey = ["projects", "options"] as const
+export const taskKey = (id: number) => [...tasksKey, "detail", id] as const
 
 /** The most projects GET /projects returns in one page. */
 const PROJECT_OPTIONS_LIMIT = 500
@@ -123,5 +130,85 @@ export function useCreateTask() {
         return queryClient.invalidateQueries({ queryKey: tasksKey })
       }
     },
+  })
+}
+
+export type TaskUpdate = components["schemas"]["TaskUpdate"]
+export type TaskStatus = components["schemas"]["TaskStatus"]
+
+/**
+ * One task (GET /tasks/{id}), for its details. A task already on the board
+ * shows at once while the request runs.
+ */
+export function useTask(id: number) {
+  const queryClient = useQueryClient()
+  return useQuery<Task, Error, Task, ReturnType<typeof taskKey>>({
+    queryKey: taskKey(id),
+    queryFn: async ({ signal }): Promise<Task> => {
+      const { data } = await api.GET("/api/v1/tasks/{task_id}", {
+        params: { path: { task_id: id } },
+        signal,
+      })
+      return data!
+    },
+    placeholderData: () =>
+      queryClient
+        .getQueryData<Task[]>(boardKey)
+        ?.find((task) => task.id === id),
+  })
+}
+
+/**
+ * Puts a task the server just saved into the caches: its details and its
+ * card on the board. Then the other task queries are reloaded, unless a move
+ * is in flight (a reload would put back the card it is moving, see
+ * useMoveTask). The task's own details are not: the server just sent them.
+ * The reload is not awaited, so a save is done once the server has answered.
+ */
+function storeTask(queryClient: QueryClient, task: Task) {
+  const details = taskKey(task.id)
+  queryClient.setQueryData(details, task)
+  queryClient.setQueryData<Task[]>(boardKey, (board) =>
+    board ? replaceTask(board, task) : board
+  )
+  if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
+    void queryClient.invalidateQueries({
+      queryKey: tasksKey,
+      predicate: ({ queryKey }) =>
+        !details.every((part, index) => queryKey[index] === part),
+    })
+  }
+}
+
+/** Saves changed fields of a task (PATCH /tasks/{id}): only those it is given. */
+export function useUpdateTask(id: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: TaskUpdate) => {
+      const { data } = await api.PATCH("/api/v1/tasks/{task_id}", {
+        params: { path: { task_id: id } },
+        body,
+      })
+      return data!
+    },
+    onSuccess: (task) => storeTask(queryClient, task),
+  })
+}
+
+/**
+ * Changes only the status (PATCH /tasks/{id}/status): "Mark as done" and
+ * back. The server records the change and sets completed_at.
+ */
+export function useSetTaskStatus(id: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (status: TaskStatus) => {
+      const { data } = await api.PATCH("/api/v1/tasks/{task_id}/status", {
+        params: { path: { task_id: id } },
+        body: { status },
+      })
+      return data!
+    },
+    onSuccess: (task) => storeTask(queryClient, task),
   })
 }

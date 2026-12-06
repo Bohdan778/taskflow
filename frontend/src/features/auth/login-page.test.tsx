@@ -130,9 +130,8 @@ describe("LoginPage", () => {
 
     await fillAndSubmit("ann@example.com", "secret")
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Task details" })
-    ).toBeInTheDocument()
+    // The task's panel over the Tasks page.
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/tasks/42")
   })
 

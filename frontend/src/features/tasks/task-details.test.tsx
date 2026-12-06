@@ -1,0 +1,427 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import type { Task } from "@/features/tasks/board"
+import { apiError, json, renderApp, type Handler } from "@/test/render-app"
+import {
+  allowSlowBoardRenders,
+  project,
+  renderTasks,
+  stubTasks,
+  task,
+} from "@/test/tasks"
+
+allowSlowBoardRenders()
+// Each test renders the board, opens the panel and often types and saves:
+// alone the slowest took 1.4 s, but full parallel runs on a busy machine
+// took it to 5.2-6.9 s, past the default 5 s per test (as in the calendar).
+vi.setConfig({ testTimeout: 15_000 })
+
+const work = project({ id: 2, name: "Work" })
+const old = project({ id: 3, name: "Old stuff", status: "archived" })
+const other = project({ id: 4, name: "Other archived", status: "archived" })
+
+/**
+ * A server with these tasks: GET /tasks and GET /tasks/{id} read them, and
+ * PATCH /tasks/{id} and /tasks/{id}/status change them, unless a test gives
+ * its own answer. Returns the recorded requests.
+ */
+function serve(
+  tasks: Task[],
+  answers: { patch?: Handler; status?: Handler } = {}
+) {
+  const find = (request: Request) =>
+    tasks.findIndex((t) => request.url.includes(`/tasks/${t.id}`))
+  const save = async (request: Request) => {
+    const index = find(request)
+    if (index < 0) return apiError(404, "not_found", "Task not found")
+    const body = (await request.json()) as Partial<Task>
+    tasks[index] = {
+      ...tasks[index],
+      ...body,
+      ...(body.status === "done" && {
+        completed_at: "2026-12-06T12:00:00Z",
+      }),
+    }
+    return json(200, tasks[index])
+  }
+  const handlers = Object.fromEntries(
+    tasks.flatMap((t) => [
+      [
+        `GET /api/v1/tasks/${t.id}`,
+        (request: Request) => {
+          const index = find(request)
+          return index < 0
+            ? apiError(404, "not_found", "Task not found")
+            : json(200, tasks[index])
+        },
+      ],
+      [`PATCH /api/v1/tasks/${t.id}`, answers.patch ?? save],
+      [`PATCH /api/v1/tasks/${t.id}/status`, answers.status ?? save],
+    ])
+  )
+  return stubTasks(tasks, { projects: [work, old, other], extra: handlers })
+}
+
+function milk(overrides: Partial<Task> = {}) {
+  return task({
+    id: 5,
+    title: "Buy milk",
+    description: "2 litres",
+    priority: 2,
+    due_at: "2026-12-10T08:00:00Z",
+    estimated_duration: 90,
+    project_id: 2,
+    ...overrides,
+  })
+}
+
+async function openFromBoard(title = "Buy milk") {
+  await userEvent.click(await screen.findByRole("link", { name: title }))
+  return screen.findByRole("dialog", { name: title })
+}
+
+function lastBody(requests: Request[], method: string, path: string) {
+  const request = requests.findLast(
+    (r) => r.method === method && new URL(r.url).pathname === path
+  )
+  return request?.json()
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe("task details panel", () => {
+  it("opens from a card over the board, with every field of the task", async () => {
+    serve([milk()])
+    const { router } = renderTasks("?priority=2")
+
+    const panel = await openFromBoard()
+
+    expect(router.state.location.pathname).toBe("/tasks/5")
+    expect(router.state.location.search).toBe("?priority=2")
+    const form = within(panel)
+    expect(form.getByLabelText("Title")).toHaveValue("Buy milk")
+    expect(form.getByLabelText("Description")).toHaveValue("2 litres")
+    expect(form.getByLabelText("Status")).toHaveValue("todo")
+    expect(form.getByLabelText("Priority")).toHaveValue("2")
+    // Kyiv, the user's timezone in the stubbed settings.
+    expect(form.getByLabelText("Deadline")).toHaveValue("2026-12-10T10:00")
+    expect(form.getByLabelText("Project")).toHaveValue("2")
+    expect(form.getByLabelText("Estimate (minutes)")).toHaveValue("90")
+    expect(form.getByText("1 h 30 min")).toBeInTheDocument()
+    // The board stays behind the panel.
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Tasks", hidden: true })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(document.title).toBe("Buy milk · TaskFlow"))
+  })
+
+  it("opens from a deep link over the list", async () => {
+    serve([milk()])
+    renderApp("/tasks/5?view=list", { token: "t" })
+
+    const panel = await screen.findByRole("dialog", { name: "Buy milk" })
+
+    expect(within(panel).getByLabelText("Title")).toHaveValue("Buy milk")
+    expect(
+      screen.getByRole("table", { name: "Tasks", hidden: true })
+    ).toBeInTheDocument()
+  })
+
+  it("saves only the edited fields and shows them on the board", async () => {
+    const { requests } = serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const title = panel.getByLabelText("Title")
+
+    await userEvent.clear(title)
+    await userEvent.type(title, "Buy oat milk")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+    expect(await panel.findByText("Changes saved")).toBeInTheDocument()
+    expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
+      title: "Buy oat milk",
+    })
+    expect(panel.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+    expect(
+      await screen.findByRole("link", { name: "Buy oat milk", hidden: true })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps keyboard focus on Save after saving", async () => {
+    serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    await userEvent.type(panel.getByLabelText("Title"), " today")
+    const save = panel.getByRole("button", { name: "Save changes" })
+
+    save.focus()
+    await userEvent.keyboard("{Enter}")
+    await panel.findByText("Changes saved")
+
+    // aria-disabled, not disabled: a disabled button drops focus to <body>.
+    expect(save).toHaveAttribute("aria-disabled", "true")
+    expect(save).not.toHaveAttribute("disabled")
+    expect(save).toHaveFocus()
+  })
+
+  // In a browser Enter in a field submits the form even while Save is
+  // aria-disabled (jsdom does not do this implicit submission, so the test
+  // submits the form itself).
+  it("sends a save once when the form is submitted again while it runs", async () => {
+    let answer: (response: Response) => void = () => {}
+    const tasks = [milk()]
+    const { requests } = serve(tasks, {
+      patch: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const title = panel.getByLabelText("Title")
+    await userEvent.type(title, " today")
+    fireEvent.submit(title.closest("form")!)
+    await waitFor(() =>
+      expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1)
+    )
+
+    fireEvent.submit(title.closest("form")!)
+    tasks[0] = milk({ title: "Buy milk today" })
+    await act(async () => answer(json(200, tasks[0])))
+    await panel.findByText("Changes saved")
+
+    expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1)
+  })
+
+  it("does not load the task again after saving it", async () => {
+    const { requests } = serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    await userEvent.type(panel.getByLabelText("Title"), " today")
+    const before = requests.length
+
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+    await panel.findByText("Changes saved")
+    // The board reloads for the positions; the task came back with the PATCH.
+    await waitFor(() =>
+      expect(
+        requests
+          .slice(before)
+          .some((r) => new URL(r.url).pathname === "/api/v1/tasks")
+      ).toBe(true)
+    )
+
+    expect(
+      requests
+        .slice(before)
+        .filter(
+          (r) =>
+            r.method === "GET" && new URL(r.url).pathname === "/api/v1/tasks/5"
+        )
+    ).toHaveLength(0)
+  })
+
+  it("keeps what was typed while a save was on its way", async () => {
+    let answer: (response: Response) => void = () => {}
+    const tasks = [milk()]
+    const { requests } = serve(tasks, {
+      patch: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const title = panel.getByLabelText("Title")
+    await userEvent.type(title, " today")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(requests.some((r) => r.method === "PATCH")).toBe(true)
+    )
+
+    await userEvent.type(panel.getByLabelText("Description"), ", skimmed")
+    // The server now has the saved title; the reload after the save reads it.
+    tasks[0] = milk({ title: "Buy milk today" })
+    await act(async () => answer(json(200, tasks[0])))
+
+    expect(await panel.findByText("Changes saved")).toBeInTheDocument()
+    expect(panel.getByLabelText("Title")).toHaveValue("Buy milk today")
+    expect(panel.getByLabelText("Description")).toHaveValue("2 litres, skimmed")
+    expect(
+      panel.getByRole("button", { name: "Save changes" })
+    ).not.toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("marks the task done without leaving it", async () => {
+    const { requests } = serve([milk()])
+    const { router } = renderTasks()
+    const panel = within(await openFromBoard())
+
+    await userEvent.click(panel.getByRole("button", { name: "Mark as done" }))
+
+    expect(
+      await panel.findByRole("button", { name: "Mark as not done" })
+    ).toBeInTheDocument()
+    expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5/status")).toEqual(
+      { status: "done" }
+    )
+    expect(router.state.location.pathname).toBe("/tasks/5")
+    expect(panel.getByLabelText("Status")).toHaveValue("done")
+    const done = screen.getByRole("region", { name: "Done", hidden: true })
+    await waitFor(() =>
+      expect(
+        within(done).getByRole("link", { name: "Buy milk", hidden: true })
+      ).toBeInTheDocument()
+    )
+  })
+
+  it("says so when the task does not exist, and goes back to the board", async () => {
+    stubTasks([milk()], {
+      extra: {
+        "GET /api/v1/tasks/99": () =>
+          apiError(404, "not_found", "Task not found"),
+      },
+    })
+    const { router } = renderApp("/tasks/99", { token: "t" })
+
+    const panel = within(
+      await screen.findByRole("dialog", { name: "Task not found" })
+    )
+    await userEvent.click(panel.getByRole("button", { name: "Back to tasks" }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("shows a deadline the server refuses at the deadline field", async () => {
+    serve([milk({ start_at: "2026-12-09T08:00:00Z" })], {
+      patch: () =>
+        apiError(422, "validation_error", "start_at must not be after due_at"),
+    })
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const deadline = panel.getByLabelText("Deadline")
+
+    await userEvent.clear(deadline)
+    await userEvent.type(deadline, "2026-12-08T10:00")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+    expect(await panel.findByText(/before the task's start/)).toBeVisible()
+    expect(deadline).toHaveAttribute("aria-invalid", "true")
+    expect(deadline).toHaveValue("2026-12-08T10:00")
+  })
+
+  it("keeps the archived project of a task and offers no other archived one", async () => {
+    const { requests } = serve([milk({ project_id: 3 })])
+    renderTasks()
+    const panel = within(await openFromBoard())
+
+    const projectSelect = panel.getByLabelText("Project")
+    expect(projectSelect).toHaveValue("3")
+    expect(
+      within(projectSelect)
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual(["No project", "Work", "Old stuff (archived)"])
+
+    await userEvent.selectOptions(panel.getByLabelText("Priority"), "1")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+    await panel.findByText("Changes saved")
+    expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
+      priority: 1,
+    })
+  })
+
+  it("still offers the task's archived project after picking another", async () => {
+    serve([milk({ project_id: 3 })])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const projectSelect = panel.getByLabelText("Project")
+
+    await userEvent.selectOptions(projectSelect, "2")
+    await userEvent.selectOptions(projectSelect, "3")
+
+    expect(projectSelect).toHaveValue("3")
+    expect(panel.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+  })
+
+  it("shows a project archived meanwhile at the project field", async () => {
+    serve([milk({ project_id: null })], {
+      patch: () => apiError(409, "conflict", "Project is archived"),
+    })
+    renderTasks()
+    const panel = within(await openFromBoard())
+
+    await userEvent.selectOptions(panel.getByLabelText("Project"), "2")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+    expect(
+      await panel.findByText("This project is archived. Pick another.")
+    ).toBeVisible()
+  })
+
+  it("closes with Escape back to the filtered board, focus on the card", async () => {
+    serve([milk()])
+    const { router } = renderTasks("?priority=2")
+    await openFromBoard()
+
+    await userEvent.keyboard("{Escape}")
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(router.state.location.pathname).toBe("/tasks")
+    expect(router.state.location.search).toBe("?priority=2")
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Buy milk" })).toHaveFocus()
+    )
+  })
+
+  it("closes a deep-linked task to the board with its view", async () => {
+    serve([milk()])
+    const { router } = renderApp("/tasks/5?view=list", { token: "t" })
+    const panel = within(
+      await screen.findByRole("dialog", { name: "Buy milk" })
+    )
+
+    await userEvent.click(panel.getByRole("button", { name: "Close" }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"))
+    expect(router.state.location.search).toBe("?view=list")
+  })
+
+  it("asks before dropping unsaved changes", async () => {
+    serve([milk()])
+    const { router } = renderTasks()
+    const panel = within(await openFromBoard())
+    await userEvent.type(panel.getByLabelText("Title"), " today")
+
+    await userEvent.keyboard("{Escape}")
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Discard changes?",
+    })
+    await userEvent.click(
+      within(confirm).getByRole("button", { name: "Keep editing" })
+    )
+
+    expect(router.state.location.pathname).toBe("/tasks/5")
+    expect(panel.getByLabelText("Title")).toHaveValue("Buy milk today")
+
+    await act(() => router.navigate(-1))
+    await userEvent.click(
+      within(
+        await screen.findByRole("alertdialog", { name: "Discard changes?" })
+      ).getByRole("button", { name: "Discard" })
+    )
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+  })
+})

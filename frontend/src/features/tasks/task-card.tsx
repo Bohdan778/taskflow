@@ -3,14 +3,39 @@ import { cn } from "cn"
 import { format } from "date-fns/format"
 import { CalendarIcon } from "lucide-react"
 import type { ComponentProps, ReactNode } from "react"
-import { Link } from "react-router"
+import { Link, useLocation } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import type { Project } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
+import { taskLinkAttribute } from "@/features/tasks/task-details-sheet"
 
 export const browserTimezone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/**
+ * A link that opens the task's details over the board, keeping the board's
+ * view and filters (the search) for when the details close.
+ */
+export function TaskLink({
+  task,
+  className,
+}: {
+  task: Task
+  className?: string
+}) {
+  const { search } = useLocation()
+  return (
+    <Link
+      to={{ pathname: `/tasks/${task.id}`, search }}
+      state={{ fromTasks: true }}
+      className={className}
+      {...{ [taskLinkAttribute]: task.id }}
+    >
+      {task.title}
+    </Link>
+  )
+}
 
 /** "10 Dec" in tz; with the year when it is not this year there. */
 export function shortDate(at: string, tz: string, now = new Date()): string {
@@ -88,12 +113,10 @@ export function TaskCard({
           id={titleId}
           className="min-w-0 flex-1 py-0.5 text-sm leading-snug font-medium wrap-break-word"
         >
-          <Link
-            to={`/tasks/${task.id}`}
+          <TaskLink
+            task={task}
             className="rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {task.title}
-          </Link>
+          />
         </h3>
         {actions}
       </div>

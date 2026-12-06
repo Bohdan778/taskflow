@@ -1,6 +1,6 @@
 import { KanbanIcon, ListIcon } from "lucide-react"
 import { useMemo } from "react"
-import { useSearchParams } from "react-router"
+import { useParams, useSearchParams } from "react-router"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
@@ -22,6 +22,8 @@ import {
   type Task,
 } from "@/features/tasks/board"
 import { KanbanBoard } from "@/features/tasks/kanban-board"
+import { browserTimezone } from "@/features/tasks/task-card"
+import { TaskDetailsSheet } from "@/features/tasks/task-details-sheet"
 import { TaskFilters } from "@/features/tasks/task-filters"
 import { TaskList } from "@/features/tasks/task-list"
 
@@ -57,9 +59,11 @@ function toSearch(view: View, filters: Filters): URLSearchParams {
 /**
  * /tasks: the user's tasks as a Kanban board or a list. The view and the
  * filters live in the URL (?view=list&project=2&priority=1,2), so a filtered
- * board can be linked to and survives a reload.
+ * board can be linked to and survives a reload. /tasks/:taskId opens a
+ * task's details over it.
  */
 export function TasksPage() {
+  const { taskId } = useParams()
   const [params, setParams] = useSearchParams()
   const view: View = params.get("view") === "list" ? "list" : "board"
   const filters = parseFilters(params)
@@ -138,6 +142,11 @@ export function TasksPage() {
           )
         }}
       </QueryState>
+      <TaskDetailsSheet
+        taskId={taskId}
+        tz={tz ?? browserTimezone()}
+        projects={projectOptions.data}
+      />
     </main>
   )
 }

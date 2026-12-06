@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react"
-import { Outlet, useLocation, useNavigationType } from "react-router"
+import {
+  Outlet,
+  useLocation,
+  useMatches,
+  useNavigationType,
+} from "react-router"
 
 import { AppSidebar } from "@/app/app-sidebar"
+import type { RouteHandle } from "@/app/document-title"
 import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
 import {
   SidebarInset,
@@ -68,7 +74,9 @@ function CloseNavigationOnNavigate() {
  * does: a screen reader starts reading the new page, and the next Tab goes
  * through the page instead of on through the navigation. Only a new pathname
  * counts: the calendar's ?view and ?date keep focus on its own buttons, and
- * the link of the page already open leaves focus on itself.
+ * the link of the page already open leaves focus on itself. Routes that name
+ * the same page (RouteHandle.page) count as one: the task panel opens over
+ * the board and handles focus itself.
  *
  * The layout itself can appear through a navigation (logging in, leaving the
  * 404 page, a redirect), and then the page gets focus too. A page the app
@@ -78,17 +86,19 @@ function CloseNavigationOnNavigate() {
 function FocusMainOnNavigate() {
   const { pathname } = useLocation()
   const navigationType = useNavigationType()
-  // The pathname focus was last settled for: the opening page's own, or none
-  // when the layout arrived by navigation. A ref, so StrictMode's repeated
-  // effect is not taken for another navigation.
-  const settledPathname = useRef<string | null>(
-    navigationType === "POP" ? pathname : null
+  const handle = useMatches().at(-1)?.handle as RouteHandle | undefined
+  const page = handle?.page ?? pathname
+  // The page focus was last settled for: the opening page, or none when the
+  // layout arrived by navigation. A ref, so StrictMode's repeated effect is
+  // not taken for another navigation.
+  const settledPage = useRef<string | null>(
+    navigationType === "POP" ? page : null
   )
   useEffect(() => {
-    if (settledPathname.current === pathname) return
-    settledPathname.current = pathname
+    if (settledPage.current === page) return
+    settledPage.current = page
     document.getElementById("main-content")?.focus()
-  }, [pathname])
+  }, [page])
   return null
 }
 
