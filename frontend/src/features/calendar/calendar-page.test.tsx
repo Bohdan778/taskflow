@@ -171,6 +171,43 @@ describe("CalendarPage", () => {
     expect(second).toHaveClass("focus-visible:z-10")
   })
 
+  it("wraps a title over the lines its chip has room for", async () => {
+    // 10:00-12:00 in Kyiv: 94 px, less 6 px of border and padding, is 5 lines
+    // of 16 px. jsdom does not lay out, so the classes and --lines are the handle.
+    stubCalendar([
+      calendarEvent({
+        title: "Sprint planning with the whole design team",
+        start_time: "2026-12-07T08:00:00Z",
+        end_time: "2026-12-07T10:00:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const chip = await screen.findByRole("button", {
+      name: "Sprint planning with the whole design team, 10:00 – 12:00",
+    })
+    const title = within(chip).getByText(
+      "Sprint planning with the whole design team"
+    )
+    expect(title).not.toHaveClass("truncate")
+    expect(title).toHaveClass("line-clamp-(--lines)", "wrap-anywhere")
+    // The text is exactly 5 lines tall: the time shows on a line the title
+    // leaves free, or not at all.
+    const text = title.parentElement!
+    expect(text.style.getPropertyValue("--lines")).toBe("5")
+    expect(text).toHaveClass("max-h-[calc(var(--lines)*1rem)]")
+  })
+
+  it("keeps a month chip's title on one line", async () => {
+    stubCalendar([calendarEvent()])
+    renderCalendar("?view=month&date=2026-12-07")
+
+    const chip = await screen.findByRole("button", {
+      name: "Standup, 00:30 – 01:30",
+    })
+    expect(within(chip).getByText("Standup")).toHaveClass("truncate")
+  })
+
   it("draws a long event after a short one at full width, just below it", async () => {
     // Standup 09:45-10:00 in Kyiv is drawn 18 px tall, 6 px past 10:00.
     stubCalendar([

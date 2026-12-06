@@ -17,6 +17,12 @@ type EventChipProps = {
   conflict?: boolean
   /** A short chip: the title and the start time on one line, no vertical padding. */
   compact?: boolean
+  /**
+   * Lines of text (1rem each) a chip that is not compact has room for: the
+   * title wraps over them. Without it the title and the time take one line
+   * each, cut short (the month grid).
+   */
+  lines?: number
   onEdit(event: CalendarEvent): void
   className?: string
   style?: CSSProperties
@@ -27,6 +33,7 @@ export function EventChip({
   tz,
   conflict = false,
   compact = false,
+  lines,
   onEdit,
   className,
   style,
@@ -70,10 +77,25 @@ export function EventChip({
             {timeOf(event.start, tz)}
           </span>
         </span>
-      ) : (
+      ) : lines === undefined ? (
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium">{event.title}</span>
           <span className="truncate text-muted-foreground">
+            {timeOf(event.start, tz)} – {timeOf(event.end, tz)}
+          </span>
+        </span>
+      ) : (
+        // Exactly `lines` lines tall: the title wraps over up to all of them
+        // (an ellipsis on the last), and the time takes a line the title
+        // leaves free or is cut off whole (the label and position have it).
+        <span
+          className="flex max-h-[calc(var(--lines)*1rem)] min-w-0 flex-col overflow-hidden"
+          style={{ "--lines": lines } as CSSProperties}
+        >
+          <span className="line-clamp-(--lines) font-medium wrap-anywhere">
+            {event.title}
+          </span>
+          <span className="shrink-0 truncate text-muted-foreground">
             {timeOf(event.start, tz)} – {timeOf(event.end, tz)}
           </span>
         </span>
