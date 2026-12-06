@@ -1,9 +1,10 @@
-import { KanbanIcon, ListIcon } from "lucide-react"
+import { FunnelXIcon, KanbanIcon, ListIcon } from "lucide-react"
 import { useMemo } from "react"
 import { useParams, useSearchParams } from "react-router"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useSettings } from "@/features/calendar/api"
@@ -129,19 +130,41 @@ export function TasksPage() {
           const columns = groupByStatus(
             list.filter((task) => matchesFilters(task, filters))
           )
+          const empty = COLUMNS.every(({ status }) => !columns[status].length)
           if (view === "board") {
             return (
-              <KanbanBoard
-                tasks={list}
-                columns={columns}
-                projects={projects}
-                tz={tz}
-                newTaskDefaults={newTaskDefaults(filters)}
-                addBlocked={addBlocked}
-              />
+              <>
+                {empty && list.length > 0 && (
+                  // Three columns of "No tasks" would not say why.
+                  <EmptyState
+                    icon={FunnelXIcon}
+                    title="No tasks match the filters"
+                    className="flex-none p-4"
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setParams(
+                          toSearch(view, { project: null, priorities: [] })
+                        )
+                      }
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyState>
+                )}
+                <KanbanBoard
+                  tasks={list}
+                  columns={columns}
+                  projects={projects}
+                  tz={tz}
+                  newTaskDefaults={newTaskDefaults(filters)}
+                  addBlocked={addBlocked}
+                />
+              </>
             )
           }
-          const empty = COLUMNS.every(({ status }) => !columns[status].length)
           return empty ? (
             <EmptyState
               icon={ListIcon}

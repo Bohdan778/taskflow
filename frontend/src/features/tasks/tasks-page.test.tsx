@@ -132,6 +132,33 @@ describe("TasksPage board", () => {
     expect(cards("To do")).toEqual(["Work task", "Home task", "Loose task"])
   })
 
+  it("says when the filters hide every card, with a way to clear them", async () => {
+    stubTasks([task({ id: 1, title: "Write spec", priority: 2 })])
+    const { router } = renderTasks("?priority=1")
+    await board()
+
+    const title = await screen.findByRole("heading", {
+      level: 2,
+      name: "No tasks match the filters",
+    })
+    const hint = title.closest<HTMLElement>('[data-slot="empty"]')!
+    await userEvent.click(
+      within(hint).getByRole("button", { name: "Clear filters" })
+    )
+
+    expect(router.state.location.search).toBe("")
+    expect(cards("To do")).toEqual(["Write spec"])
+    expect(screen.queryByText("No tasks match the filters")).toBeNull()
+  })
+
+  it("does not blame the filters for a board with no tasks", async () => {
+    stubTasks([])
+    renderTasks()
+    await board()
+
+    expect(screen.queryByText("No tasks match the filters")).toBeNull()
+  })
+
   it("shows an unknown project from the URL in the filter", async () => {
     stubTasks([task({ id: 1, title: "Work task", project_id: 2 })], {
       projects: [work],
