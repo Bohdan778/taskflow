@@ -104,6 +104,10 @@ async def test_period_bounds_are_days_of_the_user(
         {"date": "2026-01-01"},
         {"start": "2026-01-02", "end": "2026-01-01"},
         {"start": "2025-01-01", "end": "2026-01-02"},
+        # Outside EARLIEST_DAY..LATEST_DAY: the period would leave datetime.
+        {"period": "week", "date": "0001-01-01"},
+        {"period": "year", "date": "9999-12-31"},
+        {"start": "9998-12-31", "end": "9999-12-31"},
     ],
 )
 async def test_bad_period_is_422(client, auth_headers, params):
