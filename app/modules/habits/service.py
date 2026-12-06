@@ -47,9 +47,11 @@ async def _locked_habit(
 ) -> Habit:
     """The user's habit, its row locked until the transaction ends: FOR
     UPDATE to delete it, FOR KEY SHARE to add or remove its marks (the lock
-    their foreign key check takes anyway, taken before reading, and one that
-    does not make two marks wait for each other). A DELETE in progress
-    finishes first and the habit is not found (#81). Raises HabitNotFound."""
+    their foreign key check takes anyway, taken before reading). FOR KEY
+    SHARE conflicts with a DELETE but not with FOR NO KEY UPDATE, so marks
+    would not block a plain UPDATE of the habit (a rename). A DELETE in
+    progress finishes first and the habit is not found (#81). Raises
+    HabitNotFound."""
     query = select(Habit).where(Habit.id == habit_id, Habit.user_id == user_id)
     query = (
         query.with_for_update() if for_delete else query.with_for_update(read=True, key_share=True)
