@@ -11,21 +11,41 @@ import { EventChip } from "@/features/calendar/event-chip"
 import { layoutDay, type DaySegment } from "@/features/calendar/layout"
 import { cn } from "@/lib/utils"
 
-const HOUR_PX = 48
-// The least height of a chip: one text-xs line, with no vertical padding.
-const MIN_EVENT_PX = 18
-// Below this a chip cannot fit two text-xs lines (2 x 16 px) with its
-// padding (4 px) and border (2 px), so it shows its title and start time on
-// one line.
-const COMPACT_BELOW_PX = 38
-// A text-xs line, and what a chip that is not compact spends around its
-// text: a 1 px border and 2 px of padding above and below.
-const LINE_PX = 16
-const CHIP_CHROME_PX = 6
+/*
+ * Heights are in rem, like the text in the chips (text-xs has a 1rem line),
+ * so a larger default font in the browser grows the grid with its text and
+ * the line counts below stay true (#130). At the usual 16 px root, 1rem is
+ * 16 px and an hour 48 px.
+ */
+const HOUR_REM = 3
+// The least height of a chip: one text-xs line, with no vertical padding,
+// and its 2 px border (0.125rem at 16 px). Below a 16 px root the border
+// takes more of it: at 12 px the line loses about 0.25 px top and bottom.
+const MIN_EVENT_REM = 1.125
+// The gap left under a chip, so chips one after another do not touch.
+const CHIP_GAP_REM = 0.125
+// Below this a chip cannot fit two text-xs lines (2 x 1rem) with its
+// padding (0.25rem) and border (2 px, 0.125rem at 16 px), so it shows its
+// title and start time on one line.
+const COMPACT_BELOW_REM = 2.375
+// What a chip that is not compact spends around its text: 0.25rem of padding
+// and a 2 px border, which is 0.125rem only at a 16 px root. Elsewhere this
+// is close, on the safe side: above 16 px a chip may count one line less
+// than fits; below, the last line runs less than 1 px into the bottom
+// padding, so the time is still shown or cut whole.
+const CHIP_CHROME_REM = 0.375
 
-/** Whole lines of text a chip of `height` px has room for. */
+/** Whole lines of text (1rem each) a chip `height` rem tall has room for. */
 function linesIn(height: number) {
-  return Math.floor((height - CHIP_CHROME_PX) / LINE_PX)
+  return Math.floor(height - CHIP_CHROME_REM)
+}
+
+// Rounded to 1/10000 rem: 7 minutes is 0.35000000000000003 in floats.
+const rem = (value: number) => `${Math.round(value * 1e4) / 1e4}rem`
+
+/** The root font size in px: what 1rem is, for scrolling (which takes px). */
+function remPx() {
+  return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 }
 
 /**
@@ -43,7 +63,7 @@ function hourLabel(hour: number) {
   return `${String(hour).padStart(2, "0")}:00`
 }
 
-/** The chips of one day, in pixels, with the column each takes beside the others. */
+/** The chips of one day, in rem, with the column each takes beside the others. */
 function placeDay(events: CalendarEvent[], day: string, tz: string) {
   const segments = events.flatMap((event) => {
     const segment = segmentOn(event, day, tz)
@@ -54,7 +74,7 @@ function placeDay(events: CalendarEvent[], day: string, tz: string) {
       id: event.id,
       ...segment,
     })),
-    (MIN_EVENT_PX / HOUR_PX) * 60
+    (MIN_EVENT_REM / HOUR_REM) * 60
   )
   return segments.map(({ event, segment }) => {
     const { column, columns, offset } = layout.get(event.id)!
@@ -62,10 +82,10 @@ function placeDay(events: CalendarEvent[], day: string, tz: string) {
     // as much shorter and still ends at its time.
     return {
       event,
-      top: ((segment.top + offset) / 60) * HOUR_PX,
+      top: ((segment.top + offset) / 60) * HOUR_REM,
       height: Math.max(
-        ((segment.height - offset) / 60) * HOUR_PX - 2,
-        MIN_EVENT_PX
+        ((segment.height - offset) / 60) * HOUR_REM - CHIP_GAP_REM,
+        MIN_EVENT_REM
       ),
       column,
       columns,
@@ -106,7 +126,10 @@ export function TimeGrid({
   useEffect(() => {
     // A little above the row, so its hour label (drawn over the line) shows.
     if (scroller.current) {
-      scroller.current.scrollTop = Math.max(firstHour * HOUR_PX - 12, 0)
+      scroller.current.scrollTop = Math.max(
+        (firstHour * HOUR_REM - 0.75) * remPx(),
+        0
+      )
     }
   }, [firstHour])
 
@@ -161,7 +184,7 @@ export function TimeGrid({
               <div
                 key={hour}
                 className="pr-2 text-right text-xs text-muted-foreground"
-                style={{ height: HOUR_PX }}
+                style={{ height: rem(HOUR_REM) }}
               >
                 <span className="relative -top-2">
                   {hour > 0 && hourLabel(hour)}
@@ -185,7 +208,7 @@ export function TimeGrid({
                     tabIndex={-1}
                     aria-label={`New event at ${hourLabel(hour)}, ${dayLabel(day, "EEE d MMM")}`}
                     className="block w-full border-b border-dashed last:border-b-0 hover:bg-accent/50"
-                    style={{ height: HOUR_PX }}
+                    style={{ height: rem(HOUR_REM) }}
                     // The hour on the local clock (not midnight + N hours, which a
                     // DST day would shift).
                     onClick={() =>
@@ -199,16 +222,16 @@ export function TimeGrid({
                     event={event}
                     tz={tz}
                     conflict={conflictIds?.has(event.id)}
-                    compact={height < COMPACT_BELOW_PX}
+                    compact={height < COMPACT_BELOW_REM}
                     lines={
-                      height < COMPACT_BELOW_PX ? undefined : linesIn(height)
+                      height < COMPACT_BELOW_REM ? undefined : linesIn(height)
                     }
                     onEdit={onEdit}
                     className={CHIP_PLACE}
                     style={
                       {
-                        top,
-                        height,
+                        top: rem(top),
+                        height: rem(height),
                         "--column": column,
                         "--columns": columns,
                       } as CSSProperties
