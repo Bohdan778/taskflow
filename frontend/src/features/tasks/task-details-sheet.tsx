@@ -352,6 +352,8 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
+    // Enter in a field submits even while Save is aria-disabled.
+    if (update.isPending) return
     setFormError(null)
     setNotice("")
     const found = validate(values, tz)
@@ -634,6 +636,9 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
           type="submit"
           form="task-details-form"
           disabled={!dirty || update.isPending}
+          // It stays disabled after a save, as nothing is left to save; with
+          // aria-disabled instead, keyboard focus stays on it.
+          focusableWhenDisabled
         >
           {update.isPending && (
             <Spinner data-icon="inline-start" aria-hidden="true" />

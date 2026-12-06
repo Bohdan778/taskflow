@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -145,10 +145,56 @@ describe("task details panel", () => {
     expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
       title: "Buy oat milk",
     })
-    expect(panel.getByRole("button", { name: "Save changes" })).toBeDisabled()
+    expect(panel.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
     expect(
       await screen.findByRole("link", { name: "Buy oat milk", hidden: true })
     ).toBeInTheDocument()
+  })
+
+  it("keeps keyboard focus on Save after saving", async () => {
+    serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    await userEvent.type(panel.getByLabelText("Title"), " today")
+    const save = panel.getByRole("button", { name: "Save changes" })
+
+    save.focus()
+    await userEvent.keyboard("{Enter}")
+    await panel.findByText("Changes saved")
+
+    // aria-disabled, not disabled: a disabled button drops focus to <body>.
+    expect(save).toHaveAttribute("aria-disabled", "true")
+    expect(save).not.toHaveAttribute("disabled")
+    expect(save).toHaveFocus()
+  })
+
+  // In a browser Enter in a field submits the form even while Save is
+  // aria-disabled (jsdom does not do this implicit submission, so the test
+  // submits the form itself).
+  it("sends a save once when the form is submitted again while it runs", async () => {
+    let answer: (response: Response) => void = () => {}
+    const tasks = [milk()]
+    const { requests } = serve(tasks, {
+      patch: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const title = panel.getByLabelText("Title")
+    await userEvent.type(title, " today")
+    fireEvent.submit(title.closest("form")!)
+    await waitFor(() =>
+      expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1)
+    )
+
+    fireEvent.submit(title.closest("form")!)
+    tasks[0] = milk({ title: "Buy milk today" })
+    await act(async () => answer(json(200, tasks[0])))
+    await panel.findByText("Changes saved")
+
+    expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1)
   })
 
   it("does not load the task again after saving it", async () => {
@@ -202,7 +248,9 @@ describe("task details panel", () => {
     expect(await panel.findByText("Changes saved")).toBeInTheDocument()
     expect(panel.getByLabelText("Title")).toHaveValue("Buy milk today")
     expect(panel.getByLabelText("Description")).toHaveValue("2 litres, skimmed")
-    expect(panel.getByRole("button", { name: "Save changes" })).toBeEnabled()
+    expect(
+      panel.getByRole("button", { name: "Save changes" })
+    ).not.toHaveAttribute("aria-disabled", "true")
   })
 
   it("marks the task done without leaving it", async () => {
@@ -296,7 +344,10 @@ describe("task details panel", () => {
     await userEvent.selectOptions(projectSelect, "3")
 
     expect(projectSelect).toHaveValue("3")
-    expect(panel.getByRole("button", { name: "Save changes" })).toBeDisabled()
+    expect(panel.getByRole("button", { name: "Save changes" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   })
 
   it("shows a project archived meanwhile at the project field", async () => {
