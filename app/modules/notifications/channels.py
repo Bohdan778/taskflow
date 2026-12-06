@@ -18,10 +18,11 @@ class TransientDeliveryError(Exception):
 
 
 async def send(notification: Notification) -> None:
+    # Not the payload: it carries the user's content (task titles and the
+    # like), which stays in the table and out of the logs.
     logger.info(
-        "notification %s for user %s: %s %s",
+        "notification %s for user %s: %s",
         notification.id,
         notification.user_id,
         notification.type,
-        notification.payload,
     )

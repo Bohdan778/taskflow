@@ -5,13 +5,14 @@ that decides whether a notification is sent happens here, in the database.
 Time moves by rewriting timestamps relative to the database clock."""
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.modules.notifications import service
+from app.modules.notifications import channels, service
 from app.modules.notifications.channels import TransientDeliveryError
 from app.modules.notifications.models import Notification, NotificationStatus
 from app.modules.notifications.service import DeliveryOutcome
@@ -293,6 +294,25 @@ async def test_a_send_that_times_out_fails_and_is_not_retried(sessions, user, mo
     assert row.last_error is not None and "TimeoutError" in row.last_error
     await _age(sessions, nid, "next_attempt_at", timedelta(days=1))
     assert await _dispatch(sessions) == []
+
+
+async def test_the_log_channel_does_not_log_the_payload(sessions, user, caplog):
+    async with sessions() as s:
+        n = await service.create_notification(
+            s,
+            user_id=user["id"],
+            type="task_due",
+            dedup_key="k",
+            scheduled_at=PAST,
+            payload={"title": "Visit the doctor"},
+        )
+        await s.commit()
+    caplog.set_level(logging.INFO, logger=channels.__name__)
+
+    await channels.send(n)
+
+    assert f"notification {n.id}" in caplog.text and "task_due" in caplog.text
+    assert "doctor" not in caplog.text  # user content stays in the table
 
 
 async def test_a_notification_of_a_deleted_user_is_skipped(sessions, user):
