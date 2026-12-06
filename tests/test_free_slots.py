@@ -73,6 +73,21 @@ def test_a_midnight_end_closes_the_window_at_the_end_of_the_day():
     assert windows == [(utc(2030, 1, 14, 14), utc(2030, 1, 14, 22))]
 
 
+def test_a_midnight_end_is_the_local_midnight_on_a_dst_change():
+    # Santiago changes clocks at midnight (Saturday to Sunday): the day ends
+    # at the next local midnight, not 24 hours after this one began.
+    santiago, saturday = ZoneInfo("America/Santiago"), (6,)
+    # Falls back from UTC-3 to UTC-4: 16:00-00:00 is 9 hours.
+    assert working_windows(
+        utc(2030, 4, 6), utc(2030, 4, 8), santiago, time(16), time(0), saturday
+    ) == [(utc(2030, 4, 6, 19), utc(2030, 4, 7, 4))]
+    # Springs forward from UTC-4 to UTC-3; 00:00 is skipped, so the day ends
+    # at 01:00 local, still 04:00 UTC.
+    assert working_windows(
+        utc(2030, 9, 7), utc(2030, 9, 9), santiago, time(16), time(0), saturday
+    ) == [(utc(2030, 9, 7, 20), utc(2030, 9, 8, 4))]
+
+
 def test_whole_working_days_in_a_row_are_one_window():
     # 00:00-00:00 is the whole day; Monday and Tuesday touch at midnight, so
     # free time across that midnight is not cut in two.
