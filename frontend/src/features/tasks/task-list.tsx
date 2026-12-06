@@ -46,7 +46,7 @@ export function TaskList({ columns, projects, tz }: TaskListProps) {
                 : undefined
             return (
               <TableRow key={task.id}>
-                <TableCell className="max-w-80 font-medium whitespace-normal">
+                <TableCell className="max-w-80 min-w-48 font-medium whitespace-normal">
                   <Link to={`/tasks/${task.id}`} className="hover:underline">
                     {task.title}
                   </Link>

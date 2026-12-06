@@ -53,7 +53,7 @@ export function TaskMenu({ task, status, columns, onMove }: TaskMenuProps) {
       >
         <MoreHorizontalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="min-w-44">
         {(index > 0 || index < column.length - 1) && (
           <>
             <DropdownMenuGroup>
