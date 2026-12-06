@@ -280,6 +280,21 @@ async def test_a_send_that_outlived_the_sending_timeout_is_still_recorded_as_sen
     assert row.sent_at is not None
 
 
+async def test_a_send_that_times_out_fails_and_is_not_retried(sessions, user, monkeypatch):
+    monkeypatch.setattr(service, "SEND_TIMEOUT", timedelta(milliseconds=50))
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+
+    async with sessions() as s:
+        outcome = await service.deliver(s, nid, Recorder(delay=1))
+    assert outcome == DeliveryOutcome.FAILED  # it may have gone out
+    row = await _row(sessions, nid)
+    assert (row.status, row.attempts) == (NotificationStatus.FAILED, 1)
+    assert row.last_error is not None and "TimeoutError" in row.last_error
+    await _age(sessions, nid, "next_attempt_at", timedelta(days=1))
+    assert await _dispatch(sessions) == []
+
+
 async def test_a_notification_of_a_deleted_user_is_skipped(sessions, user):
     nid = await _create(sessions, user["id"])
     await _dispatch(sessions)
