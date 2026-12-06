@@ -14,6 +14,8 @@ type QueryStateProps<T> = EmptyProps<T> & {
   /** The page's own loading state; defaults to LoadingState. */
   loading?: ReactNode
   errorTitle?: string
+  /** 1 when the error fills the page and so is its h1; 2 (a section) by default. */
+  errorLevel?: 1 | 2
 }
 
 /**
@@ -28,6 +30,7 @@ export function QueryState<T>({
   children,
   loading,
   errorTitle,
+  errorLevel,
   isEmpty,
   empty,
 }: QueryStateProps<T>) {
@@ -36,6 +39,7 @@ export function QueryState<T>({
       return (
         <ErrorState
           title={errorTitle}
+          level={errorLevel}
           error={query.error}
           onRetry={() => void query.refetch()}
           retrying={query.isFetching}
