@@ -92,7 +92,8 @@ export function EventChip({
           className="flex max-h-[calc(var(--lines)*1rem)] min-w-0 flex-col overflow-hidden"
           style={{ "--lines": lines } as CSSProperties}
         >
-          <span className="line-clamp-(--lines) font-medium wrap-anywhere">
+          {/* shrink-0: the column must cut the time, not squeeze the title. */}
+          <span className="line-clamp-(--lines) shrink-0 font-medium wrap-anywhere">
             {event.title}
           </span>
           <span className="shrink-0 truncate text-muted-foreground">

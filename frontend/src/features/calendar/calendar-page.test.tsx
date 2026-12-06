@@ -190,7 +190,14 @@ describe("CalendarPage", () => {
       "Sprint planning with the whole design team"
     )
     expect(title).not.toHaveClass("truncate")
-    expect(title).toHaveClass("line-clamp-(--lines)", "wrap-anywhere")
+    // shrink-0: in the column the title keeps its lines and the time below
+    // is cut off, not the other way round (seen in a browser: a 1-hour chip
+    // squeezed a long title to one line to show the time).
+    expect(title).toHaveClass(
+      "line-clamp-(--lines)",
+      "wrap-anywhere",
+      "shrink-0"
+    )
     // The text is exactly 5 lines tall: the time shows on a line the title
     // leaves free, or not at all.
     const text = title.parentElement!
