@@ -2,11 +2,24 @@ import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { upperDriveLetter } from "./vitest.drive-letter.ts"
 
+const { registerHooks } = vi.hoisted(() => ({ registerHooks: vi.fn() }))
+vi.mock("node:module", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:module")>()),
+  registerHooks,
+}))
+
 describe("upperDriveLetter", () => {
+  it("can be imported without registering the hook", async () => {
+    vi.resetModules()
+    await import("./vitest.drive-letter.ts")
+
+    expect(registerHooks).not.toHaveBeenCalled()
+  })
+
   it("spells a lower-case drive letter in upper case", () => {
     expect(
       upperDriveLetter("file:///c:/project/node_modules/vitest/dist/index.js")

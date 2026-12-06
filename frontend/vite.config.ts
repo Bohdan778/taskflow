@@ -34,7 +34,7 @@ export default defineConfig(({ command, mode }) => {
           ? [
               "--import",
               pathToFileURL(
-                resolve(import.meta.dirname, "vitest.drive-letter.ts")
+                resolve(import.meta.dirname, "vitest.drive-letter-hook.ts")
               ).href,
             ]
           : [],
