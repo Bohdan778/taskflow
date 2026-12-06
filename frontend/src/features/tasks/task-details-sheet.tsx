@@ -366,9 +366,18 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
       setEdits({})
       return
     }
+    // The fields stay editable while the save runs: an edit made meanwhile
+    // differs from what was sent, and stays to be saved next.
+    const sent = values
     update.mutate(body, {
       onSuccess() {
-        setEdits({})
+        setEdits((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(
+              ([name, value]) => value !== sent[name as keyof FormValues]
+            )
+          )
+        )
         setNotice("Changes saved")
       },
       onError(error) {

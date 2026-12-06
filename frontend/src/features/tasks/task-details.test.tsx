@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import type { Task } from "@/features/tasks/board"
-import { apiError, json, renderApp } from "@/test/render-app"
+import { apiError, json, renderApp, type Handler } from "@/test/render-app"
 import {
   allowSlowBoardRenders,
   project,
@@ -29,7 +29,7 @@ const other = project({ id: 4, name: "Other archived", status: "archived" })
  */
 function serve(
   tasks: Task[],
-  answers: { patch?: () => Response; status?: () => Response } = {}
+  answers: { patch?: Handler; status?: Handler } = {}
 ) {
   const find = (request: Request) =>
     tasks.findIndex((t) => request.url.includes(`/tasks/${t.id}`))
@@ -149,6 +149,32 @@ describe("task details panel", () => {
     expect(
       await screen.findByRole("link", { name: "Buy oat milk", hidden: true })
     ).toBeInTheDocument()
+  })
+
+  it("keeps what was typed while a save was on its way", async () => {
+    let answer: (response: Response) => void = () => {}
+    const tasks = [milk()]
+    const { requests } = serve(tasks, {
+      patch: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const title = panel.getByLabelText("Title")
+    await userEvent.type(title, " today")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(requests.some((r) => r.method === "PATCH")).toBe(true)
+    )
+
+    await userEvent.type(panel.getByLabelText("Description"), ", skimmed")
+    // The server now has the saved title; the reload after the save reads it.
+    tasks[0] = milk({ title: "Buy milk today" })
+    await act(async () => answer(json(200, tasks[0])))
+
+    expect(await panel.findByText("Changes saved")).toBeInTheDocument()
+    expect(panel.getByLabelText("Title")).toHaveValue("Buy milk today")
+    expect(panel.getByLabelText("Description")).toHaveValue("2 litres, skimmed")
+    expect(panel.getByRole("button", { name: "Save changes" })).toBeEnabled()
   })
 
   it("marks the task done without leaving it", async () => {
