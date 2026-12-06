@@ -151,6 +151,34 @@ describe("task details panel", () => {
     ).toBeInTheDocument()
   })
 
+  it("does not load the task again after saving it", async () => {
+    const { requests } = serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    await userEvent.type(panel.getByLabelText("Title"), " today")
+    const before = requests.length
+
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+    await panel.findByText("Changes saved")
+    // The board reloads for the positions; the task came back with the PATCH.
+    await waitFor(() =>
+      expect(
+        requests
+          .slice(before)
+          .some((r) => new URL(r.url).pathname === "/api/v1/tasks")
+      ).toBe(true)
+    )
+
+    expect(
+      requests
+        .slice(before)
+        .filter(
+          (r) =>
+            r.method === "GET" && new URL(r.url).pathname === "/api/v1/tasks/5"
+        )
+    ).toHaveLength(0)
+  })
+
   it("keeps what was typed while a save was on its way", async () => {
     let answer: (response: Response) => void = () => {}
     const tasks = [milk()]

@@ -160,16 +160,23 @@ export function useTask(id: number) {
 
 /**
  * Puts a task the server just saved into the caches: its details and its
- * card on the board. Then the tasks are reloaded, unless a move is in flight
- * (a reload would put back the card it is moving, see useMoveTask).
+ * card on the board. Then the other task queries are reloaded, unless a move
+ * is in flight (a reload would put back the card it is moving, see
+ * useMoveTask). The task's own details are not: the server just sent them.
+ * The reload is not awaited, so a save is done once the server has answered.
  */
 function storeTask(queryClient: QueryClient, task: Task) {
-  queryClient.setQueryData(taskKey(task.id), task)
+  const details = taskKey(task.id)
+  queryClient.setQueryData(details, task)
   queryClient.setQueryData<Task[]>(boardKey, (board) =>
     board ? replaceTask(board, task) : board
   )
   if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
-    return queryClient.invalidateQueries({ queryKey: tasksKey })
+    void queryClient.invalidateQueries({
+      queryKey: tasksKey,
+      predicate: ({ queryKey }) =>
+        !details.every((part, index) => queryKey[index] === part),
+    })
   }
 }
 
