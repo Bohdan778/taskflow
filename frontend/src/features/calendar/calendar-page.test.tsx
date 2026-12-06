@@ -309,11 +309,11 @@ describe("CalendarPage", () => {
     expect(standup.style.getPropertyValue("--columns")).toBe("1")
     expect(planning.style.getPropertyValue("--columns")).toBe("1")
     // In rem (3rem an hour), so a larger default font scales the grid with
-    // its text (#130). At 16 px: 09:45 is 468 px down, the standup ends at
-    // 486 px.
+    // its text (#130): 09:45 is 29.25rem down, the standup ends at 30.375rem.
     expect(standup.style.top).toBe("29.25rem")
     expect(standup.style.height).toBe("1.125rem")
-    // 10:00 is 480 px; the planning starts 6 px lower and is as much shorter.
+    // 10:00 is 30rem; the planning starts 0.375rem (6 px at 16 px) lower and
+    // is as much shorter.
     expect(planning.style.top).toBe("30.375rem")
     expect(planning.style.height).toBe("5.5rem")
   })
