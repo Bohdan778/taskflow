@@ -122,17 +122,24 @@ def _bucket_starts(period: Period) -> list[date]:
 
 
 def _completion_moves(user_id: int, start: datetime, end: datetime):
-    """Per task, the last move into done inside [start, end): task_id, when."""
+    """Per task, the last move into done inside [start, end): task_id, when,
+    and the task's project (id and name, null without one)."""
     return (
-        select(TaskStatusHistory.task_id, func.max(TaskStatusHistory.changed_at).label("done_at"))
+        select(
+            TaskStatusHistory.task_id,
+            func.max(TaskStatusHistory.changed_at).label("done_at"),
+            Task.project_id,
+            Project.name,
+        )
         .join(Task, Task.id == TaskStatusHistory.task_id)
+        .outerjoin(Project, Project.id == Task.project_id)
         .where(
             Task.user_id == user_id,
             TaskStatusHistory.new_status == TaskStatus.DONE,
             TaskStatusHistory.changed_at >= start,
             TaskStatusHistory.changed_at < end,
         )
-        .group_by(TaskStatusHistory.task_id)
+        .group_by(TaskStatusHistory.task_id, Task.project_id, Project.name)
     )
 
 
@@ -169,14 +176,21 @@ async def period_figures(
     period = resolve_period(query, datetime.now(tz).date())
     start, end = _midnight(period.first, tz), _midnight(period.last + timedelta(days=1), tz)
 
+    # The task's project comes with each row: no later query by a list of ids,
+    # which would need one bind parameter per task.
+    projects: dict[int, tuple[int | None, str | None]] = {}
     created_rows = await session.execute(
-        select(Task.id, Task.created_at).where(
-            Task.user_id == user_id, Task.created_at >= start, Task.created_at < end
-        )
+        select(Task.id, Task.created_at, Task.project_id, Project.name)
+        .outerjoin(Project, Project.id == Task.project_id)
+        .where(Task.user_id == user_id, Task.created_at >= start, Task.created_at < end)
     )
-    created: dict[int, datetime] = {task_id: at for task_id, at in created_rows}
+    created: dict[int, datetime] = {}
+    for task_id, at, project_id, name in created_rows:
+        created[task_id], projects[task_id] = at, (project_id, name)
     completed_rows = await session.execute(_completion_moves(user_id, start, end))
-    completed: dict[int, datetime] = {task_id: at for task_id, at in completed_rows}
+    completed: dict[int, datetime] = {}
+    for task_id, at, project_id, name in completed_rows:
+        completed[task_id], projects[task_id] = at, (project_id, name)
 
     trend = {s: TrendBucket(start=s, created=0, completed=0) for s in _bucket_starts(period)}
     for at in created.values():
@@ -198,7 +212,7 @@ async def period_figures(
             overdue=await _overdue(session, user_id, start, end),
         ),
         trend=list(trend.values()),
-        projects=await _projects(session, created, completed),
+        projects=_projects(projects, created, completed),
         time_allocation=await _time_allocation(session, user_id, start, end),
         habits=await _habits(session, user_id, period),
     )
@@ -209,19 +223,13 @@ def _by_project_order(item) -> tuple:
     return (item.project_id is None, (item.name or "").casefold(), item.project_id or 0)
 
 
-async def _projects(
-    session: AsyncSession, created: dict[int, datetime], completed: dict[int, datetime]
+def _projects(
+    projects: dict[int, tuple[int | None, str | None]],
+    created: dict[int, datetime],
+    completed: dict[int, datetime],
 ) -> list[ProjectFigures]:
-    ids = set(created) | set(completed)
-    if not ids:
-        return []
-    rows = await session.execute(
-        select(Task.id, Task.project_id, Project.name)
-        .outerjoin(Project, Project.id == Task.project_id)
-        .where(Task.id.in_(ids))
-    )
     figures: dict[int | None, ProjectFigures] = {}
-    for task_id, project_id, name in rows:
+    for task_id, (project_id, name) in projects.items():
         entry = figures.setdefault(
             project_id, ProjectFigures(project_id=project_id, name=name, created=0, completed=0)
         )
