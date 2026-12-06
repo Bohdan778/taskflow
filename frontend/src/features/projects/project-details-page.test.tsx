@@ -95,7 +95,7 @@ describe("Project page", () => {
     ).toHaveAttribute("href", "/projects")
   })
 
-  it.each(["abc", "0", "2.5", "-2"])(
+  it.each(["abc", "0", "2.5", "-2", "2147483648"])(
     "treats /projects/%s as not found without asking the server",
     async (id) => {
       const { fetchMock } = stubProjects([work])

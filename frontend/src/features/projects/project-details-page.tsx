@@ -15,11 +15,7 @@ import { useBoardTasks, type Project } from "@/features/tasks/api"
 import { groupByStatus, type Task } from "@/features/tasks/board"
 import { TaskList } from "@/features/tasks/task-list"
 import { ApiError } from "@/lib/api"
-
-/** A positive whole number as the route gives it, or null: no such project. */
-function parseId(value: string | undefined): number | null {
-  return value && /^[1-9]\d{0,9}$/.test(value) ? Number(value) : null
-}
+import { parseRouteId } from "@/lib/route-id"
 
 function BackLink() {
   return (
@@ -82,7 +78,7 @@ function ProjectTasks({ project }: { project: Project }) {
  * server does not know, is "Project not found".
  */
 export function ProjectDetailsPage() {
-  const id = parseId(useParams().projectId)
+  const id = parseRouteId(useParams().projectId)
   const query = useProject(id)
   const navigate = useNavigate()
   const heading = useRef<HTMLHeadingElement>(null)
