@@ -16,6 +16,7 @@ import {
   COLUMNS,
   groupByStatus,
   matchesFilters,
+  newTaskDefaults,
   parseFilters,
   type Filters,
   type Task,
@@ -120,6 +121,7 @@ export function TasksPage() {
                 columns={columns}
                 projects={projects}
                 tz={tz}
+                newTaskDefaults={newTaskDefaults(filters)}
               />
             )
           }

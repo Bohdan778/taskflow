@@ -148,15 +148,13 @@ export function matchesFilters(task: Task, filters: Filters): boolean {
  */
 export function newTaskDefaults(filters: Filters): {
   project_id?: number
-  priority?: number
+  priority: number
 } {
-  const fields: { project_id?: number; priority?: number } = {}
-  if (typeof filters.project === "number") fields.project_id = filters.project
-  if (
-    filters.priorities.length > 0 &&
-    !filters.priorities.includes(DEFAULT_PRIORITY)
-  ) {
-    fields.priority = Math.min(...filters.priorities)
+  const shown =
+    filters.priorities.length === 0 ||
+    filters.priorities.includes(DEFAULT_PRIORITY)
+  return {
+    ...(typeof filters.project === "number" && { project_id: filters.project }),
+    priority: shown ? DEFAULT_PRIORITY : Math.min(...filters.priorities),
   }
-  return fields
 }

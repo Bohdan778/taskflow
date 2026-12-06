@@ -94,3 +94,28 @@ export function useMoveTask() {
     },
   })
 }
+
+export type TaskCreate = components["schemas"]["TaskCreate"]
+
+/**
+ * Creates a task (POST /tasks). The server puts it at the end of To do,
+ * so it is added there on the board as soon as the server answers.
+ */
+export function useCreateTask() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: TaskCreate) => {
+      const { data } = await api.POST("/api/v1/tasks", { body })
+      return data!
+    },
+    onSuccess: (created) => {
+      queryClient.setQueryData<Task[]>(boardKey, (board) =>
+        board ? [...board, created] : board
+      )
+      // A reload during a move would put back the card it is moving.
+      if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
+        return queryClient.invalidateQueries({ queryKey: tasksKey })
+      }
+    },
+  })
+}

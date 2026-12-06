@@ -173,19 +173,26 @@ describe("filters", () => {
 })
 
 describe("newTaskDefaults", () => {
-  it("adds nothing without filters", () => {
-    expect(newTaskDefaults({ project: null, priorities: [] })).toEqual({})
+  it("gives the default priority without filters", () => {
+    expect(newTaskDefaults({ project: null, priorities: [] })).toEqual({
+      priority: 3,
+    })
   })
 
   it("puts the task into the filtered project", () => {
     expect(newTaskDefaults({ project: 2, priorities: [] })).toEqual({
       project_id: 2,
+      priority: 3,
     })
-    expect(newTaskDefaults({ project: "none", priorities: [] })).toEqual({})
+    expect(newTaskDefaults({ project: "none", priorities: [] })).toEqual({
+      priority: 3,
+    })
   })
 
   it("keeps the default priority when the filter shows it", () => {
-    expect(newTaskDefaults({ project: null, priorities: [2, 3] })).toEqual({})
+    expect(newTaskDefaults({ project: null, priorities: [2, 3] })).toEqual({
+      priority: 3,
+    })
   })
 
   it("takes the highest filtered priority otherwise", () => {

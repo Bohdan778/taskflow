@@ -31,7 +31,11 @@ import {
 } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { useMoveTask, type Project } from "@/features/tasks/api"
+import {
+  useMoveTask,
+  type Project,
+  type TaskCreate,
+} from "@/features/tasks/api"
 import {
   BOARD_STATUSES,
   COLUMNS,
@@ -43,6 +47,7 @@ import {
   type Spot,
   type Task,
 } from "@/features/tasks/board"
+import { QuickAdd } from "@/features/tasks/quick-add"
 import { SortableCard } from "@/features/tasks/sortable-card"
 import { TaskCard } from "@/features/tasks/task-card"
 import { TaskMenu } from "@/features/tasks/task-menu"
@@ -113,6 +118,8 @@ type KanbanBoardProps = {
   columns: Columns
   projects: ReadonlyMap<number, Project>
   tz?: string
+  /** Fields of a task made with Add task, so the filters still show it. */
+  newTaskDefaults: Omit<TaskCreate, "title">
 }
 
 /** A drag in progress, or a drop not yet in the cache. */
@@ -136,6 +143,7 @@ export function KanbanBoard({
   columns,
   projects,
   tz,
+  newTaskDefaults,
 }: KanbanBoardProps) {
   const move = useMoveTask()
   const [preview, setPreviewState] = useState<Preview | null>(null)
@@ -281,6 +289,10 @@ export function KanbanBoard({
               status={status}
               title={title}
               count={shown[status].length}
+              footer={
+                // New tasks start in To do (POST /tasks), at its end.
+                status === "todo" && <QuickAdd defaults={newTaskDefaults} />
+              }
             >
               <SortableContext
                 items={shown[status].map((task) => task.id)}

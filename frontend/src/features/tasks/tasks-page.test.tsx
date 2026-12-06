@@ -311,3 +311,89 @@ describe("TasksPage moves", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 })
+
+describe("TasksPage quick add", () => {
+  /** Opens the quick add form of the To do column. */
+  async function openQuickAdd() {
+    const todo = await screen.findByRole("region", { name: "To do" })
+    await userEvent.click(
+      within(todo).getByRole("button", { name: "Add task" })
+    )
+    return within(todo).getByRole("textbox", { name: "Task title" })
+  }
+
+  it("creates a task at the end of To do, in the filtered project", async () => {
+    const tasks = [task({ id: 1, title: "Write spec", project_id: 2 })]
+    const { requests } = stubTasks(tasks, {
+      projects: [work],
+      extra: {
+        "POST /api/v1/tasks": async (request) => {
+          const body = await request.json()
+          const created = task({ id: 50, ...body })
+          tasks.push(created)
+          return json(200, created)
+        },
+      },
+    })
+    renderTasks("?project=2")
+    await screen.findByText("Write spec")
+
+    const input = await openQuickAdd()
+    expect(input).toHaveFocus()
+    await userEvent.type(input, "Buy milk{Enter}")
+
+    await waitFor(() =>
+      expect(cards("To do")).toEqual(["Write spec", "Buy milk"])
+    )
+    const post = requests.find((r) => r.method === "POST")!
+    expect(await post.json()).toEqual({
+      title: "Buy milk",
+      project_id: 2,
+      priority: 3,
+    })
+    // Ready for the next one.
+    expect(input).toHaveValue("")
+    expect(input).toHaveFocus()
+  })
+
+  it("keeps the title and says why when the server refuses it", async () => {
+    stubTasks([], {
+      extra: {
+        "POST /api/v1/tasks": () =>
+          apiError(422, "validation_error", "Title is too long"),
+      },
+    })
+    renderTasks()
+
+    const input = await openQuickAdd()
+    await userEvent.type(input, "Buy milk{Enter}")
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Title is too long"
+    )
+    expect(input).toHaveValue("Buy milk")
+    expect(input).toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("does not send a blank title", async () => {
+    const { requests } = stubTasks([])
+    renderTasks()
+
+    const input = await openQuickAdd()
+    await userEvent.type(input, "   {Enter}")
+
+    expect(requests.some((r) => r.method === "POST")).toBe(false)
+    expect(input).toHaveFocus()
+  })
+
+  it("closes with Escape and gives focus back to the button", async () => {
+    stubTasks([])
+    renderTasks()
+
+    const input = await openQuickAdd()
+    await userEvent.type(input, "{Escape}")
+
+    expect(input).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add task" })).toHaveFocus()
+  })
+})
