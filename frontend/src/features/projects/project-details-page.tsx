@@ -36,6 +36,7 @@ function BackLink() {
 function NotFound() {
   return (
     <main className="flex flex-1 flex-col p-4 md:p-6">
+      <PageTitle title="Project not found" />
       <EmptyState
         icon={FolderXIcon}
         level={1}
@@ -122,7 +123,7 @@ export function ProjectDetailsPage() {
                 <h1
                   ref={heading}
                   tabIndex={-1}
-                  className="min-w-0 text-2xl font-semibold tracking-tight break-words outline-none"
+                  className="min-w-0 text-2xl font-semibold tracking-tight wrap-break-word outline-none"
                 >
                   {project.name}
                 </h1>

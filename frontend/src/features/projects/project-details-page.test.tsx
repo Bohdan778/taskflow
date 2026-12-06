@@ -87,6 +87,9 @@ describe("Project page", () => {
         name: "Project not found",
       })
     ).toBeVisible()
+    await waitFor(() =>
+      expect(document.title).toBe("Project not found · TaskFlow")
+    )
     expect(
       screen.getByRole("link", { name: "Back to projects" })
     ).toHaveAttribute("href", "/projects")
