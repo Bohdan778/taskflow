@@ -1,8 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <!--
     The sidebar logo: lucide square-check on a primary tile. Colours are
-    --primary and --primary-foreground from src/index.css; the tile follows
-    the browser's theme so it stays visible on a light or a dark tab strip.
+    the primary and primary-foreground variables of src/index.css; the tile
+    follows the browser's theme so it stays visible on a light or a dark tab
+    strip. No double hyphen in this comment: XML forbids it, and the icon
+    would not render.
   -->
   <style>
     .tile { fill: #171717 }
