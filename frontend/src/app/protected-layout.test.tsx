@@ -78,15 +78,18 @@ describe("app layout", () => {
     ["/settings", "Settings"],
   ])("marks only the current section on %s", async (path, label) => {
     renderLoggedIn(path)
-    const nav = await mainNav()
+    // hidden: on /tasks/42 the task panel is open and hides the page behind.
+    const nav = await screen.findByRole("navigation", {
+      name: "Main",
+      hidden: true,
+    })
 
-    expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
+    expect(
+      within(nav).getByRole("link", { name: label, hidden: true })
+    ).toHaveAttribute("aria-current", "page")
     expect(
       within(nav)
-        .getAllByRole("link")
+        .getAllByRole("link", { hidden: true })
         .filter((link) => link.hasAttribute("aria-current"))
     ).toHaveLength(1)
   })

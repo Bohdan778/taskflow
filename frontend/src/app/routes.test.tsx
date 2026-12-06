@@ -33,8 +33,6 @@ const guestScreens: Array<[path: string, heading: string]> = [
 const protectedScreens: Array<[path: string, heading: string]> = [
   ["/", "Dashboard"],
   ["/tasks", "Tasks"],
-  // Task details (spec 4.3.2) is a panel over the Tasks page.
-  ["/tasks/42", "Tasks"],
   ["/projects", "Projects"],
   ["/projects/7", "Project details"],
   ["/calendar", "Calendar"],
@@ -65,6 +63,18 @@ describe("routes (spec 8.2)", () => {
       expect(await heading(name)).toBeInTheDocument()
     }
   )
+
+  it("opens /tasks/42 as the task's panel over the Tasks screen", async () => {
+    // Task details (spec 4.3.2) is a panel over the Tasks page, which the
+    // modal panel hides from assistive technology while it is open.
+    loggedInApi()
+    renderApp("/tasks/42", { token: "t" })
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Tasks", hidden: true })
+    ).toBeInTheDocument()
+  })
 
   it("passes the project id from a deep link to the page", async () => {
     loggedInApi()
@@ -117,7 +127,7 @@ describe("protected routes", () => {
 
     act(() => tokenStore.setToken("t"))
 
-    expect(await heading("Tasks")).toBeInTheDocument()
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/tasks/42")
     expect(router.state.location.search).toBe("?view=board")
   })
@@ -168,7 +178,7 @@ describe("protected routes", () => {
     await heading("Login")
     act(() => tokenStore.setToken("b"))
 
-    expect(await heading("Tasks")).toBeInTheDocument()
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/tasks/42")
   })
 
