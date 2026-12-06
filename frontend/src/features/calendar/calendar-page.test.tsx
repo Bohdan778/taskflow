@@ -205,6 +205,42 @@ describe("CalendarPage", () => {
     expect(text).toHaveClass("max-h-[calc(var(--lines)*1rem)]")
   })
 
+  it("counts the lines from the height a chip is drawn at", async () => {
+    stubCalendar([
+      // 50 minutes is 38 px: the shortest chip that is not compact, 2 lines.
+      calendarEvent({
+        id: 1,
+        title: "Review",
+        start_time: "2026-12-07T06:00:00Z",
+        end_time: "2026-12-07T06:50:00Z",
+      }),
+      // Standup 09:45 pushes a 90-minute event 6 px down: 64 px, so 3 lines
+      // (its full 70 px would give 4).
+      calendarEvent({
+        id: 2,
+        title: "Standup",
+        start_time: "2026-12-07T07:45:00Z",
+        end_time: "2026-12-07T08:00:00Z",
+      }),
+      calendarEvent({
+        id: 3,
+        title: "Workshop",
+        start_time: "2026-12-07T08:00:00Z",
+        end_time: "2026-12-07T09:30:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const lines = async (name: string) => {
+      const chip = await screen.findByRole("button", { name })
+      return within(chip)
+        .getByText(name.split(",")[0])
+        .parentElement!.style.getPropertyValue("--lines")
+    }
+    expect(await lines("Review, 08:00 – 08:50")).toBe("2")
+    expect(await lines("Workshop, 10:00 – 11:30")).toBe("3")
+  })
+
   it("keeps a month chip's title on one line", async () => {
     stubCalendar([calendarEvent()])
     renderCalendar("?view=month&date=2026-12-07")
