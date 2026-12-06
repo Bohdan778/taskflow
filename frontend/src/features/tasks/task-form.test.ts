@@ -63,6 +63,18 @@ describe("changes", () => {
     expect(edit({ priority: "1" })).toEqual({ priority: 1 })
   })
 
+  it("leaves an untouched description with spaces as it is", () => {
+    const spaced = { ...full, description: "  indented\n" }
+    const shown = formValues(spaced, KYIV)
+    expect(changes(spaced, { ...shown, priority: "1" }, shown, KYIV)).toEqual({
+      priority: 1,
+    })
+  })
+
+  it("sends an edited description trimmed", () => {
+    expect(edit({ description: "  new  " })).toEqual({ description: "new" })
+  })
+
   it("clears the description, the deadline, the project and the estimate", () => {
     expect(
       edit({ description: "  ", due: "", projectId: "", estimate: "" })

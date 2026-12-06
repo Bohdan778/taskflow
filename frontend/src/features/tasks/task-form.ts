@@ -81,9 +81,10 @@ export function validate(values: FormValues, tz: string): FormErrors {
 
 /**
  * The fields that differ from the task, as PATCH /tasks/{id} takes them;
- * call it on valid values. The deadline counts as changed only if its text
- * changed (initial is what the form first showed): reading the text back is
- * ambiguous in a repeated DST hour and would move a deadline never touched.
+ * call it on valid values. The deadline and the description count as
+ * changed only if their text changed (initial is what the form first
+ * showed): reading the deadline back is ambiguous in a repeated DST hour and
+ * would move a deadline never touched, and a description is sent trimmed.
  */
 export function changes(
   task: Task,
@@ -94,9 +95,10 @@ export function changes(
   const body: TaskUpdate = {}
   const title = values.title.trim()
   if (title !== task.title) body.title = title
-  const description = values.description.trim() || null
-  if (description !== (task.description ?? null)) {
-    body.description = description
+  // Only an edited description is sent: a saved one with spaces around it
+  // would be trimmed by a save of any other field.
+  if (values.description !== initial.description) {
+    body.description = values.description.trim() || null
   }
   if (values.status !== task.status) body.status = values.status
   const priority = Number(values.priority)
