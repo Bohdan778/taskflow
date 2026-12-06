@@ -73,13 +73,25 @@ def test_a_midnight_end_closes_the_window_at_the_end_of_the_day():
     assert windows == [(utc(2030, 1, 14, 14), utc(2030, 1, 14, 22))]
 
 
-def test_a_midnight_end_from_midnight_is_the_whole_day():
+def test_whole_working_days_in_a_row_are_one_window():
+    # 00:00-00:00 is the whole day; Monday and Tuesday touch at midnight, so
+    # free time across that midnight is not cut in two.
     windows = working_windows(
         utc(2030, 1, 14), utc(2030, 1, 16), ZoneInfo("UTC"), time(0), time(0), WEEKDAYS
     )
-    assert windows == [
-        (utc(2030, 1, 14), utc(2030, 1, 15)),
-        (utc(2030, 1, 15), utc(2030, 1, 16)),
+    assert windows == [(utc(2030, 1, 14), utc(2030, 1, 16))]
+
+
+def test_free_time_across_midnight_of_whole_days_is_one_slot():
+    windows = working_windows(
+        utc(2030, 1, 14), utc(2030, 1, 16), ZoneInfo("UTC"), time(0), time(0), WEEKDAYS
+    )
+    busy = [
+        (utc(2030, 1, 14), utc(2030, 1, 14, 23, 40)),
+        (utc(2030, 1, 15, 0, 20), utc(2030, 1, 16)),
+    ]
+    assert free_intervals(windows, busy, timedelta(minutes=30)) == [
+        (utc(2030, 1, 14, 23, 40), utc(2030, 1, 15, 0, 20))
     ]
 
 
