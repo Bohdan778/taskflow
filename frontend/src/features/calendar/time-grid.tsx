@@ -200,7 +200,9 @@ export function TimeGrid({
                     tz={tz}
                     conflict={conflictIds?.has(event.id)}
                     compact={height < COMPACT_BELOW_PX}
-                    lines={linesIn(height)}
+                    lines={
+                      height < COMPACT_BELOW_PX ? undefined : linesIn(height)
+                    }
                     onEdit={onEdit}
                     className={CHIP_PLACE}
                     style={
