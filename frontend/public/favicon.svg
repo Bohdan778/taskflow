@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!--
+    The sidebar logo: lucide square-check on a primary tile. Colours are
+    the primary and primary-foreground variables of src/index.css; the tile
+    follows the browser's theme so it stays visible on a light or a dark tab
+    strip. No double hyphen in this comment: XML forbids it, and the icon
+    would not render.
+  -->
+  <style>
+    .tile { fill: #171717 }
+    .icon { stroke: #fafafa }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #e5e5e5 }
+      .icon { stroke: #171717 }
+    }
+  </style>
+  <rect class="tile" width="32" height="32" rx="7" />
+  <g class="icon" transform="translate(4 4)" fill="none" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="m16 9-5.5 5.5L8 12" />
+  </g>
+</svg>
