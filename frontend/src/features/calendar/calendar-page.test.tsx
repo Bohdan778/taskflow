@@ -85,6 +85,23 @@ describe("CalendarPage", () => {
     }
   })
 
+  it("draws an event that began before the visible week at the top of its first day", async () => {
+    // Sun 6 Dec 23:00 to Mon 7 Dec 01:00 in Kyiv: the week starts on Monday.
+    stubCalendar([
+      calendarEvent({
+        start_time: "2026-12-06T21:00:00Z",
+        end_time: "2026-12-06T23:00:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const monday = await screen.findByRole("group", { name: "Mon 7 Dec" })
+    const chip = await within(monday).findByRole("button", {
+      name: "Standup, 23:00 – 01:00",
+    })
+    expect(chip.style.top).toBe("0px")
+  })
+
   it("moves between periods and keeps the view in the URL", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date("2026-12-20T10:00:00Z"))
