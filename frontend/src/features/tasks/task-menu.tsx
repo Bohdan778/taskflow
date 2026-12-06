@@ -48,6 +48,7 @@ export function TaskMenu({ task, status, columns, onMove }: TaskMenuProps) {
             size="icon-sm"
             className="-my-1 shrink-0"
             aria-label={`Actions for "${task.title}"`}
+            data-task-menu={task.id}
           />
         }
       >

@@ -18,7 +18,7 @@ import {
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { cn } from "cn"
 import { GripVerticalIcon, MoreHorizontalIcon } from "lucide-react"
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import {
   Alert,
@@ -41,6 +41,7 @@ import {
   sameSpot,
   type BoardStatus,
   type Columns,
+  type Move,
   type Spot,
   type Task,
 } from "@/features/tasks/board"
@@ -151,6 +152,9 @@ export function KanbanBoard({
     latest.current = next
     setPreviewState(next)
   }
+  // The move a card's menu just made. In another column the card is a new
+  // element: the menu trigger that had focus is gone with the old one.
+  const refocus = useRef<Move | null>(null)
   const sensors = useSensors(
     // A click on the title or the menu is not a drag.
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
@@ -171,12 +175,27 @@ export function KanbanBoard({
   const byId = new Map(tasks.map((task) => [task.id, task]))
   const active = preview ? byId.get(preview.activeId) : undefined
 
+  // Once the card is in its new spot, its menu trigger gets focus back if
+  // focus was lost on the way.
+  useEffect(() => {
+    const target = refocus.current
+    if (!target || !sameSpot(moveOf(shown, target.task_id), target)) return
+    refocus.current = null
+    const lost =
+      !document.activeElement || document.activeElement === document.body
+    if (!lost) return
+    document
+      .querySelector<HTMLElement>(`[data-task-menu="${target.task_id}"]`)
+      ?.focus()
+  })
+
   function projectOf(task: Task) {
     return task.project_id != null ? projects.get(task.project_id) : undefined
   }
 
   function onMove(task: Task, spot: Spot) {
     if (sameSpot(spot, moveOf(columns, task.id))) return
+    refocus.current = { ...spot, task_id: task.id }
     move.mutate({ ...spot, task_id: task.id, title: task.title })
   }
 

@@ -494,3 +494,36 @@ describe("TasksPage keyboard drag", () => {
     )
   })
 })
+
+describe("TasksPage menu focus", () => {
+  it.each([
+    ["Move to In progress", "In progress"],
+    ["Move down", "To do"],
+  ])("keeps focus on the card's menu after %s", async (item, column) => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return json(200, {})
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", item)
+
+    await waitFor(() => expect(cards(column)).toContain("Write spec"))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: 'Actions for "Write spec"' })
+      ).toHaveFocus()
+    )
+  })
+})
