@@ -8,11 +8,13 @@ import {
   calendarEvent,
   renderCalendar,
   stubCalendar,
+  warmUpCalendar,
   type TestEvent,
 } from "@/test/calendar"
 import { apiError, json, type Handler } from "@/test/render-app"
 
 allowSlowCalendarRenders()
+warmUpCalendar()
 
 // Monday 7 Dec, 09:00-09:30 in Kyiv (UTC+2).
 const standup = () =>

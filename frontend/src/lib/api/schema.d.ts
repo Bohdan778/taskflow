@@ -608,12 +608,13 @@ export interface components {
         /** ProjectUpdate */
         ProjectUpdate: {
             /** Name */
-            name?: string | null;
+            name?: string;
             /** Description */
             description?: string | null;
             /** Color */
             color?: string | null;
-            status?: components["schemas"]["ProjectStatus"] | null;
+            /** Status */
+            status?: components["schemas"]["ProjectStatus"];
         };
         /** ScheduleEventCreate */
         ScheduleEventCreate: {
@@ -663,13 +664,19 @@ export interface components {
          */
         ScheduleEventUpdate: {
             /** Title */
-            title?: string | null;
+            title?: string;
             /** Description */
             description?: string | null;
-            /** Start Time */
-            start_time?: string | null;
-            /** End Time */
-            end_time?: string | null;
+            /**
+             * Start Time
+             * Format: date-time
+             */
+            start_time?: string;
+            /**
+             * End Time
+             * Format: date-time
+             */
+            end_time?: string;
             /** Task Id */
             task_id?: number | null;
         };
@@ -771,7 +778,7 @@ export interface components {
         /** TaskUpdate */
         TaskUpdate: {
             /** Title */
-            title?: string | null;
+            title?: string;
             /** Description */
             description?: string | null;
             /** Start At */
@@ -781,10 +788,11 @@ export interface components {
             /** Estimated Duration */
             estimated_duration?: number | null;
             /** Position */
-            position?: number | string | null;
+            position?: number | string;
             /** Priority */
-            priority?: number | null;
-            status?: components["schemas"]["TaskStatus"] | null;
+            priority?: number;
+            /** Status */
+            status?: components["schemas"]["TaskStatus"];
             /** Category */
             category?: string | null;
             /** Project Id */
@@ -902,13 +910,19 @@ export interface components {
          */
         UserSettingsUpdate: {
             /** Timezone */
-            timezone?: string | null;
-            /** Work Day Start */
-            work_day_start?: string | null;
-            /** Work Day End */
-            work_day_end?: string | null;
+            timezone?: string;
+            /**
+             * Work Day Start
+             * Format: time
+             */
+            work_day_start?: string;
+            /**
+             * Work Day End
+             * Format: time
+             */
+            work_day_end?: string;
             /** Work Days */
-            work_days?: number[] | null;
+            work_days?: number[];
         };
         /** ValidationError */
         ValidationError: {

@@ -1,20 +1,41 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   allowSlowCalendarRenders,
   calendarEvent,
+  kyivSettings,
   renderCalendar,
   stubCalendar,
+  warmUpCalendar,
 } from "@/test/calendar"
-import { json } from "@/test/render-app"
+import { scheduleKey, settingsKey } from "@/features/calendar/api"
+import { apiError, json } from "@/test/render-app"
 
 allowSlowCalendarRenders()
+warmUpCalendar()
 
 /** Waits for the page heading to read `name` (it says "Calendar" while loading). */
 function heading(name: string) {
   return screen.findByRole("heading", { level: 1, name })
+}
+
+/** The loading state of the events (the page has other status regions). */
+async function loadingEvents() {
+  const label = await screen.findByText("Loading events")
+  return label.closest('[role="status"]')
+}
+
+/**
+ * Lets the page re-render: TanStack Query tells observers on a timer
+ * (notifyManager's default scheduler, setTimeout 0). Checks that something
+ * did NOT happen need it, or they run before the render and pass on code
+ * with the bug; the #93 test did exactly that without it. If the scheduler
+ * changes, this must wait for the new one.
+ */
+function rendered() {
+  return act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
 afterEach(() => {
@@ -160,9 +181,7 @@ describe("CalendarPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Next week" }))
 
-    expect(
-      await screen.findByRole("status", { name: "Loading events" })
-    ).toBeInTheDocument()
+    expect(await loadingEvents()).toBeInTheDocument()
     expect(screen.queryByRole("group", { name: "Mon 7 Dec" })).toBeNull()
     expect(screen.queryByRole("group", { name: "Mon 14 Dec" })).toBeNull()
     release()
@@ -178,42 +197,107 @@ describe("CalendarPage", () => {
     stubCalendar([], {
       "GET /api/v1/schedule": async () => {
         await gate
-        return fail
-          ? json(500, { error: { code: "x", message: "boom", details: null } })
-          : json(200, [calendarEvent()])
+        return fail ? apiError(500, "x", "boom") : json(200, [calendarEvent()])
       },
     })
     renderCalendar()
     const user = userEvent.setup()
 
-    expect(
-      await screen.findByRole("status", { name: "Loading events" })
-    ).toBeInTheDocument()
+    expect(await loadingEvents()).toBeInTheDocument()
     release()
-    expect(
-      await screen.findByText("Could not load events.")
-    ).toBeInTheDocument()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Could not load events")
+    expect(alert).toHaveTextContent("boom")
 
     fail = false
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(within(alert).getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByRole("button", { name: "Standup, 00:30 – 01:30" })
     ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.queryByText("Could not load events.")).toBeNull()
-    )
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("shows an error when the settings cannot be loaded", async () => {
+  it("keeps the events on screen and says so when refreshing them fails", async () => {
+    let fail = false
+    let gate: Promise<void> | null = null
+    stubCalendar([calendarEvent()], {
+      "GET /api/v1/schedule": async () => {
+        if (gate) await gate
+        return fail ? apiError(500, "x", "boom") : json(200, [calendarEvent()])
+      },
+    })
+    const { queryClient } = renderCalendar()
+    const user = userEvent.setup()
+    const standup = { name: "Standup, 00:30 – 01:30" }
+    await screen.findByRole("button", standup)
+
+    fail = true
+    await act(() => queryClient.refetchQueries({ queryKey: scheduleKey }))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Could not refresh events")
+    expect(screen.getByRole("button", standup)).toBeInTheDocument()
+
+    fail = false
+    let release: () => void = () => {}
+    gate = new Promise<void>((resolve) => (release = resolve))
+    const retry = within(alert).getByRole("button", { name: "Try again" })
+    await user.click(retry)
+
+    // While the retry runs, the button waits with a spinner, as in ErrorState.
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "true"))
+    expect(retry.querySelector('[data-slot="spinner"]')).not.toBeNull()
+    release()
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+
+  it("shows the error with a retry when the settings cannot be loaded", async () => {
+    let fail = true
     stubCalendar([], {
       "GET /api/v1/users/me/settings": () =>
-        json(500, { error: { code: "x", message: "boom", details: null } }),
+        fail ? apiError(500, "x", "boom") : json(200, kyivSettings),
     })
     renderCalendar()
+    const user = userEvent.setup()
 
+    const alert = await screen.findByRole("alert")
     expect(
-      await screen.findByText("Could not load your settings.")
+      within(alert).getByRole("heading", {
+        level: 1,
+        name: "Could not load your settings",
+      })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
+    expect(alert).toHaveTextContent("boom")
+
+    fail = false
+    await user.click(within(alert).getByRole("button", { name: "Try again" }))
+    expect(await heading("7 – 13 Dec 2026")).toBeInTheDocument()
+  })
+
+  it("keeps the calendar and an open event form when refreshing the settings fails (#93)", async () => {
+    let fail = false
+    stubCalendar([], {
+      "GET /api/v1/users/me/settings": () =>
+        fail ? apiError(500, "x", "boom") : json(200, kyivSettings),
+    })
+    const { queryClient } = renderCalendar()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "New event at 10:00, Mon 7 Dec",
+      })
+    )
+    const form = await screen.findByRole("dialog")
+    await user.type(within(form).getByLabelText("Title"), "Draft")
+
+    // As on window focus after a short outage: a refetch with data in cache.
+    fail = true
+    await act(() => queryClient.refetchQueries({ queryKey: settingsKey }))
+    expect(queryClient.getQueryState(settingsKey)?.status).toBe("error")
+    await rendered()
+
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("dialog")).toBe(form)
+    expect(within(form).getByLabelText("Title")).toHaveValue("Draft")
   })
 })

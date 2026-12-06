@@ -11,7 +11,7 @@ from pydantic import (
 )
 
 from app.modules.users.schemas import LocalTime
-from app.schemas.common import BodyId, UtcDatetime
+from app.schemas.common import BodyId, NotSent, UtcDatetime
 
 TITLE_MAX = 200  # schedule_events.title is String(200)
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX)]
@@ -47,10 +47,10 @@ class ScheduleEventUpdate(BaseModel):
     title, start_time and end_time cannot be null. end_time must stay after
     start_time, the stored value standing in for the one not sent."""
 
-    title: Title | None = None
+    title: Title | NotSent = None
     description: str | None = None
-    start_time: UtcDatetime | None = None
-    end_time: UtcDatetime | None = None
+    start_time: UtcDatetime | NotSent = None
+    end_time: UtcDatetime | NotSent = None
     task_id: BodyId | None = None
 
     @field_validator("title", "start_time", "end_time")

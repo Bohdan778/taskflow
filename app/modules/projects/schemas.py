@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from app.core.database import ID_MAX
 from app.modules.projects.models import ProjectStatus
+from app.schemas.common import NotSent
 
 NAME_MAX = 100  # projects.name is String(100)
 DESCRIPTION_MAX = 5000  # projects.description is Text; cap it at the API
@@ -32,10 +33,10 @@ class ProjectRead(BaseModel):
 
 
 class ProjectUpdate(BaseModel):
-    name: Name | None = None
+    name: Name | NotSent = None
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
     color: str | None = Field(default=None, max_length=COLOR_MAX)
-    status: ProjectStatus | None = None
+    status: ProjectStatus | NotSent = None
 
     @field_validator("name", "status")
     @classmethod
