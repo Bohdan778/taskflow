@@ -75,7 +75,11 @@ function reloadProjects(queryClient: QueryClient, id: number) {
  * tasks, which show their project's name and color, without waiting.
  */
 function storeProject(queryClient: QueryClient, project: Project) {
-  queryClient.setQueryData(projectKey(project.id), project)
+  const own = projectKey(project.id)
+  // A load of it that set out before the write would bring it back as it
+  // was: it is not reloaded below, so drop that load here.
+  void queryClient.cancelQueries({ queryKey: own, exact: true })
+  queryClient.setQueryData(own, project)
   queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
     list?.map((item) => (item.id === project.id ? project : item))
   )
