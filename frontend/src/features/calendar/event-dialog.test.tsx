@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import type { QueryClient } from "@tanstack/react-query"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -64,6 +65,25 @@ function stubServer(events: TestEvent[], extra: Record<string, Handler> = {}) {
 
 function dialog() {
   return screen.findByRole("dialog")
+}
+
+/**
+ * Waits until the conflict check for [start, end) has its answer on screen:
+ * "no warning" means something only after that (before it, the check shows
+ * nothing either).
+ */
+async function conflictCheckDone(
+  queryClient: QueryClient,
+  start: string,
+  end: string
+) {
+  await waitFor(() =>
+    expect(queryClient.getQueryState(["schedule", start, end])?.status).toBe(
+      "success"
+    )
+  )
+  // Let the dialog re-render with the answer.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
 function setTime(label: "Start" | "End", value: string) {
@@ -141,7 +161,7 @@ describe("EventDialog", () => {
 
   it("warns about an overlapping event before saving and marks it in the grid", async () => {
     stubServer([standup()])
-    renderCalendar()
+    const { queryClient } = renderCalendar()
 
     const form = await openAt("New event at 09:00, Mon 7 Dec")
 
@@ -156,9 +176,14 @@ describe("EventDialog", () => {
       })
     expect(chip()).toHaveAttribute("data-conflict", "true")
 
-    // Touching is not overlapping: 09:30 is free.
+    // Touching is not overlapping: 09:30 (07:30Z) to 10:00 is free.
     setTime("Start", "2026-12-07T09:30")
-    await waitFor(() => expect(within(form).queryByRole("alert")).toBeNull())
+    await conflictCheckDone(
+      queryClient,
+      "2026-12-07T07:30:00.000Z",
+      "2026-12-07T08:00:00.000Z"
+    )
+    expect(within(form).queryByRole("alert")).toBeNull()
     expect(chip()).not.toHaveAttribute("data-conflict")
   })
 
