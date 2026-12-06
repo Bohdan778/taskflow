@@ -39,7 +39,7 @@ import {
   type Project,
 } from "@/features/tasks/api"
 import { PRIORITIES, type Task } from "@/features/tasks/board"
-import { PriorityBadge } from "@/features/tasks/task-card"
+import { PriorityBadge, taskLinkAttribute } from "@/features/tasks/task-card"
 import {
   changes,
   formatDuration,
@@ -52,9 +52,6 @@ import {
 } from "@/features/tasks/task-form"
 import { ApiError } from "@/lib/api"
 import { describeError } from "@/lib/api/errors"
-
-/** Where the link to a task on the page is, for focus after the panel. */
-export const taskLinkAttribute = "data-task-link"
 
 // The panel slides in from the right and fades its backdrop; leaving is a
 // little quicker than arriving. MotionConfig turns both off for a user who
