@@ -26,8 +26,11 @@ const CHIP_GAP_REM = 0.125
 // padding (0.25rem) and border (2 px, 0.125rem at 16 px), so it shows its
 // title and start time on one line.
 const COMPACT_BELOW_REM = 2.375
-// What a chip that is not compact spends around its text: a 1 px border
-// and 2 px of padding above and below at 16 px.
+// What a chip that is not compact spends around its text: 0.25rem of padding
+// and a 2 px border, which is 0.125rem only at a 16 px root. Elsewhere this
+// is close, on the safe side: above 16 px a chip may count one line less
+// than fits; below, the last line runs less than 1 px into the bottom
+// padding, so the time is still shown or cut whole.
 const CHIP_CHROME_REM = 0.375
 
 /** Whole lines of text (1rem each) a chip `height` rem tall has room for. */
