@@ -131,6 +131,21 @@ describe("task details panel", () => {
     ).toBeInTheDocument()
   })
 
+  it("does not point the estimate at a missing description", async () => {
+    serve([milk()])
+    renderTasks()
+    const panel = await openFromBoard()
+    const estimate = within(panel).getByLabelText("Estimate (minutes)")
+
+    await userEvent.clear(estimate)
+    await userEvent.type(estimate, "1.5")
+
+    const ids = estimate.getAttribute("aria-describedby")?.split(" ") ?? []
+    for (const id of ids) {
+      expect(document.getElementById(id), id).not.toBeNull()
+    }
+  })
+
   it("saves only the edited fields and shows them on the board", async () => {
     const { requests } = serve([milk()])
     renderTasks()

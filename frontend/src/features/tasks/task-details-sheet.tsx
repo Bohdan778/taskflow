@@ -420,6 +420,9 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
     (project) => String(project.id) === base.projectId
   )
   const minutes = Number(values.estimate)
+  // A duration shows only for a whole number of minutes: the estimate
+  // points at it only then.
+  const showDuration = Number.isInteger(minutes) && minutes > 0
   const describedBy = (field: FieldName, extra?: string) =>
     [errors[field] && `task-${field}-error`, extra].filter(Boolean).join(" ") ||
     undefined
@@ -599,11 +602,11 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
                 aria-invalid={!!errors.estimate || undefined}
                 aria-describedby={describedBy(
                   "estimate",
-                  minutes > 0 ? "task-estimate-text" : undefined
+                  showDuration ? "task-estimate-text" : undefined
                 )}
                 onChange={(e) => set("estimate", e.target.value)}
               />
-              {Number.isInteger(minutes) && minutes > 0 && (
+              {showDuration && (
                 <FieldDescription id="task-estimate-text">
                   {formatDuration(minutes)}
                 </FieldDescription>
