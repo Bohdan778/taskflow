@@ -241,6 +241,26 @@ describe("CalendarPage", () => {
     expect(await lines("Workshop, 10:00 – 11:30")).toBe("3")
   })
 
+  it("scrolls to the working day at the root font size", async () => {
+    // A larger default font: 1rem is 20 px. Other elements keep jsdom's styles.
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      (element, pseudo) =>
+        element === document.documentElement
+          ? ({ fontSize: "20px" } as CSSStyleDeclaration)
+          : real(element, pseudo)
+    )
+    stubCalendar()
+    renderCalendar()
+
+    const hour = await screen.findByRole("button", {
+      name: "New event at 10:00, Mon 7 Dec",
+    })
+    // The working day starts at 09:00, so 08:00 is at the top, less 0.75rem
+    // for its label: (8 x 3 - 0.75) x 20 px.
+    expect(hour.closest(".overflow-y-auto")!.scrollTop).toBe(465)
+  })
+
   it("sizes the hour rows in rem, like the text in them", async () => {
     stubCalendar()
     renderCalendar()
