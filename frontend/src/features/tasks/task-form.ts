@@ -82,9 +82,10 @@ export function validate(values: FormValues, tz: string): FormErrors {
 /**
  * The fields that differ from the task, as PATCH /tasks/{id} takes them;
  * call it on valid values. The deadline and the description count as
- * changed only if their text changed (initial is what the form first
- * showed): reading the deadline back is ambiguous in a repeated DST hour and
- * would move a deadline never touched, and a description is sent trimmed.
+ * changed only if their text differs from initial, the task's fields as the
+ * form shows them (formValues(task, tz), so as the server last sent them):
+ * reading the deadline back is ambiguous in a repeated DST hour and would
+ * move a deadline never touched, and a description is sent trimmed.
  */
 export function changes(
   task: Task,
