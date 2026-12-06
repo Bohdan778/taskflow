@@ -171,6 +171,86 @@ describe("CalendarPage", () => {
     expect(second).toHaveClass("focus-visible:z-10")
   })
 
+  it("wraps a title over the lines its chip has room for", async () => {
+    // 10:00-12:00 in Kyiv: 94 px, less 6 px of border and padding, is 5 lines
+    // of 16 px. jsdom does not lay out, so the classes and --lines are the handle.
+    stubCalendar([
+      calendarEvent({
+        title: "Sprint planning with the whole design team",
+        start_time: "2026-12-07T08:00:00Z",
+        end_time: "2026-12-07T10:00:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const chip = await screen.findByRole("button", {
+      name: "Sprint planning with the whole design team, 10:00 – 12:00",
+    })
+    const title = within(chip).getByText(
+      "Sprint planning with the whole design team"
+    )
+    expect(title).not.toHaveClass("truncate")
+    // shrink-0: in the column the title keeps its lines and the time below
+    // is cut off, not the other way round (seen in a browser: a 1-hour chip
+    // squeezed a long title to one line to show the time).
+    expect(title).toHaveClass(
+      "line-clamp-(--lines)",
+      "wrap-anywhere",
+      "shrink-0"
+    )
+    // The text is exactly 5 lines tall: the time shows on a line the title
+    // leaves free, or not at all.
+    const text = title.parentElement!
+    expect(text.style.getPropertyValue("--lines")).toBe("5")
+    expect(text).toHaveClass("max-h-[calc(var(--lines)*1rem)]")
+  })
+
+  it("counts the lines from the height a chip is drawn at", async () => {
+    stubCalendar([
+      // 50 minutes is 38 px: the shortest chip that is not compact, 2 lines.
+      calendarEvent({
+        id: 1,
+        title: "Review",
+        start_time: "2026-12-07T06:00:00Z",
+        end_time: "2026-12-07T06:50:00Z",
+      }),
+      // Standup 09:45 pushes a 90-minute event 6 px down: 64 px, so 3 lines
+      // (its full 70 px would give 4).
+      calendarEvent({
+        id: 2,
+        title: "Standup",
+        start_time: "2026-12-07T07:45:00Z",
+        end_time: "2026-12-07T08:00:00Z",
+      }),
+      calendarEvent({
+        id: 3,
+        title: "Workshop",
+        start_time: "2026-12-07T08:00:00Z",
+        end_time: "2026-12-07T09:30:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const lines = async (name: string) => {
+      const chip = await screen.findByRole("button", { name })
+      return within(chip)
+        .getByText(name.split(",")[0])
+        .parentElement!.style.getPropertyValue("--lines")
+    }
+    expect(await lines("Review, 08:00 – 08:50")).toBe("2")
+    expect(await lines("Workshop, 10:00 – 11:30")).toBe("3")
+  })
+
+  it("keeps a month chip's title on one line", async () => {
+    stubCalendar([calendarEvent()])
+    renderCalendar("?view=month&date=2026-12-07")
+
+    const chip = await screen.findByRole("button", {
+      name: "Standup, 00:30 – 01:30",
+    })
+    expect(within(chip).getByText("Standup")).toHaveClass("truncate")
+  })
+
   it("draws a long event after a short one at full width, just below it", async () => {
     // Standup 09:45-10:00 in Kyiv is drawn 18 px tall, 6 px past 10:00.
     stubCalendar([

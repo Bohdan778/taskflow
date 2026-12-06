@@ -18,6 +18,15 @@ const MIN_EVENT_PX = 18
 // padding (4 px) and border (2 px), so it shows its title and start time on
 // one line.
 const COMPACT_BELOW_PX = 38
+// A text-xs line, and what a chip that is not compact spends around its
+// text: a 1 px border and 2 px of padding above and below.
+const LINE_PX = 16
+const CHIP_CHROME_PX = 6
+
+/** Whole lines of text a chip of `height` px has room for. */
+function linesIn(height: number) {
+  return Math.floor((height - CHIP_CHROME_PX) / LINE_PX)
+}
 
 /**
  * Where a chip sits across its day: `--column` of `--columns` (set inline).
@@ -191,6 +200,9 @@ export function TimeGrid({
                     tz={tz}
                     conflict={conflictIds?.has(event.id)}
                     compact={height < COMPACT_BELOW_PX}
+                    lines={
+                      height < COMPACT_BELOW_PX ? undefined : linesIn(height)
+                    }
                     onEdit={onEdit}
                     className={CHIP_PLACE}
                     style={
