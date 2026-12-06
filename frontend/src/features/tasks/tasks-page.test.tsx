@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -130,6 +130,48 @@ describe("TasksPage board", () => {
     await userEvent.selectOptions(select, "")
     expect(router.state.location.search).toBe("")
     expect(cards("To do")).toEqual(["Work task", "Home task", "Loose task"])
+  })
+
+  it("says when the filters hide every card, with a way to clear them", async () => {
+    stubTasks([task({ id: 1, title: "Write spec", priority: 2 })])
+    const { router } = renderTasks("?priority=1")
+    await board()
+
+    const title = await screen.findByRole("heading", {
+      level: 2,
+      name: "No tasks match the filters",
+    })
+    const hint = title.closest<HTMLElement>('[data-slot="empty"]')!
+    await userEvent.click(
+      within(hint).getByRole("button", { name: "Clear filters" })
+    )
+
+    expect(router.state.location.search).toBe("")
+    expect(cards("To do")).toEqual(["Write spec"])
+    expect(screen.queryByText("No tasks match the filters")).toBeNull()
+  })
+
+  it("does not blame the filters for a board with no tasks", async () => {
+    stubTasks([])
+    renderTasks()
+    await board()
+
+    expect(screen.queryByText("No tasks match the filters")).toBeNull()
+  })
+
+  it("shows an unknown project from the URL in the filter", async () => {
+    stubTasks([task({ id: 1, title: "Work task", project_id: 2 })], {
+      projects: [work],
+    })
+    renderTasks("?project=999")
+    await board()
+
+    const select = screen.getByRole("combobox", { name: "Project" })
+    const unknown = await screen.findByRole("option", {
+      name: "Unknown project",
+    })
+    expect(select).toHaveValue("999")
+    expect((unknown as HTMLOptionElement).selected).toBe(true)
   })
 
   it("filters by priority and clears the filters", async () => {
@@ -384,6 +426,28 @@ describe("TasksPage quick add", () => {
     expect(input).toHaveAttribute("aria-invalid", "true")
   })
 
+  it("opens Add task without an error left from a form the filter closed", async () => {
+    stubTasks([task({ id: 1, title: "Write spec", project_id: 2 })], {
+      projects: [work, home],
+      extra: {
+        "POST /api/v1/tasks": () =>
+          apiError(422, "validation_error", "Title is too long"),
+      },
+    })
+    renderTasks()
+    const input = await openQuickAdd()
+    await userEvent.type(input, "Buy milk{Enter}")
+    await screen.findByRole("alert")
+    const select = screen.getByRole("combobox", { name: "Project" })
+    await screen.findByRole("option", { name: "Home (archived)" })
+
+    await userEvent.selectOptions(select, "3")
+    await userEvent.selectOptions(select, "")
+    await openQuickAdd()
+
+    expect(screen.queryByText("Title is too long")).toBeNull()
+  })
+
   it("does not send a blank title", async () => {
     const { requests } = stubTasks([])
     renderTasks()
@@ -395,6 +459,50 @@ describe("TasksPage quick add", () => {
     expect(input).toHaveFocus()
   })
 
+  it("announces the task it added", async () => {
+    const tasks = [task({ id: 1, title: "Write spec" })]
+    stubTasks(tasks, {
+      extra: {
+        "POST /api/v1/tasks": async (request) => {
+          const created = task({ id: 50, ...(await request.json()) })
+          tasks.push(created)
+          return json(200, created)
+        },
+      },
+    })
+    renderTasks()
+    const title = await openQuickAdd()
+
+    await userEvent.type(title, "Buy milk{Enter}")
+
+    const todo = screen.getByRole("region", { name: "To do" })
+    await waitFor(() =>
+      expect(within(todo).getByRole("status")).toHaveTextContent(
+        'Added "Buy milk" to To do'
+      )
+    )
+    expect(title).toHaveValue("")
+  })
+
+  it.each([
+    ["3", '"Home" is archived: tasks cannot be added to it.'],
+    ["999", "This project does not exist: tasks cannot be added to it."],
+  ])(
+    "says why tasks cannot be added on project %s",
+    async (project, reason) => {
+      stubTasks([task({ id: 1, title: "Write spec", project_id: 2 })], {
+        projects: [work, home],
+      })
+      renderTasks(`?project=${project}`)
+      const todo = await screen.findByRole("region", { name: "To do" })
+
+      expect(await within(todo).findByText(reason)).toBeInTheDocument()
+      expect(
+        within(todo).queryByRole("button", { name: "Add task" })
+      ).toBeNull()
+    }
+  )
+
   it("closes with Escape and gives focus back to the button", async () => {
     stubTasks([])
     renderTasks()
@@ -405,6 +513,31 @@ describe("TasksPage quick add", () => {
     expect(input).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add task" })).toHaveFocus()
   })
+
+  // Arrow keys on a closed select change it at every step: passing an
+  // archived project must not throw the user out of the select.
+  it.each([
+    ["closed", (input: HTMLElement) => userEvent.type(input, "{Escape}")],
+    ["open", (input: HTMLElement) => userEvent.type(input, "half typed")],
+  ])(
+    "leaves focus on the project filter when Add task (%s) comes back",
+    async (_, leave) => {
+      stubTasks([task({ id: 1, title: "Write spec", project_id: 2 })], {
+        projects: [work, home],
+      })
+      renderTasks()
+      await leave(await openQuickAdd())
+      const select = screen.getByRole("combobox", { name: "Project" })
+      await screen.findByRole("option", { name: "Home (archived)" })
+
+      await userEvent.selectOptions(select, "3")
+      await userEvent.selectOptions(select, "2")
+
+      const todo = screen.getByRole("region", { name: "To do" })
+      await within(todo).findByRole("button", { name: "Add task" })
+      expect(select).toHaveFocus()
+    }
+  )
 })
 
 describe("TasksPage keyboard drag", () => {
@@ -498,6 +631,85 @@ describe("TasksPage keyboard drag", () => {
   })
 })
 
+describe("TasksPage menu press", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The menu opens in a portal (the popup, and a backdrop over the page that
+  // takes a press outside it), but React events still bubble through it to
+  // the card's drag listeners.
+  const presses = [
+    [
+      "a mouse",
+      async (target: Element) => {
+        fireEvent.mouseDown(target, { button: 0, clientX: 10, clientY: 10 })
+        fireEvent.mouseMove(document, { clientX: 40, clientY: 40 })
+        fireEvent.mouseUp(document, { clientX: 40, clientY: 40 })
+      },
+    ],
+    [
+      "a finger held down",
+      async (target: Element) => {
+        fireEvent.touchStart(target, {
+          touches: [{ clientX: 10, clientY: 10 }],
+        })
+        // The touch sensor picks a card up after 200 ms.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        fireEvent.touchEnd(target)
+      },
+    ],
+  ] as const
+
+  /** Opens the first card's menu. */
+  async function openMenu() {
+    stubBoardGeometry()
+    stubTasks([
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ])
+    renderTasks()
+    await screen.findByText("Write spec")
+    await userEvent.click(
+      screen.getByRole("button", { name: 'Actions for "Write spec"' })
+    )
+    return screen.findByRole("menuitem", { name: "Move to Done" })
+  }
+
+  /** dnd-kit announces every drag (picked up, dropped) in its live region. */
+  function expectNoDrag() {
+    const announced = document.querySelector('[id^="DndLiveRegion"]')
+    expect(announced).not.toBeNull()
+    expect(announced!.textContent).toBe("")
+  }
+
+  it.each(presses)(
+    "does not drag a card from its menu with %s",
+    async (_, press) => {
+      const item = await openMenu()
+
+      await press(item)
+
+      expectNoDrag()
+    }
+  )
+
+  it.each(presses)(
+    "does not drag a card from around its open menu with %s",
+    async (_, press) => {
+      await openMenu()
+      const backdrop = document.querySelector(
+        '[role="presentation"][data-base-ui-inert]'
+      )
+      expect(backdrop).not.toBeNull()
+
+      await press(backdrop!)
+
+      expectNoDrag()
+    }
+  )
+})
+
 describe("TasksPage menu focus", () => {
   it.each([
     ["Move to In progress", "In progress"],
@@ -569,6 +781,75 @@ describe("TasksPage move order", () => {
       after_id: null,
     })
   })
+  it("says why the first of two moves failed while the second waits", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          if (move.task_id === 1) return first.promise
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return json(200, {})
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    first.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent('Could not move "Write spec"')
+    expect(alert).toHaveTextContent("after_id task is not in the target column")
+  })
+
+  it("keeps a later move on screen when an earlier one fails", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    const second = deferred()
+    stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          if (move.task_id === 1) return first.promise
+          const reply = await second.promise
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return reply
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    first.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+    await screen.findByRole("alert")
+
+    // The second move is still on its way: its card stays where it went.
+    expect(cards("Done")).toEqual(["Plan sprint"])
+
+    // Once it is saved the board reloads, and the refused card is back.
+    second.resolve(json(200, {}))
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    expect(cards("Done")).toEqual(["Plan sprint"])
+  })
+
   it("keeps a task created while the board reloads after a move", async () => {
     const tasks = [
       task({ id: 1, title: "Write spec", status: "todo" }),

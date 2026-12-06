@@ -64,12 +64,20 @@ export type MoveRequest = Move & { title: string }
 
 /**
  * Moves a card (PATCH /tasks/reorder). The board shows the move at once;
- * if the server refuses, the board goes back to how it was. Once no move is
- * left in flight the tasks are reloaded for the positions the server chose:
+ * if the server refuses, the board goes back to how it was (or, if later
+ * moves are still in flight, the reload after them puts the card back).
+ * Once no move is left in flight the tasks are reloaded for the positions
+ * the server chose:
  * reloading after each one would put back cards that a later move has
  * already moved on screen. Moves reach the server one at a time, in order.
+ *
+ * onFailure hears of every move the server refuses. The mutation's own
+ * error state follows only the latest move: the first of two queued moves
+ * failing would go unseen.
  */
-export function useMoveTask() {
+export function useMoveTask({
+  onFailure,
+}: { onFailure?(error: Error, move: MoveRequest): void } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: moveKey,
@@ -92,10 +100,15 @@ export function useMoveTask() {
       }
       return { previous }
     },
-    onError: (_error, _move, context) => {
-      if (context?.previous) {
+    onError: (error, move, context) => {
+      // The board as it was before this move also lacks the moves made
+      // after it. While one of those is in flight the board stays as it is:
+      // the reload after the last move puts this card back.
+      const alone = queryClient.isMutating({ mutationKey: moveKey }) === 1
+      if (alone && context?.previous) {
         queryClient.setQueryData(boardKey, context.previous)
       }
+      onFailure?.(error, move)
     },
     onSettled: () => {
       // This move still counts as in flight here. The reload is not awaited:

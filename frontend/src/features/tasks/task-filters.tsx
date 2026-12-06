@@ -5,11 +5,16 @@ import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { Project } from "@/features/tasks/api"
-import { PRIORITIES, type Filters } from "@/features/tasks/board"
+import {
+  filteredProject,
+  PRIORITIES,
+  type Filters,
+} from "@/features/tasks/board"
 
 type TaskFiltersProps = {
   filters: Filters
-  projects: Project[]
+  /** Undefined while they load. */
+  projects: Project[] | undefined
   onChange(filters: Filters): void
 }
 
@@ -18,6 +23,9 @@ export function TaskFilters({ filters, projects, onChange }: TaskFiltersProps) {
   const projectId = useId()
   const priorityId = useId()
   const active = filters.project !== null || filters.priorities.length > 0
+  // A link may name a project the user does not have: say so, rather than
+  // show "All projects" over an empty board.
+  const unknown = filteredProject(filters, projects) === "unknown"
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -40,7 +48,12 @@ export function TaskFilters({ filters, projects, onChange }: TaskFiltersProps) {
         >
           <NativeSelectOption value="">All projects</NativeSelectOption>
           <NativeSelectOption value="none">No project</NativeSelectOption>
-          {projects.map((project) => (
+          {unknown && (
+            <NativeSelectOption value={String(filters.project)}>
+              Unknown project
+            </NativeSelectOption>
+          )}
+          {(projects ?? []).map((project) => (
             <NativeSelectOption key={project.id} value={String(project.id)}>
               {project.status === "archived"
                 ? `${project.name} (archived)`

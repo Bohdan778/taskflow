@@ -1,9 +1,10 @@
-import { KanbanIcon, ListIcon } from "lucide-react"
+import { FunnelXIcon, KanbanIcon, ListIcon } from "lucide-react"
 import { useMemo } from "react"
 import { useParams, useSearchParams } from "react-router"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useSettings } from "@/features/calendar/api"
@@ -14,6 +15,7 @@ import {
 } from "@/features/tasks/api"
 import {
   COLUMNS,
+  filteredProject,
   groupByStatus,
   matchesFilters,
   newTaskDefaults,
@@ -71,6 +73,16 @@ export function TasksPage() {
   const projectOptions = useProjectOptions()
   const tz = useSettings().data?.timezone
 
+  // The server refuses a task in an archived or unknown project (409, 404):
+  // the board says so instead of offering Add task.
+  const target = filteredProject(filters, projectOptions.data)
+  const addBlocked =
+    target === "unknown"
+      ? "This project does not exist: tasks cannot be added to it."
+      : target?.status === "archived"
+        ? `"${target.name}" is archived: tasks cannot be added to it.`
+        : undefined
+
   const projects = useMemo(
     () =>
       new Map<number, Project>(
@@ -106,7 +118,7 @@ export function TasksPage() {
       </div>
       <TaskFilters
         filters={filters}
-        projects={projectOptions.data ?? []}
+        projects={projectOptions.data}
         onChange={(next) => setParams(toSearch(view, next))}
       />
       <QueryState
@@ -118,18 +130,41 @@ export function TasksPage() {
           const columns = groupByStatus(
             list.filter((task) => matchesFilters(task, filters))
           )
+          const empty = COLUMNS.every(({ status }) => !columns[status].length)
           if (view === "board") {
             return (
-              <KanbanBoard
-                tasks={list}
-                columns={columns}
-                projects={projects}
-                tz={tz}
-                newTaskDefaults={newTaskDefaults(filters)}
-              />
+              <>
+                {empty && list.length > 0 && (
+                  // Three columns of "No tasks" would not say why.
+                  <EmptyState
+                    icon={FunnelXIcon}
+                    title="No tasks match the filters"
+                    className="flex-none p-4"
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setParams(
+                          toSearch(view, { project: null, priorities: [] })
+                        )
+                      }
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyState>
+                )}
+                <KanbanBoard
+                  tasks={list}
+                  columns={columns}
+                  projects={projects}
+                  tz={tz}
+                  newTaskDefaults={newTaskDefaults(filters)}
+                  addBlocked={addBlocked}
+                />
+              </>
             )
           }
-          const empty = COLUMNS.every(({ status }) => !columns[status].length)
           return empty ? (
             <EmptyState
               icon={ListIcon}

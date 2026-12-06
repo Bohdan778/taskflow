@@ -147,6 +147,22 @@ export function matchesFilters(task: Task, filters: Filters): boolean {
   )
 }
 
+/** What the project filter needs to know of a project. */
+type ProjectRef = { id: number; status: string }
+
+/**
+ * The project the filter names: the project, "unknown" if the user has no
+ * such project (an old or edited link), or null if the filter names none or
+ * the projects have not loaded yet.
+ */
+export function filteredProject<P extends ProjectRef>(
+  filters: Filters,
+  projects: readonly P[] | undefined
+): P | "unknown" | null {
+  if (typeof filters.project !== "number" || !projects) return null
+  return projects.find((p) => p.id === filters.project) ?? "unknown"
+}
+
 /**
  * Fields for a task created on a filtered board, so it does not vanish:
  * the filtered project, and a priority the filter shows (the default if it

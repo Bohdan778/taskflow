@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   applyMove,
+  filteredProject,
   groupByStatus,
   matchesFilters,
   moveInColumns,
@@ -170,6 +171,31 @@ describe("filters", () => {
     expect(matchesFilters(inProject, { ...all, project: "none" })).toBe(false)
     expect(matchesFilters(inProject, { ...all, priorities: [1, 2] })).toBe(true)
     expect(matchesFilters(loose, { ...all, priorities: [1, 2] })).toBe(false)
+  })
+})
+
+describe("filteredProject", () => {
+  const work = { id: 2, status: "active" }
+  const filters = (project: number | "none" | null) => ({
+    project,
+    priorities: [],
+  })
+
+  it("is null unless the filter names a project", () => {
+    expect(filteredProject(filters(null), [work])).toBeNull()
+    expect(filteredProject(filters("none"), [work])).toBeNull()
+  })
+
+  it("is null while the projects are loading", () => {
+    expect(filteredProject(filters(999), undefined)).toBeNull()
+  })
+
+  it("is unknown for a project the user does not have", () => {
+    expect(filteredProject(filters(999), [work])).toBe("unknown")
+  })
+
+  it("is the project the filter names", () => {
+    expect(filteredProject(filters(2), [work])).toBe(work)
   })
 })
 

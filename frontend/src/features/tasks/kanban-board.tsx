@@ -119,6 +119,11 @@ type KanbanBoardProps = {
   tz?: string
   /** Fields of a task made with Add task, so the filters still show it. */
   newTaskDefaults: Omit<TaskCreate, "title">
+  /**
+   * Why tasks cannot be added here (the filter names an archived or an
+   * unknown project), if they cannot.
+   */
+  addBlocked?: string
 }
 
 /** A drag in progress, or a drop not yet in the cache. */
@@ -143,8 +148,16 @@ export function KanbanBoard({
   projects,
   tz,
   newTaskDefaults,
+  addBlocked,
 }: KanbanBoardProps) {
-  const move = useMoveTask()
+  // The last move the server refused, until dismissed or a new move starts.
+  const [failure, setFailure] = useState<{
+    title: string
+    error: Error
+  } | null>(null)
+  const move = useMoveTask({
+    onFailure: (error, { title }) => setFailure({ title, error }),
+  })
   const [preview, setPreviewState] = useState<Preview | null>(null)
   // The drag handlers read this: two events can come before a re-render.
   const latest = useRef<Preview | null>(null)
@@ -196,6 +209,7 @@ export function KanbanBoard({
   function onMove(task: Task, spot: Spot) {
     if (sameSpot(spot, moveOf(columns, task.id))) return
     refocus.current = { ...spot, task_id: task.id }
+    setFailure(null)
     move.mutate({ ...spot, task_id: task.id, title: task.title })
   }
 
@@ -245,6 +259,7 @@ export function KanbanBoard({
     const dropped = { ...preview, columns: final, dragging: false }
     setPreview(dropped)
     const task = byId.get(preview.activeId)!
+    setFailure(null)
     move.mutate(
       { ...spot, task_id: task.id, title: task.title },
       {
@@ -286,12 +301,16 @@ export function KanbanBoard({
 
   return (
     <>
-      {move.isError && (
+      {failure && (
         <Alert variant="destructive">
-          <AlertTitle>Could not move "{move.variables.title}"</AlertTitle>
-          <AlertDescription>{describeError(move.error)}</AlertDescription>
+          <AlertTitle>Could not move "{failure.title}"</AlertTitle>
+          <AlertDescription>{describeError(failure.error)}</AlertDescription>
           <AlertAction>
-            <Button size="sm" variant="outline" onClick={() => move.reset()}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setFailure(null)}
+            >
               Dismiss
             </Button>
           </AlertAction>
@@ -316,7 +335,9 @@ export function KanbanBoard({
               count={shown[status].length}
               footer={
                 // New tasks start in To do (POST /tasks), at its end.
-                status === "todo" && <QuickAdd defaults={newTaskDefaults} />
+                status === "todo" && (
+                  <QuickAdd defaults={newTaskDefaults} blocked={addBlocked} />
+                )
               }
             >
               <SortableContext
