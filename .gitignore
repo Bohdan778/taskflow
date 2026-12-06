@@ -2,5 +2,6 @@
 venv/
 __pycache__/
 *.pyc
+celerybeat-schedule*
 # One git worktree per task, made by Claude Code (using-git-worktrees skill)
 .claude/worktrees/

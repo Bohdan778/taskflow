@@ -74,7 +74,7 @@ createdb -U postgres taskflow
 cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 ```
 
-Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `http://localhost:5173`).
+Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`).
 
 Усі налаштування читаються лише через `app/core/config.py`; решта коду не звертається до `os.environ`.
 
@@ -144,6 +144,32 @@ uvicorn app.main:app --reload
 
 Календар у фронтенді: `/calendar?view=day|week|month&date=YYYY-MM-DD`. Дні й години показуються в часовому поясі з налаштувань, тиждень починається з понеділка. Клік по вільній годині (або по числу в місяці, або кнопка **New event**) створює подію, клік по події відкриває редагування й видалення. Поки змінюється час, форма показує події, з якими він перетинається, і підсвічує їх у сітці; подію можна прив'язати до задачі.
 
+## Фоновий worker і сповіщення
+
+Сповіщення (таблиця `notifications`) доставляє фоновий worker: Celery з брокером Redis (`app/worker.py`). Логіка в `app/modules/notifications/service.py`, worker лише передає id через брокер.
+
+- **Коли.** Beat раз на 15 с ставить у чергу сповіщення, чий час настав, а задача `deliver` надсилає кожне. Поки канал один, лог (`channels.py`). Telegram додадуть #30–#32.
+- **Без дублікатів.** Сповіщення створюють через `service.create_notification` з `dedup_key`, наприклад `task_due:42:2026-12-07T10:00Z`. Повторне створення з тим самим ключем повертає наявний рядок. Кожна зміна статусу (`pending → queued → sending → sent`) — один UPDATE з умовою на попередній статус, тож дві копії повідомлення брокера чи два worker надішлють сповіщення один раз.
+- **Повтори.** Якщо канал кинув `TransientDeliveryError` (лист точно не пішов), сповіщення повертається в `pending` і пробує ще раз через 1, 2, 4, 8 хв. Після 5 спроб воно стає `failed`. Будь-яка інша помилка, зокрема таймаут надсилання (60 с), одразу дає `failed`: лист міг піти, тому не повторюємо.
+- **Збої.** Якщо брокер загубив повідомлення, рядок у `queued` через 5 хв ставиться в чергу знову. Якщо worker помер посеред надсилання, рядок у `sending` через 5 хв стає `failed`, а не надсилається вдруге.
+
+Запуск усього стеку (PostgreSQL, Redis, міграції, worker) у Docker:
+
+```bash
+docker compose up -d --build
+docker compose ps        # worker: healthy
+```
+
+Health check worker: `celery inspect ping` через Redis (у `docker-compose.yml`). PostgreSQL з compose слухає `127.0.0.1:5433`, Redis `127.0.0.1:6379` (змінні `COMPOSE_POSTGRES_PORT`, `COMPOSE_REDIS_PORT`). Паролі в compose лише для локальної роботи. API і frontend у контейнерах, а також production-конфігурацію додасть #40.
+
+Worker поруч з API на хості (та сама база з `.env`), Redis з compose:
+
+```bash
+docker compose up -d redis
+celery -A app.worker:celery_app worker -B --loglevel=INFO    # Windows: додай --pool=solo
+celery -A app.worker:celery_app inspect ping                 # перевірка
+```
+
 ## Типові проблеми
 
 | Помилка | Причина і рішення |
@@ -152,6 +178,7 @@ uvicorn app.main:app --reload
 | `password authentication failed` | Невірний пароль у `DATABASE_URL` |
 | `database "taskflow" does not exist` | Не виконано крок 4 |
 | `connection refused` на порту 5432 | PostgreSQL не запущений (на Windows: служба `postgresql-x64-NN`) |
+| `Could not connect to the message broker` (`Error 10061 connecting to localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
 

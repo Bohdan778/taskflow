@@ -101,3 +101,42 @@ jobs:
         run: npm run build
         env:
           VITE_API_URL: http://localhost:8000
+
+  # docker-compose.yml end to end (#29): the stack starts, the worker turns
+  # healthy (its ping through Redis answers), and a due notification is sent.
+  worker-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack
+        run: docker compose up --detach --build
+      - name: Wait for a healthy worker
+        run: |
+          worker=$(docker compose ps --quiet worker)
+          for i in $(seq 1 60); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' "$worker")
+            echo "worker: $health"
+            [ "$health" = healthy ] && exit 0
+            sleep 5
+          done
+          exit 1
+      - name: A due notification is sent
+        run: |
+          psql() { docker compose exec -T postgres psql -U taskflow -d taskflow -v ON_ERROR_STOP=1 "$@"; }
+          psql -c "INSERT INTO users (email, password_hash) VALUES ('ci@example.com', 'x')"
+          psql -c "INSERT INTO notifications (user_id, type, dedup_key, scheduled_at, next_attempt_at)
+                   SELECT id, 'ci', 'ci:1', now(), now() FROM users"
+          for i in $(seq 1 30); do
+            status=$(psql -tAc "SELECT status FROM notifications")
+            echo "notification: $status"
+            [ "$status" = sent ] && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes

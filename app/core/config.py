@@ -17,12 +17,21 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, gt=0)
     # Comma-separated list in .env: CORS_ORIGINS=http://localhost:5173,http://localhost:3000
     CORS_ORIGINS: str = "http://localhost:5173"
+    # Broker of the background worker (Celery, app/worker.py).
+    REDIS_URL: str = "redis://localhost:6379/0"
 
     @field_validator("DATABASE_URL")
     @classmethod
     def _async_driver(cls, v: str) -> str:
         if not v.startswith("postgresql+asyncpg://"):
             raise ValueError("must start with 'postgresql+asyncpg://'")
+        return v
+
+    @field_validator("REDIS_URL")
+    @classmethod
+    def _redis_scheme(cls, v: str) -> str:
+        if not v.startswith(("redis://", "rediss://")):
+            raise ValueError("must start with 'redis://' or 'rediss://'")
         return v
 
     @property
