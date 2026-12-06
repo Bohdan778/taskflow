@@ -211,9 +211,12 @@ describe("CalendarPage", () => {
 
   it("keeps the events on screen and says so when refreshing them fails", async () => {
     let fail = false
+    let gate: Promise<void> | null = null
     stubCalendar([calendarEvent()], {
-      "GET /api/v1/schedule": () =>
-        fail ? apiError(500, "x", "boom") : json(200, [calendarEvent()]),
+      "GET /api/v1/schedule": async () => {
+        if (gate) await gate
+        return fail ? apiError(500, "x", "boom") : json(200, [calendarEvent()])
+      },
     })
     const { queryClient } = renderCalendar()
     const user = userEvent.setup()
@@ -228,7 +231,15 @@ describe("CalendarPage", () => {
     expect(screen.getByRole("button", standup)).toBeInTheDocument()
 
     fail = false
-    await user.click(within(alert).getByRole("button", { name: "Try again" }))
+    let release: () => void = () => {}
+    gate = new Promise<void>((resolve) => (release = resolve))
+    const retry = within(alert).getByRole("button", { name: "Try again" })
+    await user.click(retry)
+
+    // While the retry runs, the button waits with a spinner, as in ErrorState.
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "true"))
+    expect(retry.querySelector('[data-slot="spinner"]')).not.toBeNull()
+    release()
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
   })
 

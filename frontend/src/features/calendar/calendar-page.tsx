@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import {
   useEvents,
   useSettings,
@@ -139,6 +140,9 @@ function Calendar({ tz, workStart }: { tz: string; workStart: string }) {
               disabled={events.isFetching}
               focusableWhenDisabled
             >
+              {events.isFetching && (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              )}
               Try again
             </Button>
           </AlertAction>
