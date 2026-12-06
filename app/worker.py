@@ -1,0 +1,99 @@
+"""Background worker (#29): Celery on Redis (settings.REDIS_URL).
+
+    celery -A app.worker:celery_app worker -B --loglevel=INFO   (Windows: add --pool=solo)
+
+-B runs beat in the worker: every DISPATCH_INTERVAL it queues the due
+notifications, and a deliver task sends each. Several workers with -B are
+safe (dispatch skips rows another one has locked), only wasteful.
+
+The tasks are thin: the notifications service decides, in the database,
+what is sent and when (see its docstring). Each task runs its coroutine in
+its own event loop with its own engine: Celery tasks are synchronous, and a
+pooled connection must not outlive the loop that opened it.
+
+Health check: celery -A app.worker:celery_app inspect ping -d celery@$HOSTNAME
+"""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from typing import TypeVar
+
+from celery import Celery
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.config import settings
+from app.modules.notifications import channels, service
+
+T = TypeVar("T")
+
+# How late a notification may be sent, at most (plus the time to send it).
+DISPATCH_INTERVAL = timedelta(seconds=15)
+# Batches one tick dispatches at most; the rest wait for the next tick.
+MAX_BATCHES_PER_TICK = 10
+
+celery_app = Celery("taskflow", broker=settings.REDIS_URL)
+celery_app.conf.update(
+    timezone="UTC",
+    task_ignore_result=True,  # no result backend: the outcome is in the notifications table
+    # Ack after the task, and give the message back if the worker dies:
+    # another worker runs it again, and the status guards make that harmless.
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    broker_connection_retry_on_startup=True,
+    beat_schedule={
+        "dispatch-due-notifications": {
+            "task": "notifications.dispatch_due",
+            "schedule": DISPATCH_INTERVAL.total_seconds(),
+            # A tick a stopped worker missed is dropped, not piled up.
+            "options": {"expires": DISPATCH_INTERVAL.total_seconds()},
+        }
+    },
+)
+
+
+async def with_session(fn: Callable[[AsyncSession], Awaitable[T]]) -> T:
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            return await fn(session)
+    finally:
+        await engine.dispose()
+
+
+async def _dispatch_batch(session: AsyncSession) -> list[int]:
+    await service.fail_interrupted(session)
+    ids = await service.dispatch_due(session, service.DISPATCH_BATCH)
+    await session.commit()
+    return ids
+
+
+def enqueue_delivery(notification_id: int) -> None:
+    deliver_notification.delay(notification_id)
+
+
+@celery_app.task(name="notifications.dispatch_due")
+def dispatch_due_notifications() -> int:
+    """Queue the due notifications, batch by batch; returns how many.
+    Each batch is committed before its ids are enqueued, so a worker that
+    takes an id at once finds the row queued. If enqueueing fails, the rows
+    stay queued and are dispatched again after service.QUEUED_TIMEOUT."""
+    total = 0
+    for _ in range(MAX_BATCHES_PER_TICK):
+        ids = asyncio.run(with_session(_dispatch_batch))
+        for notification_id in ids:
+            enqueue_delivery(notification_id)
+        total += len(ids)
+        if len(ids) < service.DISPATCH_BATCH:
+            break
+    return total
+
+
+@celery_app.task(name="notifications.deliver")
+def deliver_notification(notification_id: int) -> str:
+    """Send one queued notification; returns the service.DeliveryOutcome."""
+    return asyncio.run(
+        with_session(lambda session: service.deliver(session, notification_id, channels.send))
+    ).value
