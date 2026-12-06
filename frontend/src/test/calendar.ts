@@ -30,9 +30,10 @@ const WARM_UP_TIMEOUT_MS = 15_000
  * as in later tests (#98). Inside the first test that cost came out of one
  * findBy* limit, so on a busy machine only that test missed the hour button.
  * Rendering the calendar once here, with its own limit, pays the cost before
- * any test starts, so every test gets the same margin and a render that
- * hangs still fails within the usual limit. Call it at the top of a calendar
- * test file, next to allowSlowCalendarRenders().
+ * any test starts, so every test gets the same margin. A calendar that never
+ * renders now fails here, after WARM_UP_TIMEOUT_MS, with the findByRole error
+ * and a DOM dump, and Vitest skips the file's tests. Call it at the top of a
+ * calendar test file, next to allowSlowCalendarRenders().
  */
 export function warmUpCalendar() {
   beforeAll(async () => {
