@@ -69,10 +69,12 @@ async def _seed(client, headers, label):
         },
     )
     habit = await _post(client, headers, "/habits", {"name": f"{label} habit"})
-    yesterday = (datetime.now().date() - timedelta(days=1)).isoformat()
+    # Today in UTC, the settings default: DELETE /habits/{id}/logs without a
+    # date then aims at this very mark.
+    today = datetime.now(UTC).date().isoformat()
     r = await client.post(
         f"{API}/habits/{habit['id']}/logs",
-        params={"log_date": yesterday},
+        params={"log_date": today},
         headers=headers,
     )
     assert r.status_code == 201, r.text
@@ -90,8 +92,8 @@ async def _snapshot(client, headers):
         r = await client.get(f"{API}{path}", headers=headers)
         assert r.status_code == 200, r.text
         views[path] = r.json()
-    # Depends on the wall clock (a log from yesterday stops counting at
-    # midnight), not on other users; habit logs are compared via /habits.
+    # Depends on the wall clock (a log from today stops counting the day
+    # after tomorrow), not on other users; habit logs are compared via /habits.
     views["/stats/overview"].pop("best_current_streak")
     return views
 
@@ -117,6 +119,7 @@ FOREIGN_REQUESTS = [
     ("DELETE", "/schedule/{id}", "event", None),
     ("GET", "/habits/{id}/stats", "habit", None),
     ("POST", "/habits/{id}/logs", "habit", None),
+    ("DELETE", "/habits/{id}/logs", "habit", None),
     ("DELETE", "/habits/{id}", "habit", None),
 ]
 
