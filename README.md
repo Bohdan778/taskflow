@@ -271,6 +271,16 @@ pytest
 
 Інша тестова база: `TEST_DATABASE_URL=postgresql+asyncpg://... pytest` (ім'я бази має закінчуватись на `_test`, інакше тести не запустяться). Фікстури: `client`, `user`, `auth_headers`, `other_user`, `other_auth_headers` (див. `tests/conftest.py`).
 
+Швидше під час роботи:
+
+```bash
+pytest -m "not migrations"   # без тестів міграцій: вони займають більше половини часу
+pytest tests/test_tasks.py   # один файл
+pytest --lf                  # лише тести, що впали минулого разу
+```
+
+Тести міграцій (`tests/test_migrations.py`, маркер `migrations`) запускайте, коли змінюєте `migrations/` або моделі; CI запускає їх завжди. Новий маркер спершу додайте в `markers` у `pytest.ini`: незареєстрований `@pytest.mark.<назва>` (зокрема з одруківкою) зупиняє прогін (`--strict-markers`).
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) запускається на кожен PR і push у `main`:
