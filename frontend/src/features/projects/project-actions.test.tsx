@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -157,6 +157,38 @@ describe("Delete", () => {
           ?.find((t) => t.id === 7)?.project_id
       ).toBeNull()
     )
+  })
+
+  it("does not show the deleted project when its page is opened again", async () => {
+    // Its page was seen before the delete; a bookmark or the history can
+    // lead back to it.
+    const { stallReads } = stubProjects([work])
+    const { router } = renderProjects("/projects/2")
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Work" })
+    ).toBeVisible()
+    await act(() => router.navigate("/projects"))
+
+    await choose("Work", "Delete")
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete project",
+      })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "No projects yet" })
+    ).toBeVisible()
+
+    // The server is slow to say the project is gone: until then the page
+    // must not show it.
+    stallReads()
+    await act(() => router.navigate("/projects/2"))
+    expect(
+      await screen.findByRole("link", { name: "Back to projects" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Work" })
+    ).not.toBeInTheDocument()
   })
 
   it("puts focus on the page heading once the card is gone", async () => {
