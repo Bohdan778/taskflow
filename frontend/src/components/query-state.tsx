@@ -49,14 +49,29 @@ export function QueryState<T>({
   if (query.error && query.error !== lastError?.error) {
     setLastError({ error: query.error, at: query.errorUpdatedAt })
   }
-  // Set by Try again; the data that answers it settles focus.
-  const retried = useRef(false)
   const data = query.data
   const hasData = data !== undefined
+  // A fetch that runs or waits for the network ("paused", when offline).
+  const fetching = query.fetchStatus !== "idle"
+  // A fetch of this query after its error on screen is a retry of it, not a
+  // first load.
+  const retrying =
+    !hasData &&
+    fetching &&
+    lastError?.at === query.errorUpdatedAt &&
+    query.errorUpdatedAt > 0
+  const showsError = !hasData && (query.isError || retrying)
 
+  // Whether the error, and so its Try again, has been on screen: the data
+  // that replaces it settles focus, whether Try again or a refetch of its own
+  // (back on the tab) brought it.
+  const errorShown = useRef(false)
   useEffect(() => {
-    if (!hasData || !retried.current) return
-    retried.current = false
+    if (showsError) errorShown.current = true
+  }, [showsError])
+  useEffect(() => {
+    if (!hasData || !errorShown.current) return
+    errorShown.current = false
     // Only focus that was lost with the button: if the user moved on while
     // the retry ran, focus stays where they put it.
     if (document.activeElement === document.body) {
@@ -65,29 +80,18 @@ export function QueryState<T>({
   }, [hasData])
 
   if (data === undefined) {
-    // A fetch that runs or waits for the network ("paused", when offline).
-    const fetching = query.fetchStatus !== "idle"
-    // A fetch of this query after its error on screen is a retry of it, not
-    // a first load.
-    const retrying =
-      fetching &&
-      lastError?.at === query.errorUpdatedAt &&
-      query.errorUpdatedAt > 0
-    if (query.isError || retrying) {
+    if (showsError) {
       return (
         <ErrorState
           title={errorTitle}
           level={errorLevel}
           error={query.error ?? lastError?.error}
-          onRetry={() => {
-            retried.current = true
-            void query.refetch()
-          }}
+          onRetry={() => void query.refetch()}
           retrying={fetching}
         />
       )
     }
-    if (query.fetchStatus === "idle") return null
+    if (!fetching) return null
     return loading ?? <LoadingState />
   }
   if (isEmpty?.(data)) return empty

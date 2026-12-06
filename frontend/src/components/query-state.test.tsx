@@ -241,6 +241,22 @@ describe("QueryState", () => {
     expect(screen.queryByText(/Week B failed/)).toBeNull()
   })
 
+  it("moves focus to the page when a refetch without Try again removes the focused button", async () => {
+    // e.g. the query refetches as the user comes back to the tab
+    let up = false
+    const queryClient = renderItems(() =>
+      up ? Promise.resolve(["Ship it"]) : down()
+    )
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    retry.focus()
+
+    up = true
+    await act(() => queryClient.refetchQueries())
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(document.getElementById("main-content")).toHaveFocus()
+  })
+
   it("leaves focus alone when the user moved on before the retry succeeded", async () => {
     const server = failingUntilUp(["Ship it"])
     renderItems(server.fetcher)
