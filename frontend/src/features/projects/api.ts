@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 
 import {
   projectOptionsKey,
@@ -47,6 +52,37 @@ export function useProject(id: number | null) {
   })
 }
 
+/**
+ * Reloads the projects after a write, all but the written one's own query,
+ * which holds the server's answer already (or, after a delete, stays as it
+ * was: its page, still on screen until it is left, would turn into
+ * "Project not found"). Not awaited: the write is done once the server
+ * answers, however long the reload takes.
+ */
+function reloadProjects(queryClient: QueryClient, id: number) {
+  const own = projectKey(id)
+  void queryClient.invalidateQueries({
+    queryKey: projectsKey,
+    predicate: ({ queryKey }) =>
+      !own.every((part, index) => queryKey[index] === part),
+  })
+}
+
+/**
+ * Puts a changed project, as the server returned it, into its own query and
+ * the list, so the change shows at once (an archived card is in the other
+ * list before focus goes to its menu); then reloads the projects, and the
+ * tasks, which show their project's name and color, without waiting.
+ */
+function storeProject(queryClient: QueryClient, project: Project) {
+  queryClient.setQueryData(projectKey(project.id), project)
+  queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
+    list?.map((item) => (item.id === project.id ? project : item))
+  )
+  reloadProjects(queryClient, project.id)
+  void queryClient.invalidateQueries({ queryKey: tasksKey })
+}
+
 /** Creates a project (POST /projects). */
 export function useCreateProject() {
   const queryClient = useQueryClient()
@@ -55,13 +91,19 @@ export function useCreateProject() {
       const { data } = await api.POST("/api/v1/projects", { body })
       return data!
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
+    onSuccess: (project) => {
+      // The list is in id order, and the new project's id is the highest.
+      queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
+        list ? [...list, project] : list
+      )
+      reloadProjects(queryClient, project.id)
+    },
   })
 }
 
 /**
  * Saves changed fields of a project (PATCH /projects/{id}): only those it is
- * given. Tasks show their project's name and color, so they reload too.
+ * given.
  */
 export function useUpdateProject(id: number) {
   const queryClient = useQueryClient()
@@ -73,11 +115,7 @@ export function useUpdateProject(id: number) {
       })
       return data!
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectsKey }),
-        queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ]),
+    onSuccess: (project) => storeProject(queryClient, project),
   })
 }
 
@@ -101,19 +139,13 @@ export function useSetProjectStatus() {
       })
       return data!
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectsKey }),
-        queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ]),
+    onSuccess: (project) => storeProject(queryClient, project),
   })
 }
 
 /**
- * Deletes a project (DELETE /projects/{id}). Its tasks stay, without a
- * project, so they reload with the projects. The project's own query is not
- * reloaded: its page, still on screen until it is left, would turn into
- * "Project not found".
+ * Deletes a project (DELETE /projects/{id}): it leaves the list at once.
+ * Its tasks stay, without a project, so they reload with the projects.
  */
 export function useDeleteProject() {
   const queryClient = useQueryClient()
@@ -124,15 +156,11 @@ export function useDeleteProject() {
       })
     },
     onSuccess: (_, id) => {
-      const own = projectKey(id)
-      return Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: projectsKey,
-          predicate: ({ queryKey }) =>
-            !own.every((part, index) => queryKey[index] === part),
-        }),
-        queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ])
+      queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
+        list?.filter((project) => project.id !== id)
+      )
+      reloadProjects(queryClient, id)
+      void queryClient.invalidateQueries({ queryKey: tasksKey })
     },
   })
 }

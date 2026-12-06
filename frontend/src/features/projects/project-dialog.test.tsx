@@ -290,3 +290,57 @@ describe("Edit project", () => {
     expect(name).toHaveValue("Work 2")
   })
 })
+
+describe("Without waiting for the reload", () => {
+  // The write is shown from the server's answer; the reload of projects and
+  // the board that follows it may take long or never come back.
+  async function loaded() {
+    expect(
+      await screen.findByText("0 to do · 0 in progress · 0 done")
+    ).toBeVisible()
+  }
+
+  it("closes once a new project is created and shows its card", async () => {
+    const { stallReads } = stubProjects([project({ id: 2, name: "Work" })])
+    renderProjects()
+    await loaded()
+    stallReads()
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    const active = screen.getByRole("list", { name: "Active projects" })
+    expect(
+      within(active)
+        .getAllByRole("link")
+        .map((link) => link.textContent)
+    ).toEqual(["Work", "Garden"])
+  })
+
+  it("closes once a change is saved and shows it on the card", async () => {
+    const { stallReads } = stubProjects([project({ id: 2, name: "Work" })])
+    renderProjects()
+    await loaded()
+    stallReads()
+
+    const dialog = await openEdit("Work")
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("link", { name: "Office" })).toBeVisible()
+    expect(screen.getByText('Saved "Office"')).toBeInTheDocument()
+  })
+})

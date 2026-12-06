@@ -144,6 +144,31 @@ describe("Project page actions", () => {
     await waitFor(() => expect(document.title).toBe("Office · TaskFlow"))
   })
 
+  it("shows the new name without waiting for the reload", async () => {
+    const { stallReads } = stubProjects([work])
+    renderProjects("/projects/2")
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Work" })
+    ).toBeVisible()
+    stallReads()
+
+    await choose("Edit")
+    const dialog = await screen.findByRole("dialog", { name: "Edit project" })
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Office" })
+    ).toBeVisible()
+  })
+
   it("archives it: the page says so, and so does the board's filter", async () => {
     const { writes } = stubProjects([work])
     renderProjects("/projects/2")
