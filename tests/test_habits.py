@@ -117,3 +117,54 @@ async def test_streak_counts_up_to_the_users_today(client, auth_headers, fixed_c
 
     overview = await client.get("/api/v1/stats/overview", headers=auth_headers)
     assert overview.json()["best_current_streak"] == 3
+
+
+async def _unmark(client, headers, habit_id, day=None):
+    params = {"log_date": day} if day else None
+    return await client.delete(f"/api/v1/habits/{habit_id}/logs", params=params, headers=headers)
+
+
+async def test_unmark_cancels_the_mark_of_that_day(client, auth_headers):
+    habit = await _create_habit(client, auth_headers)
+    for day in ("2026-01-05", "2026-01-06"):
+        assert (await _mark(client, auth_headers, habit["id"], day)).status_code == 201
+
+    r = await _unmark(client, auth_headers, habit["id"], "2026-01-05")
+
+    assert r.status_code == 204, r.text
+    listed = (await client.get("/api/v1/habits", headers=auth_headers)).json()
+    assert [log["log_date"] for log in listed[0]["logs"]] == ["2026-01-06"]
+    # Marking the day again works once it is cancelled.
+    assert (await _mark(client, auth_headers, habit["id"], "2026-01-05")).status_code == 201
+
+
+async def test_unmark_without_a_date_is_for_the_users_today(client, auth_headers, fixed_clock):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _create_habit(client, auth_headers)
+    assert (await _mark(client, auth_headers, habit["id"], "2026-03-11")).status_code == 201
+
+    assert (await _unmark(client, auth_headers, habit["id"])).status_code == 204
+
+    stats = await client.get(f"/api/v1/habits/{habit['id']}/stats", headers=auth_headers)
+    assert stats.json()["done_today"] is False
+
+
+async def test_unmark_of_a_day_not_marked_is_404(client, auth_headers):
+    habit = await _create_habit(client, auth_headers)
+
+    r = await _unmark(client, auth_headers, habit["id"], "2026-01-05")
+
+    assert r.status_code == 404, r.text
+    assert r.json()["error"]["message"] == "Mark not found"
+
+
+async def test_unmark_on_another_users_habit_is_404(client, auth_headers, other_auth_headers):
+    habit = await _create_habit(client, auth_headers)
+    assert (await _mark(client, auth_headers, habit["id"], "2026-01-05")).status_code == 201
+
+    r = await _unmark(client, other_auth_headers, habit["id"], "2026-01-05")
+
+    assert r.status_code == 404, r.text
+    assert r.json()["error"]["message"] == "Habit not found"
+    listed = (await client.get("/api/v1/habits", headers=auth_headers)).json()
+    assert len(listed[0]["logs"]) == 1

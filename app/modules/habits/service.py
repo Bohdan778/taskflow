@@ -6,7 +6,7 @@ turn the answer into a 500 (#81)."""
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -26,6 +26,10 @@ class FutureDate(ValueError):
 
 class AlreadyLogged(ValueError):
     """The habit is already marked for that day."""
+
+
+class MarkNotFound(LookupError):
+    """The habit is not marked for that day."""
 
 
 async def get_user_habit(session: AsyncSession, user_id: int, habit_id: int) -> Habit:
@@ -106,6 +110,18 @@ async def log_habit(
             raise
         raise AlreadyLogged(day) from e
     return log
+
+
+async def unlog_habit(session: AsyncSession, user_id: int, habit_id: int, day: date) -> None:
+    """Cancel the habit's mark for day. Raises HabitNotFound or MarkNotFound."""
+    habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
+    deleted = await session.scalar(
+        delete(HabitLog)
+        .where(HabitLog.habit_id == habit.id, HabitLog.log_date == day)
+        .returning(HabitLog.id)
+    )
+    if deleted is None:
+        raise MarkNotFound(day)
 
 
 async def log_dates(session: AsyncSession, habit_id: int) -> list[date]:

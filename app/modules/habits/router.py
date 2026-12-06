@@ -26,6 +26,7 @@ _HTTP: dict[type[Exception], tuple[int, str]] = {
     habit_service.HabitNotFound: (404, "Habit not found"),
     habit_service.FutureDate: (400, "Cannot log a future date"),
     habit_service.AlreadyLogged: (409, "Already logged for this date"),
+    habit_service.MarkNotFound: (404, "Mark not found"),
 }
 _ERRORS = tuple(_HTTP)
 
@@ -70,6 +71,22 @@ async def log_habit(
         raise _http_error(e) from e
     await session.commit()
     return log
+
+
+@router.delete("/{habit_id}/logs", status_code=204)
+async def unlog_habit(
+    habit_id: PathId,
+    log_date: date | None = None,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Cancel the mark for log_date, by default the user's today."""
+    day = log_date or await user_service.today(session, current_user.id)
+    try:
+        await habit_service.unlog_habit(session, current_user.id, habit_id, day)
+    except _ERRORS as e:
+        raise _http_error(e) from e
+    await session.commit()
 
 
 @router.delete("/{habit_id}", status_code=204)
