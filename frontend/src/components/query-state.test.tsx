@@ -13,12 +13,21 @@ import { ApiError } from "@/lib/api/errors"
 
 type Fetcher = () => Promise<string[]>
 
-function Items({ fetcher, enabled }: { fetcher: Fetcher; enabled?: boolean }) {
+function Items({
+  fetcher,
+  enabled,
+  errorLevel,
+}: {
+  fetcher: Fetcher
+  enabled?: boolean
+  errorLevel?: 1 | 2
+}) {
   const query = useQuery({ queryKey: ["items"], queryFn: fetcher, enabled })
   return (
     <QueryState
       query={query}
       errorTitle="Could not load items"
+      errorLevel={errorLevel}
       isEmpty={(items) => items.length === 0}
       empty={<EmptyState title="No items yet" />}
     >
@@ -33,13 +42,13 @@ function Items({ fetcher, enabled }: { fetcher: Fetcher; enabled?: boolean }) {
   )
 }
 
-function renderItems(fetcher: Fetcher, enabled?: boolean) {
+function renderItems(fetcher: Fetcher, enabled?: boolean, errorLevel?: 1 | 2) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(
     <QueryClientProvider client={queryClient}>
-      <Items fetcher={fetcher} enabled={enabled} />
+      <Items fetcher={fetcher} enabled={enabled} errorLevel={errorLevel} />
     </QueryClientProvider>
   )
   return queryClient
@@ -74,6 +83,26 @@ describe("QueryState", () => {
 
     expect(await screen.findByText("Ship it")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("titles the error as a section by default", async () => {
+    renderItems(down)
+    expect(
+      await screen.findByRole("heading", {
+        level: 2,
+        name: "Could not load items",
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("titles the error as the page when it fills the page", async () => {
+    renderItems(down, undefined, 1)
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Could not load items",
+      })
+    ).toBeInTheDocument()
   })
 
   it("shows the empty state when there is nothing to show", async () => {

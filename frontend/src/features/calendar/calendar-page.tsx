@@ -1,7 +1,14 @@
 import { useState } from "react"
 import { useSearchParams } from "react-router"
 
-import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert"
+import { QueryState } from "@/components/query-state"
+import { LoadingState } from "@/components/states"
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -26,32 +33,16 @@ import {
   EventDialog,
   type EventDialogMode,
 } from "@/features/calendar/event-dialog"
+import { describeError } from "@/lib/api/errors"
 import { MonthGrid } from "@/features/calendar/month-grid"
 import { TimeGrid } from "@/features/calendar/time-grid"
 
-function LoadError({ message, onRetry }: { message: string; onRetry(): void }) {
+function GridSkeleton() {
   return (
-    <Alert variant="destructive">
-      <AlertTitle>{message}</AlertTitle>
-      <AlertAction>
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </AlertAction>
-    </Alert>
-  )
-}
-
-function GridSkeleton({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      aria-label={label}
-      className="flex flex-1 flex-col gap-2"
-    >
+    <>
       <Skeleton className="h-10 w-full" />
       <Skeleton className="min-h-80 w-full flex-1" />
-    </div>
+    </>
   )
 }
 
@@ -59,31 +50,34 @@ function GridSkeleton({ label }: { label: string }) {
  * /calendar: the user's events by day, week or month, in the timezone from
  * their settings. The view and the day shown live in the URL
  * (?view=week&date=2026-12-07), so a period can be linked to and Back works.
+ * Settings that fail to refresh in the background keep the calendar (and an
+ * open event form) on screen: QueryState shows the error only when none loaded.
  */
 export function CalendarPage() {
   const settings = useSettings()
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-      {settings.isPending ? (
-        <>
-          <h1 className="sr-only">Calendar</h1>
-          <GridSkeleton label="Loading calendar" />
-        </>
-      ) : settings.isError ? (
-        <>
-          <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
-          <LoadError
-            message="Could not load your settings."
-            onRetry={() => void settings.refetch()}
+      <QueryState
+        query={settings}
+        errorTitle="Could not load your settings"
+        errorLevel={1}
+        loading={
+          <>
+            <h1 className="sr-only">Calendar</h1>
+            <LoadingState label="Loading calendar">
+              <GridSkeleton />
+            </LoadingState>
+          </>
+        }
+      >
+        {(data) => (
+          <Calendar
+            tz={data.timezone}
+            workStart={data.work_day_start.slice(0, 5)}
           />
-        </>
-      ) : (
-        <Calendar
-          tz={settings.data.timezone}
-          workStart={settings.data.work_day_start.slice(0, 5)}
-        />
-      )}
+        )}
+      </QueryState>
     </main>
   )
 }
@@ -116,7 +110,6 @@ function Calendar({ tz, workStart }: { tz: string; workStart: string }) {
     setConflictIds(new Set())
   }
 
-  const list = events.data ?? []
   const firstHour = Math.max(Number(workStart.slice(0, 2)) - 1, 0)
 
   return (
@@ -133,39 +126,61 @@ function Calendar({ tz, workStart }: { tz: string; workStart: string }) {
       <p id="event-conflict-note" className="sr-only">
         Overlaps the time of the event being edited.
       </p>
-      {events.isError && (
-        <LoadError
-          message="Could not load events."
-          onRetry={() => void events.refetch()}
-        />
+      {events.isError && events.data !== undefined && (
+        // The events on screen stay; only refreshing them failed.
+        <Alert variant="destructive">
+          <AlertTitle>Could not refresh events</AlertTitle>
+          <AlertDescription>{describeError(events.error)}</AlertDescription>
+          <AlertAction>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void events.refetch()}
+              disabled={events.isFetching}
+              focusableWhenDisabled
+            >
+              Try again
+            </Button>
+          </AlertAction>
+        </Alert>
       )}
-      {events.isPending ? (
-        <GridSkeleton label="Loading events" />
-      ) : view === "month" ? (
-        <MonthGrid
-          days={days}
-          day={day}
-          tz={tz}
-          events={list}
-          conflictIds={conflictIds}
-          // A new event on a day starts when the working day does.
-          onCreateOn={(cell) =>
-            onCreate(fromLocalInput(`${cell}T${workStart}`, tz)!)
-          }
-          onEdit={onEdit}
-          onShowDay={(cell) => show("day", cell)}
-        />
-      ) : (
-        <TimeGrid
-          days={days}
-          tz={tz}
-          events={list}
-          conflictIds={conflictIds}
-          firstHour={firstHour}
-          onCreate={onCreate}
-          onEdit={onEdit}
-        />
-      )}
+      <QueryState
+        query={events}
+        errorTitle="Could not load events"
+        loading={
+          <LoadingState label="Loading events">
+            <GridSkeleton />
+          </LoadingState>
+        }
+      >
+        {(list) =>
+          view === "month" ? (
+            <MonthGrid
+              days={days}
+              day={day}
+              tz={tz}
+              events={list}
+              conflictIds={conflictIds}
+              // A new event on a day starts when the working day does.
+              onCreateOn={(cell) =>
+                onCreate(fromLocalInput(`${cell}T${workStart}`, tz)!)
+              }
+              onEdit={onEdit}
+              onShowDay={(cell) => show("day", cell)}
+            />
+          ) : (
+            <TimeGrid
+              days={days}
+              tz={tz}
+              events={list}
+              conflictIds={conflictIds}
+              firstHour={firstHour}
+              onCreate={onCreate}
+              onEdit={onEdit}
+            />
+          )
+        }
+      </QueryState>
       {dialog && (
         <EventDialog
           mode={dialog}
