@@ -42,9 +42,13 @@ export function QueryState<T>({
 }: QueryStateProps<T>) {
   // The error being retried: query.error is null while the retry runs.
   // Kept in state, updated while rendering as React allows for a value
-  // derived from props.
-  const [lastError, setLastError] = useState<unknown>(null)
-  if (query.error && query.error !== lastError) setLastError(query.error)
+  // derived from props. errorUpdatedAt, which the retry keeps, ties it to its
+  // query: when the key changes (the calendar's week), another query's error
+  // must not stand for this one's.
+  const [lastError, setLastError] = useState<{ error: unknown; at: number }>()
+  if (query.error && query.error !== lastError?.error) {
+    setLastError({ error: query.error, at: query.errorUpdatedAt })
+  }
   // Set by Try again; the data that answers it settles focus.
   const retried = useRef(false)
   const data = query.data
@@ -63,15 +67,18 @@ export function QueryState<T>({
   if (data === undefined) {
     // A fetch that runs or waits for the network ("paused", when offline).
     const fetching = query.fetchStatus !== "idle"
-    // errorUpdateCount: this query has failed before, so a fetch without data
-    // is a retry of that error, not a first load.
-    const retrying = fetching && query.errorUpdateCount > 0
+    // A fetch of this query after its error on screen is a retry of it, not
+    // a first load.
+    const retrying =
+      fetching &&
+      lastError?.at === query.errorUpdatedAt &&
+      query.errorUpdatedAt > 0
     if (query.isError || retrying) {
       return (
         <ErrorState
           title={errorTitle}
           level={errorLevel}
-          error={query.error ?? lastError}
+          error={query.error ?? lastError?.error}
           onRetry={() => {
             retried.current = true
             void query.refetch()

@@ -201,6 +201,46 @@ describe("QueryState", () => {
     }
   })
 
+  it("does not show the error of another query while a failed one reloads", async () => {
+    // The calendar keeps one QueryState for its events while the week, and
+    // so the query key, changes: week A fails, week B fails, back to A.
+    function Week({ week, fetcher }: { week: string; fetcher: Fetcher }) {
+      const query = useQuery({ queryKey: ["week", week], queryFn: fetcher })
+      return (
+        <QueryState query={query} errorTitle="Could not load events">
+          {(items) => <p>{items.join(", ")}</p>}
+        </QueryState>
+      )
+    }
+    const failure = (message: string) => () =>
+      Promise.reject(new ApiError(500, "error", message, null))
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <Week week="A" fetcher={failure("Week A failed")} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent("Week A failed")
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Week week="B" fetcher={failure("Week B failed")} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent("Week B failed")
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Week week="A" fetcher={() => new Promise(() => {})} />
+      </QueryClientProvider>
+    )
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+
+    expect(screen.queryByText(/Week B failed/)).toBeNull()
+  })
+
   it("leaves focus alone when the user moved on before the retry succeeded", async () => {
     const server = failingUntilUp(["Ship it"])
     renderItems(server.fetcher)
