@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  applyMove,
+  groupByStatus,
+  matchesFilters,
+  moveInColumns,
+  moveOf,
+  newTaskDefaults,
+  parseFilters,
+  sameSpot,
+  type Task,
+} from "@/features/tasks/board"
+import { task } from "@/test/tasks"
+
+const ids = (list: Task[]) => list.map((t) => t.id)
+
+describe("groupByStatus", () => {
+  it("keeps the order of the list in each column and leaves archived out", () => {
+    const cols = groupByStatus([
+      task({ id: 1, status: "done" }),
+      task({ id: 2, status: "todo" }),
+      task({ id: 3, status: "archived" }),
+      task({ id: 4, status: "todo" }),
+      task({ id: 5, status: "in_progress" }),
+    ])
+    expect(ids(cols.todo)).toEqual([2, 4])
+    expect(ids(cols.in_progress)).toEqual([5])
+    expect(ids(cols.done)).toEqual([1])
+  })
+})
+
+describe("applyMove", () => {
+  const board = [
+    task({ id: 1, status: "todo" }),
+    task({ id: 2, status: "todo" }),
+    task({ id: 3, status: "in_progress" }),
+    task({ id: 4, status: "in_progress" }),
+  ]
+
+  it("puts the task right below after_id and sets its status", () => {
+    const next = applyMove(board, {
+      task_id: 1,
+      status: "in_progress",
+      after_id: 3,
+    })
+    const cols = groupByStatus(next)
+    expect(ids(cols.todo)).toEqual([2])
+    expect(ids(cols.in_progress)).toEqual([3, 1, 4])
+    expect(next.find((t) => t.id === 1)!.status).toBe("in_progress")
+  })
+
+  it("puts the task at the top of the column when after_id is null", () => {
+    const cols = groupByStatus(
+      applyMove(board, { task_id: 4, status: "todo", after_id: null })
+    )
+    expect(ids(cols.todo)).toEqual([4, 1, 2])
+    expect(ids(cols.in_progress)).toEqual([3])
+  })
+
+  it("moves a task into an empty column", () => {
+    const cols = groupByStatus(
+      applyMove(board, { task_id: 2, status: "done", after_id: null })
+    )
+    expect(ids(cols.done)).toEqual([2])
+    expect(ids(cols.todo)).toEqual([1])
+  })
+
+  it("reorders within a column", () => {
+    const cols = groupByStatus(
+      applyMove(board, { task_id: 1, status: "todo", after_id: 2 })
+    )
+    expect(ids(cols.todo)).toEqual([2, 1])
+  })
+
+  it("lands right below the anchor even with hidden tasks after it", () => {
+    // 6 and 7 are hidden by a filter; the server puts 1 right below 5,
+    // above them, and so must the cache.
+    const full = [
+      task({ id: 1, status: "todo" }),
+      task({ id: 5, status: "done" }),
+      task({ id: 6, status: "done" }),
+      task({ id: 7, status: "done" }),
+      task({ id: 8, status: "done" }),
+    ]
+    const cols = groupByStatus(
+      applyMove(full, { task_id: 1, status: "done", after_id: 5 })
+    )
+    expect(ids(cols.done)).toEqual([5, 1, 6, 7, 8])
+  })
+
+  it("leaves the other tasks and the input untouched", () => {
+    const next = applyMove(board, {
+      task_id: 1,
+      status: "done",
+      after_id: null,
+    })
+    expect(next.find((t) => t.id === 3)).toBe(board[2])
+    expect(board[0].status).toBe("todo")
+  })
+})
+
+describe("moveInColumns and moveOf", () => {
+  const cols = groupByStatus([
+    task({ id: 1, status: "todo" }),
+    task({ id: 2, status: "todo" }),
+    task({ id: 3, status: "in_progress" }),
+  ])
+
+  it("moves a card to another column at an index", () => {
+    const next = moveInColumns(cols, 2, { status: "in_progress", index: 1 })
+    expect(ids(next.todo)).toEqual([1])
+    expect(ids(next.in_progress)).toEqual([3, 2])
+    expect(moveOf(next, 2)).toEqual({ status: "in_progress", after_id: 3 })
+  })
+
+  it("gives after_id null for the first card of a column", () => {
+    const next = moveInColumns(cols, 3, { status: "todo", index: 0 })
+    expect(moveOf(next, 3)).toEqual({ status: "todo", after_id: null })
+  })
+
+  it("moves within a column", () => {
+    const next = moveInColumns(cols, 1, { status: "todo", index: 1 })
+    expect(ids(next.todo)).toEqual([2, 1])
+    expect(moveOf(next, 1)).toEqual({ status: "todo", after_id: 2 })
+  })
+})
+
+describe("sameSpot", () => {
+  it("compares status and after_id", () => {
+    expect(
+      sameSpot(
+        { status: "todo", after_id: null },
+        { status: "todo", after_id: null }
+      )
+    ).toBe(true)
+    expect(
+      sameSpot({ status: "todo", after_id: 1 }, { status: "done", after_id: 1 })
+    ).toBe(false)
+    expect(
+      sameSpot({ status: "todo", after_id: 1 }, { status: "todo", after_id: 2 })
+    ).toBe(false)
+  })
+})
+
+describe("filters", () => {
+  it("reads the project and the priorities, ignoring invalid values", () => {
+    expect(
+      parseFilters(new URLSearchParams("project=2&priority=1,9,x,3"))
+    ).toEqual({ project: 2, priorities: [1, 3] })
+    expect(parseFilters(new URLSearchParams("project=none"))).toEqual({
+      project: "none",
+      priorities: [],
+    })
+    expect(parseFilters(new URLSearchParams("project=abc"))).toEqual({
+      project: null,
+      priorities: [],
+    })
+  })
+
+  it("matches tasks by project and priority", () => {
+    const inProject = task({ project_id: 2, priority: 1 })
+    const loose = task({ project_id: null, priority: 3 })
+    const all = { project: null, priorities: [] }
+    expect(matchesFilters(inProject, all)).toBe(true)
+    expect(matchesFilters(inProject, { ...all, project: 2 })).toBe(true)
+    expect(matchesFilters(loose, { ...all, project: 2 })).toBe(false)
+    expect(matchesFilters(loose, { ...all, project: "none" })).toBe(true)
+    expect(matchesFilters(inProject, { ...all, project: "none" })).toBe(false)
+    expect(matchesFilters(inProject, { ...all, priorities: [1, 2] })).toBe(true)
+    expect(matchesFilters(loose, { ...all, priorities: [1, 2] })).toBe(false)
+  })
+})
+
+describe("newTaskDefaults", () => {
+  it("adds nothing without filters", () => {
+    expect(newTaskDefaults({ project: null, priorities: [] })).toEqual({})
+  })
+
+  it("puts the task into the filtered project", () => {
+    expect(newTaskDefaults({ project: 2, priorities: [] })).toEqual({
+      project_id: 2,
+    })
+    expect(newTaskDefaults({ project: "none", priorities: [] })).toEqual({})
+  })
+
+  it("keeps the default priority when the filter shows it", () => {
+    expect(newTaskDefaults({ project: null, priorities: [2, 3] })).toEqual({})
+  })
+
+  it("takes the highest filtered priority otherwise", () => {
+    expect(newTaskDefaults({ project: null, priorities: [2, 1] })).toEqual({
+      priority: 1,
+    })
+  })
+})
