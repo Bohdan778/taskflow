@@ -29,6 +29,8 @@ export default defineConfig(({ command, mode }) => {
       env: { VITE_API_URL: "http://api.test" },
       // One spelling of the Windows drive letter in the workers, so a run
       // started from "c:\…" loads Vitest once (see vitest.drive-letter.ts).
+      // `--execArgv` on the command line replaces this list: add
+      // `--import ./vitest.drive-letter-hook.ts` to it as well.
       execArgv:
         process.platform === "win32"
           ? [
