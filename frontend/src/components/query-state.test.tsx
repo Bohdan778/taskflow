@@ -155,6 +155,32 @@ describe("QueryState", () => {
     expect(retry).toHaveFocus()
   })
 
+  it("announces the retry and a failure with the same message", async () => {
+    // The alert stays through the retry, so an unchanged message would not
+    // be read again: a separate status says how the retry went.
+    let reject: (error: unknown) => void = () => {}
+    let first = true
+    renderItems(() => {
+      if (first) {
+        first = false
+        return down()
+      }
+      return new Promise((_, r) => (reject = r))
+    })
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    const status = screen.getByRole("status")
+    expect(status).toBeEmptyDOMElement()
+
+    await userEvent.click(retry)
+    expect(status).toHaveTextContent("Retrying…")
+
+    await act(async () => {
+      reject(new ApiError(503, "unavailable", "Service unavailable", null))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(status).toHaveTextContent("Try again failed: Service unavailable")
+  })
+
   it("keeps the error and the focused button while a retry waits for the network", async () => {
     // Offline, TanStack Query pauses the retry (fetchStatus "paused", not
     // "fetching"): the loading state in its place would drop the button.
