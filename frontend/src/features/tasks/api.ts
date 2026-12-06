@@ -59,6 +59,10 @@ export function useProjectOptions() {
   })
 }
 
+/**
+ * The moves of useMoveTask, and nothing else: its onError reads the other
+ * moves' variables and context from the mutation cache as MoveState.
+ */
 export const moveKey = [...tasksKey, "move"] as const
 
 /** A move plus the task's title, for the error message. */
@@ -127,8 +131,10 @@ export function useMoveTask({
         // The later moves' boards had this card moved: put it back there
         // too, so a later refusal puts its card back next to it, close to
         // the server's order (see putBack; the reload after the last move
-        // settles it). From the card's own next move on, those boards have
-        // it where that move puts it, as the server will.
+        // settles it). The context objects are changed in place: their own
+        // onError gets the same object, so keep them plain and mutable.
+        // From the card's own next move on, those boards have it where that
+        // move puts it, as the server will.
         for (const state of later) {
           if (state.context) {
             state.context.previous &&= putBack(
