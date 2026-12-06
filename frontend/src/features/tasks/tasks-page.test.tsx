@@ -527,3 +527,43 @@ describe("TasksPage menu focus", () => {
     )
   })
 })
+
+describe("TasksPage move order", () => {
+  it("sends a move only after the server has answered the one before", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    const { requests } = stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          const reply = move.task_id === 1 ? await first.promise : json(200, {})
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return reply
+        },
+      },
+    })
+    const patches = () => requests.filter((r) => r.method === "PATCH")
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+
+    // Both on screen at once; the second waits for the first's answer.
+    expect(cards("Done")).toEqual(["Plan sprint"])
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(patches()).toHaveLength(1)
+
+    first.resolve(json(200, {}))
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    expect(await patches()[1].json()).toEqual({
+      task_id: 2,
+      status: "done",
+      after_id: null,
+    })
+  })
+})

@@ -60,12 +60,16 @@ export type MoveRequest = Move & { title: string }
  * if the server refuses, the board goes back to how it was. Once no move is
  * left in flight the tasks are reloaded for the positions the server chose:
  * reloading after each one would put back cards that a later move has
- * already moved on screen.
+ * already moved on screen. Moves reach the server one at a time, in order.
  */
 export function useMoveTask() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: moveKey,
+    // One at a time: a move can name a card an earlier move put in place
+    // (after_id), so the server must get them in order. onMutate still runs
+    // at once, so a waiting move is on screen already.
+    scope: { id: "tasks-move" },
     mutationFn: async ({ task_id, status, after_id }: MoveRequest) => {
       const { data } = await api.PATCH("/api/v1/tasks/reorder", {
         body: { task_id, status, after_id },
