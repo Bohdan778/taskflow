@@ -94,7 +94,11 @@ function nextFullHour(tz: string, now = new Date()): Date {
 
 function Calendar({ tz, workStart }: { tz: string; workStart: string }) {
   const [params, setParams] = useSearchParams()
-  const view = parseView(params.get("view"), useIsMobile() ? "3day" : "week")
+  const mobile = useIsMobile()
+  // Chosen once: turning a phone sideways must not swap the view under the
+  // user (Google Calendar keeps it too).
+  const [defaultView] = useState<CalendarView>(mobile ? "3day" : "week")
+  const view = parseView(params.get("view"), defaultView)
   const day = parseDay(params.get("date"), tz)
   const days = visibleDays(view, day)
   const events = useEvents(rangeOf(days, tz))

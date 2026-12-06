@@ -333,6 +333,40 @@ describe("CalendarPage", () => {
     )
   })
 
+  it("keeps three days when a phone turns wider", async () => {
+    // A phone turned to landscape: the mobile query stops matching.
+    let phone = true
+    const listeners = new Set<EventListener>()
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: phone && /max-width:\s*767px/.test(query),
+          media: query,
+          onchange: null,
+          addEventListener: (_: string, listener: EventListener) => {
+            listeners.add(listener)
+          },
+          removeEventListener: (_: string, listener: EventListener) => {
+            listeners.delete(listener)
+          },
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList
+    )
+    stubCalendar()
+    renderCalendar("?date=2026-12-07")
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+
+    phone = false
+    act(() => listeners.forEach((listener) => listener(new Event("change"))))
+    await rendered()
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "7 – 9 Dec 2026" })
+    ).toBeInTheDocument()
+  })
+
   it("keeps the view the URL names on a phone", async () => {
     emulatePhoneViewport()
     stubCalendar()
