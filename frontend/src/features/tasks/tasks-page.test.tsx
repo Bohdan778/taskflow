@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { applyMove, type Move } from "@/features/tasks/board"
+import { applyMove, type Move, type Task } from "@/features/tasks/board"
 import { apiError, json } from "@/test/render-app"
 import {
   allowSlowBoardRenders,
@@ -583,6 +583,44 @@ describe("TasksPage keyboard drag", () => {
     })
   })
 
+  it("gives focus back to the handle when the server refuses the drop", async () => {
+    stubBoardGeometry()
+    const reply = deferred()
+    let loads = 0
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ]
+    stubTasks(tasks, {
+      extra: {
+        // The reload after the move fails, so only the board itself can put
+        // the card back.
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        "PATCH /api/v1/tasks/reorder": () => reply.promise,
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+    const handle = () =>
+      screen.getByRole("button", { name: 'Drag "Write spec"' })
+
+    await pickUp("Write spec")
+    await userEvent.keyboard("[ArrowRight]")
+    await userEvent.keyboard("[Space]")
+    await waitFor(() => expect(cards("In progress")).toContain("Write spec"))
+    await waitFor(() => expect(handle()).toHaveFocus())
+    reply.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    await waitFor(() => expect(handle()).toHaveFocus())
+  })
+
   it("keeps a drag going when an earlier drop finishes saving", async () => {
     stubBoardGeometry()
     const tasks = [
@@ -740,6 +778,123 @@ describe("TasksPage menu focus", () => {
         screen.getByRole("button", { name: 'Actions for "Write spec"' })
       ).toHaveFocus()
     )
+  })
+
+  const refused = () =>
+    apiError(409, "conflict", "after_id task is not in the target column")
+
+  /** The board, with moves answered by replies[0], replies[1], ... */
+  function stubRefusals(
+    tasks: Task[],
+    replies: { promise: Promise<Response> }[]
+  ) {
+    let patches = 0
+    let loads = 0
+    stubTasks(tasks, {
+      extra: {
+        // The reload after the moves fails, so only the board itself can
+        // put the cards back.
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        "PATCH /api/v1/tasks/reorder": () => replies[patches++].promise,
+      },
+    })
+  }
+
+  const menuOf = (title: string) =>
+    screen.getByRole("button", { name: `Actions for "${title}"` })
+
+  it("gives focus back to the card's menu when its move is refused", async () => {
+    const reply = deferred()
+    stubRefusals(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+      ],
+      [reply]
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+    reply.resolve(refused())
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+  })
+
+  it("gives focus back to the card's menu when its queued move is refused", async () => {
+    const replies = [deferred(), deferred()]
+    stubRefusals(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 2, title: "Plan sprint", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+      ],
+      replies
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    await waitFor(() => expect(menuOf("Plan sprint")).toHaveFocus())
+    // Plan sprint's move waits for Write spec's, then is refused.
+    replies[0].resolve(json(200, {}))
+    replies[1].resolve(refused())
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Plan sprint"]))
+    await waitFor(() => expect(menuOf("Plan sprint")).toHaveFocus())
+  })
+
+  it("gives focus back to the card's menu when a filter hides the card above it", async () => {
+    const reply = deferred()
+    stubRefusals(
+      [
+        task({ id: 1, title: "Urgent", status: "todo", priority: 1 }),
+        task({ id: 2, title: "Write spec", status: "todo", priority: 3 }),
+        task({ id: 3, title: "Review PR", status: "in_progress", priority: 3 }),
+      ],
+      [reply]
+    )
+    renderTasks("?priority=3")
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+    reply.resolve(refused())
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    await waitFor(() => expect(menuOf("Write spec")).toHaveFocus())
+  })
+
+  it("leaves focus on another card's menu when a move is refused", async () => {
+    const replies = [deferred(), deferred()]
+    stubRefusals(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 2, title: "Plan sprint", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+      ],
+      replies
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    await waitFor(() => expect(menuOf("Plan sprint")).toHaveFocus())
+    replies[0].resolve(refused())
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    expect(menuOf("Plan sprint")).toHaveFocus()
   })
 })
 
