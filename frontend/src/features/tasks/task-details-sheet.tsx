@@ -416,8 +416,9 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
   const activeProjects = (projects ?? []).filter(
     (project) => project.status !== "archived"
   )
-  const currentProject = projects?.find(
-    (project) => String(project.id) === values.projectId
+  // The task's own project, as saved: it stays on offer whatever is picked.
+  const taskProject = projects?.find(
+    (project) => String(project.id) === base.projectId
   )
   const minutes = Number(values.estimate)
   const describedBy = (field: FieldName, extra?: string) =>
@@ -574,14 +575,14 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
                   </NativeSelectOption>
                 ))}
                 {/* An archived project only while the task is in it. */}
-                {currentProject?.status === "archived" && (
-                  <NativeSelectOption value={values.projectId}>
-                    {currentProject.name} (archived)
+                {taskProject?.status === "archived" && (
+                  <NativeSelectOption value={base.projectId}>
+                    {taskProject.name} (archived)
                   </NativeSelectOption>
                 )}
-                {values.projectId && projects && !currentProject && (
-                  <NativeSelectOption value={values.projectId}>
-                    Project #{values.projectId}
+                {base.projectId && projects && !taskProject && (
+                  <NativeSelectOption value={base.projectId}>
+                    Project #{base.projectId}
                   </NativeSelectOption>
                 )}
               </NativeSelect>

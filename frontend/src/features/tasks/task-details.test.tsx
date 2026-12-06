@@ -286,6 +286,19 @@ describe("task details panel", () => {
     })
   })
 
+  it("still offers the task's archived project after picking another", async () => {
+    serve([milk({ project_id: 3 })])
+    renderTasks()
+    const panel = within(await openFromBoard())
+    const projectSelect = panel.getByLabelText("Project")
+
+    await userEvent.selectOptions(projectSelect, "2")
+    await userEvent.selectOptions(projectSelect, "3")
+
+    expect(projectSelect).toHaveValue("3")
+    expect(panel.getByRole("button", { name: "Save changes" })).toBeDisabled()
+  })
+
   it("shows a project archived meanwhile at the project field", async () => {
     serve([milk({ project_id: null })], {
       patch: () => apiError(409, "conflict", "Project is archived"),
