@@ -26,6 +26,13 @@ describe("parseView / parseDay", () => {
     expect(parseView(null)).toBe("week")
     expect(parseView("year")).toBe("week")
     expect(parseView("month")).toBe("month")
+    expect(parseView("3day")).toBe("3day")
+  })
+
+  it("falls back to the view it is given, e.g. three days on a phone", () => {
+    expect(parseView(null, "3day")).toBe("3day")
+    expect(parseView("year", "3day")).toBe("3day")
+    expect(parseView("week", "3day")).toBe("week")
   })
 
   it("keeps a valid day and falls back to today in the user's timezone", () => {
@@ -41,6 +48,14 @@ describe("parseView / parseDay", () => {
 describe("visibleDays", () => {
   it("is the day itself for the day view", () => {
     expect(visibleDays("day", "2026-12-09")).toEqual(["2026-12-09"])
+  })
+
+  it("is the day and the two after it for the three-day view", () => {
+    expect(visibleDays("3day", "2026-12-31")).toEqual([
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+    ])
   })
 
   it("is Monday to Sunday for the week view", () => {
@@ -84,12 +99,17 @@ describe("rangeOf / dayStart", () => {
 describe("shiftDay / titleOf", () => {
   it("moves by a day, a week or a month", () => {
     expect(shiftDay("day", "2026-12-31", 1)).toBe("2027-01-01")
+    expect(shiftDay("3day", "2026-12-07", 1)).toBe("2026-12-10")
+    expect(shiftDay("3day", "2026-12-07", -1)).toBe("2026-12-04")
     expect(shiftDay("week", "2026-12-07", -1)).toBe("2026-11-30")
     expect(shiftDay("month", "2026-03-31", -1)).toBe("2026-02-28")
   })
 
   it("names the visible period", () => {
     expect(titleOf("day", "2026-12-07")).toBe("Mon, 7 Dec 2026")
+    expect(titleOf("3day", "2026-12-07")).toBe("7 – 9 Dec 2026")
+    expect(titleOf("3day", "2026-11-29")).toBe("29 Nov – 1 Dec 2026")
+    expect(titleOf("3day", "2026-12-31")).toBe("31 Dec 2026 – 2 Jan 2027")
     expect(titleOf("week", "2026-12-09")).toBe("7 – 13 Dec 2026")
     expect(titleOf("week", "2026-12-01")).toBe("30 Nov – 6 Dec 2026")
     expect(titleOf("week", "2026-12-30")).toBe("28 Dec 2026 – 3 Jan 2027")

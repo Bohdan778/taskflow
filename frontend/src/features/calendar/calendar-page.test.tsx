@@ -38,8 +38,26 @@ function rendered() {
   return act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
+/** Pretends the window is a phone: the app's mobile query is (max-width: 767px). */
+function emulatePhoneViewport() {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: /max-width:\s*767px/.test(query),
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList
+  )
+}
+
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe("CalendarPage", () => {
@@ -153,6 +171,41 @@ describe("CalendarPage", () => {
     expect(second).toHaveClass("focus-visible:z-10")
   })
 
+  it("draws a long event after a short one at full width, just below it", async () => {
+    // Standup 09:45-10:00 in Kyiv is drawn 18 px tall, 6 px past 10:00.
+    stubCalendar([
+      calendarEvent({
+        id: 1,
+        title: "Standup",
+        start_time: "2026-12-07T07:45:00Z",
+        end_time: "2026-12-07T08:00:00Z",
+      }),
+      calendarEvent({
+        id: 2,
+        title: "Planning",
+        start_time: "2026-12-07T08:00:00Z",
+        end_time: "2026-12-07T10:00:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const monday = await screen.findByRole("group", { name: "Mon 7 Dec" })
+    const standup = await within(monday).findByRole("button", {
+      name: "Standup, 09:45 – 10:00",
+    })
+    const planning = within(monday).getByRole("button", {
+      name: "Planning, 10:00 – 12:00",
+    })
+    expect(standup.style.getPropertyValue("--columns")).toBe("1")
+    expect(planning.style.getPropertyValue("--columns")).toBe("1")
+    // 09:45 is 468 px down (48 px an hour) and the standup ends at 486 px.
+    expect(standup.style.top).toBe("468px")
+    expect(standup.style.height).toBe("18px")
+    // 10:00 is 480 px; the planning starts 6 px lower and is as much shorter.
+    expect(planning.style.top).toBe("486px")
+    expect(planning.style.height).toBe("88px")
+  })
+
   it("shows a short event on one line", async () => {
     stubCalendar([
       calendarEvent({
@@ -244,6 +297,82 @@ describe("CalendarPage", () => {
     expect(
       screen.getAllByRole("group", { name: /^\w{3} \d{1,2} \w{3}$/ })
     ).toHaveLength(1)
+  })
+
+  it("shows three days from the chosen day and steps by three", async () => {
+    stubCalendar([calendarEvent()])
+    const { router } = renderCalendar()
+    const user = userEvent.setup()
+    await heading("7 – 13 Dec 2026")
+
+    await user.click(screen.getByRole("button", { name: "3 days" }))
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+    expect(router.state.location.search).toBe("?view=3day&date=2026-12-07")
+    expect(
+      screen.getAllByRole("group", { name: /^\w{3} \d{1,2} \w{3}$/ })
+    ).toHaveLength(3)
+    expect(
+      await screen.findByRole("button", { name: "Standup, 00:30 – 01:30" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Next 3 days" }))
+    expect(await heading("10 – 12 Dec 2026")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Previous 3 days" }))
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+  })
+
+  it("opens three days on a phone when the URL names no view", async () => {
+    emulatePhoneViewport()
+    stubCalendar()
+    renderCalendar("?date=2026-12-07")
+
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "3 days" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("keeps three days when a phone turns wider", async () => {
+    // A phone turned to landscape: the mobile query stops matching.
+    let phone = true
+    const listeners = new Set<EventListener>()
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: phone && /max-width:\s*767px/.test(query),
+          media: query,
+          onchange: null,
+          addEventListener: (_: string, listener: EventListener) => {
+            listeners.add(listener)
+          },
+          removeEventListener: (_: string, listener: EventListener) => {
+            listeners.delete(listener)
+          },
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList
+    )
+    stubCalendar()
+    renderCalendar("?date=2026-12-07")
+    expect(await heading("7 – 9 Dec 2026")).toBeInTheDocument()
+
+    phone = false
+    act(() => listeners.forEach((listener) => listener(new Event("change"))))
+    await rendered()
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "7 – 9 Dec 2026" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the view the URL names on a phone", async () => {
+    emulatePhoneViewport()
+    stubCalendar()
+    renderCalendar("?view=week&date=2026-12-07")
+
+    expect(await heading("7 – 13 Dec 2026")).toBeInTheDocument()
   })
 
   it("shows at most three events in a month cell and opens the day for the rest", async () => {

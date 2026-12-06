@@ -51,8 +51,10 @@ export function EventChip({
       {conflict && (
         <TriangleAlertIcon
           aria-hidden="true"
+          // Hidden in a narrow chip, where the title needs the room: the
+          // colour, border and note still say the event overlaps (#123).
           className={cn(
-            "size-3 shrink-0 text-destructive",
+            "hidden size-3 shrink-0 text-destructive @[5rem]:block",
             !compact && "mt-0.5"
           )}
         />

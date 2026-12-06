@@ -13,16 +13,20 @@ import { endOfMonth } from "date-fns/endOfMonth"
 import { format } from "date-fns/format"
 import { startOfMonth } from "date-fns/startOfMonth"
 
-export type CalendarView = "day" | "week" | "month"
+export type CalendarView = "day" | "3day" | "week" | "month"
 export type Interval = { start: Date; end: Date }
 
-const VIEWS: readonly CalendarView[] = ["day", "week", "month"]
+const VIEWS: readonly CalendarView[] = ["day", "3day", "week", "month"]
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
 const MINUTE = 60_000
 
-export function parseView(value: string | null): CalendarView {
-  return VIEWS.find((v) => v === value) ?? "week"
+/** The view from the URL, or `fallback` if there is none or it is unknown. */
+export function parseView(
+  value: string | null,
+  fallback: CalendarView = "week"
+): CalendarView {
+  return VIEWS.find((v) => v === value) ?? fallback
 }
 
 /** A calendar day as a date at midnight UTC: for day arithmetic only. */
@@ -74,9 +78,13 @@ function daysFrom(first: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => addDaysTo(first, i))
 }
 
-/** The local days a view shows; weeks run Monday to Sunday. */
+/**
+ * The local days a view shows; weeks run Monday to Sunday, three days start
+ * at the day itself (as in Google Calendar).
+ */
 export function visibleDays(view: CalendarView, day: string): string[] {
   if (view === "day") return [day]
+  if (view === "3day") return daysFrom(day, 3)
   if (view === "week") return daysFrom(mondayOf(day), 7)
   const date = calendarDate(day)
   const first = mondayOf(dayOf(startOfMonth(date)))
@@ -108,6 +116,7 @@ export function shiftDay(
   step: -1 | 1
 ): string {
   if (view === "day") return addDaysTo(day, step)
+  if (view === "3day") return addDaysTo(day, 3 * step)
   if (view === "week") return addDaysTo(day, 7 * step)
   return dayOf(addMonths(calendarDate(day), step))
 }
@@ -116,9 +125,9 @@ export function shiftDay(
 export function titleOf(view: CalendarView, day: string): string {
   if (view === "day") return format(calendarDate(day), "EEE, d MMM yyyy")
   if (view === "month") return format(calendarDate(day), "MMMM yyyy")
-  const days = visibleDays("week", day)
+  const days = visibleDays(view, day)
   const first = calendarDate(days[0])
-  const last = calendarDate(days[6])
+  const last = calendarDate(days[days.length - 1])
   const end = format(last, "d MMM yyyy")
   if (first.getFullYear() !== last.getFullYear()) {
     return `${format(first, "d MMM yyyy")} – ${end}`

@@ -6,8 +6,17 @@ import type { CalendarView } from "@/features/calendar/dates"
 
 const VIEW_LABELS: Record<CalendarView, string> = {
   day: "Day",
+  "3day": "3 days",
   week: "Week",
   month: "Month",
+}
+
+/** What Previous and Next move by, e.g. "Next 3 days". */
+const STEP_UNITS: Record<CalendarView, string> = {
+  day: "day",
+  "3day": "3 days",
+  week: "week",
+  month: "month",
 }
 
 type CalendarToolbarProps = {
@@ -29,7 +38,7 @@ export function CalendarToolbar({
   onToday,
   onNewEvent,
 }: CalendarToolbarProps) {
-  const unit = view
+  const unit = STEP_UNITS[view]
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div className="flex flex-col gap-1">

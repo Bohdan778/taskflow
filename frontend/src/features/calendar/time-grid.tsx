@@ -47,12 +47,21 @@ function placeDay(events: CalendarEvent[], day: string, tz: string) {
     })),
     (MIN_EVENT_PX / HOUR_PX) * 60
   )
-  return segments.map(({ event, segment }) => ({
-    event,
-    top: (segment.top / 60) * HOUR_PX,
-    height: Math.max((segment.height / 60) * HOUR_PX - 2, MIN_EVENT_PX),
-    ...layout.get(event.id)!,
-  }))
+  return segments.map(({ event, segment }) => {
+    const { column, columns, offset } = layout.get(event.id)!
+    // A chip pushed below the one before it starts `offset` lower, so it is
+    // as much shorter and still ends at its time.
+    return {
+      event,
+      top: ((segment.top + offset) / 60) * HOUR_PX,
+      height: Math.max(
+        ((segment.height - offset) / 60) * HOUR_PX - 2,
+        MIN_EVENT_PX
+      ),
+      column,
+      columns,
+    }
+  })
 }
 
 type TimeGridProps = {
