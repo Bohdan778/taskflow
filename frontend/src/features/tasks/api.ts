@@ -9,8 +9,10 @@ import {
 import {
   applyMove,
   BOARD_STATUSES,
+  isBoardStatus,
   putBack,
   replaceTask,
+  type BoardStatus,
   type Move,
   type Task,
 } from "@/features/tasks/board"
@@ -82,13 +84,17 @@ type MoveState = MutationState<Task, Error, MoveRequest, MoveContext>
  * reloading after each one would put back cards that a later move has
  * already moved on screen. Moves reach the server one at a time, in order.
  *
- * onFailure hears of every move the server refuses. The mutation's own
- * error state follows only the latest move: the first of two queued moves
- * failing would go unseen.
+ * onFailure hears of every move the server refuses, with the column the
+ * card goes back to (none if a later move of the card keeps it where that
+ * one puts it). It runs before the board shows the card back. The
+ * mutation's own error state follows only the latest move: the first of
+ * two queued moves failing would go unseen.
  */
 export function useMoveTask({
   onFailure,
-}: { onFailure?(error: Error, move: MoveRequest): void } = {}) {
+}: {
+  onFailure?(error: Error, move: MoveRequest, back?: BoardStatus): void
+} = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: moveKey,
@@ -113,6 +119,7 @@ export function useMoveTask({
     },
     onError: (error, move, context) => {
       const previous = context?.previous
+      let back: BoardStatus | undefined
       if (previous) {
         // The moves still waiting behind this one (they all came later).
         const later = queryClient
@@ -127,6 +134,8 @@ export function useMoveTask({
           queryClient.setQueryData<Task[]>(boardKey, (board) =>
             board ? putBack(board, previous, move.task_id) : board
           )
+          const status = previous.find((t) => t.id === move.task_id)?.status
+          if (status && isBoardStatus(status)) back = status
         }
         // The later moves' boards had this card moved: put it back there
         // too, so a later refusal puts its card back next to it, close to
@@ -146,7 +155,7 @@ export function useMoveTask({
           if (state.variables?.task_id === move.task_id) break
         }
       }
-      onFailure?.(error, move)
+      onFailure?.(error, move, back)
     },
     onSettled: () => {
       // This move still counts as in flight here. The reload is not awaited:
