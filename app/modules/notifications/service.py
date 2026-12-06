@@ -1,0 +1,225 @@
+"""Notification delivery (#29). The database decides; the broker only carries ids.
+
+    pending --dispatch_due--> queued --deliver: claim--> sending --> sent
+       ^                                                    |
+       +---- transient error, attempts < MAX_ATTEMPTS ------+--> failed
+
+Every transition is one UPDATE guarded by the status it leaves, so of two
+workers (or two copies of one broker message) only one wins it, and a
+notification is sent at most once:
+- a copy of a deliver message finds the row no longer queued and skips it;
+- a queued row whose message the broker lost is queued again after
+  QUEUED_TIMEOUT; the claim makes the extra message harmless;
+- a row left in sending by a worker that died mid-send fails after
+  SENDING_TIMEOUT: whether it went out is unknown, so it is not repeated.
+
+Times come from the database clock (#65)."""
+
+import asyncio
+import enum
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.notifications.channels import TransientDeliveryError
+from app.modules.notifications.models import Notification, NotificationStatus
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 5
+RETRY_BASE = timedelta(minutes=1)  # then 2, 4, 8 minutes
+# How long one send may take. Longer counts as a failure that is not
+# retried: the message may have gone out.
+SEND_TIMEOUT = timedelta(seconds=60)
+# A queued row whose deliver message has not claimed it by then was lost
+# by the broker (a Redis restart, a publish that failed after the commit).
+QUEUED_TIMEOUT = timedelta(minutes=5)
+# Longer than SEND_TIMEOUT: a row still in sending after it was left there
+# by a worker that died.
+SENDING_TIMEOUT = timedelta(minutes=5)
+DISPATCH_BATCH = 100
+_ERROR_MAX = 1000
+
+Send = Callable[[Notification], Awaitable[None]]
+
+
+class DeliveryOutcome(enum.StrEnum):
+    SENT = "sent"
+    RETRY = "retry"  # back to pending, tried again at next_attempt_at
+    FAILED = "failed"
+    SKIPPED = "skipped"  # not queued (already taken, sent, or deleted)
+
+
+def retry_delay(attempts: int) -> timedelta:
+    """The wait before the next attempt after `attempts` failed ones."""
+    return RETRY_BASE * 2 ** (attempts - 1)
+
+
+async def create_notification(
+    session: AsyncSession,
+    *,
+    user_id: int,
+    type: str,
+    dedup_key: str,
+    scheduled_at: datetime,
+    payload: dict[str, Any] | None = None,
+) -> Notification:
+    """Store a notification due at scheduled_at, or return the user's
+    existing one with the same dedup_key unchanged. Does not commit.
+    Raises ValueError for a naive scheduled_at."""
+    if scheduled_at.tzinfo is None:
+        raise ValueError("scheduled_at must be timezone-aware")
+    inserted = await session.scalar(
+        insert(Notification)
+        .values(
+            user_id=user_id,
+            type=type,
+            dedup_key=dedup_key,
+            scheduled_at=scheduled_at,
+            next_attempt_at=scheduled_at,
+            payload=payload or {},
+        )
+        .on_conflict_do_nothing(constraint="uq_notifications_user_id_dedup_key")
+        .returning(Notification.id)
+    )
+    query = select(Notification).execution_options(populate_existing=True)
+    if inserted is not None:
+        query = query.where(Notification.id == inserted)
+    else:
+        query = query.where(Notification.user_id == user_id, Notification.dedup_key == dedup_key)
+    return (await session.scalars(query)).one()
+
+
+async def dispatch_due(session: AsyncSession, limit: int = DISPATCH_BATCH) -> list[int]:
+    """Mark up to `limit` due pending rows, and queued rows the broker lost,
+    as queued, and return their ids to enqueue. Rows another dispatcher has
+    locked are skipped. Does not commit: commit before enqueueing, or a
+    worker may look for the row before it is queued."""
+    now = func.now()
+    picked = (
+        select(Notification.id)
+        .where(
+            or_(
+                and_(
+                    Notification.status == NotificationStatus.PENDING,
+                    Notification.next_attempt_at <= now,
+                ),
+                and_(
+                    Notification.status == NotificationStatus.QUEUED,
+                    Notification.updated_at < now - QUEUED_TIMEOUT,
+                ),
+            )
+        )
+        .order_by(Notification.next_attempt_at)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+        .cte("picked")
+    )
+    ids = await session.scalars(
+        update(Notification)
+        .where(Notification.id.in_(select(picked.c.id)))
+        .values(status=NotificationStatus.QUEUED, updated_at=now)
+        .returning(Notification.id)
+        .execution_options(synchronize_session=False)
+    )
+    return sorted(ids)
+
+
+async def fail_interrupted(session: AsyncSession) -> int:
+    """Fail rows left in sending by a worker that died mid-send; returns how
+    many. Does not commit."""
+    result = await session.execute(
+        update(Notification)
+        .where(
+            Notification.status == NotificationStatus.SENDING,
+            Notification.updated_at < func.now() - SENDING_TIMEOUT,
+        )
+        .values(
+            status=NotificationStatus.FAILED,
+            updated_at=func.now(),
+            last_error="interrupted while sending: whether it went out is unknown, not resent",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount  # type: ignore[attr-defined]  # CursorResult of an UPDATE
+
+
+async def deliver(session: AsyncSession, notification_id: int, send: Send) -> DeliveryOutcome:
+    """Claim the queued notification, send it and record the result.
+    Commits the claim before sending, so a concurrent deliver of the same
+    id skips it, and the result after."""
+    claimed = await session.scalar(
+        update(Notification)
+        .where(
+            Notification.id == notification_id,
+            Notification.status == NotificationStatus.QUEUED,
+        )
+        .values(
+            status=NotificationStatus.SENDING,
+            attempts=Notification.attempts + 1,
+            updated_at=func.now(),
+        )
+        .returning(Notification)
+        .execution_options(populate_existing=True)
+    )
+    if claimed is None:
+        await session.rollback()
+        return DeliveryOutcome.SKIPPED
+    session.expunge(claimed)  # keep its loaded values past the commit
+    await session.commit()
+
+    try:
+        await asyncio.wait_for(send(claimed), SEND_TIMEOUT.total_seconds())
+    except TransientDeliveryError as e:
+        outcome = await _record_failure(session, claimed, e, retry=True)
+    except Exception as e:
+        logger.exception("notification %s failed", notification_id)
+        outcome = await _record_failure(session, claimed, e, retry=False)
+    else:
+        await session.execute(
+            update(Notification)
+            .where(
+                Notification.id == notification_id,
+                Notification.status == NotificationStatus.SENDING,
+            )
+            .values(
+                status=NotificationStatus.SENT,
+                sent_at=func.now(),
+                updated_at=func.now(),
+                last_error=None,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        outcome = DeliveryOutcome.SENT
+    await session.commit()
+    return outcome
+
+
+async def _record_failure(
+    session: AsyncSession, notification: Notification, error: Exception, *, retry: bool
+) -> DeliveryOutcome:
+    retry = retry and notification.attempts < MAX_ATTEMPTS
+    values: dict[str, Any] = {
+        "updated_at": func.now(),
+        "last_error": f"{type(error).__name__}: {error}"[:_ERROR_MAX],
+    }
+    if retry:
+        values["status"] = NotificationStatus.PENDING
+        values["next_attempt_at"] = func.now() + retry_delay(notification.attempts)
+    else:
+        values["status"] = NotificationStatus.FAILED
+    await session.execute(
+        update(Notification)
+        .where(
+            Notification.id == notification.id,
+            Notification.status == NotificationStatus.SENDING,
+        )
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    return DeliveryOutcome.RETRY if retry else DeliveryOutcome.FAILED
