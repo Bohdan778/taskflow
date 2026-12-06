@@ -14,13 +14,15 @@ const TITLE_MAX = 200
 type QuickAddProps = {
   /** Fields for the new task besides its title, e.g. the filtered project. */
   defaults: Omit<TaskCreate, "title">
+  /** Why tasks cannot be added here; shown instead of the button. */
+  blocked?: string
 }
 
 /**
  * "Add task" at the foot of To do: a title and Enter creates the task and
  * leaves the field open for the next one; Escape or Cancel closes it.
  */
-export function QuickAdd({ defaults }: QuickAddProps) {
+export function QuickAdd({ defaults, blocked }: QuickAddProps) {
   const [open, setOpen] = useState(false)
   // Set when the form closes, so the button that opened it gets the focus.
   const [focusButton, setFocusButton] = useState(false)
@@ -53,6 +55,10 @@ export function QuickAdd({ defaults }: QuickAddProps) {
         },
       }
     )
+  }
+
+  if (blocked) {
+    return <p className="px-1 text-sm text-muted-foreground">{blocked}</p>
   }
 
   if (!open) {

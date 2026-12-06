@@ -119,6 +119,8 @@ type KanbanBoardProps = {
   tz?: string
   /** Fields of a task made with Add task, so the filters still show it. */
   newTaskDefaults: Omit<TaskCreate, "title">
+  /** Why tasks cannot be added here (an archived project), if they cannot. */
+  addBlocked?: string
 }
 
 /** A drag in progress, or a drop not yet in the cache. */
@@ -143,6 +145,7 @@ export function KanbanBoard({
   projects,
   tz,
   newTaskDefaults,
+  addBlocked,
 }: KanbanBoardProps) {
   // The last move the server refused, until dismissed or a new move starts.
   const [failure, setFailure] = useState<{
@@ -329,7 +332,9 @@ export function KanbanBoard({
               count={shown[status].length}
               footer={
                 // New tasks start in To do (POST /tasks), at its end.
-                status === "todo" && <QuickAdd defaults={newTaskDefaults} />
+                status === "todo" && (
+                  <QuickAdd defaults={newTaskDefaults} blocked={addBlocked} />
+                )
               }
             >
               <SortableContext

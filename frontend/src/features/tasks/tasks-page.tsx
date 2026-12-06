@@ -14,6 +14,7 @@ import {
 } from "@/features/tasks/api"
 import {
   COLUMNS,
+  filteredProject,
   groupByStatus,
   matchesFilters,
   newTaskDefaults,
@@ -71,6 +72,16 @@ export function TasksPage() {
   const projectOptions = useProjectOptions()
   const tz = useSettings().data?.timezone
 
+  // The server refuses a task in an archived or unknown project (409, 404):
+  // the board says so instead of offering Add task.
+  const target = filteredProject(filters, projectOptions.data)
+  const addBlocked =
+    target === "unknown"
+      ? "This project does not exist: tasks cannot be added to it."
+      : target?.status === "archived"
+        ? `"${target.name}" is archived: tasks cannot be added to it.`
+        : undefined
+
   const projects = useMemo(
     () =>
       new Map<number, Project>(
@@ -126,6 +137,7 @@ export function TasksPage() {
                 projects={projects}
                 tz={tz}
                 newTaskDefaults={newTaskDefaults(filters)}
+                addBlocked={addBlocked}
               />
             )
           }

@@ -410,6 +410,25 @@ describe("TasksPage quick add", () => {
     expect(input).toHaveFocus()
   })
 
+  it.each([
+    ["3", '"Home" is archived: tasks cannot be added to it.'],
+    ["999", "This project does not exist: tasks cannot be added to it."],
+  ])(
+    "says why tasks cannot be added on project %s",
+    async (project, reason) => {
+      stubTasks([task({ id: 1, title: "Write spec", project_id: 2 })], {
+        projects: [work, home],
+      })
+      renderTasks(`?project=${project}`)
+      const todo = await screen.findByRole("region", { name: "To do" })
+
+      expect(await within(todo).findByText(reason)).toBeInTheDocument()
+      expect(
+        within(todo).queryByRole("button", { name: "Add task" })
+      ).toBeNull()
+    }
+  )
+
   it("closes with Escape and gives focus back to the button", async () => {
     stubTasks([])
     renderTasks()
