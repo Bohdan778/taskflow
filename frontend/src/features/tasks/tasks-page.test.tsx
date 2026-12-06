@@ -2,7 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
-import { apiError } from "@/test/render-app"
+import { applyMove, type Move } from "@/features/tasks/board"
+import { apiError, json } from "@/test/render-app"
 import { project, renderTasks, stubTasks, task } from "@/test/tasks"
 
 /** The task titles in a column, top to bottom. */
@@ -167,5 +168,146 @@ describe("TasksPage list", () => {
     expect(
       await screen.findByRole("region", { name: "Done" })
     ).toBeInTheDocument()
+  })
+})
+
+/** Opens a card's menu and picks an item. */
+async function pick(taskTitle: string, item: string) {
+  await userEvent.click(
+    screen.getByRole("button", { name: `Actions for "${taskTitle}"` })
+  )
+  await userEvent.click(await screen.findByRole("menuitem", { name: item }))
+}
+
+/** A response the test sends when it wants to. */
+function deferred() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
+describe("TasksPage moves", () => {
+  it("moves a card to the end of another column at once and saves it", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ]
+    const reply = deferred()
+    const { requests } = stubTasks(tasks, {
+      extra: { "PATCH /api/v1/tasks/reorder": () => reply.promise },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+
+    // On screen before the server answers.
+    expect(cards("In progress")).toEqual(["Review PR", "Write spec"])
+    expect(cards("To do")).toEqual([])
+    const reorder = requests.find((r) => r.method === "PATCH")!
+    expect(await reorder.json()).toEqual({
+      task_id: 1,
+      status: "in_progress",
+      after_id: 2,
+    })
+
+    // The server's board after the move; the page reloads it.
+    tasks.reverse()
+    tasks[1] = { ...tasks[1], status: "in_progress" }
+    reply.resolve(json(200, tasks[1]))
+    await waitFor(() =>
+      expect(requests.filter((r) => r.method === "GET")).toHaveLength(2)
+    )
+    expect(cards("In progress")).toEqual(["Review PR", "Write spec"])
+  })
+
+  it("moves a card up and down within its column", async () => {
+    const tasks = [
+      task({ id: 1, title: "First" }),
+      task({ id: 2, title: "Second" }),
+      task({ id: 3, title: "Third" }),
+    ]
+    const { requests } = stubTasks(tasks, {
+      extra: {
+        // Saves the move, like the server, so the reload keeps it.
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.json()) as Move
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return json(
+            200,
+            tasks.find((t) => t.id === move.task_id)
+          )
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Third")
+
+    await pick("Third", "Move up")
+    expect(cards("To do")).toEqual(["First", "Third", "Second"])
+    await pick("First", "Move down")
+    await waitFor(() =>
+      expect(cards("To do")).toEqual(["Third", "First", "Second"])
+    )
+
+    const bodies = await Promise.all(
+      requests.filter((r) => r.method === "PATCH").map((r) => r.json())
+    )
+    expect(bodies).toEqual([
+      { task_id: 3, status: "todo", after_id: 1 },
+      { task_id: 1, status: "todo", after_id: 3 },
+    ])
+  })
+
+  it("offers no Move up on the first card", async () => {
+    stubTasks([task({ id: 1, title: "Only" })])
+    renderTasks()
+    await screen.findByText("Only")
+
+    await userEvent.click(
+      screen.getByRole("button", { name: 'Actions for "Only"' })
+    )
+    await screen.findByRole("menuitem", { name: "Move to Done" })
+    expect(screen.queryByRole("menuitem", { name: "Move up" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Move down" })).toBeNull()
+  })
+
+  it("puts the card back and says why when the server refuses the move", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ]
+    let loads = 0
+    stubTasks(tasks, {
+      extra: {
+        // The reload after the error fails too (the server is down), so
+        // only the rollback can put the card back.
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        "PATCH /api/v1/tasks/reorder": () =>
+          apiError(
+            409,
+            "conflict",
+            "after_id task is not in the target column"
+          ),
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent('Could not move "Write spec"')
+    expect(alert).toHaveTextContent("after_id task is not in the target column")
+    expect(cards("To do")).toEqual(["Write spec"])
+    expect(cards("In progress")).toEqual(["Review PR"])
+
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Dismiss" })
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 })

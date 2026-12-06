@@ -1,6 +1,11 @@
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { BOARD_STATUSES, type Task } from "@/features/tasks/board"
+import {
+  applyMove,
+  BOARD_STATUSES,
+  type Move,
+  type Task,
+} from "@/features/tasks/board"
 import { api, type components } from "@/lib/api"
 
 export type Project = components["schemas"]["ProjectRead"]
@@ -41,6 +46,51 @@ export function useProjectOptions() {
         signal,
       })
       return data!
+    },
+  })
+}
+
+export const moveKey = [...tasksKey, "move"] as const
+
+/** A move plus the task's title, for the error message. */
+export type MoveRequest = Move & { title: string }
+
+/**
+ * Moves a card (PATCH /tasks/reorder). The board shows the move at once;
+ * if the server refuses, the board goes back to how it was. Once no move is
+ * left in flight the tasks are reloaded for the positions the server chose:
+ * reloading after each one would put back cards that a later move has
+ * already moved on screen.
+ */
+export function useMoveTask() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: moveKey,
+    mutationFn: async ({ task_id, status, after_id }: MoveRequest) => {
+      const { data } = await api.PATCH("/api/v1/tasks/reorder", {
+        body: { task_id, status, after_id },
+      })
+      return data!
+    },
+    onMutate: async (move) => {
+      // A reload in flight would overwrite the move with the old board.
+      await queryClient.cancelQueries({ queryKey: boardKey })
+      const previous = queryClient.getQueryData<Task[]>(boardKey)
+      if (previous) {
+        queryClient.setQueryData<Task[]>(boardKey, applyMove(previous, move))
+      }
+      return { previous }
+    },
+    onError: (_error, _move, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(boardKey, context.previous)
+      }
+    },
+    onSettled: () => {
+      // This move still counts as in flight here.
+      if (queryClient.isMutating({ mutationKey: moveKey }) === 1) {
+        return queryClient.invalidateQueries({ queryKey: tasksKey })
+      }
     },
   })
 }
