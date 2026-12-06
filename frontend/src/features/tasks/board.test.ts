@@ -9,6 +9,7 @@ import {
   moveOf,
   newTaskDefaults,
   parseFilters,
+  putBack,
   replaceTask,
   sameSpot,
   type Task,
@@ -99,6 +100,70 @@ describe("applyMove", () => {
     })
     expect(next.find((t) => t.id === 3)).toBe(board[2])
     expect(board[0].status).toBe("todo")
+  })
+})
+
+describe("putBack", () => {
+  const before = [
+    task({ id: 1, status: "todo" }),
+    task({ id: 2, status: "todo" }),
+    task({ id: 3, status: "todo" }),
+    task({ id: 4, status: "in_progress" }),
+  ]
+
+  it("puts the task back where it was and keeps a later move", () => {
+    let board = applyMove(before, {
+      task_id: 2,
+      status: "in_progress",
+      after_id: 4,
+    })
+    board = applyMove(board, { task_id: 3, status: "done", after_id: null })
+
+    const cols = groupByStatus(putBack(board, before, 2))
+    expect(ids(cols.todo)).toEqual([1, 2])
+    expect(ids(cols.in_progress)).toEqual([4])
+    expect(ids(cols.done)).toEqual([3])
+    expect(putBack(board, before, 2).find((t) => t.id === 2)!.status).toBe(
+      "todo"
+    )
+  })
+
+  it("goes below the nearest card above it that is still in its column", () => {
+    let board = applyMove(before, {
+      task_id: 3,
+      status: "done",
+      after_id: null,
+    })
+    board = applyMove(board, { task_id: 2, status: "in_progress", after_id: 4 })
+
+    expect(ids(groupByStatus(putBack(board, before, 3)).todo)).toEqual([1, 3])
+  })
+
+  it("goes to the top of its column when no card above it is left there", () => {
+    let board = applyMove(before, {
+      task_id: 2,
+      status: "done",
+      after_id: null,
+    })
+    board = applyMove(board, { task_id: 1, status: "in_progress", after_id: 4 })
+
+    expect(ids(groupByStatus(putBack(board, before, 2)).todo)).toEqual([2, 3])
+  })
+
+  it("keeps a task added to the board since", () => {
+    const board = [
+      ...applyMove(before, { task_id: 1, status: "done", after_id: null }),
+      task({ id: 9, status: "todo" }),
+    ]
+
+    expect(ids(groupByStatus(putBack(board, before, 1)).todo)).toEqual([
+      1, 2, 3, 9,
+    ])
+  })
+
+  it("leaves the board as is for a task it did not have before", () => {
+    const board = [...before, task({ id: 9, status: "done" })]
+    expect(putBack(board, before, 9)).toBe(board)
   })
 })
 
