@@ -16,7 +16,7 @@ from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
 
 URL = "/api/v1/analytics/period"
 NOW = datetime(2026, 3, 10, 22, 30, tzinfo=UTC)
-TODO, DONE = TaskStatus.TODO, TaskStatus.DONE
+TODO, DONE, ARCHIVED = TaskStatus.TODO, TaskStatus.DONE, TaskStatus.ARCHIVED
 
 
 class FixedClock(datetime):
@@ -180,10 +180,25 @@ async def test_overdue_is_due_in_the_period_and_not_done_by_its_due_time(
         due="2026-03-09T08:00:00Z",
     )
 
+    # Done on time, then archived before its due time: finished, not overdue.
+    await _task(
+        client,
+        h,
+        db,
+        created,
+        (DONE, "2026-03-10T07:00:00Z"),
+        (ARCHIVED, "2026-03-10T07:30:00Z"),
+        due="2026-03-10T08:00:00Z",
+    )
+    # Put away (archived) before its due time without being done: not overdue.
+    await _task(
+        client, h, db, created, (ARCHIVED, "2026-03-10T07:30:00Z"), due="2026-03-10T08:00:00Z"
+    )
+
     body = await _period(client, h, period="week")
 
     assert body["tasks"]["overdue"] == 2
-    assert body["tasks"]["completed"] == 3
+    assert body["tasks"]["completed"] == 4
 
 
 async def test_completion_rate_is_null_without_created_tasks(client, auth_headers, kyiv):

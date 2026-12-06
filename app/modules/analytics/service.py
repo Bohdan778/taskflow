@@ -137,8 +137,10 @@ def _completion_moves(user_id: int, start: datetime, end: datetime):
 
 
 async def _overdue(session: AsyncSession, user_id: int, start: datetime, end: datetime) -> int:
-    """Tasks due inside [start, min(end, now)) whose status at their due time,
-    by the history, was not done."""
+    """Tasks due inside [start, min(end, now)) that, by the history, were still
+    open (todo or in progress) at their due time: done or archived (put away)
+    by then is not overdue. A task created after its due time has no status
+    at it and counts as overdue: it was not done by then."""
     until = min(end, datetime.now(UTC))
     status_at_due = (
         select(TaskStatusHistory.new_status)
@@ -153,7 +155,7 @@ async def _overdue(session: AsyncSession, user_id: int, start: datetime, end: da
             Task.user_id == user_id,
             Task.due_at >= start,
             Task.due_at < until,
-            func.coalesce(status_at_due != TaskStatus.DONE, True),
+            func.coalesce(status_at_due.not_in([TaskStatus.DONE, TaskStatus.ARCHIVED]), True),
         )
     )
     return count or 0
