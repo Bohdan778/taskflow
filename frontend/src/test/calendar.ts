@@ -34,8 +34,11 @@ const WARM_UP_TIMEOUT_MS = 15_000
  * Rendering the calendar once here, with its own limit, pays the cost before
  * any test starts, so every test gets the same margin. A calendar that never
  * renders now fails here, after WARM_UP_TIMEOUT_MS, with the findByRole error
- * and a DOM dump, and Vitest skips the file's tests. Call it at the top of a
- * calendar test file, next to allowSlowCalendarRenders().
+ * and a DOM dump, and Vitest skips the file's tests. Unlike the import in
+ * bootstrap.test (#97), this covers the whole file, even tests that never
+ * reach the grid: one warm-up error reads better than a dozen identical
+ * ones. Call it at the top of a calendar test file, next to
+ * allowSlowCalendarRenders().
  */
 export function warmUpCalendar() {
   beforeAll(async () => {
