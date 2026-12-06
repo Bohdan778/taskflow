@@ -42,7 +42,11 @@ async def test_mark_of_a_day_being_marked_by_another_request_is_409(
     client, auth_headers, db_engine
 ):
     """The other request's mark is not committed when this one starts: this
-    one waits on the unique index and, once that commits, answers 409."""
+    one waits on the unique index and, once that commits, answers 409.
+
+    Not a regression test: the code before #81 answered 409 too, from the
+    commit. It keeps the 409 now that the mark is flushed before the commit:
+    the error comes from that flush in log_habit and must be caught there."""
     h = await _habit(client, auth_headers)
     request = client.post(
         f"{URL}/{h['id']}/logs", params={"log_date": "2026-01-05"}, headers=auth_headers
