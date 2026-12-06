@@ -106,7 +106,7 @@ export function TasksPage() {
       </div>
       <TaskFilters
         filters={filters}
-        projects={projectOptions.data ?? []}
+        projects={projectOptions.data}
         onChange={(next) => setParams(toSearch(view, next))}
       />
       <QueryState

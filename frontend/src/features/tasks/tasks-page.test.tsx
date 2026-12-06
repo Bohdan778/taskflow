@@ -132,6 +132,21 @@ describe("TasksPage board", () => {
     expect(cards("To do")).toEqual(["Work task", "Home task", "Loose task"])
   })
 
+  it("shows an unknown project from the URL in the filter", async () => {
+    stubTasks([task({ id: 1, title: "Work task", project_id: 2 })], {
+      projects: [work],
+    })
+    renderTasks("?project=999")
+    await board()
+
+    const select = screen.getByRole("combobox", { name: "Project" })
+    const unknown = await screen.findByRole("option", {
+      name: "Unknown project",
+    })
+    expect(select).toHaveValue("999")
+    expect((unknown as HTMLOptionElement).selected).toBe(true)
+  })
+
   it("filters by priority and clears the filters", async () => {
     stubTasks([
       task({ id: 1, title: "Urgent", priority: 1 }),
