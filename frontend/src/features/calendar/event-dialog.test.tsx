@@ -188,22 +188,18 @@ describe("EventDialog", () => {
   })
 
   it("does not report the event being edited as its own conflict", async () => {
-    const { listed } = stubServer([standup()])
-    renderCalendar()
+    stubServer([standup()])
+    const { queryClient } = renderCalendar()
 
     const form = await openEvent("Standup, 09:00 – 09:30")
     expect(within(form).getByText("Edit event")).toBeInTheDocument()
     expect(screen.getByLabelText("Title")).toHaveValue("Standup")
 
-    // The conflict check ran for the event's own time and found only itself.
-    await waitFor(() =>
-      expect(
-        listed.some(
-          (url) =>
-            url.searchParams.get("start") === "2026-12-07T07:00:00.000Z" &&
-            url.searchParams.get("end") === "2026-12-07T07:30:00.000Z"
-        )
-      ).toBe(true)
+    // The server answers the check for the event's own time with the event.
+    await conflictCheckDone(
+      queryClient,
+      "2026-12-07T07:00:00.000Z",
+      "2026-12-07T07:30:00.000Z"
     )
     expect(within(form).queryByRole("alert")).toBeNull()
   })
