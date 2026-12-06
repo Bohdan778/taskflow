@@ -1,6 +1,6 @@
 import { cn } from "cn"
 import { CircleAlertIcon, type LucideIcon } from "lucide-react"
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -134,7 +134,23 @@ export function ErrorState({
   children,
   className,
 }: ErrorStateProps) {
-  return (
+  // The alert stays on screen through a retry, so a retry that fails with
+  // the same message would go unheard: a status says how the retry went.
+  const [wasRetrying, setWasRetrying] = useState(retrying)
+  const [retryFailed, setRetryFailed] = useState(false)
+  if (retrying !== wasRetrying) {
+    setWasRetrying(retrying)
+    setRetryFailed(!retrying)
+  }
+  let retryStatus = ""
+  if (retrying) retryStatus = "Retrying…"
+  else if (retryFailed)
+    retryStatus =
+      error === undefined
+        ? "Try again failed"
+        : `Try again failed: ${describeError(error)}`
+
+  const alert = (
     <Empty role="alert" className={className}>
       <EmptyHeader>
         <EmptyMedia variant="icon" className="text-destructive">
@@ -161,5 +177,16 @@ export function ErrorState({
         </EmptyContent>
       )}
     </Empty>
+  )
+  if (!onRetry) return alert
+  return (
+    <>
+      {alert}
+      {/* In the page from the start: a live region added with its text
+          would not be read. */}
+      <p role="status" className="sr-only">
+        {retryStatus}
+      </p>
+    </>
   )
 }

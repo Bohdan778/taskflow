@@ -1,0 +1,88 @@
+# Local stack for the background worker (#29): PostgreSQL, Redis, migrations
+# and the Celery worker with beat. The API and the frontend still run on the
+# host (README); their containers and the production setup come with #40.
+#
+#   docker compose up -d --build   the whole stack
+#   docker compose up -d redis     only Redis, for an API and worker on the host
+#
+# Passwords and SECRET_KEY here are local placeholders, not for production.
+# PostgreSQL and Redis listen on 127.0.0.1 only.
+name: taskflow
+
+x-backend-env: &backend-env
+  ENV: dev
+  DATABASE_URL: postgresql+asyncpg://taskflow:taskflow@postgres:5432/taskflow
+  REDIS_URL: redis://redis:6379/0
+  SECRET_KEY: compose-local-secret-not-for-production
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: taskflow
+      POSTGRES_DB: taskflow
+    # 5433: a PostgreSQL installed on the host usually has 5432.
+    ports:
+      - "127.0.0.1:${COMPOSE_POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${COMPOSE_REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command:
+      - celery
+      - --app=app.worker:celery_app
+      - worker
+      - --beat
+      - --schedule=/tmp/celerybeat-schedule
+      - --hostname=worker@%h
+      - --loglevel=INFO
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Healthy when this worker answers a ping through Redis: the process
+    # is up, consuming, and its broker is reachable.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - celery --app=app.worker:celery_app inspect ping --destination=worker@$$HOSTNAME --timeout=10
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

@@ -1,0 +1,7 @@
+# Only what the backend image needs; .env and secrets stay out.
+*
+!requirements.txt
+!alembic.ini
+!app
+!migrations
+**/__pycache__
