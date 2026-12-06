@@ -25,11 +25,15 @@ type QueryStateProps<T> = EmptyProps<T> & {
  * A disabled query (`enabled: false`) that has nothing yet renders nothing:
  * it is not loading, so it must not spin forever.
  *
- * A retry keeps the error on screen with a waiting Try again, so the button
- * keeps a keyboard user's focus: TanStack Query clears the error as the
- * refetch starts, and the loading state in its place would drop the button.
- * When the retry brings data, the button goes, and focus moves to the page
- * (#main-content, as after a navigation) instead of falling to <body> (#110).
+ * Any refetch of a query whose error is on screen (Try again, back on the
+ * tab, the app's own retries of a 5xx) keeps that error with a waiting Try
+ * again, also while it waits for the network: TanStack Query clears the
+ * error as the refetch starts, and the loading state in its place would drop
+ * the button and a keyboard user's focus. ErrorState announces how the retry
+ * went. A refetch of another query (a new key) loads as usual.
+ * When the data comes, the error and its button go; if focus went with them,
+ * it moves to the page (#main-content, as after a navigation) instead of
+ * falling to <body>. Focus the user moved elsewhere stays there (#110).
  */
 export function QueryState<T>({
   query,
