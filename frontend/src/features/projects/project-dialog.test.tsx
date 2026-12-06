@@ -1,0 +1,287 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vitest"
+
+import { apiError, json, renderApp, type Handler } from "@/test/render-app"
+import { allowSlowBoardRenders, project, stubTasks } from "@/test/tasks"
+
+allowSlowBoardRenders()
+
+type Project = ReturnType<typeof project>
+
+/**
+ * The projects page over a list the stubs keep up to date: POST adds to it,
+ * PATCH changes it. `refuse` answers a write instead, when given.
+ */
+function stubProjects(
+  initial: Project[],
+  refuse: Partial<Record<"POST" | "PATCH", Handler>> = {}
+) {
+  const projects = [...initial]
+  const writes: { method: string; path: string; body: unknown }[] = []
+  async function record(request: Request) {
+    writes.push({
+      method: request.method,
+      path: new URL(request.url).pathname,
+      body: await request.clone().json(),
+    })
+  }
+  const extra: Record<string, Handler> = {
+    "GET /api/v1/projects": () => json(200, projects),
+    "POST /api/v1/projects": async (request) => {
+      await record(request)
+      if (refuse.POST) return refuse.POST(request)
+      const body = (await request.json()) as Partial<Project>
+      const created = project({
+        id: 100 + projects.length,
+        description: null,
+        color: null,
+        ...body,
+      })
+      projects.push(created)
+      return json(201, created)
+    },
+  }
+  for (const { id } of initial) {
+    extra[`PATCH /api/v1/projects/${id}`] = async (request) => {
+      await record(request)
+      if (refuse.PATCH) return refuse.PATCH(request)
+      const body = (await request.json()) as Partial<Project>
+      const index = projects.findIndex((p) => p.id === id)
+      projects[index] = { ...projects[index], ...body }
+      return json(200, projects[index])
+    }
+  }
+  stubTasks([], { extra })
+  return { projects, writes }
+}
+
+function renderProjects() {
+  return renderApp("/projects", { token: "tok" })
+}
+
+async function openNew() {
+  await userEvent.click(
+    await screen.findByRole("button", { name: "New project" })
+  )
+  return screen.findByRole("dialog", { name: "New project" })
+}
+
+async function openEdit(name: string) {
+  await userEvent.click(
+    await screen.findByRole("button", { name: `Actions for "${name}"` })
+  )
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }))
+  return screen.findByRole("dialog", { name: "Edit project" })
+}
+
+describe("New project", () => {
+  it("creates a project with the fields filled in", async () => {
+    const { writes } = stubProjects([])
+    renderProjects()
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "  Garden  ")
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Green" }))
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    expect(await screen.findByRole("link", { name: "Garden" })).toBeVisible()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(writes).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/projects",
+        body: { name: "Garden", color: "#22c55e" },
+      },
+    ])
+    expect(screen.getByText('Created "Garden"')).toHaveAttribute(
+      "role",
+      "status"
+    )
+  })
+
+  it("sends the description when one is written", async () => {
+    const { writes } = stubProjects([])
+    renderProjects()
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
+    await userEvent.type(
+      within(dialog).getByLabelText("Description"),
+      " Beds and trees "
+    )
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    await screen.findByRole("link", { name: "Garden" })
+    expect(writes[0].body).toEqual({
+      name: "Garden",
+      description: "Beds and trees",
+    })
+  })
+
+  it("asks for a name before sending anything", async () => {
+    const { writes } = stubProjects([])
+    renderProjects()
+
+    const dialog = await openNew()
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.type(name, "   ")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    expect(within(dialog).getByText("Enter a name.")).toBeVisible()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveFocus()
+    expect(writes).toEqual([])
+  })
+
+  it("keeps a name to 100 characters", async () => {
+    const { writes } = stubProjects([])
+    renderProjects()
+
+    const dialog = await openNew()
+    await userEvent.click(within(dialog).getByLabelText("Name"))
+    await userEvent.paste("x".repeat(101))
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    expect(
+      within(dialog).getByText("Keep the name to 100 characters.")
+    ).toBeVisible()
+    expect(writes).toEqual([])
+  })
+
+  it("shows the server's refusal of the name at the field, keeping what was typed", async () => {
+    stubProjects([], {
+      POST: () =>
+        json(422, {
+          error: {
+            code: "validation_error",
+            message: "Validation failed",
+            details: [{ loc: ["body", "name"], msg: "Name is not allowed" }],
+          },
+        }),
+    })
+    renderProjects()
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Teal" }))
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    expect(await within(dialog).findByText("Name is not allowed")).toBeVisible()
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Garden")
+    expect(within(dialog).getByRole("radio", { name: "Teal" })).toBeChecked()
+  })
+
+  it("shows any other failure in the dialog", async () => {
+    stubProjects([], {
+      POST: () => apiError(500, "internal_error", "Internal server error"),
+    })
+    renderProjects()
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    expect(
+      await within(dialog).findByText("Something went wrong. Try again.")
+    ).toBeVisible()
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Garden")
+  })
+})
+
+describe("Edit project", () => {
+  const work = project({
+    id: 2,
+    name: "Work",
+    description: "Office things",
+    color: "#123456",
+  })
+
+  it("starts from the project and sends only what changed", async () => {
+    const { writes } = stubProjects([work])
+    renderProjects()
+
+    const dialog = await openEdit("Work")
+    const name = within(dialog).getByLabelText("Name")
+    expect(name).toHaveValue("Work")
+    expect(within(dialog).getByLabelText("Description")).toHaveValue(
+      "Office things"
+    )
+    expect(within(dialog).getByRole("radio", { name: "Custom" })).toBeChecked()
+
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    expect(await screen.findByRole("link", { name: "Office" })).toBeVisible()
+    expect(writes).toEqual([
+      { method: "PATCH", path: "/api/v1/projects/2", body: { name: "Office" } },
+    ])
+    expect(screen.getByText('Saved "Office"')).toHaveAttribute("role", "status")
+  })
+
+  it("clears the description and the color", async () => {
+    const { writes } = stubProjects([work])
+    renderProjects()
+
+    const dialog = await openEdit("Work")
+    await userEvent.clear(within(dialog).getByLabelText("Description"))
+    await userEvent.click(
+      within(dialog).getByRole("radio", { name: "No color" })
+    )
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toEqual({ description: null, color: null })
+  })
+
+  it("closes without a request when nothing changed", async () => {
+    const { writes } = stubProjects([work])
+    renderProjects()
+
+    const dialog = await openEdit("Work")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(writes).toEqual([])
+  })
+
+  it("says so when the project is gone", async () => {
+    stubProjects([work], {
+      PATCH: () => apiError(404, "not_found", "Project not found"),
+    })
+    renderProjects()
+
+    const dialog = await openEdit("Work")
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.type(name, " 2")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    expect(
+      await within(dialog).findByText("This project no longer exists.")
+    ).toBeVisible()
+    expect(name).toHaveValue("Work 2")
+  })
+})

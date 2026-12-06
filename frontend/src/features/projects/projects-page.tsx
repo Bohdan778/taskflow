@@ -1,12 +1,14 @@
 import { FolderIcon, PlusIcon } from "lucide-react"
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useProjects } from "@/features/projects/api"
+import { ProjectActions } from "@/features/projects/project-actions"
 import { ProjectCard, type TaskCounts } from "@/features/projects/project-card"
+import { ProjectDialog } from "@/features/projects/project-dialog"
 import { useBoardTasks, type Project } from "@/features/tasks/api"
 
 function ProjectsSkeleton() {
@@ -50,10 +52,12 @@ function ProjectGrid({
   label,
   projects,
   counts,
+  onEdit,
 }: {
   label: string
   projects: Project[]
   counts: Map<number, TaskCounts> | undefined
+  onEdit(project: Project): void
 }) {
   return (
     <ul aria-label={label} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -62,6 +66,7 @@ function ProjectGrid({
           <ProjectCard
             project={project}
             counts={counts && (counts.get(project.id) ?? NO_TASKS)}
+            actions={<ProjectActions project={project} onEdit={onEdit} />}
           />
         </li>
       ))}
@@ -76,9 +81,17 @@ function ProjectGrid({
 export function ProjectsPage() {
   const projects = useProjects()
   const counts = useTaskCounts()
+  // The dialog's project: "new" to create one, null while it is closed.
+  const [dialog, setDialog] = useState<Project | "new" | null>(null)
+  const [announcement, setAnnouncement] = useState("")
 
   const newProject = (
-    <Button>
+    <Button
+      onClick={() => {
+        setAnnouncement("")
+        setDialog("new")
+      }}
+    >
       <PlusIcon data-icon="inline-start" aria-hidden="true" />
       New project
     </Button>
@@ -115,6 +128,7 @@ export function ProjectsPage() {
                   label="Active projects"
                   projects={active}
                   counts={counts}
+                  onEdit={setDialog}
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
@@ -136,6 +150,7 @@ export function ProjectsPage() {
                     label="Archived projects"
                     projects={archived}
                     counts={counts}
+                    onEdit={setDialog}
                   />
                 </section>
               )}
@@ -143,6 +158,23 @@ export function ProjectsPage() {
           )
         }}
       </QueryState>
+      {dialog && (
+        <ProjectDialog
+          project={dialog === "new" ? undefined : dialog}
+          onClose={() => setDialog(null)}
+          onSaved={(project, kind) => {
+            setDialog(null)
+            setAnnouncement(
+              `${kind === "created" ? "Created" : "Saved"} "${project.name}"`
+            )
+          }}
+        />
+      )}
+      {/* In the page from the start: a live region added with its text
+          would not be read. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </main>
   )
 }

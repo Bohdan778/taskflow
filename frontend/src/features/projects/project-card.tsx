@@ -1,6 +1,13 @@
+import type { ReactNode } from "react"
 import { Link } from "react-router"
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { colorName } from "@/features/projects/colors"
 import type { Project } from "@/features/tasks/api"
 import { COLUMNS, type BoardStatus } from "@/features/tasks/board"
@@ -38,10 +45,12 @@ type ProjectCardProps = {
   project: Project
   /** Undefined while the tasks load, or when they could not be loaded. */
   counts: TaskCounts | undefined
+  /** The project's menu, in the card's corner. */
+  actions?: ReactNode
 }
 
 /** A project in the list: its name links to its page. */
-export function ProjectCard({ project, counts }: ProjectCardProps) {
+export function ProjectCard({ project, counts, actions }: ProjectCardProps) {
   return (
     <Card className="h-full">
       <CardHeader>
@@ -54,6 +63,7 @@ export function ProjectCard({ project, counts }: ProjectCardProps) {
             {project.name}
           </Link>
         </CardTitle>
+        {actions && <CardAction>{actions}</CardAction>}
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         {project.description && (
