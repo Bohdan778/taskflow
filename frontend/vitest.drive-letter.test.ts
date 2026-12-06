@@ -41,10 +41,10 @@ describe("upperDriveLetter", () => {
 const lowerDrive = (path: string) =>
   path.replace(/^[A-Z]:/, (drive) => drive.toLowerCase())
 
-// #104: the CLI started from a lower-case drive ("c:\…", as cmd.exe, VS Code or
-// some shells give it) and the test files' `import "vitest"` resolved by Vite
-// ("C:\…") used to load two copies of Vitest, and every file failed with
-// "Vitest failed to find the current suite". Started here without npm, as
+// #104: Vitest started from a lower-case drive ("c:\…") loaded its runner from
+// "c:" while Vite resolved `import "vitest"` in setup and test files to "C:",
+// so two copies of Vitest were loaded and every file failed with "Vitest
+// failed to find the current suite". Started here without npm, as
 // `npx vitest` or an editor extension would.
 describe.skipIf(process.platform !== "win32")(
   "Vitest started from a lower-case drive letter",
@@ -53,8 +53,8 @@ describe.skipIf(process.platform !== "win32")(
       const vitestDir = dirname(
         createRequire(import.meta.url).resolve("vitest/package.json")
       )
-      // Only the outer run's own variables are dropped, so the inner run
-      // starts like one from a shell.
+      // This process's environment, without the variables Vitest sets for
+      // its own run (VITEST*, TEST) and without NODE_OPTIONS.
       const env = Object.fromEntries(
         Object.entries(process.env).filter(
           ([name]) => !/^(VITEST|TEST$|NODE_OPTIONS$)/.test(name)
