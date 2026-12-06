@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { applyMove, type Move } from "@/features/tasks/board"
 import { apiError, json } from "@/test/render-app"
 import {
+  allowSlowBoardRenders,
   project,
   renderTasks,
   stubBoardGeometry,
   stubTasks,
   task,
 } from "@/test/tasks"
+
+allowSlowBoardRenders()
 
 /** The task titles in a column, top to bottom. */
 function cards(column: string): string[] {

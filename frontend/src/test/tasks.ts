@@ -1,3 +1,4 @@
+import { configure } from "@testing-library/react"
 import { vi } from "vitest"
 
 import type { components } from "@/lib/api"
@@ -79,6 +80,19 @@ export function stubTasks(
     ),
   })
   return { requests, fetchMock }
+}
+
+/**
+ * The board renders in a few hundred ms, but in a full parallel run the
+ * file's first test waited up to 1.6 s for it, past the default 1 s for
+ * findBy*, and failed now and then. A warm-up render (as in #98) did not
+ * help: early in the run every worker is busy, not only this file's code
+ * cold. findBy* still returns as soon as the board is there. The slowest
+ * test took 2.4 s, so the 5 s per test stays. Call this at the top of a
+ * Tasks page test file (vitest isolates files).
+ */
+export function allowSlowBoardRenders() {
+  configure({ asyncUtilTimeout: 3000 })
 }
 
 export function renderTasks(search = "") {
