@@ -426,6 +426,28 @@ describe("TasksPage quick add", () => {
     expect(input).toHaveAttribute("aria-invalid", "true")
   })
 
+  it("opens Add task without an error left from a form the filter closed", async () => {
+    stubTasks([task({ id: 1, title: "Write spec", project_id: 2 })], {
+      projects: [work, home],
+      extra: {
+        "POST /api/v1/tasks": () =>
+          apiError(422, "validation_error", "Title is too long"),
+      },
+    })
+    renderTasks()
+    const input = await openQuickAdd()
+    await userEvent.type(input, "Buy milk{Enter}")
+    await screen.findByRole("alert")
+    const select = screen.getByRole("combobox", { name: "Project" })
+    await screen.findByRole("option", { name: "Home (archived)" })
+
+    await userEvent.selectOptions(select, "3")
+    await userEvent.selectOptions(select, "")
+    await openQuickAdd()
+
+    expect(screen.queryByText("Title is too long")).toBeNull()
+  })
+
   it("does not send a blank title", async () => {
     const { requests } = stubTasks([])
     renderTasks()
@@ -491,6 +513,31 @@ describe("TasksPage quick add", () => {
     expect(input).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add task" })).toHaveFocus()
   })
+
+  // Arrow keys on a closed select change it at every step: passing an
+  // archived project must not throw the user out of the select.
+  it.each([
+    ["closed", (input: HTMLElement) => userEvent.type(input, "{Escape}")],
+    ["open", (input: HTMLElement) => userEvent.type(input, "half typed")],
+  ])(
+    "leaves focus on the project filter when Add task (%s) comes back",
+    async (_, leave) => {
+      stubTasks([task({ id: 1, title: "Write spec", project_id: 2 })], {
+        projects: [work, home],
+      })
+      renderTasks()
+      await leave(await openQuickAdd())
+      const select = screen.getByRole("combobox", { name: "Project" })
+      await screen.findByRole("option", { name: "Home (archived)" })
+
+      await userEvent.selectOptions(select, "3")
+      await userEvent.selectOptions(select, "2")
+
+      const todo = screen.getByRole("region", { name: "To do" })
+      await within(todo).findByRole("button", { name: "Add task" })
+      expect(select).toHaveFocus()
+    }
+  )
 })
 
 describe("TasksPage keyboard drag", () => {

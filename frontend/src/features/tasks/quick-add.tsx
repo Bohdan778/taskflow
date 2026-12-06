@@ -35,6 +35,19 @@ export function QuickAdd({ defaults, blocked }: QuickAddProps) {
   const inputId = useId()
   const errorId = useId()
 
+  // Once blocked (the filter moved to an archived project), the form is
+  // forgotten: when Add task comes back it must not take the focus from
+  // the filter the user is still in.
+  const [wasBlocked, setWasBlocked] = useState(blocked)
+  if (blocked !== wasBlocked) {
+    setWasBlocked(blocked)
+    if (blocked) {
+      setOpen(false)
+      setTitle("")
+      setFocusButton(false)
+    }
+  }
+
   function close() {
     setOpen(false)
     setTitle("")
@@ -71,7 +84,11 @@ export function QuickAdd({ defaults, blocked }: QuickAddProps) {
         size="sm"
         className="justify-start text-muted-foreground"
         autoFocus={focusButton}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          // An error left from a form closed by a block is not this one's.
+          create.reset()
+          setOpen(true)
+        }}
       >
         <PlusIcon data-icon="inline-start" aria-hidden="true" />
         Add task
