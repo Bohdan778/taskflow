@@ -28,6 +28,9 @@ export default defineConfig(({ command, mode }) => {
       // Every test file still gets a fresh jsdom and module graph, but in a
       // VM context of a reused worker instead of a new process: the whole run
       // takes about a third less on Windows (measurements in #115).
+      // A test that fails only here may compare an error or buffer from a
+      // Node built-in with `instanceof` (another realm): check it with
+      // `--pool=forks`. If memory grows over long runs, see vmMemoryLimit.
       pool: "vmThreads",
       // Lets tests import modules that read the API URL at import time.
       env: { VITE_API_URL: "http://api.test" },
