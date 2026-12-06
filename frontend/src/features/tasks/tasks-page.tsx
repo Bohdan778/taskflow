@@ -1,7 +1,143 @@
-import { PagePlaceholder } from "@/components/page-placeholder"
+import { KanbanIcon, ListIcon } from "lucide-react"
+import { useMemo } from "react"
+import { useSearchParams } from "react-router"
 
-export function TasksPage() {
+import { QueryState } from "@/components/query-state"
+import { EmptyState, LoadingState } from "@/components/states"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useSettings } from "@/features/calendar/api"
+import {
+  useBoardTasks,
+  useProjectOptions,
+  type Project,
+} from "@/features/tasks/api"
+import {
+  COLUMNS,
+  groupByStatus,
+  matchesFilters,
+  newTaskDefaults,
+  parseFilters,
+  type Filters,
+  type Task,
+} from "@/features/tasks/board"
+import { KanbanBoard } from "@/features/tasks/kanban-board"
+import { TaskFilters } from "@/features/tasks/task-filters"
+import { TaskList } from "@/features/tasks/task-list"
+
+type View = "board" | "list"
+
+function BoardSkeleton() {
   return (
-    <PagePlaceholder title="Tasks" description="Kanban board and task list." />
+    <LoadingState label="Loading tasks">
+      <div className="grid flex-1 items-start gap-4 md:grid-cols-3">
+        {COLUMNS.map(({ status }) => (
+          <div key={status} className="flex flex-col gap-2">
+            <Skeleton className="h-6 w-24" />
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+        ))}
+      </div>
+    </LoadingState>
+  )
+}
+
+/** Writes the view and the filters into the URL, leaving defaults out. */
+function toSearch(view: View, filters: Filters): URLSearchParams {
+  const params = new URLSearchParams()
+  if (view === "list") params.set("view", "list")
+  if (filters.project !== null) params.set("project", String(filters.project))
+  if (filters.priorities.length > 0) {
+    params.set("priority", filters.priorities.join(","))
+  }
+  return params
+}
+
+/**
+ * /tasks: the user's tasks as a Kanban board or a list. The view and the
+ * filters live in the URL (?view=list&project=2&priority=1,2), so a filtered
+ * board can be linked to and survives a reload.
+ */
+export function TasksPage() {
+  const [params, setParams] = useSearchParams()
+  const view: View = params.get("view") === "list" ? "list" : "board"
+  const filters = parseFilters(params)
+  const tasks = useBoardTasks()
+  const projectOptions = useProjectOptions()
+  const tz = useSettings().data?.timezone
+
+  const projects = useMemo(
+    () =>
+      new Map<number, Project>(
+        (projectOptions.data ?? []).map((project) => [project.id, project])
+      ),
+    [projectOptions.data]
+  )
+
+  return (
+    <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
+        <ToggleGroup
+          aria-label="View"
+          variant="outline"
+          size="sm"
+          value={[view]}
+          onValueChange={(values: string[]) => {
+            // A click on the pressed item would leave nothing selected.
+            const next = values[0] as View | undefined
+            if (next) setParams(toSearch(next, filters))
+          }}
+        >
+          <ToggleGroupItem value="board">
+            <KanbanIcon data-icon="inline-start" aria-hidden="true" />
+            Board
+          </ToggleGroupItem>
+          <ToggleGroupItem value="list">
+            <ListIcon data-icon="inline-start" aria-hidden="true" />
+            List
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <TaskFilters
+        filters={filters}
+        projects={projectOptions.data ?? []}
+        onChange={(next) => setParams(toSearch(view, next))}
+      />
+      <QueryState
+        query={tasks}
+        errorTitle="Could not load tasks"
+        loading={<BoardSkeleton />}
+      >
+        {(list: Task[]) => {
+          const columns = groupByStatus(
+            list.filter((task) => matchesFilters(task, filters))
+          )
+          if (view === "board") {
+            return (
+              <KanbanBoard
+                tasks={list}
+                columns={columns}
+                projects={projects}
+                tz={tz}
+                newTaskDefaults={newTaskDefaults(filters)}
+              />
+            )
+          }
+          const empty = COLUMNS.every(({ status }) => !columns[status].length)
+          return empty ? (
+            <EmptyState
+              icon={ListIcon}
+              title={
+                list.length ? "No tasks match the filters" : "No tasks yet"
+              }
+            />
+          ) : (
+            <TaskList columns={columns} projects={projects} tz={tz} />
+          )
+        }}
+      </QueryState>
+    </main>
   )
 }
