@@ -25,7 +25,13 @@ async function loadingEvents() {
   return label.closest('[role="status"]')
 }
 
-/** Lets the page re-render: TanStack Query tells observers on a timer. */
+/**
+ * Lets the page re-render: TanStack Query tells observers on a timer
+ * (notifyManager's default scheduler, setTimeout 0). Checks that something
+ * did NOT happen need it, or they run before the render and pass on code
+ * with the bug; the #93 test did exactly that without it. If the scheduler
+ * changes, this must wait for the new one.
+ */
 function rendered() {
   return act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
