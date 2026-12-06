@@ -8,11 +8,13 @@ import {
   kyivSettings,
   renderCalendar,
   stubCalendar,
+  warmUpCalendar,
 } from "@/test/calendar"
 import { scheduleKey, settingsKey } from "@/features/calendar/api"
 import { apiError, json } from "@/test/render-app"
 
 allowSlowCalendarRenders()
+warmUpCalendar()
 
 /** Waits for the page heading to read `name` (it says "Calendar" while loading). */
 function heading(name: string) {

@@ -1,6 +1,7 @@
-import { configure } from "@testing-library/react"
-import { vi } from "vitest"
+import { cleanup, configure, screen } from "@testing-library/react"
+import { beforeAll, vi } from "vitest"
 
+import { tokenStore } from "@/lib/auth/token-store"
 import {
   json,
   renderApp,
@@ -19,6 +20,41 @@ import {
 export function allowSlowCalendarRenders() {
   configure({ asyncUtilTimeout: 3000 })
   vi.setConfig({ testTimeout: 15_000 })
+}
+
+const WARM_UP_TIMEOUT_MS = 15_000
+
+/**
+ * The first render of the calendar in a file is the slowest by far, most
+ * likely because its code still runs cold (#98). Under six parallel runs it
+ * took 295-1660 ms until the grid, against about 130 ms for the next render
+ * in the same file, and naming the hour buttons 50-1000 ms against 15-50 ms.
+ * Inside the first test that cost came out of one findBy* limit, so on a
+ * busy machine only that test missed the hour button.
+ * Rendering the calendar once here, with its own limit, pays the cost before
+ * any test starts, so every test gets the same margin. A calendar that never
+ * renders now fails here, after WARM_UP_TIMEOUT_MS, with the findByRole error
+ * and a DOM dump, and Vitest skips the file's tests. Unlike the import in
+ * bootstrap.test (#97), this covers the whole file, even tests that never
+ * reach the grid: one warm-up error reads better than a dozen identical
+ * ones. Call it at the top of a calendar test file, next to
+ * allowSlowCalendarRenders().
+ */
+export function warmUpCalendar() {
+  beforeAll(async () => {
+    stubCalendar()
+    renderCalendar()
+    // The query that missed in #98: it also names every hour button once.
+    await screen.findByRole(
+      "button",
+      { name: "New event at 10:00, Mon 7 Dec" },
+      { timeout: WARM_UP_TIMEOUT_MS }
+    )
+    // What setup.ts does after each test: no render, stub or session leaks.
+    cleanup()
+    vi.unstubAllGlobals()
+    tokenStore.clearToken("logout")
+  }, WARM_UP_TIMEOUT_MS + 5000)
 }
 
 export const kyivSettings = {
