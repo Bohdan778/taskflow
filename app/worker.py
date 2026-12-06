@@ -11,7 +11,10 @@ what is sent and when (see its docstring). Each task runs its coroutine in
 its own event loop with its own engine: Celery tasks are synchronous, and a
 pooled connection must not outlive the loop that opened it.
 
-Health check: celery -A app.worker:celery_app inspect ping -d celery@$HOSTNAME
+Health check: celery -A app.worker:celery_app inspect ping -d <node>, where
+<node> is the worker's --hostname: worker@$HOSTNAME in docker-compose.yml
+(--hostname=worker@%h), celery@<host> by default. Without -d any worker
+that answers counts.
 """
 
 import asyncio
