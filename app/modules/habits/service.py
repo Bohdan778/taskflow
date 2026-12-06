@@ -1,0 +1,132 @@
+"""Habits business logic. Every lookup is scoped to the owning user.
+
+Writes do not commit: the router does. What a write answers with is flushed
+and loaded before the commit, so a DELETE committed right after it cannot
+turn the answer into a 500 (#81)."""
+
+from datetime import date
+
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.modules.habits.models import Habit, HabitLog
+
+_UNIQUE_VIOLATION = "23505"  # SQLSTATE
+
+
+class HabitNotFound(LookupError):
+    """The habit does not exist or belongs to another user."""
+
+
+class FutureDate(ValueError):
+    """A mark for a day after the user's today."""
+
+
+class AlreadyLogged(ValueError):
+    """The habit is already marked for that day."""
+
+
+class MarkNotFound(LookupError):
+    """The habit is not marked for that day."""
+
+
+async def get_user_habit(session: AsyncSession, user_id: int, habit_id: int) -> Habit:
+    """The user's habit. Raises HabitNotFound."""
+    habit = await session.scalar(
+        select(Habit).where(Habit.id == habit_id, Habit.user_id == user_id)
+    )
+    if habit is None:
+        raise HabitNotFound(habit_id)
+    return habit
+
+
+async def _locked_habit(
+    session: AsyncSession, user_id: int, habit_id: int, *, for_delete: bool
+) -> Habit:
+    """The user's habit, its row locked until the transaction ends: FOR
+    UPDATE to delete it, FOR KEY SHARE to add or remove its marks (the lock
+    their foreign key check takes anyway, taken before reading). FOR KEY
+    SHARE conflicts with a DELETE but not with FOR NO KEY UPDATE, so marks
+    would not block a plain UPDATE of the habit (a rename). A DELETE in
+    progress finishes first and the habit is not found (#81). Raises
+    HabitNotFound."""
+    query = select(Habit).where(Habit.id == habit_id, Habit.user_id == user_id)
+    query = (
+        query.with_for_update() if for_delete else query.with_for_update(read=True, key_share=True)
+    )
+    habit = await session.scalar(query)
+    if habit is None:
+        raise HabitNotFound(habit_id)
+    return habit
+
+
+async def list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
+    """The user's habits with their marks, oldest habit first."""
+    result = await session.scalars(
+        select(Habit)
+        .where(Habit.user_id == user_id)
+        .options(selectinload(Habit.logs))
+        .order_by(Habit.id)
+    )
+    return list(result)
+
+
+async def create_habit(
+    session: AsyncSession, user_id: int, name: str, description: str | None
+) -> Habit:
+    habit = Habit(user_id=user_id, name=name, description=description)
+    session.add(habit)
+    await session.flush()
+    await session.refresh(habit)  # created_at comes from the database
+    return habit
+
+
+async def delete_habit(session: AsyncSession, user_id: int, habit_id: int) -> None:
+    habit = await _locked_habit(session, user_id, habit_id, for_delete=True)
+    await session.delete(habit)
+    await session.flush()
+
+
+def _is_unique_violation(e: IntegrityError) -> bool:
+    return getattr(e.orig, "sqlstate", None) == _UNIQUE_VIOLATION
+
+
+async def log_habit(
+    session: AsyncSession, user_id: int, habit_id: int, day: date, today: date
+) -> HabitLog:
+    """Mark the habit done on day. Raises HabitNotFound, FutureDate (day is
+    after today) or AlreadyLogged, also when a concurrent request marked the
+    same day first."""
+    habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
+    if day > today:
+        raise FutureDate(day)
+    log = HabitLog(habit_id=habit.id, log_date=day)
+    try:
+        async with session.begin_nested():
+            session.add(log)
+            await session.flush()
+    except IntegrityError as e:
+        if not _is_unique_violation(e):
+            raise
+        raise AlreadyLogged(day) from e
+    return log
+
+
+async def unlog_habit(session: AsyncSession, user_id: int, habit_id: int, day: date) -> None:
+    """Cancel the habit's mark for day. Raises HabitNotFound or MarkNotFound."""
+    habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
+    deleted = await session.scalar(
+        delete(HabitLog)
+        .where(HabitLog.habit_id == habit.id, HabitLog.log_date == day)
+        .returning(HabitLog.id)
+    )
+    if deleted is None:
+        raise MarkNotFound(day)
+
+
+async def log_dates(session: AsyncSession, habit_id: int) -> list[date]:
+    """Every day the habit is marked done."""
+    result = await session.scalars(select(HabitLog.log_date).where(HabitLog.habit_id == habit_id))
+    return list(result)

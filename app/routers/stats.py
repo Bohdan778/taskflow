@@ -8,8 +8,9 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.models import Habit, ScheduleEvent, Task, TaskStatus, User
+from app.modules.habits.streaks import calculate_streaks
+from app.modules.users import service as user_service
 from app.schemas.stats import StatsOverview
-from app.services.habit_stats import calculate_streaks
 
 router = APIRouter(prefix="/stats", tags=["stats"])
 
@@ -38,7 +39,7 @@ async def get_overview(
     )
     habits = habits_result.scalars().all()
 
-    today = datetime.now().date()
+    today = await user_service.today(session, current_user.id)
     best_current_streak = 0
     for habit in habits:
         log_dates = [log.log_date for log in habit.logs]

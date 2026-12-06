@@ -322,6 +322,64 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Unlog Habit",
+        "description": "Cancel the mark for log_date, by default the user's today.",
+        "operationId": "unlog_habit_api_v1_habits__habit_id__logs_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "habit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Habit Id"
+            }
+          },
+          {
+            "name": "log_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Log Date"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/habits/{habit_id}": {

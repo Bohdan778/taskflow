@@ -108,7 +108,11 @@ export interface paths {
         put?: never;
         /** Log Habit */
         post: operations["log_habit_api_v1_habits__habit_id__logs_post"];
-        delete?: never;
+        /**
+         * Unlog Habit
+         * @description Cancel the mark for log_date, by default the user's today.
+         */
+        delete: operations["unlog_habit_api_v1_habits__habit_id__logs_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1008,6 +1012,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HabitLogRead"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlog_habit_api_v1_habits__habit_id__logs_delete: {
+        parameters: {
+            query?: {
+                log_date?: string | null;
+            };
+            header?: never;
+            path: {
+                habit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

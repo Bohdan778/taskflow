@@ -1,0 +1,84 @@
+"""A habit deleted by another request while a request on it is in flight (#81).
+
+Such a request must answer as if it ran entirely before or entirely after the
+other one (its change, or 404), never 500 or a misleading 409."""
+
+import pytest
+from sqlalchemy import text
+
+from tests.locks import delete_all_after_commit, run_after_commit_of
+
+URL = "/api/v1/habits"
+
+
+async def _habit(client, headers) -> dict:
+    r = await client.post(URL, json={"name": "Read"}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_create_answers_with_the_habit_even_if_deleted_right_after_commit(
+    client, auth_headers, monkeypatch, db_engine
+):
+    delete_all_after_commit(monkeypatch, db_engine, "habits")
+    r = await client.post(URL, json={"name": "new"}, headers=auth_headers)
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "new"
+
+
+async def test_log_answers_with_the_mark_even_if_deleted_right_after_commit(
+    client, auth_headers, monkeypatch, db_engine
+):
+    h = await _habit(client, auth_headers)
+    delete_all_after_commit(monkeypatch, db_engine, "habit_logs")
+    r = await client.post(
+        f"{URL}/{h['id']}/logs", params={"log_date": "2026-01-05"}, headers=auth_headers
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["log_date"] == "2026-01-05"
+
+
+async def test_mark_of_a_day_being_marked_by_another_request_is_409(
+    client, auth_headers, db_engine
+):
+    """The other request's mark is not committed when this one starts: this
+    one waits on the unique index and, once that commits, answers 409.
+
+    Not a regression test: the code before #81 answered 409 too, from the
+    commit. It keeps the 409 now that the mark is flushed before the commit:
+    the error comes from that flush in log_habit and must be caught there."""
+    h = await _habit(client, auth_headers)
+    request = client.post(
+        f"{URL}/{h['id']}/logs", params={"log_date": "2026-01-05"}, headers=auth_headers
+    )
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("INSERT INTO habit_logs (habit_id, log_date) VALUES (:id, '2026-01-05')"),
+            {"id": h["id"]},
+        )
+        r = await run_after_commit_of(conn, request)
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["message"] == "Already logged for this date"
+
+
+@pytest.mark.parametrize("method", ["POST logs", "DELETE logs", "DELETE"])
+async def test_request_waits_for_a_delete_of_the_habit_and_answers_404(
+    client, auth_headers, db_engine, method
+):
+    """The DELETE has removed the row but not committed when the request
+    starts. A mark used to fail its foreign key check and answer 409
+    "Already logged"; a second DELETE failed with 500. Cancelling a mark
+    must wait too, not answer "Mark not found" for a habit being deleted."""
+    h = await _habit(client, auth_headers)
+    params = {"log_date": "2026-01-05"}
+    if method == "DELETE":
+        request = client.delete(f"{URL}/{h['id']}", headers=auth_headers)
+    elif method == "DELETE logs":
+        request = client.delete(f"{URL}/{h['id']}/logs", params=params, headers=auth_headers)
+    else:
+        request = client.post(f"{URL}/{h['id']}/logs", params=params, headers=auth_headers)
+    async with db_engine.connect() as conn:
+        await conn.execute(text("DELETE FROM habits WHERE id = :id"), {"id": h["id"]})
+        r = await run_after_commit_of(conn, request)
+    assert r.status_code == 404, r.text
+    assert r.json()["error"]["message"] == "Habit not found"

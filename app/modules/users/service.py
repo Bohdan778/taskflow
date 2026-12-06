@@ -1,5 +1,8 @@
 """Users and their settings. Nothing here commits: the caller commits."""
 
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +44,14 @@ async def get_settings(session: AsyncSession, user_id: int) -> UserSettings:
     settings = await session.get(UserSettings, user_id)
     assert settings is not None  # just inserted, or by the concurrent request
     return settings
+
+
+async def today(session: AsyncSession, user_id: int) -> date:
+    """The current date where the user is, in the timezone from their
+    settings, not the server's: a habit marked at 00:30 in Kyiv counts for
+    that day even while it is still yesterday in UTC."""
+    settings = await get_settings(session, user_id)
+    return datetime.now(ZoneInfo(settings.timezone)).date()
 
 
 class InvalidWorkHours(ValueError):
