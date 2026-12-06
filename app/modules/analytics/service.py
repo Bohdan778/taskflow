@@ -173,7 +173,8 @@ async def period_figures(
 ) -> AnalyticsPeriod:
     settings = await user_service.get_settings(session, user_id)
     tz = ZoneInfo(settings.timezone)
-    period = resolve_period(query, datetime.now(tz).date())
+    today = datetime.now(tz).date()  # read the clock once for the whole answer
+    period = resolve_period(query, today)
     start, end = _midnight(period.first, tz), _midnight(period.last + timedelta(days=1), tz)
 
     # The task's project comes with each row: no later query by a list of ids,
@@ -214,7 +215,7 @@ async def period_figures(
         trend=list(trend.values()),
         projects=_projects(projects, created, completed),
         time_allocation=await _time_allocation(session, user_id, start, end),
-        habits=await _habits(session, user_id, period),
+        habits=await _habits(session, user_id, period, today),
     )
 
 
@@ -265,8 +266,9 @@ async def _time_allocation(
     return sorted(allocation, key=lambda a: (-a.minutes, *_by_project_order(a)))
 
 
-async def _habits(session: AsyncSession, user_id: int, period: Period) -> list[HabitFigures]:
-    today = await user_service.today(session, user_id)
+async def _habits(
+    session: AsyncSession, user_id: int, period: Period, today: date
+) -> list[HabitFigures]:
     figures = []
     for habit in await habit_service.list_user_habits(session, user_id):
         dates = [log.log_date for log in habit.logs]
