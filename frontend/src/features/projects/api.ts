@@ -1,6 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { tasksKey, useProjectOptions, type Project } from "@/features/tasks/api"
+import {
+  projectOptionsKey,
+  tasksKey,
+  useProjectOptions,
+  type Project,
+} from "@/features/tasks/api"
 import { api, type components } from "@/lib/api"
 
 export type ProjectCreate = components["schemas"]["ProjectCreate"]
@@ -12,8 +17,35 @@ export type ProjectUpdate = components["schemas"]["ProjectUpdate"]
  */
 export const projectsKey = ["projects"] as const
 
+export const projectKey = (id: number) =>
+  [...projectsKey, "detail", id] as const
+
 /** All the user's projects, archived ones too, in one page of up to 500. */
 export const useProjects = useProjectOptions
+
+/**
+ * One project (GET /projects/{id}), for its page; null for an id that
+ * cannot be one, which is not asked for. A project already in the list
+ * shows at once while the request runs.
+ */
+export function useProject(id: number | null) {
+  const queryClient = useQueryClient()
+  return useQuery<Project, Error, Project, ReturnType<typeof projectKey>>({
+    queryKey: projectKey(id ?? 0),
+    queryFn: async ({ signal }): Promise<Project> => {
+      const { data } = await api.GET("/api/v1/projects/{project_id}", {
+        params: { path: { project_id: id! } },
+        signal,
+      })
+      return data!
+    },
+    enabled: id !== null,
+    placeholderData: () =>
+      queryClient
+        .getQueryData<Project[]>(projectOptionsKey)
+        ?.find((project) => project.id === id),
+  })
+}
 
 /** Creates a project (POST /projects). */
 export function useCreateProject() {
