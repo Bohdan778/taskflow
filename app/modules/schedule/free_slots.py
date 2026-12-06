@@ -39,7 +39,7 @@ def working_windows(
     # The day after `last` must exist: the schemas keep the range a day away
     # from the end of the datetime range (FREE_SLOTS_LATEST).
     end_offset = timedelta(days=1) if work_end == MIDNIGHT else timedelta(0)
-    windows = []
+    windows: list[Interval] = []
     day, last = start.astimezone(tz).date(), end.astimezone(tz).date()
     while day <= last:
         if day.isoweekday() in work_days:
