@@ -91,9 +91,11 @@ export function useMoveTask() {
       }
     },
     onSettled: () => {
-      // This move still counts as in flight here.
+      // This move still counts as in flight here. The reload is not awaited:
+      // the move is done once the server has answered, so a task created
+      // during the reload reloads the board again (see useCreateTask).
       if (queryClient.isMutating({ mutationKey: moveKey }) === 1) {
-        return queryClient.invalidateQueries({ queryKey: tasksKey })
+        void queryClient.invalidateQueries({ queryKey: tasksKey })
       }
     },
   })

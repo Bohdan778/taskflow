@@ -566,4 +566,55 @@ describe("TasksPage move order", () => {
       after_id: null,
     })
   })
+  it("keeps a task created while the board reloads after a move", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ]
+    // The reload after the move is slow: it answers with the board as it
+    // was when it was asked, before the new task.
+    const slow = deferred()
+    let gets = 0
+    const { requests } = stubTasks(tasks, {
+      extra: {
+        "GET /api/v1/tasks": () => {
+          gets += 1
+          if (gets !== 2) return json(200, tasks)
+          const before = [...tasks]
+          return slow.promise.then(() => json(200, before))
+        },
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return json(200, {})
+        },
+        "POST /api/v1/tasks": async (request) => {
+          const created = task({ id: 50, ...(await request.json()) })
+          tasks.push(created)
+          return json(200, created)
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await waitFor(() =>
+      expect(requests.filter((r) => r.method === "GET")).toHaveLength(2)
+    )
+    const todo = screen.getByRole("region", { name: "To do" })
+    await userEvent.click(
+      within(todo).getByRole("button", { name: "Add task" })
+    )
+    await userEvent.type(
+      within(todo).getByRole("textbox", { name: "Task title" }),
+      "Buy milk{Enter}"
+    )
+    await waitFor(() => expect(cards("To do")).toEqual(["Buy milk"]))
+
+    slow.resolve(json(200, []))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(cards("To do")).toEqual(["Buy milk"])
+    expect(cards("In progress")).toEqual(["Review PR", "Write spec"])
+  })
 })
