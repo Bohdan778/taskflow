@@ -57,20 +57,22 @@ async def test_mark_of_a_day_being_marked_by_another_request_is_409(
     assert r.json()["error"]["message"] == "Already logged for this date"
 
 
-@pytest.mark.parametrize("method", ["POST logs", "DELETE"])
+@pytest.mark.parametrize("method", ["POST logs", "DELETE logs", "DELETE"])
 async def test_request_waits_for_a_delete_of_the_habit_and_answers_404(
     client, auth_headers, db_engine, method
 ):
     """The DELETE has removed the row but not committed when the request
     starts. A mark used to fail its foreign key check and answer 409
-    "Already logged"; a second DELETE failed with 500."""
+    "Already logged"; a second DELETE failed with 500. Cancelling a mark
+    must wait too, not answer "Mark not found" for a habit being deleted."""
     h = await _habit(client, auth_headers)
+    params = {"log_date": "2026-01-05"}
     if method == "DELETE":
         request = client.delete(f"{URL}/{h['id']}", headers=auth_headers)
+    elif method == "DELETE logs":
+        request = client.delete(f"{URL}/{h['id']}/logs", params=params, headers=auth_headers)
     else:
-        request = client.post(
-            f"{URL}/{h['id']}/logs", params={"log_date": "2026-01-05"}, headers=auth_headers
-        )
+        request = client.post(f"{URL}/{h['id']}/logs", params=params, headers=auth_headers)
     async with db_engine.connect() as conn:
         await conn.execute(text("DELETE FROM habits WHERE id = :id"), {"id": h["id"]})
         r = await run_after_commit_of(conn, request)
