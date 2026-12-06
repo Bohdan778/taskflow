@@ -1,3 +1,5 @@
+import { vi } from "vitest"
+
 import type { components } from "@/lib/api"
 import { kyivSettings } from "@/test/calendar"
 import {
@@ -81,4 +83,49 @@ export function stubTasks(
 
 export function renderTasks(search = "") {
   return renderApp(`/tasks${search}`, { token: "tok" })
+}
+
+type Box = { left: number; top: number; width: number; height: number }
+
+function domRect({ left, top, width, height }: Box): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    x: left,
+    y: top,
+    right: left + width,
+    bottom: top + height,
+    toJSON: () => ({}),
+  }
+}
+
+/**
+ * Gives the board a layout in jsdom, which has none, so dnd-kit's keyboard
+ * drag works in tests: columns 400 px apart, cards 100 px apart in them.
+ * Call it before rendering; vi.restoreAllMocks() undoes it.
+ */
+export function stubBoardGeometry() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      const columns = [...document.querySelectorAll("section[aria-labelledby]")]
+      const column = this.closest("section[aria-labelledby]")
+      if (!column) return domRect({ left: 0, top: 0, width: 0, height: 0 })
+      const left = columns.indexOf(column) * 400
+      const card = this.closest("li")
+      if (!card || !column.contains(card) || this === column) {
+        return domRect({ left, top: 0, width: 380, height: 1000 })
+      }
+      const index = [...column.querySelectorAll("li")].indexOf(card)
+      return domRect({
+        left: left + 12,
+        top: 50 + index * 100,
+        width: 356,
+        height: 90,
+      })
+    }
+  )
+  // dnd-kit scrolls the dragged card into view; jsdom has no scrolling.
+  Element.prototype.scrollIntoView ??= () => {}
 }

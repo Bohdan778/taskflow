@@ -223,12 +223,18 @@ export function KanbanBoard({
       setPreview(null)
       return
     }
-    setPreview({ ...preview, columns: final, dragging: false })
+    const dropped = { ...preview, columns: final, dragging: false }
+    setPreview(dropped)
     const task = byId.get(preview.activeId)!
     move.mutate(
       { ...spot, task_id: task.id, title: task.title },
-      // In case the cache never changed (no board loaded): drop the preview.
-      { onSettled: () => setPreview(null) }
+      {
+        // In case the cache never changed (no board loaded): drop the
+        // preview, unless another drag has started since this drop.
+        onSettled: () => {
+          if (latest.current === dropped) setPreview(null)
+        },
+      }
     )
   }
 

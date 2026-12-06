@@ -1,10 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { applyMove, type Move } from "@/features/tasks/board"
 import { apiError, json } from "@/test/render-app"
-import { project, renderTasks, stubTasks, task } from "@/test/tasks"
+import {
+  project,
+  renderTasks,
+  stubBoardGeometry,
+  stubTasks,
+  task,
+} from "@/test/tasks"
 
 /** The task titles in a column, top to bottom. */
 function cards(column: string): string[] {
@@ -395,5 +401,96 @@ describe("TasksPage quick add", () => {
 
     expect(input).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add task" })).toHaveFocus()
+  })
+})
+
+describe("TasksPage keyboard drag", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** Picks a card up by its handle with the keyboard. */
+  async function pickUp(title: string) {
+    screen.getByRole("button", { name: `Drag "${title}"` }).focus()
+    await userEvent.keyboard("[Space]")
+  }
+
+  it("drags a card into another column with the arrow keys", async () => {
+    stubBoardGeometry()
+    const { requests } = stubTasks(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 2, title: "Review PR", status: "in_progress" }),
+      ],
+      {
+        extra: {
+          "PATCH /api/v1/tasks/reorder": () => json(200, task({ id: 1 })),
+        },
+      }
+    )
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pickUp("Write spec")
+    await userEvent.keyboard("[ArrowRight]")
+    await userEvent.keyboard("[Space]")
+
+    const reorder = await waitFor(() => {
+      const found = requests.find((r) => r.method === "PATCH")
+      expect(found).toBeDefined()
+      return found!
+    })
+    expect(await reorder.json()).toEqual({
+      task_id: 1,
+      status: "in_progress",
+      after_id: null,
+    })
+  })
+
+  it("keeps a drag going when an earlier drop finishes saving", async () => {
+    stubBoardGeometry()
+    const tasks = [
+      task({ id: 1, title: "First", status: "todo" }),
+      task({ id: 2, title: "Second", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    const { requests } = stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          const reply = move.task_id === 1 ? await first.promise : json(200, {})
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return reply
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("First")
+
+    // Drop "First" into In progress; the server is slow to answer.
+    await pickUp("First")
+    await userEvent.keyboard("[ArrowRight]")
+    await userEvent.keyboard("[Space]")
+    await waitFor(() => expect(cards("In progress")).toContain("First"))
+
+    // While it saves, pick "Second" up and take it to In progress too.
+    await pickUp("Second")
+    await userEvent.keyboard("[ArrowRight]")
+    await waitFor(() => expect(cards("In progress")).toContain("Second"))
+
+    // The first drop finishes saving (and the board reloads).
+    first.resolve(json(200, {}))
+    await waitFor(() =>
+      expect(requests.filter((r) => r.method === "GET")).toHaveLength(2)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    // The drag of "Second" is still on, and dropping it saves it.
+    expect(cards("In progress")).toContain("Second")
+    await userEvent.keyboard("[Space]")
+    await waitFor(() =>
+      expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(2)
+    )
   })
 })
