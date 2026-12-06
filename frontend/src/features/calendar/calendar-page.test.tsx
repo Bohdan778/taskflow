@@ -85,6 +85,123 @@ describe("CalendarPage", () => {
     }
   })
 
+  it("draws an event that began before the visible week at the top of its first day", async () => {
+    // Sun 6 Dec 23:00 to Mon 7 Dec 01:00 in Kyiv: the week starts on Monday.
+    stubCalendar([
+      calendarEvent({
+        start_time: "2026-12-06T21:00:00Z",
+        end_time: "2026-12-06T23:00:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const monday = await screen.findByRole("group", { name: "Mon 7 Dec" })
+    const chip = await within(monday).findByRole("button", {
+      name: "Standup, 23:00 – 01:00",
+    })
+    expect(chip.style.top).toBe("0px")
+  })
+
+  it("lays out back-to-back short events side by side", async () => {
+    // 09:00-09:15 and 09:15-09:30 in Kyiv: each is drawn taller than its
+    // 15 minutes, so the two chips would cover each other.
+    stubCalendar([
+      calendarEvent({
+        id: 1,
+        title: "First",
+        start_time: "2026-12-07T07:00:00Z",
+        end_time: "2026-12-07T07:15:00Z",
+      }),
+      calendarEvent({
+        id: 2,
+        title: "Second",
+        start_time: "2026-12-07T07:15:00Z",
+        end_time: "2026-12-07T07:30:00Z",
+      }),
+      calendarEvent({
+        id: 3,
+        title: "Later",
+        start_time: "2026-12-07T09:00:00Z",
+        end_time: "2026-12-07T09:15:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const monday = await screen.findByRole("group", { name: "Mon 7 Dec" })
+    const first = await within(monday).findByRole("button", {
+      name: "First, 09:00 – 09:15",
+    })
+    const second = within(monday).getByRole("button", {
+      name: "Second, 09:15 – 09:30",
+    })
+    const later = within(monday).getByRole("button", {
+      name: "Later, 11:00 – 11:15",
+    })
+    // The chips share the width; the stylesheet turns the column into left and width.
+    const place = (chip: HTMLElement) => [
+      chip.style.getPropertyValue("--column"),
+      chip.style.getPropertyValue("--columns"),
+    ]
+    expect(place(first)).toEqual(["0", "2"])
+    expect(place(second)).toEqual(["1", "2"])
+    // A chip that overlaps nothing keeps the whole width.
+    expect(place(later)).toEqual(["0", "1"])
+    // A chip in a later column paints over the right edge of its left
+    // neighbour's focus ring; the focused one must come up above it. jsdom
+    // does not paint, so the class is the handle.
+    expect(first).toHaveClass("focus-visible:z-10")
+    expect(second).toHaveClass("focus-visible:z-10")
+  })
+
+  it("shows a short event on one line", async () => {
+    stubCalendar([
+      calendarEvent({
+        id: 1,
+        title: "Quick",
+        start_time: "2026-12-07T07:00:00Z",
+        end_time: "2026-12-07T07:15:00Z",
+      }),
+      calendarEvent({
+        id: 2,
+        title: "Long",
+        start_time: "2026-12-07T09:00:00Z",
+        end_time: "2026-12-07T10:00:00Z",
+      }),
+      // 48 minutes draw 36.4 px: too short for two lines (38 px).
+      calendarEvent({
+        id: 3,
+        title: "Mid",
+        start_time: "2026-12-07T12:00:00Z",
+        end_time: "2026-12-07T12:48:00Z",
+      }),
+    ])
+    renderCalendar()
+
+    const monday = await screen.findByRole("group", { name: "Mon 7 Dec" })
+    const quick = await within(monday).findByRole("button", {
+      name: "Quick, 09:00 – 09:15",
+    })
+    const long = within(monday).getByRole("button", {
+      name: "Long, 11:00 – 12:00",
+    })
+    expect(quick).toHaveAttribute("data-compact")
+    // The title and the start time share one line element.
+    expect(quick).toHaveTextContent("Quick 09:00")
+    expect(within(quick).getByText("Quick").parentElement).toHaveTextContent(
+      "Quick 09:00"
+    )
+    // The title keeps its room: the start time shows only in a chip wide
+    // enough for both (jsdom has no container queries: check the classes).
+    const time = within(quick).getByText("09:00")
+    expect(time).toHaveClass("hidden", "@[6rem]:block")
+    expect(within(quick).getByText("Quick")).not.toHaveClass("hidden")
+    expect(
+      within(monday).getByRole("button", { name: "Mid, 14:00 – 14:48" })
+    ).toHaveAttribute("data-compact")
+    expect(long).not.toHaveAttribute("data-compact")
+    expect(long).toHaveTextContent("Long11:00 – 12:00")
+  })
+
   it("moves between periods and keeps the view in the URL", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date("2026-12-20T10:00:00Z"))

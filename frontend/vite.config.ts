@@ -7,6 +7,22 @@ import { defineConfig } from "vitest/config"
 
 import { parseApiUrl } from "./src/lib/env.ts"
 
+// The calendar formats times in the zone from the user's settings (Europe/Kyiv
+// in tests), never in the machine's. To make an accidental use of local time
+// (getDate, getHours, toLocaleString without timeZone) fail on any machine,
+// the tests run in a zone that is neither Kyiv nor UTC (where developers and
+// CI run): Pacific/Kiritimati, UTC+14, the furthest ahead. It is 12 h from
+// Kyiv and 14 h from UTC, so the hours always differ and the date often does.
+// Daylight saving time does not exist there, so the offset is the same all year.
+// It is set here, when the config loads, and not in `test.env`: the workers
+// are threads of this process and read its TZ, while `test.env` is applied
+// to them only after they start. Only under Vitest (it sets VITEST before it
+// loads the config): `vite dev` and `vite build` keep the machine's zone, or
+// their log lines would be stamped in it. Checked by src/test/timezone.test.ts.
+if (process.env.VITEST) {
+  process.env.TZ = "Pacific/Kiritimati"
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
   // A build with a missing or malformed API URL would ship an app that cannot
