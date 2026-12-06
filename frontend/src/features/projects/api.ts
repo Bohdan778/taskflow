@@ -149,10 +149,10 @@ export function useSetProjectStatus() {
 
 /**
  * Drops a deleted project's own query, so that its page, opened again (a
- * bookmark, the history from before), does not show the project until the
- * server says it is gone. A page that shows it now keeps it until it is
- * left: dropped from under that page, it would load again and turn into
- * "Project not found" for a moment.
+ * bookmark, the history from before), does not show the project while the
+ * server has yet to say it is gone. A page that shows it now keeps it until
+ * it is left: dropped from under that page, it would load again and turn
+ * into "Project not found" for a moment.
  */
 function forgetProject(queryClient: QueryClient, id: number) {
   const cache = queryClient.getQueryCache()
