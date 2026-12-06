@@ -153,6 +153,39 @@ describe("New project", () => {
   })
 })
 
+describe("While a save runs", () => {
+  it("stays open until the server answers, then says what it did", async () => {
+    let answer: (response: Response) => void = () => {}
+    stubProjects([], {
+      refuse: {
+        POST: () => new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    })
+    renderProjects()
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" })
+    ).toBeDisabled()
+    await userEvent.keyboard("{Escape}")
+    expect(screen.getByRole("dialog", { name: "New project" })).toBeVisible()
+
+    answer(json(201, project({ id: 9, name: "Garden" })))
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(await screen.findByText('Created "Garden"')).toHaveAttribute(
+      "role",
+      "status"
+    )
+  })
+})
+
 describe("Edit project", () => {
   const work = project({
     id: 2,

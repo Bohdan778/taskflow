@@ -167,7 +167,12 @@ export function ProjectDialog({
 
   const title = project ? "Edit project" : "New project"
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open
+      // Not while saving: the outcome would be lost with the dialog, and a
+      // create could be sent again.
+      onOpenChange={(open) => !open && !pending && onClose()}
+    >
       <DialogContent initialFocus={nameRef} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -222,7 +227,11 @@ export function ProjectDialog({
             </Field>
           </FieldGroup>
           <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>
+            <DialogClose
+              render={
+                <Button type="button" variant="outline" disabled={pending} />
+              }
+            >
               Cancel
             </DialogClose>
             <Button type="submit" disabled={pending}>
