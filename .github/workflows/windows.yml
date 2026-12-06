@@ -1,0 +1,64 @@
+name: Windows
+
+# Runs frontend/vitest.drive-letter.test.ts, which checks only on Windows that
+# Vitest started from a lower-case drive ("c:\…") loads itself once (#104,
+# #106). The rest of CI runs on Ubuntu, where this test is skipped.
+#
+# Windows runners are slower, so this workflow runs only when a change can
+# break the test. Keep the paths in step with what decides how "vitest" is
+# resolved in the run the test starts:
+#   frontend/*            package.json and package-lock.json (Vitest version),
+#                         vite.config.ts (test.execArgv), tsconfig*.json,
+#                         vitest.drive-letter*.ts (the hook and the test)
+#   frontend/src/test/**  the setup file, which imports "vitest"
+#   frontend/src/lib/env* the test file the test runs Vitest on, and its module
+# App modules the setup file imports (src/lib/auth/token-store.ts) are left
+# out: they do not import "vitest", so they cannot load it twice, and the
+# Ubuntu CI tests them.
+# Not a required check: on a PR that touches none of these paths it does not
+# run at all, and a required check would wait for it forever.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/windows.yml
+      - frontend/*
+      - frontend/src/test/**
+      - frontend/src/lib/env*
+  pull_request:
+    paths: *paths
+  # The paths cannot see what changes outside the repo: a Node 24.x release
+  # (the hook uses module.registerHooks) or a new windows-latest image. A
+  # weekly run on main catches that before a PR that touches these paths does.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  vitest-drive-letter:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          # The same Node as the frontend job in ci.yml: change both together.
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # The test starts Vitest from a lower-case drive itself, so it does not
+      # depend on how the runner's shell spells the drive letter.
+      - name: Vitest from a lower-case drive letter
+        run: npx vitest run vitest.drive-letter.test.ts

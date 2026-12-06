@@ -10,7 +10,9 @@
 // Node loads.
 //
 // A workaround: once a Vitest release fixes #11872, remove both files, their
-// test and `test.execArgv` in vite.config.ts.
+// test, `test.execArgv` in vite.config.ts, .github/workflows/windows.yml,
+// which runs that test on Windows (it would fail with no test file to run),
+// and the paragraph on that workflow in README.md (## CI).
 
 export function upperDriveLetter(url: string): string {
   return url.replace(
