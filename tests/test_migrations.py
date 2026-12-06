@@ -21,6 +21,11 @@ SCRATCH_URL = urlunsplit(_parts._replace(path="/" + SCRATCH_NAME))
 ADMIN_DSN = urlunsplit(_parts._replace(path="/postgres")).replace("+asyncpg", "")
 SCRATCH_DSN = SCRATCH_URL.replace("+asyncpg", "")
 
+# Each test recreates the scratch database and runs Alembic in a new Python
+# process: about half of a local run (#115). `pytest -m "not migrations"`
+# skips them; CI runs them always.
+pytestmark = pytest.mark.migrations
+
 USERS_EXIST = "d247920e1c8e"  # users table exists, tasks still have no user_id
 
 
