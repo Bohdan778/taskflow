@@ -2,7 +2,11 @@ import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { cn } from "cn"
 import { GripVerticalIcon } from "lucide-react"
-import type { ComponentProps, KeyboardEventHandler } from "react"
+import type {
+  ComponentProps,
+  KeyboardEventHandler,
+  SyntheticEvent,
+} from "react"
 
 import { TaskCard } from "@/features/tasks/task-card"
 
@@ -29,13 +33,24 @@ export function SortableCard({ task, className, ...props }: SortableCardProps) {
   // dnd-kit types its listeners as plain functions.
   const { onKeyDown, ...pointerListeners } = listeners ?? {}
   const onHandleKeyDown = onKeyDown as KeyboardEventHandler | undefined
+  // React events bubble through portals: a press in the card's menu, or on
+  // the backdrop it lays over the page, reaches the <li> too. Only a press
+  // on the card itself picks it up.
+  const onCardListeners = Object.fromEntries(
+    Object.entries(pointerListeners).map(([name, listener]) => [
+      name,
+      (event: SyntheticEvent) => {
+        if (event.currentTarget.contains(event.target as Node)) listener(event)
+      },
+    ])
+  )
 
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className="cursor-grab touch-manipulation"
-      {...pointerListeners}
+      {...onCardListeners}
     >
       <TaskCard
         task={task}

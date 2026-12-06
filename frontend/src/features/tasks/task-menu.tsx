@@ -54,15 +54,7 @@ export function TaskMenu({ task, status, columns, onMove }: TaskMenuProps) {
       >
         <MoreHorizontalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="min-w-44"
-        // The menu opens in a portal, but React events still bubble through
-        // it to the card's drag listeners: a press held on an item would
-        // pick the card up.
-        onMouseDown={(event) => event.stopPropagation()}
-        onTouchStart={(event) => event.stopPropagation()}
-      >
+      <DropdownMenuContent align="end" className="min-w-44">
         {(index > 0 || index < column.length - 1) && (
           <>
             <DropdownMenuGroup>

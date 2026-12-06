@@ -589,29 +589,33 @@ describe("TasksPage menu press", () => {
     vi.restoreAllMocks()
   })
 
-  // The menu opens in a portal, but React events still bubble through it
-  // to the card's drag listeners.
-  it.each([
+  // The menu opens in a portal (the popup, and a backdrop over the page that
+  // takes a press outside it), but React events still bubble through it to
+  // the card's drag listeners.
+  const presses = [
     [
       "a mouse",
-      async (item: HTMLElement) => {
-        fireEvent.mouseDown(item, { button: 0, clientX: 10, clientY: 10 })
+      async (target: Element) => {
+        fireEvent.mouseDown(target, { button: 0, clientX: 10, clientY: 10 })
         fireEvent.mouseMove(document, { clientX: 40, clientY: 40 })
         fireEvent.mouseUp(document, { clientX: 40, clientY: 40 })
       },
     ],
     [
       "a finger held down",
-      async (item: HTMLElement) => {
-        fireEvent.touchStart(item, {
+      async (target: Element) => {
+        fireEvent.touchStart(target, {
           touches: [{ clientX: 10, clientY: 10 }],
         })
         // The touch sensor picks a card up after 200 ms.
         await new Promise((resolve) => setTimeout(resolve, 300))
-        fireEvent.touchEnd(item)
+        fireEvent.touchEnd(target)
       },
     ],
-  ])("does not drag a card from its menu with %s", async (_, press) => {
+  ] as const
+
+  /** Opens the first card's menu. */
+  async function openMenu() {
     stubBoardGeometry()
     stubTasks([
       task({ id: 1, title: "Write spec", status: "todo" }),
@@ -622,15 +626,41 @@ describe("TasksPage menu press", () => {
     await userEvent.click(
       screen.getByRole("button", { name: 'Actions for "Write spec"' })
     )
-    const item = await screen.findByRole("menuitem", { name: "Move to Done" })
+    return screen.findByRole("menuitem", { name: "Move to Done" })
+  }
 
-    await press(item)
-
-    // dnd-kit announces every drag (picked up, dropped) in its live region.
+  /** dnd-kit announces every drag (picked up, dropped) in its live region. */
+  function expectNoDrag() {
     const announced = document.querySelector('[id^="DndLiveRegion"]')
     expect(announced).not.toBeNull()
     expect(announced!.textContent).toBe("")
-  })
+  }
+
+  it.each(presses)(
+    "does not drag a card from its menu with %s",
+    async (_, press) => {
+      const item = await openMenu()
+
+      await press(item)
+
+      expectNoDrag()
+    }
+  )
+
+  it.each(presses)(
+    "does not drag a card from around its open menu with %s",
+    async (_, press) => {
+      await openMenu()
+      const backdrop = document.querySelector(
+        '[role="presentation"][data-base-ui-inert]'
+      )
+      expect(backdrop).not.toBeNull()
+
+      await press(backdrop!)
+
+      expectNoDrag()
+    }
+  )
 })
 
 describe("TasksPage menu focus", () => {
