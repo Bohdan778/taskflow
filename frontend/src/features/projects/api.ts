@@ -111,7 +111,9 @@ export function useSetProjectStatus() {
 
 /**
  * Deletes a project (DELETE /projects/{id}). Its tasks stay, without a
- * project, so they reload with the projects.
+ * project, so they reload with the projects. The project's own query is not
+ * reloaded: its page, still on screen until it is left, would turn into
+ * "Project not found".
  */
 export function useDeleteProject() {
   const queryClient = useQueryClient()
@@ -121,10 +123,16 @@ export function useDeleteProject() {
         params: { path: { project_id: id } },
       })
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectsKey }),
+    onSuccess: (_, id) => {
+      const own = projectKey(id)
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: projectsKey,
+          predicate: ({ queryKey }) =>
+            !own.every((part, index) => queryKey[index] === part),
+        }),
         queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ]),
+      ])
+    },
   })
 }

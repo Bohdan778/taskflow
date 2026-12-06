@@ -1,5 +1,6 @@
 import { FolderIcon, PlusIcon } from "lucide-react"
-import { useMemo, useRef, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, type ReactNode } from "react"
+import { useLocation, useNavigate } from "react-router"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
@@ -82,6 +83,22 @@ export function ProjectsPage() {
   const counts = useTaskCounts()
   const heading = useRef<HTMLHeadingElement>(null)
   const actions = useProjectActions({ heading })
+  const { announce } = actions
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // A project deleted on its own page: say so here, where it led. After
+  // mounting, so the status region is there before its text; the state is
+  // then dropped, so a reload does not say it again.
+  const deletedName = (location.state as { deleted?: string } | null)?.deleted
+  useEffect(() => {
+    if (deletedName === undefined) return
+    const timer = setTimeout(() => {
+      announce(`Deleted "${deletedName}"`)
+      void navigate(".", { replace: true, state: null })
+    })
+    return () => clearTimeout(timer)
+  }, [deletedName, announce, navigate])
 
   const newProject = (
     <Button onClick={actions.openNew}>

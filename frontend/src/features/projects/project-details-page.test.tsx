@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
 import { renderProjects, stubProjects } from "@/test/projects"
@@ -111,4 +112,96 @@ describe("Project page", () => {
       ).toEqual([])
     }
   )
+})
+
+describe("Project page actions", () => {
+  async function choose(item: string) {
+    await userEvent.click(
+      await screen.findByRole("button", { name: 'Actions for "Work"' })
+    )
+    await userEvent.click(await screen.findByRole("menuitem", { name: item }))
+  }
+
+  it("renames the project from its page", async () => {
+    stubProjects([work])
+    renderProjects("/projects/2")
+
+    await choose("Edit")
+    const dialog = await screen.findByRole("dialog", { name: "Edit project" })
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Office" })
+    ).toBeVisible()
+    await waitFor(() => expect(document.title).toBe("Office · TaskFlow"))
+  })
+
+  it("archives it: the page says so, and so does the board's filter", async () => {
+    const { writes } = stubProjects([work])
+    renderProjects("/projects/2")
+
+    await choose("Archive")
+
+    expect(await screen.findByText("Archived")).toBeVisible()
+    expect(writes[0].body).toEqual({ status: "archived" })
+    await userEvent.click(screen.getByRole("link", { name: "Open on board" }))
+    const filter = await screen.findByRole("combobox", { name: "Project" })
+    expect(
+      within(filter).getByRole("option", { name: "Work (archived)" })
+    ).toBeInTheDocument()
+  })
+
+  it("deletes it and goes back to the projects", async () => {
+    const { writes } = stubProjects([work, home])
+    const { router } = renderProjects("/projects/2")
+
+    await choose("Delete")
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete project",
+      })
+    )
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/projects")
+    )
+    expect(await screen.findByRole("link", { name: "Home" })).toBeVisible()
+    expect(screen.queryByRole("link", { name: "Work" })).not.toBeInTheDocument()
+    expect(writes).toEqual([
+      { method: "DELETE", path: "/api/v1/projects/2", body: undefined },
+    ])
+    expect(await screen.findByText('Deleted "Work"')).toHaveAttribute(
+      "role",
+      "status"
+    )
+    // Back does not return to the deleted project's page.
+    expect(router.state.historyAction).toBe("REPLACE")
+  })
+
+  it("does not flash Project not found before leaving", async () => {
+    stubProjects([work])
+    renderProjects("/projects/2")
+
+    await choose("Delete")
+    const seen: string[] = []
+    const observer = new MutationObserver(() => {
+      if (screen.queryByRole("heading", { name: "Project not found" })) {
+        seen.push("not found")
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete project",
+      })
+    )
+    await screen.findByRole("heading", { level: 1, name: "Projects" })
+    observer.disconnect()
+    expect(seen).toEqual([])
+  })
 })

@@ -1,6 +1,6 @@
 import { ArrowLeftIcon, FolderXIcon, KanbanIcon, ListIcon } from "lucide-react"
-import { useMemo } from "react"
-import { Link, useParams } from "react-router"
+import { useMemo, useRef } from "react"
+import { Link, useNavigate, useParams } from "react-router"
 
 import { PageTitle } from "@/app/document-title"
 import { QueryState } from "@/components/query-state"
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
 import { useSettings } from "@/features/calendar/api"
 import { useProject, useProjects } from "@/features/projects/api"
+import { useProjectActions } from "@/features/projects/project-actions"
 import { ProjectColor } from "@/features/projects/project-card"
 import { useBoardTasks, type Project } from "@/features/tasks/api"
 import { groupByStatus, type Task } from "@/features/tasks/board"
@@ -82,6 +83,17 @@ function ProjectTasks({ project }: { project: Project }) {
 export function ProjectDetailsPage() {
   const id = parseId(useParams().projectId)
   const query = useProject(id)
+  const navigate = useNavigate()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const actions = useProjectActions({
+    heading,
+    // Replace: Back must not lead to the page of a project that is gone.
+    onDeleted: (project) =>
+      void navigate("/projects", {
+        replace: true,
+        state: { deleted: project.name },
+      }),
+  })
 
   if (
     id === null ||
@@ -95,6 +107,7 @@ export function ProjectDetailsPage() {
       <div>
         <BackLink />
       </div>
+      {actions.elements}
       <QueryState
         query={query}
         errorTitle="Could not load the project"
@@ -106,12 +119,17 @@ export function ProjectDetailsPage() {
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-3">
                 <ProjectColor color={project.color} className="size-4" />
-                <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
+                <h1
+                  ref={heading}
+                  tabIndex={-1}
+                  className="min-w-0 text-2xl font-semibold tracking-tight break-words outline-none"
+                >
                   {project.name}
                 </h1>
                 {project.status === "archived" && (
                   <Badge variant="secondary">Archived</Badge>
                 )}
+                <div className="ml-auto">{actions.menuFor(project)}</div>
               </div>
               {project.description && (
                 <p className="max-w-prose whitespace-pre-line text-muted-foreground">

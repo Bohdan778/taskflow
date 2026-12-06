@@ -279,6 +279,8 @@ export function useProjectActions({ heading, onDeleted }: Options) {
   return {
     menuFor,
     elements,
+    /** Says something done elsewhere, e.g. a delete on the project's page. */
+    announce: setAnnouncement,
     openNew() {
       start()
       setEditing("new")
