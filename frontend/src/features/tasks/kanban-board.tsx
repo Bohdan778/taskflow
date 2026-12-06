@@ -126,6 +126,12 @@ type KanbanBoardProps = {
   addBlocked?: string
 }
 
+/** A move the server refused. */
+type Failure = { taskId: number; title: string; error: Error }
+
+/** "A", "A and B", "A, B, and C". */
+const titleList = new Intl.ListFormat("en", { type: "conjunction" })
+
 /** A drag in progress, or a drop not yet in the cache. */
 type Preview = {
   columns: Columns
@@ -150,13 +156,15 @@ export function KanbanBoard({
   newTaskDefaults,
   addBlocked,
 }: KanbanBoardProps) {
-  // The last move the server refused, until dismissed or a new move starts.
-  const [failure, setFailure] = useState<{
-    title: string
-    error: Error
-  } | null>(null)
+  // The moves the server refused (the last one per card), until dismissed
+  // or a new move starts. Queued moves can be refused one after another.
+  const [failures, setFailures] = useState<Failure[]>([])
   const move = useMoveTask({
-    onFailure: (error, { title }) => setFailure({ title, error }),
+    onFailure: (error, { task_id, title }) =>
+      setFailures((list) => [
+        ...list.filter((failure) => failure.taskId !== task_id),
+        { taskId: task_id, title, error },
+      ]),
   })
   const [preview, setPreviewState] = useState<Preview | null>(null)
   // The drag handlers read this: two events can come before a re-render.
@@ -209,7 +217,7 @@ export function KanbanBoard({
   function onMove(task: Task, spot: Spot) {
     if (sameSpot(spot, moveOf(columns, task.id))) return
     refocus.current = { ...spot, task_id: task.id }
-    setFailure(null)
+    setFailures([])
     move.mutate({ ...spot, task_id: task.id, title: task.title })
   }
 
@@ -259,7 +267,7 @@ export function KanbanBoard({
     const dropped = { ...preview, columns: final, dragging: false }
     setPreview(dropped)
     const task = byId.get(preview.activeId)!
-    setFailure(null)
+    setFailures([])
     move.mutate(
       { ...spot, task_id: task.id, title: task.title },
       {
@@ -301,16 +309,27 @@ export function KanbanBoard({
 
   return (
     <>
-      {failure && (
+      {failures.length > 0 && (
         <Alert variant="destructive">
-          <AlertTitle>Could not move "{failure.title}"</AlertTitle>
-          <AlertDescription>{describeError(failure.error)}</AlertDescription>
+          <AlertTitle>
+            Could not move{" "}
+            {titleList.format(failures.map(({ title }) => `"${title}"`))}
+          </AlertTitle>
+          <AlertDescription>
+            {failures.length === 1 ? (
+              describeError(failures[0].error)
+            ) : (
+              <ul className="list-disc pl-4">
+                {failures.map(({ taskId, title, error }) => (
+                  <li key={taskId}>
+                    "{title}": {describeError(error)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </AlertDescription>
           <AlertAction>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setFailure(null)}
-            >
+            <Button size="sm" variant="outline" onClick={() => setFailures([])}>
               Dismiss
             </Button>
           </AlertAction>

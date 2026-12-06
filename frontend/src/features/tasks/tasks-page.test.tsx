@@ -812,7 +812,7 @@ describe("TasksPage move order", () => {
     expect(alert).toHaveTextContent("after_id task is not in the target column")
   })
 
-  it("keeps a later move on screen when an earlier one fails", async () => {
+  it("puts a refused card back at once and keeps a later move on screen", async () => {
     const tasks = [
       task({ id: 1, title: "Write spec", status: "todo" }),
       task({ id: 2, title: "Plan sprint", status: "todo" }),
@@ -841,13 +841,98 @@ describe("TasksPage move order", () => {
     )
     await screen.findByRole("alert")
 
-    // The second move is still on its way: its card stays where it went.
+    // The second move is still on its way: the refused card is back already
+    // and the other one stays where it went.
+    expect(cards("To do")).toEqual(["Write spec"])
+    expect(cards("In progress")).toEqual(["Review PR"])
     expect(cards("Done")).toEqual(["Plan sprint"])
 
-    // Once it is saved the board reloads, and the refused card is back.
     second.resolve(json(200, {}))
-    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(cards("To do")).toEqual(["Write spec"])
     expect(cards("Done")).toEqual(["Plan sprint"])
+  })
+
+  it("puts back and names both cards when two queued moves are refused", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    const second = deferred()
+    let loads = 0
+    stubTasks(tasks, {
+      extra: {
+        // The reload after the moves fails (the server is down), so only
+        // the board itself can put the cards back.
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          return move.task_id === 1 ? first.promise : second.promise
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    first.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+    await screen.findByRole("alert")
+    expect(cards("To do")).toEqual(["Write spec"])
+
+    second.resolve(apiError(404, "not_found", "Task not found"))
+    await waitFor(() =>
+      expect(cards("To do")).toEqual(["Write spec", "Plan sprint"])
+    )
+    expect(cards("Done")).toEqual([])
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(
+      'Could not move "Write spec" and "Plan sprint"'
+    )
+    expect(alert).toHaveTextContent("after_id task is not in the target column")
+    expect(alert).toHaveTextContent("Task not found")
+
+    // One Dismiss closes the alert with both.
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Dismiss" })
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps a card at the spot of its own later move when an earlier one fails", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    const second = deferred()
+    let patches = 0
+    stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": () =>
+          patches++ === 0 ? first.promise : second.promise,
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Write spec", "Move to Done")
+    first.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+    await screen.findByRole("alert")
+
+    // The card's later move is still on its way: it stays where that put it.
+    expect(cards("Done")).toEqual(["Write spec"])
+    expect(cards("To do")).toEqual([])
   })
 
   it("keeps a task created while the board reloads after a move", async () => {
