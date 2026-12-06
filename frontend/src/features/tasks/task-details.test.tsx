@@ -412,6 +412,17 @@ describe("task details panel", () => {
     )
   })
 
+  it("puts focus on the Close button when the panel opens", async () => {
+    serve([milk()])
+    renderTasks()
+
+    const panel = within(await openFromBoard())
+
+    await waitFor(() =>
+      expect(panel.getByRole("button", { name: "Close" })).toHaveFocus()
+    )
+  })
+
   it("puts focus on the page when the task's card is gone after closing", async () => {
     serve([milk()])
     renderTasks("?priority=2")
@@ -435,6 +446,21 @@ describe("task details panel", () => {
       expect(document.getElementById("main-content")).toHaveFocus()
     )
   })
+
+  it.each(["abc", "0"])(
+    "says a malformed task id (%s) is not found, without asking the server",
+    async (id) => {
+      const { requests } = stubTasks([milk()])
+      renderApp(`/tasks/${id}`, { token: "t" })
+
+      expect(
+        await screen.findByRole("dialog", { name: "Task not found" })
+      ).toBeInTheDocument()
+      expect(
+        requests.some((r) => new URL(r.url).pathname === `/api/v1/tasks/${id}`)
+      ).toBe(false)
+    }
+  )
 
   it("closes a deep-linked task to the board with its view", async () => {
     serve([milk()])
