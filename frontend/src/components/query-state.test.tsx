@@ -1,15 +1,18 @@
 import {
+  type DefaultOptions,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState } from "@/components/states"
 import { ApiError } from "@/lib/api/errors"
+import { shouldRetry } from "@/lib/query-client"
 
 type Fetcher = () => Promise<string[]>
 
@@ -42,16 +45,39 @@ function Items({
   )
 }
 
-function renderItems(fetcher: Fetcher, enabled?: boolean, errorLevel?: 1 | 2) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+function renderItems(
+  fetcher: Fetcher,
+  enabled?: boolean,
+  errorLevel?: 1 | 2,
+  // No retries by default: most tests watch one request at a time.
+  queries: DefaultOptions["queries"] = { retry: false }
+) {
+  const queryClient = new QueryClient({ defaultOptions: { queries } })
+  // As in ProtectedLayout: the navigation, then the page in #main-content.
   render(
     <QueryClientProvider client={queryClient}>
-      <Items fetcher={fetcher} enabled={enabled} errorLevel={errorLevel} />
+      <nav>
+        <a href="/tasks">Tasks</a>
+      </nav>
+      <div id="main-content" tabIndex={-1}>
+        <Items fetcher={fetcher} enabled={enabled} errorLevel={errorLevel} />
+      </div>
     </QueryClientProvider>
   )
   return queryClient
+}
+
+/** A fetcher that fails until up(), then returns the items. */
+function failingUntilUp(items: string[]) {
+  let isUp = false
+  let resolve: (items: string[]) => void = () => {}
+  return {
+    fetcher: () =>
+      isUp ? new Promise<string[]>((r) => (resolve = r)) : down(),
+    up: () => (isUp = true),
+    /** Lets the pending retry succeed. */
+    arrive: () => act(() => resolve(items)),
+  }
 }
 
 const down = () =>
@@ -83,6 +109,221 @@ describe("QueryState", () => {
 
     expect(await screen.findByText("Ship it")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("moves focus to the page when a successful Try again removes the button", async () => {
+    // Without this the focused button unmounts and focus falls to <body>:
+    // the next Tab starts from the top of the document (#110).
+    const server = failingUntilUp(["Ship it"])
+    renderItems(server.fetcher)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    server.up()
+    retry.focus()
+    await userEvent.keyboard("{Enter}")
+    // Focus stays on the button while the retry runs.
+    expect(retry).toHaveFocus()
+
+    await server.arrive()
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(document.getElementById("main-content")).toHaveFocus()
+  })
+
+  it("keeps the error and the focused button while a retry runs and fails", async () => {
+    // TanStack Query clears the error when a retry starts; showing the
+    // loading state then would drop the button and its focus (#110).
+    let reject: (error: unknown) => void = () => {}
+    let first = true
+    renderItems(() => {
+      if (first) {
+        first = false
+        return down()
+      }
+      return new Promise((_, r) => (reject = r))
+    })
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    retry.focus()
+    await userEvent.keyboard("{Enter}")
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable")
+    expect(retry).toHaveAttribute("aria-disabled", "true")
+    expect(retry).toHaveFocus()
+
+    await act(async () => {
+      reject(new ApiError(503, "unavailable", "Still unavailable", null))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Still unavailable")
+    expect(retry).toHaveAttribute("aria-disabled", "false")
+    expect(retry).toHaveFocus()
+  })
+
+  it("announces the retry and a failure with the same message", async () => {
+    // The alert stays through the retry, so an unchanged message would not
+    // be read again: a separate status says how the retry went.
+    let reject: (error: unknown) => void = () => {}
+    let first = true
+    renderItems(() => {
+      if (first) {
+        first = false
+        return down()
+      }
+      return new Promise((_, r) => (reject = r))
+    })
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    const status = screen.getByRole("status")
+    expect(status).toBeEmptyDOMElement()
+
+    await userEvent.click(retry)
+    expect(status).toHaveTextContent("Retrying…")
+
+    await act(async () => {
+      reject(new ApiError(503, "unavailable", "Service unavailable", null))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(status).toHaveTextContent("Try again failed: Service unavailable")
+  })
+
+  it("keeps the error and the focused button while a retry waits for the network", async () => {
+    // Offline, TanStack Query pauses the retry (fetchStatus "paused", not
+    // "fetching"): the loading state in its place would drop the button.
+    renderItems(down)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    onlineManager.setOnline(false)
+    try {
+      retry.focus()
+      await userEvent.keyboard("{Enter}")
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable")
+      expect(screen.queryByText("Loading…")).toBeNull()
+      expect(retry).toHaveAttribute("aria-disabled", "true")
+      expect(retry).toHaveFocus()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it("does not show the error of another query while a failed one reloads", async () => {
+    // The calendar keeps one QueryState for its events while the week, and
+    // so the query key, changes: week A fails, week B fails, back to A.
+    function Week({ week, fetcher }: { week: string; fetcher: Fetcher }) {
+      const query = useQuery({ queryKey: ["week", week], queryFn: fetcher })
+      return (
+        <QueryState query={query} errorTitle="Could not load events">
+          {(items) => <p>{items.join(", ")}</p>}
+        </QueryState>
+      )
+    }
+    const failure = (message: string) => () =>
+      Promise.reject(new ApiError(500, "error", message, null))
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <Week week="A" fetcher={failure("Week A failed")} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent("Week A failed")
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Week week="B" fetcher={failure("Week B failed")} />
+      </QueryClientProvider>
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent("Week B failed")
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Week week="A" fetcher={() => new Promise(() => {})} />
+      </QueryClientProvider>
+    )
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+
+    expect(screen.queryByText(/Week B failed/)).toBeNull()
+  })
+
+  it("moves focus to the page when a refetch without Try again removes the focused button", async () => {
+    // e.g. the query refetches as the user comes back to the tab
+    let up = false
+    const queryClient = renderItems(() =>
+      up ? Promise.resolve(["Ship it"]) : down()
+    )
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    retry.focus()
+
+    up = true
+    await act(() => queryClient.refetchQueries())
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(document.getElementById("main-content")).toHaveFocus()
+  })
+
+  it("keeps focus on Try again through the app's own retries of a 5xx", async () => {
+    // The app retries a 5xx up to 3 times before the error shows, and a press
+    // on Try again runs all of those again: the button waits through them.
+    let calls = 0
+    const slowlyDown = () => {
+      calls += 1
+      return new Promise<string[]>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new ApiError(503, "unavailable", "Service unavailable", null)
+            ),
+          5
+        )
+      )
+    }
+    renderItems(slowlyDown, undefined, undefined, {
+      retry: shouldRetry,
+      retryDelay: 0,
+    })
+    const retry = await screen.findByRole(
+      "button",
+      { name: "Try again" },
+      { timeout: 2000 }
+    )
+    expect(calls).toBe(4)
+
+    retry.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(retry).toHaveAttribute("aria-disabled", "true")
+
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "false"))
+    expect(calls).toBe(8)
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable")
+    expect(retry).toHaveFocus()
+  })
+
+  it("leaves focus alone when the user moved on before the retry succeeded", async () => {
+    const server = failingUntilUp(["Ship it"])
+    renderItems(server.fetcher)
+    const retry = await screen.findByRole("button", { name: "Try again" })
+
+    server.up()
+    await userEvent.click(retry)
+    const elsewhere = screen.getByRole("link", { name: "Tasks" })
+    elsewhere.focus()
+
+    await server.arrive()
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(elsewhere).toHaveFocus()
+  })
+
+  it("does not take focus when the data loads without a retry", async () => {
+    let resolve: (items: string[]) => void = () => {}
+    renderItems(() => new Promise((r) => (resolve = r)))
+
+    await act(() => resolve(["Ship it"]))
+
+    expect(await screen.findByText("Ship it")).toBeInTheDocument()
+    expect(document.body).toHaveFocus()
   })
 
   it("titles the error as a section by default", async () => {
