@@ -543,6 +543,7 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
                 <Button
                   type="button"
                   variant="ghost"
+                  aria-label="Clear deadline"
                   onClick={() => set("due", "")}
                 >
                   Clear

@@ -169,6 +169,21 @@ describe("task details panel", () => {
     ).toBeInTheDocument()
   })
 
+  it("clears the deadline with its Clear button", async () => {
+    const { requests } = serve([milk()])
+    renderTasks()
+    const panel = within(await openFromBoard())
+
+    await userEvent.click(panel.getByRole("button", { name: "Clear deadline" }))
+    expect(panel.getByLabelText("Deadline")).toHaveValue("")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+    expect(await panel.findByText("Changes saved")).toBeInTheDocument()
+    expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
+      due_at: null,
+    })
+  })
+
   it("keeps keyboard focus on Save after saving", async () => {
     serve([milk()])
     renderTasks()
