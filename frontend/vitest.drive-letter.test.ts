@@ -1,0 +1,65 @@
+import { spawnSync } from "node:child_process"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+import { upperDriveLetter } from "./vitest.drive-letter.ts"
+
+describe("upperDriveLetter", () => {
+  it("spells a lower-case drive letter in upper case", () => {
+    expect(
+      upperDriveLetter("file:///c:/project/node_modules/vitest/dist/index.js")
+    ).toBe("file:///C:/project/node_modules/vitest/dist/index.js")
+  })
+
+  it("leaves other URLs as they are", () => {
+    for (const url of [
+      "file:///C:/project/src/main.ts",
+      "file:///home/project/src/main.ts",
+      "node:path",
+      "data:text/javascript,export default 1",
+    ]) {
+      expect(upperDriveLetter(url)).toBe(url)
+    }
+  })
+})
+
+const lowerDrive = (path: string) =>
+  path.replace(/^[A-Z]:/, (drive) => drive.toLowerCase())
+
+// #104: the CLI started from a lower-case drive ("c:\…", as cmd.exe, VS Code or
+// some shells give it) and the test files' `import "vitest"` resolved by Vite
+// ("C:\…") used to load two copies of Vitest, and every file failed with
+// "Vitest failed to find the current suite". Started here without npm, as
+// `npx vitest` or an editor extension would.
+describe.skipIf(process.platform !== "win32")(
+  "Vitest started from a lower-case drive letter",
+  () => {
+    it("runs the tests", () => {
+      const vitestDir = dirname(
+        createRequire(import.meta.url).resolve("vitest/package.json")
+      )
+      // Only the outer run's own variables are dropped, so the inner run
+      // starts like one from a shell.
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => !/^(VITEST|TEST$|NODE_OPTIONS$)/.test(name)
+        )
+      )
+      const run = spawnSync(
+        process.execPath,
+        [
+          lowerDrive(join(vitestDir, "vitest.mjs")),
+          "run",
+          "src/lib/env.test.ts",
+        ],
+        { cwd: lowerDrive(import.meta.dirname), env, encoding: "utf8" }
+      )
+      const output = `${run.stdout}${run.stderr}`
+
+      expect(output).not.toContain("failed to find the current suite")
+      expect(run.status, output).toBe(0)
+    }, 120_000)
+  }
+)
