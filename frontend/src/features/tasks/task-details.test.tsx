@@ -412,6 +412,30 @@ describe("task details panel", () => {
     )
   })
 
+  it("puts focus on the page when the task's card is gone after closing", async () => {
+    serve([milk()])
+    renderTasks("?priority=2")
+    const panel = within(await openFromBoard())
+
+    await userEvent.selectOptions(panel.getByLabelText("Priority"), "4")
+    await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+    await panel.findByText("Changes saved")
+    // The board's filter now hides the task's card.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("link", { name: "Buy milk", hidden: true })
+      ).not.toBeInTheDocument()
+    )
+    await userEvent.keyboard("{Escape}")
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(document.getElementById("main-content")).toHaveFocus()
+    )
+  })
+
   it("closes a deep-linked task to the board with its view", async () => {
     serve([milk()])
     const { router } = renderApp("/tasks/5?view=list", { token: "t" })

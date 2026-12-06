@@ -124,13 +124,7 @@ export function TaskDetailsSheet({
                 }
               />
               <Dialog.Popup
-                // Back to the task's link on the page: it may have moved to
-                // another column or been re-rendered meanwhile.
-                finalFocus={() =>
-                  document.querySelector<HTMLElement>(
-                    `[${taskLinkAttribute}="${id}"]`
-                  ) ?? document.getElementById("main-content")
-                }
+                finalFocus={() => focusAfterClose(id)}
                 className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:max-w-lg"
                 render={
                   <motion.div
@@ -157,6 +151,26 @@ export function TaskDetailsSheet({
       </Dialog.Root>
     </MotionConfig>
   )
+}
+
+/**
+ * Where focus goes when the panel closes: back to the task's link on the
+ * page (it may have moved to another column or been re-rendered meanwhile).
+ * If the link is gone, say filtered out after a save, focus goes to the page
+ * itself, as after a navigation. Base UI would move it to the first tabbable
+ * element inside the page instead (#main-content is not tabbable), so the
+ * panel focuses the page itself and tells Base UI to leave focus alone.
+ */
+function focusAfterClose(id: number | null): HTMLElement | false {
+  const link = document.querySelector<HTMLElement>(
+    `[${taskLinkAttribute}="${id}"]`
+  )
+  if (link) return link
+  // Base UI returns focus in a microtask too, once the popup is gone.
+  queueMicrotask(() =>
+    document.getElementById("main-content")?.focus({ preventScroll: true })
+  )
+  return false
 }
 
 function CloseButton() {
