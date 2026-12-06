@@ -48,3 +48,51 @@ export function useUpdateProject(id: number) {
       ]),
   })
 }
+
+/**
+ * Archives a project or restores it (PATCH /projects/{id} with its status).
+ * The id comes with each call, so one hook serves a whole list.
+ */
+export function useSetProjectStatus() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      status,
+    }: {
+      id: number
+      status: Project["status"]
+    }): Promise<Project> => {
+      const { data } = await api.PATCH("/api/v1/projects/{project_id}", {
+        params: { path: { project_id: id } },
+        body: { status },
+      })
+      return data!
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: projectsKey }),
+        queryClient.invalidateQueries({ queryKey: tasksKey }),
+      ]),
+  })
+}
+
+/**
+ * Deletes a project (DELETE /projects/{id}). Its tasks stay, without a
+ * project, so they reload with the projects.
+ */
+export function useDeleteProject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await api.DELETE("/api/v1/projects/{project_id}", {
+        params: { path: { project_id: id } },
+      })
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: projectsKey }),
+        queryClient.invalidateQueries({ queryKey: tasksKey }),
+      ]),
+  })
+}

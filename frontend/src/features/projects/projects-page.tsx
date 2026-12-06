@@ -1,14 +1,13 @@
 import { FolderIcon, PlusIcon } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, type ReactNode } from "react"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useProjects } from "@/features/projects/api"
-import { ProjectActions } from "@/features/projects/project-actions"
+import { useProjectActions } from "@/features/projects/project-actions"
 import { ProjectCard, type TaskCounts } from "@/features/projects/project-card"
-import { ProjectDialog } from "@/features/projects/project-dialog"
 import { useBoardTasks, type Project } from "@/features/tasks/api"
 
 function ProjectsSkeleton() {
@@ -52,12 +51,12 @@ function ProjectGrid({
   label,
   projects,
   counts,
-  onEdit,
+  menuFor,
 }: {
   label: string
   projects: Project[]
   counts: Map<number, TaskCounts> | undefined
-  onEdit(project: Project): void
+  menuFor(project: Project): ReactNode
 }) {
   return (
     <ul aria-label={label} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -66,7 +65,7 @@ function ProjectGrid({
           <ProjectCard
             project={project}
             counts={counts && (counts.get(project.id) ?? NO_TASKS)}
-            actions={<ProjectActions project={project} onEdit={onEdit} />}
+            actions={menuFor(project)}
           />
         </li>
       ))}
@@ -81,17 +80,11 @@ function ProjectGrid({
 export function ProjectsPage() {
   const projects = useProjects()
   const counts = useTaskCounts()
-  // The dialog's project: "new" to create one, null while it is closed.
-  const [dialog, setDialog] = useState<Project | "new" | null>(null)
-  const [announcement, setAnnouncement] = useState("")
+  const heading = useRef<HTMLHeadingElement>(null)
+  const actions = useProjectActions({ heading })
 
   const newProject = (
-    <Button
-      onClick={() => {
-        setAnnouncement("")
-        setDialog("new")
-      }}
-    >
+    <Button onClick={actions.openNew}>
       <PlusIcon data-icon="inline-start" aria-hidden="true" />
       New project
     </Button>
@@ -100,9 +93,16 @@ export function ProjectsPage() {
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight outline-none"
+        >
+          Projects
+        </h1>
         {newProject}
       </div>
+      {actions.elements}
       <QueryState
         query={projects}
         errorTitle="Could not load projects"
@@ -128,7 +128,7 @@ export function ProjectsPage() {
                   label="Active projects"
                   projects={active}
                   counts={counts}
-                  onEdit={setDialog}
+                  menuFor={actions.menuFor}
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
@@ -150,7 +150,7 @@ export function ProjectsPage() {
                     label="Archived projects"
                     projects={archived}
                     counts={counts}
-                    onEdit={setDialog}
+                    menuFor={actions.menuFor}
                   />
                 </section>
               )}
@@ -158,23 +158,6 @@ export function ProjectsPage() {
           )
         }}
       </QueryState>
-      {dialog && (
-        <ProjectDialog
-          project={dialog === "new" ? undefined : dialog}
-          onClose={() => setDialog(null)}
-          onSaved={(project, kind) => {
-            setDialog(null)
-            setAnnouncement(
-              `${kind === "created" ? "Created" : "Saved"} "${project.name}"`
-            )
-          }}
-        />
-      )}
-      {/* In the page from the start: a live region added with its text
-          would not be read. */}
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
     </main>
   )
 }

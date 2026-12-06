@@ -2,63 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
-import { apiError, json, renderApp, type Handler } from "@/test/render-app"
-import { allowSlowBoardRenders, project, stubTasks } from "@/test/tasks"
+import { renderProjects, stubProjects } from "@/test/projects"
+import { apiError, json } from "@/test/render-app"
+import { allowSlowBoardRenders, project } from "@/test/tasks"
 
 allowSlowBoardRenders()
-
-type Project = ReturnType<typeof project>
-
-/**
- * The projects page over a list the stubs keep up to date: POST adds to it,
- * PATCH changes it. `refuse` answers a write instead, when given.
- */
-function stubProjects(
-  initial: Project[],
-  refuse: Partial<Record<"POST" | "PATCH", Handler>> = {}
-) {
-  const projects = [...initial]
-  const writes: { method: string; path: string; body: unknown }[] = []
-  async function record(request: Request) {
-    writes.push({
-      method: request.method,
-      path: new URL(request.url).pathname,
-      body: await request.clone().json(),
-    })
-  }
-  const extra: Record<string, Handler> = {
-    "GET /api/v1/projects": () => json(200, projects),
-    "POST /api/v1/projects": async (request) => {
-      await record(request)
-      if (refuse.POST) return refuse.POST(request)
-      const body = (await request.json()) as Partial<Project>
-      const created = project({
-        id: 100 + projects.length,
-        description: null,
-        color: null,
-        ...body,
-      })
-      projects.push(created)
-      return json(201, created)
-    },
-  }
-  for (const { id } of initial) {
-    extra[`PATCH /api/v1/projects/${id}`] = async (request) => {
-      await record(request)
-      if (refuse.PATCH) return refuse.PATCH(request)
-      const body = (await request.json()) as Partial<Project>
-      const index = projects.findIndex((p) => p.id === id)
-      projects[index] = { ...projects[index], ...body }
-      return json(200, projects[index])
-    }
-  }
-  stubTasks([], { extra })
-  return { projects, writes }
-}
-
-function renderProjects() {
-  return renderApp("/projects", { token: "tok" })
-}
 
 async function openNew() {
   await userEvent.click(
@@ -159,14 +107,16 @@ describe("New project", () => {
 
   it("shows the server's refusal of the name at the field, keeping what was typed", async () => {
     stubProjects([], {
-      POST: () =>
-        json(422, {
-          error: {
-            code: "validation_error",
-            message: "Validation failed",
-            details: [{ loc: ["body", "name"], msg: "Name is not allowed" }],
-          },
-        }),
+      refuse: {
+        POST: () =>
+          json(422, {
+            error: {
+              code: "validation_error",
+              message: "Validation failed",
+              details: [{ loc: ["body", "name"], msg: "Name is not allowed" }],
+            },
+          }),
+      },
     })
     renderProjects()
 
@@ -184,7 +134,9 @@ describe("New project", () => {
 
   it("shows any other failure in the dialog", async () => {
     stubProjects([], {
-      POST: () => apiError(500, "internal_error", "Internal server error"),
+      refuse: {
+        POST: () => apiError(500, "internal_error", "Internal server error"),
+      },
     })
     renderProjects()
 
@@ -268,7 +220,9 @@ describe("Edit project", () => {
 
   it("says so when the project is gone", async () => {
     stubProjects([work], {
-      PATCH: () => apiError(404, "not_found", "Project not found"),
+      refuse: {
+        PATCH: () => apiError(404, "not_found", "Project not found"),
+      },
     })
     renderProjects()
 
