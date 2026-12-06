@@ -31,15 +31,6 @@ export default defineConfig(({ command, mode }) => {
       // started from "c:\…" loads Vitest once (see vitest.drive-letter.ts).
       // `--execArgv` on the command line replaces this list: add
       // `--import ./vitest.drive-letter-hook.ts` to it as well.
-      execArgv:
-        process.platform === "win32"
-          ? [
-              "--import",
-              pathToFileURL(
-                resolve(import.meta.dirname, "vitest.drive-letter-hook.ts")
-              ).href,
-            ]
-          : [],
     },
   }
 })
