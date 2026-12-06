@@ -621,6 +621,85 @@ describe("TasksPage keyboard drag", () => {
     await waitFor(() => expect(handle()).toHaveFocus())
   })
 
+  it("gives focus back to the handle when the drop is refused at once", async () => {
+    stubBoardGeometry()
+    let loads = 0
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ]
+    stubTasks(tasks, {
+      extra: {
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        // Before dnd-kit gives focus back to the handle after the drop.
+        "PATCH /api/v1/tasks/reorder": () =>
+          apiError(
+            409,
+            "conflict",
+            "after_id task is not in the target column"
+          ),
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pickUp("Write spec")
+    await userEvent.keyboard("[ArrowRight]")
+    await userEvent.keyboard("[Space]")
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: 'Drag "Write spec"' })
+      ).toHaveFocus()
+    )
+  })
+
+  it("gives focus back to the handle after a drop when the card was refused in the air", async () => {
+    stubBoardGeometry()
+    const replies = [deferred(), deferred()]
+    let patches = 0
+    let loads = 0
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ]
+    stubTasks(tasks, {
+      extra: {
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
+        "PATCH /api/v1/tasks/reorder": () => replies[patches++].promise,
+      },
+    })
+    const refused = () =>
+      apiError(409, "conflict", "after_id task is not in the target column")
+    renderTasks()
+    await screen.findByText("Write spec")
+    const handle = () =>
+      screen.getByRole("button", { name: 'Drag "Write spec"' })
+
+    // Moved to In progress from the menu; picked up again before the answer.
+    await pick("Write spec", "Move to In progress")
+    await waitFor(() => expect(cards("In progress")).toContain("Write spec"))
+    await pickUp("Write spec")
+    // Refused while the card is in the air (back to To do on the board);
+    // the user drops it at the top of In progress instead.
+    replies[0].resolve(refused())
+    await screen.findByRole("alert")
+    await userEvent.keyboard("[ArrowUp]")
+    await userEvent.keyboard("[Space]")
+    await waitFor(() =>
+      expect(cards("In progress")).toEqual(["Write spec", "Review PR"])
+    )
+    await waitFor(() => expect(handle()).toHaveFocus())
+  })
+
   it("keeps a drag going when an earlier drop finishes saving", async () => {
     stubBoardGeometry()
     const tasks = [

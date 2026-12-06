@@ -196,9 +196,9 @@ export function KanbanBoard({
   // The moves the server refused (the last one per card), until dismissed
   // or a new move starts. Queued moves can be refused one after another.
   const [failures, setFailures] = useState<Failure[]>([])
-  // The move a card's menu just made, or the column a refused move puts the
-  // card back in. In another column the card is a new element: the control
-  // that had focus is gone with the old one.
+  // The move a card's menu or a keyboard drag just made, or the column a
+  // refused move puts the card back in. In another column the card is a new
+  // element: the control that had focus is gone with the old one.
   const refocus = useRef<Refocus | null>(null)
   const move = useMoveTask({
     onFailure: (error, { task_id, title }, back) => {
@@ -291,7 +291,7 @@ export function KanbanBoard({
     })
   }
 
-  function onDragEnd({ over }: DragEndEvent) {
+  function onDragEnd({ over, activatorEvent }: DragEndEvent) {
     const preview = latest.current
     if (!preview) return
     let final = preview.columns
@@ -312,6 +312,12 @@ export function KanbanBoard({
     const dropped = { ...preview, columns: final, dragging: false }
     setPreview(dropped)
     const task = byId.get(preview.activeId)!
+    // dnd-kit gives the handle focus back a frame later; a refusal can come
+    // before that, so the board keeps a target too. Not for a mouse or a
+    // finger: focus stays where they left it.
+    if (activatorEvent instanceof KeyboardEvent) {
+      refocus.current = { ...spot, task_id: task.id, control: "handle" }
+    }
     setFailures([])
     move.mutate(
       { ...spot, task_id: task.id, title: task.title },
