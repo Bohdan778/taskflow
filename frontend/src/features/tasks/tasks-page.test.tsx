@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -495,6 +495,55 @@ describe("TasksPage keyboard drag", () => {
     await waitFor(() =>
       expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(2)
     )
+  })
+})
+
+describe("TasksPage menu press", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The menu opens in a portal, but React events still bubble through it
+  // to the card's drag listeners.
+  it.each([
+    [
+      "a mouse",
+      async (item: HTMLElement) => {
+        fireEvent.mouseDown(item, { button: 0, clientX: 10, clientY: 10 })
+        fireEvent.mouseMove(document, { clientX: 40, clientY: 40 })
+        fireEvent.mouseUp(document, { clientX: 40, clientY: 40 })
+      },
+    ],
+    [
+      "a finger held down",
+      async (item: HTMLElement) => {
+        fireEvent.touchStart(item, {
+          touches: [{ clientX: 10, clientY: 10 }],
+        })
+        // The touch sensor picks a card up after 200 ms.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        fireEvent.touchEnd(item)
+      },
+    ],
+  ])("does not drag a card from its menu with %s", async (_, press) => {
+    stubBoardGeometry()
+    stubTasks([
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Review PR", status: "in_progress" }),
+    ])
+    renderTasks()
+    await screen.findByText("Write spec")
+    await userEvent.click(
+      screen.getByRole("button", { name: 'Actions for "Write spec"' })
+    )
+    const item = await screen.findByRole("menuitem", { name: "Move to Done" })
+
+    await press(item)
+
+    // dnd-kit announces every drag (picked up, dropped) in its live region.
+    const announced = document.querySelector('[id^="DndLiveRegion"]')
+    expect(announced).not.toBeNull()
+    expect(announced!.textContent).toBe("")
   })
 })
 
