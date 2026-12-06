@@ -295,3 +295,17 @@ async def test_habits_show_marks_in_the_period_and_streaks(client, auth_headers,
     assert body["habits"] == [
         {"habit_id": habit, "name": "Read", "marks": 3, "current_streak": 3, "longest_streak": 3}
     ]
+
+
+async def test_task_created_after_its_due_time_is_overdue(client, auth_headers, db_engine, kyiv):
+    """Logged after the fact: it was not done by its due time (README)."""
+    await _task(
+        client,
+        auth_headers,
+        db_engine,
+        "2026-03-10T09:00:00Z",
+        (DONE, "2026-03-10T09:01:00Z"),
+        due="2026-03-10T08:00:00Z",
+    )
+    body = await _period(client, auth_headers, period="week")
+    assert body["tasks"]["overdue"] == 1
