@@ -38,9 +38,10 @@ export function warmUpCalendar() {
   beforeAll(async () => {
     stubCalendar()
     renderCalendar()
+    // The query that missed in #98: it also names every hour button once.
     await screen.findByRole(
-      "group",
-      { name: "Mon 7 Dec" },
+      "button",
+      { name: "New event at 10:00, Mon 7 Dec" },
       { timeout: WARM_UP_TIMEOUT_MS }
     )
     // What setup.ts does after each test: no render, stub or session leaks.
