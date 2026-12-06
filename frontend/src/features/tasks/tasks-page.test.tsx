@@ -600,6 +600,44 @@ describe("TasksPage move order", () => {
     expect(alert).toHaveTextContent("after_id task is not in the target column")
   })
 
+  it("keeps a later move on screen when an earlier one fails", async () => {
+    const tasks = [
+      task({ id: 1, title: "Write spec", status: "todo" }),
+      task({ id: 2, title: "Plan sprint", status: "todo" }),
+      task({ id: 3, title: "Review PR", status: "in_progress" }),
+    ]
+    const first = deferred()
+    const second = deferred()
+    stubTasks(tasks, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": async (request) => {
+          const move = (await request.clone().json()) as Move
+          if (move.task_id === 1) return first.promise
+          const reply = await second.promise
+          tasks.splice(0, tasks.length, ...applyMove(tasks, move))
+          return reply
+        },
+      },
+    })
+    renderTasks()
+    await screen.findByText("Write spec")
+
+    await pick("Write spec", "Move to In progress")
+    await pick("Plan sprint", "Move to Done")
+    first.resolve(
+      apiError(409, "conflict", "after_id task is not in the target column")
+    )
+    await screen.findByRole("alert")
+
+    // The second move is still on its way: its card stays where it went.
+    expect(cards("Done")).toEqual(["Plan sprint"])
+
+    // Once it is saved the board reloads, and the refused card is back.
+    second.resolve(json(200, {}))
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    expect(cards("Done")).toEqual(["Plan sprint"])
+  })
+
   it("keeps a task created while the board reloads after a move", async () => {
     const tasks = [
       task({ id: 1, title: "Write spec", status: "todo" }),
