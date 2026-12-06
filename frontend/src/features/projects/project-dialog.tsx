@@ -215,6 +215,7 @@ export function ProjectDialog({
               <ColorPicker
                 name="project-color"
                 labelledBy="project-color-label"
+                original={project?.color ?? null}
                 value={values.color}
                 onChange={(color) => set("color", color)}
               />

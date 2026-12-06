@@ -186,6 +186,24 @@ describe("Edit project", () => {
     expect(screen.getByText('Saved "Office"')).toHaveAttribute("role", "status")
   })
 
+  it("keeps a custom color tried against another and chosen again", async () => {
+    const { writes } = stubProjects([work])
+    renderProjects()
+
+    const dialog = await openEdit("Work")
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Green" }))
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Custom" }))
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toEqual({ name: "Office" })
+  })
+
   it("clears the description and the color", async () => {
     const { writes } = stubProjects([work])
     renderProjects()

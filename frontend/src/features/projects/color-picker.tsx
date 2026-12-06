@@ -15,6 +15,11 @@ type ColorPickerProps = {
   name: string
   /** The id of the label that names the group. */
   labelledBy: string
+  /**
+   * The color the project has now. One outside the palette stays on offer
+   * as "Custom" while other colors are tried, so it can be chosen again.
+   */
+  original: string | null
   value: string | null
   onChange(value: string | null): void
 }
@@ -23,16 +28,19 @@ type ColorPickerProps = {
  * A project's color: native radios drawn as swatches, so the arrow keys move
  * between them and a screen reader reads each by name. The chosen color's
  * name shows under them. A stored color outside the palette is offered as
- * "Custom", chosen, so saving the form keeps it.
+ * "Custom", chosen at first, so saving the form keeps it.
  */
 export function ColorPicker({
   name,
   labelledBy,
+  original,
   value,
   onChange,
 }: ColorPickerProps) {
   const custom =
-    value !== null && !paletteColor(value) ? { name: "Custom", value } : null
+    original !== null && !paletteColor(original)
+      ? { name: "Custom", value: original }
+      : null
   const choices: Choice[] = [NO_COLOR, ...PROJECT_COLORS]
   if (custom) choices.push(custom)
   const checked = paletteColor(value)?.value ?? value

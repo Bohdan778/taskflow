@@ -12,6 +12,7 @@ function Picker({
   initial: string | null
   onChange?(value: string | null): void
 }) {
+  // The stored color is what the picker started from.
   const [value, setValue] = useState(initial)
   return (
     <>
@@ -19,6 +20,7 @@ function Picker({
       <ColorPicker
         name="color"
         labelledBy="color-label"
+        original={initial}
         value={value}
         onChange={(next) => {
           setValue(next)
@@ -85,5 +87,26 @@ describe("ColorPicker", () => {
     await userEvent.keyboard("{ArrowRight}")
     expect(screen.getByRole("radio", { name: "Green" })).toHaveFocus()
     expect(onChange).toHaveBeenLastCalledWith("#22c55e")
+  })
+
+  it("keeps Custom on offer after trying another color", async () => {
+    const onChange = vi.fn()
+    render(<Picker initial="#123456" onChange={onChange} />)
+    await userEvent.click(screen.getByRole("radio", { name: "Green" }))
+    expect(screen.getByRole("radio", { name: "Custom" })).not.toBeChecked()
+    await userEvent.click(screen.getByRole("radio", { name: "Custom" }))
+    expect(onChange).toHaveBeenLastCalledWith("#123456")
+    expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked()
+  })
+
+  it("lets the arrow keys leave Custom and come back to it", async () => {
+    const onChange = vi.fn()
+    render(<Picker initial="#123456" onChange={onChange} />)
+    screen.getByRole("radio", { name: "Custom" }).focus()
+    await userEvent.keyboard("{ArrowLeft}")
+    expect(screen.getByRole("radio", { name: "Slate" })).toBeChecked()
+    await userEvent.keyboard("{ArrowRight}")
+    expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked()
+    expect(onChange).toHaveBeenLastCalledWith("#123456")
   })
 })
