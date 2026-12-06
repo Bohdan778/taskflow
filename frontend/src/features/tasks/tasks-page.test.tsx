@@ -917,8 +917,15 @@ describe("TasksPage move order", () => {
     const first = deferred()
     const second = deferred()
     let patches = 0
+    let loads = 0
     stubTasks(tasks, {
       extra: {
+        // The reload after the moves fails, so only the board itself can
+        // put the card back.
+        "GET /api/v1/tasks": () =>
+          loads++ === 0
+            ? json(200, tasks)
+            : apiError(503, "unavailable", "Server is down"),
         "PATCH /api/v1/tasks/reorder": () =>
           patches++ === 0 ? first.promise : second.promise,
       },
@@ -936,6 +943,13 @@ describe("TasksPage move order", () => {
     // The card's later move is still on its way: it stays where that put it.
     expect(cards("Done")).toEqual(["Write spec"])
     expect(cards("To do")).toEqual([])
+
+    // Refused too: the card goes back to To do, where the server has it,
+    // not to In progress, where the first move had put it on screen.
+    second.resolve(apiError(404, "not_found", "Task not found"))
+    await waitFor(() => expect(cards("To do")).toEqual(["Write spec"]))
+    expect(cards("In progress")).toEqual(["Review PR"])
+    expect(cards("Done")).toEqual([])
   })
 
   it("keeps a card where its own later move put it when a move after that fails", async () => {
