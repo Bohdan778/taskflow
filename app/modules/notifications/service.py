@@ -185,7 +185,10 @@ async def deliver(session: AsyncSession, notification_id: int, send: Send) -> De
             update(Notification)
             .where(
                 Notification.id == notification_id,
-                Notification.status == NotificationStatus.SENDING,
+                # failed too: a send that outlived SENDING_TIMEOUT was given
+                # up on by fail_interrupted, but it went out. Nothing sends a
+                # failed row again, so this only corrects the record.
+                Notification.status.in_([NotificationStatus.SENDING, NotificationStatus.FAILED]),
             )
             .values(
                 status=NotificationStatus.SENT,

@@ -265,6 +265,21 @@ async def test_a_send_interrupted_by_a_dead_worker_is_not_repeated(sessions, use
     assert await _dispatch(sessions) == []
 
 
+async def test_a_send_that_outlived_the_sending_timeout_is_still_recorded_as_sent(sessions, user):
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+
+    async def slow_send(notification: Notification) -> None:
+        # While it sends, the dispatcher gives up on it as interrupted.
+        await _sql(sessions, "UPDATE notifications SET status = 'failed'")
+
+    async with sessions() as s:
+        assert await service.deliver(s, nid, slow_send) == DeliveryOutcome.SENT
+    row = await _row(sessions, nid)
+    assert row.status == NotificationStatus.SENT  # it went out: the record says so
+    assert row.sent_at is not None
+
+
 async def test_a_notification_of_a_deleted_user_is_skipped(sessions, user):
     nid = await _create(sessions, user["id"])
     await _dispatch(sessions)
