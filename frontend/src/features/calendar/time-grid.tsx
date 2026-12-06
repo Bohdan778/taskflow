@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type CSSProperties } from "react"
 
 import type { CalendarEvent } from "@/features/calendar/api"
 import {
@@ -8,14 +8,50 @@ import {
   today,
 } from "@/features/calendar/dates"
 import { EventChip } from "@/features/calendar/event-chip"
+import { layoutDay, type DaySegment } from "@/features/calendar/layout"
 import { cn } from "@/lib/utils"
 
 const HOUR_PX = 48
-const MIN_EVENT_PX = 22
+// The least height of a chip: one text-xs line, with no vertical padding.
+const MIN_EVENT_PX = 18
+// Below this a chip cannot fit two text-xs lines with their padding, so it
+// shows its title and start time on one line.
+const COMPACT_BELOW_PX = 36
+
+/**
+ * Where a chip sits across its day: `--column` of `--columns` (set inline).
+ * The columns share the width inside 4 px side insets (as inset-x-1 would
+ * give), 2 px apart: a slot is (width - 6 px) / columns, a chip is a slot less
+ * the 2 px gap, and the last gap falls into the right inset.
+ */
+const CHIP_PLACE =
+  "absolute left-[calc(4px+var(--column)*(100%-6px)/var(--columns))] w-[calc((100%-6px)/var(--columns)-2px)]"
+
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 
 function hourLabel(hour: number) {
   return `${String(hour).padStart(2, "0")}:00`
+}
+
+/** The chips of one day, in pixels, with the column each takes beside the others. */
+function placeDay(events: CalendarEvent[], day: string, tz: string) {
+  const segments = events.flatMap((event) => {
+    const segment = segmentOn(event, day, tz)
+    return segment ? [{ event, segment }] : []
+  })
+  const layout = layoutDay(
+    segments.map(({ event, segment }): DaySegment => ({
+      id: event.id,
+      ...segment,
+    })),
+    (MIN_EVENT_PX / HOUR_PX) * 60
+  )
+  return segments.map(({ event, segment }) => ({
+    event,
+    top: (segment.top / 60) * HOUR_PX,
+    height: Math.max((segment.height / 60) * HOUR_PX - 2, MIN_EVENT_PX),
+    ...layout.get(event.id)!,
+  }))
 }
 
 type TimeGridProps = {
@@ -114,51 +150,52 @@ export function TimeGrid({
               </div>
             ))}
           </div>
-          {days.map((day) => (
-            <div
-              key={day}
-              role="group"
-              aria-label={dayLabel(day, "EEE d MMM")}
-              className="relative border-l"
-            >
-              {HOURS.map((hour) => (
-                <button
-                  key={hour}
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={`New event at ${hourLabel(hour)}, ${dayLabel(day, "EEE d MMM")}`}
-                  className="block w-full border-b border-dashed last:border-b-0 hover:bg-accent/50"
-                  style={{ height: HOUR_PX }}
-                  // The hour on the local clock (not midnight + N hours, which a
-                  // DST day would shift).
-                  onClick={() =>
-                    onCreate(fromLocalInput(`${day}T${hourLabel(hour)}`, tz)!)
-                  }
-                />
-              ))}
-              {events.map((event) => {
-                const segment = segmentOn(event, day, tz)
-                if (!segment) return null
-                return (
+          {days.map((day) => {
+            const placed = placeDay(events, day, tz)
+            return (
+              <div
+                key={day}
+                role="group"
+                aria-label={dayLabel(day, "EEE d MMM")}
+                className="relative border-l"
+              >
+                {HOURS.map((hour) => (
+                  <button
+                    key={hour}
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`New event at ${hourLabel(hour)}, ${dayLabel(day, "EEE d MMM")}`}
+                    className="block w-full border-b border-dashed last:border-b-0 hover:bg-accent/50"
+                    style={{ height: HOUR_PX }}
+                    // The hour on the local clock (not midnight + N hours, which a
+                    // DST day would shift).
+                    onClick={() =>
+                      onCreate(fromLocalInput(`${day}T${hourLabel(hour)}`, tz)!)
+                    }
+                  />
+                ))}
+                {placed.map(({ event, top, height, column, columns }) => (
                   <EventChip
                     key={event.id}
                     event={event}
                     tz={tz}
                     conflict={conflictIds?.has(event.id)}
+                    compact={height < COMPACT_BELOW_PX}
                     onEdit={onEdit}
-                    className="absolute inset-x-1"
-                    style={{
-                      top: (segment.top / 60) * HOUR_PX,
-                      height: Math.max(
-                        (segment.height / 60) * HOUR_PX - 2,
-                        MIN_EVENT_PX
-                      ),
-                    }}
+                    className={CHIP_PLACE}
+                    style={
+                      {
+                        top,
+                        height,
+                        "--column": column,
+                        "--columns": columns,
+                      } as CSSProperties
+                    }
                   />
-                )
-              })}
-            </div>
-          ))}
+                ))}
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>
