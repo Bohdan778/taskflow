@@ -117,7 +117,7 @@ describe("CalendarPage", () => {
     const chip = await within(monday).findByRole("button", {
       name: "Standup, 23:00 – 01:00",
     })
-    expect(chip.style.top).toBe("0px")
+    expect(chip.style.top).toBe("0rem")
   })
 
   it("lays out back-to-back short events side by side", async () => {
@@ -241,6 +241,16 @@ describe("CalendarPage", () => {
     expect(await lines("Workshop, 10:00 – 11:30")).toBe("3")
   })
 
+  it("sizes the hour rows in rem, like the text in them", async () => {
+    stubCalendar()
+    renderCalendar()
+
+    const hour = await screen.findByRole("button", {
+      name: "New event at 10:00, Mon 7 Dec",
+    })
+    expect(hour.style.height).toBe("3rem")
+  })
+
   it("keeps a month chip's title on one line", async () => {
     stubCalendar([calendarEvent()])
     renderCalendar("?view=month&date=2026-12-07")
@@ -278,12 +288,14 @@ describe("CalendarPage", () => {
     })
     expect(standup.style.getPropertyValue("--columns")).toBe("1")
     expect(planning.style.getPropertyValue("--columns")).toBe("1")
-    // 09:45 is 468 px down (48 px an hour) and the standup ends at 486 px.
-    expect(standup.style.top).toBe("468px")
-    expect(standup.style.height).toBe("18px")
+    // In rem (3rem an hour), so a larger default font scales the grid with
+    // its text (#130). At 16 px: 09:45 is 468 px down, the standup ends at
+    // 486 px.
+    expect(standup.style.top).toBe("29.25rem")
+    expect(standup.style.height).toBe("1.125rem")
     // 10:00 is 480 px; the planning starts 6 px lower and is as much shorter.
-    expect(planning.style.top).toBe("486px")
-    expect(planning.style.height).toBe("88px")
+    expect(planning.style.top).toBe("30.375rem")
+    expect(planning.style.height).toBe("5.5rem")
   })
 
   it("shows a short event on one line", async () => {
