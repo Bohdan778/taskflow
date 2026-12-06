@@ -1,4 +1,5 @@
 import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { loadEnv } from "vite"
@@ -26,6 +27,19 @@ export default defineConfig(({ command, mode }) => {
       setupFiles: "./src/test/setup.ts",
       // Lets tests import modules that read the API URL at import time.
       env: { VITE_API_URL: "http://api.test" },
+      // One spelling of the Windows drive letter in the workers, so a run
+      // started from "c:\…" loads Vitest once (see vitest.drive-letter.ts).
+      // `--execArgv` on the command line replaces this list: add
+      // `--import ./vitest.drive-letter-hook.ts` to it as well.
+      execArgv:
+        process.platform === "win32"
+          ? [
+              "--import",
+              pathToFileURL(
+                resolve(import.meta.dirname, "vitest.drive-letter-hook.ts")
+              ).href,
+            ]
+          : [],
     },
   }
 })
