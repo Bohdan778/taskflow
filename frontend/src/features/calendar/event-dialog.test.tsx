@@ -177,6 +177,12 @@ describe("EventDialog", () => {
         hidden: true,
       })
     expect(chip()).toHaveAttribute("data-conflict", "true")
+    // The warning icon leaves a narrow chip to its title (colour, border and
+    // the note still say it); jsdom does not lay out, so the class is the handle.
+    expect(chip().querySelector("svg.text-destructive")).toHaveClass(
+      "hidden",
+      "@[5rem]:block"
+    )
 
     // Touching is not overlapping: 09:30 (07:30Z) to 10:00 is free.
     setTime("Start", "2026-12-07T09:30")
