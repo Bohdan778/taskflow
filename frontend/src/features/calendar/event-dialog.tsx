@@ -106,7 +106,6 @@ function validate(values: Values, tz: string): Errors {
   return errors
 }
 
-/** The fields of an edit that differ from the event: PATCH sends only these. */
 /** What the form sends for a new event, and compares an edit against. */
 type EventBody = {
   title: string
@@ -116,18 +115,24 @@ type EventBody = {
   task_id: number | null
 }
 
-function changes(event: CalendarEvent, next: EventBody) {
+/**
+ * The fields of an edit that differ from the event: PATCH sends only these.
+ * A time counts as changed only if its field's text changed: parsing the
+ * text back is ambiguous in a repeated DST hour (the second 03:30 reads as
+ * the first), and would move an event whose time was never touched.
+ */
+function changes(
+  event: CalendarEvent,
+  next: EventBody,
+  timeEdited: { start: boolean; end: boolean }
+) {
   const body: EventUpdate = {}
   if (next.title !== event.title) body.title = next.title
   if (next.description !== event.description) {
     body.description = next.description
   }
-  if (new Date(next.start_time).getTime() !== event.start.getTime()) {
-    body.start_time = next.start_time
-  }
-  if (new Date(next.end_time).getTime() !== event.end.getTime()) {
-    body.end_time = next.end_time
-  }
+  if (timeEdited.start) body.start_time = next.start_time
+  if (timeEdited.end) body.end_time = next.end_time
   if (next.task_id !== event.task_id) body.task_id = next.task_id
   return body
 }
@@ -173,7 +178,8 @@ export function EventDialog({
   onConflictsChange,
 }: EventDialogProps) {
   const editing = mode.kind === "edit" ? mode.event : null
-  const [values, setValues] = useState(() => initialValues(mode, tz))
+  const [initial] = useState(() => initialValues(mode, tz))
+  const [values, setValues] = useState(initial)
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [refused, setRefused] = useState<CalendarEvent[] | null>(null)
@@ -228,7 +234,10 @@ export function EventDialog({
       ? {
           kind: "update" as const,
           id: editing.id,
-          body: changes(editing, body),
+          body: changes(editing, body, {
+            start: values.start !== initial.start,
+            end: values.end !== initial.end,
+          }),
         }
       : { kind: "create" as const, body }
     if (request.kind === "update" && Object.keys(request.body).length === 0) {

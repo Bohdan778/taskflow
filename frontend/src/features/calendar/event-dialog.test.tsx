@@ -257,6 +257,33 @@ describe("EventDialog", () => {
     ).toBeInTheDocument()
   })
 
+  it("does not move an event in a repeated DST hour when only the title changes", async () => {
+    // Kyiv falls back at 04:00 on 2027-10-31: 03:00-04:00 happens twice.
+    // 01:30Z is the second 03:30, which the form shows as just "03:30".
+    const events = [
+      calendarEvent({
+        id: 1,
+        title: "Night job",
+        start_time: "2027-10-31T01:30:00Z",
+        end_time: "2027-10-31T02:00:00Z",
+      }),
+    ]
+    const { sent } = stubServer(events)
+    renderCalendar("?view=day&date=2027-10-31")
+    const user = userEvent.setup()
+
+    const form = await openEvent("Night job, 03:30 – 04:00")
+    await user.type(screen.getByLabelText("Title"), "!")
+    await user.click(within(form).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toEqual({
+      method: "PATCH",
+      path: "/api/v1/schedule/1",
+      body: { title: "Night job!" },
+    })
+  })
+
   it("deletes an event after a confirmation", async () => {
     const { sent } = stubServer([standup()])
     renderCalendar()
