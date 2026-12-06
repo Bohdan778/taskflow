@@ -117,7 +117,7 @@ async def test_streak_counts_up_to_the_users_today(client, auth_headers, fixed_c
     assert stats.json()["current_streak"] == 3
     assert stats.json()["done_today"] is True
 
-    overview = await client.get("/api/v1/stats/overview", headers=auth_headers)
+    overview = await client.get("/api/v1/analytics/overview", headers=auth_headers)
     assert overview.json()["best_current_streak"] == 3
 
 

@@ -1635,20 +1635,21 @@
         }
       }
     },
-    "/api/v1/stats/overview": {
+    "/api/v1/analytics/overview": {
       "get": {
         "tags": [
-          "stats"
+          "analytics"
         ],
         "summary": "Get Overview",
-        "operationId": "get_overview_api_v1_stats_overview_get",
+        "description": "Current totals; see README, \"Analytics\", for each figure.",
+        "operationId": "get_overview_api_v1_analytics_overview_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatsOverview"
+                  "$ref": "#/components/schemas/AnalyticsOverview"
                 }
               }
             }
@@ -1680,6 +1681,45 @@
   },
   "components": {
     "schemas": {
+      "AnalyticsOverview": {
+        "properties": {
+          "tasks_total": {
+            "type": "integer",
+            "title": "Tasks Total"
+          },
+          "tasks_completed": {
+            "type": "integer",
+            "title": "Tasks Completed"
+          },
+          "tasks_pending": {
+            "type": "integer",
+            "title": "Tasks Pending"
+          },
+          "habits_total": {
+            "type": "integer",
+            "title": "Habits Total"
+          },
+          "best_current_streak": {
+            "type": "integer",
+            "title": "Best Current Streak"
+          },
+          "upcoming_events": {
+            "type": "integer",
+            "title": "Upcoming Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks_total",
+          "tasks_completed",
+          "tasks_pending",
+          "habits_total",
+          "best_current_streak",
+          "upcoming_events"
+        ],
+        "title": "AnalyticsOverview",
+        "description": "Current totals; not tied to a period."
+      },
       "FreeSlot": {
         "properties": {
           "start_time": {
@@ -2201,44 +2241,6 @@
         "type": "object",
         "title": "ScheduleEventUpdate",
         "description": "Only the fields sent change. null clears description and task_id;\ntitle, start_time and end_time cannot be null. end_time must stay after\nstart_time, the stored value standing in for the one not sent."
-      },
-      "StatsOverview": {
-        "properties": {
-          "tasks_total": {
-            "type": "integer",
-            "title": "Tasks Total"
-          },
-          "tasks_completed": {
-            "type": "integer",
-            "title": "Tasks Completed"
-          },
-          "tasks_pending": {
-            "type": "integer",
-            "title": "Tasks Pending"
-          },
-          "habits_total": {
-            "type": "integer",
-            "title": "Habits Total"
-          },
-          "best_current_streak": {
-            "type": "integer",
-            "title": "Best Current Streak"
-          },
-          "upcoming_events": {
-            "type": "integer",
-            "title": "Upcoming Events"
-          }
-        },
-        "type": "object",
-        "required": [
-          "tasks_total",
-          "tasks_completed",
-          "tasks_pending",
-          "habits_total",
-          "best_current_streak",
-          "upcoming_events"
-        ],
-        "title": "StatsOverview"
       },
       "TaskCreate": {
         "properties": {

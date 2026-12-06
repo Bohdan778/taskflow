@@ -155,3 +155,15 @@ async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> Hab
         longest_streak=longest,
         done_today=today in dates,
     )
+
+
+async def best_current_streak(session: AsyncSession, user_id: int) -> int:
+    """The longest current streak among the user's habits, up to their today."""
+    today = await user_service.today(session, user_id)
+    rows = await session.execute(
+        select(HabitLog.habit_id, HabitLog.log_date).join(Habit).where(Habit.user_id == user_id)
+    )
+    by_habit: dict[int, list[date]] = {}
+    for habit_id, day in rows:
+        by_habit.setdefault(habit_id, []).append(day)
+    return max((calculate_streaks(days, today)[0] for days in by_habit.values()), default=0)

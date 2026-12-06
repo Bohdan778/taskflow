@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 
 async def test_overview_is_empty_for_new_user(client, auth_headers):
-    r = await client.get("/api/v1/stats/overview", headers=auth_headers)
+    r = await client.get("/api/v1/analytics/overview", headers=auth_headers)
     assert r.status_code == 200
     assert r.json() == {
         "tasks_total": 0,
@@ -26,7 +26,7 @@ async def test_overview_counts_only_own_data(client, auth_headers, other_auth_he
         "/api/v1/tasks", json={"title": "Other", **payload}, headers=other_auth_headers
     )
 
-    body = (await client.get("/api/v1/stats/overview", headers=auth_headers)).json()
+    body = (await client.get("/api/v1/analytics/overview", headers=auth_headers)).json()
     assert body["tasks_total"] == 2
     assert body["tasks_completed"] == 1
     assert body["tasks_pending"] == 1
@@ -54,5 +54,5 @@ async def test_upcoming_events_are_the_next_seven_days_in_utc(client, auth_heade
         )
         assert r.status_code == 201, r.text
 
-    body = (await client.get("/api/v1/stats/overview", headers=auth_headers)).json()
+    body = (await client.get("/api/v1/analytics/overview", headers=auth_headers)).json()
     assert body["upcoming_events"] == 2

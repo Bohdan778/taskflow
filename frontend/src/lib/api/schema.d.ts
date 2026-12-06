@@ -345,15 +345,18 @@ export interface paths {
         patch: operations["update_event_api_v1_schedule__event_id__patch"];
         trace?: never;
     };
-    "/api/v1/stats/overview": {
+    "/api/v1/analytics/overview": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Overview */
-        get: operations["get_overview_api_v1_stats_overview_get"];
+        /**
+         * Get Overview
+         * @description Current totals; see README, "Analytics", for each figure.
+         */
+        get: operations["get_overview_api_v1_analytics_overview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -383,6 +386,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AnalyticsOverview
+         * @description Current totals; not tied to a period.
+         */
+        AnalyticsOverview: {
+            /** Tasks Total */
+            tasks_total: number;
+            /** Tasks Completed */
+            tasks_completed: number;
+            /** Tasks Pending */
+            tasks_pending: number;
+            /** Habits Total */
+            habits_total: number;
+            /** Best Current Streak */
+            best_current_streak: number;
+            /** Upcoming Events */
+            upcoming_events: number;
+        };
         /** FreeSlot */
         FreeSlot: {
             /**
@@ -564,21 +585,6 @@ export interface components {
             end_time?: string | null;
             /** Task Id */
             task_id?: number | null;
-        };
-        /** StatsOverview */
-        StatsOverview: {
-            /** Tasks Total */
-            tasks_total: number;
-            /** Tasks Completed */
-            tasks_completed: number;
-            /** Tasks Pending */
-            tasks_pending: number;
-            /** Habits Total */
-            habits_total: number;
-            /** Best Current Streak */
-            best_current_streak: number;
-            /** Upcoming Events */
-            upcoming_events: number;
         };
         /** TaskCreate */
         TaskCreate: {
@@ -1709,7 +1715,7 @@ export interface operations {
             };
         };
     };
-    get_overview_api_v1_stats_overview_get: {
+    get_overview_api_v1_analytics_overview_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1724,7 +1730,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StatsOverview"];
+                    "application/json": components["schemas"]["AnalyticsOverview"];
                 };
             };
         };

@@ -1,7 +1,9 @@
 from pydantic import BaseModel
 
 
-class StatsOverview(BaseModel):
+class AnalyticsOverview(BaseModel):
+    """Current totals; not tied to a period."""
+
     tasks_total: int
     tasks_completed: int
     tasks_pending: int
