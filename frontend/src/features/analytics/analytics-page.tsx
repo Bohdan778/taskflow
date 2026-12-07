@@ -26,8 +26,10 @@ import {
 } from "@/features/analytics/api"
 import {
   formatRate,
+  isApiDay,
   type PeriodKind,
   parsePeriodParams,
+  periodBounds,
   periodTitle,
   shiftDay,
 } from "@/features/analytics/period"
@@ -51,26 +53,40 @@ export function AnalyticsPage() {
 
   const show = (kind: PeriodKind, day: string | null) =>
     setParams(day ? { period: kind, date: day } : { period: kind })
+  // A step goes to the day just before or after the period shown. While the
+  // next one loads, the one shown is the last period, and a step from it
+  // would repeat the step just taken: wait for it. Past the days the API
+  // takes there is nothing to step to.
+  // When the period failed to load there is no answer to read its days from:
+  // with a day in the URL its bounds are plain day arithmetic, so the page
+  // still names it and steps on; without one only the server knows today.
+  // A retry clears the error while it runs (QueryState keeps showing it), but
+  // errorUpdatedAt, which belongs to this period's query, stays.
+  const failed =
+    data === undefined && (query.isError || query.errorUpdatedAt > 0)
+  const bounds =
+    data && !query.isPlaceholderData
+      ? data
+      : failed && date
+        ? periodBounds(period, date)
+        : undefined
+  const stepTo = (day: string | undefined) =>
+    day && isApiDay(day) ? () => show(period, day) : undefined
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
       <AnalyticsToolbar
         period={period}
-        title={data && periodTitle(data.period, data.start, data.end)}
-        timezone={data?.timezone}
-        onPeriodChange={(kind) => show(kind, date)}
-        // The step starts from the period shown: a day just before or after it.
-        // While the next one loads, the one shown is the last period, and a
-        // step from it would repeat the step just taken: wait for it.
-        onStep={
-          data && !query.isPlaceholderData
-            ? (step) =>
-                show(
-                  period,
-                  step < 0 ? shiftDay(data.start, -1) : shiftDay(data.end, 1)
-                )
-            : undefined
+        title={
+          data
+            ? periodTitle(data.period, data.start, data.end)
+            : bounds && periodTitle(period, bounds.start, bounds.end)
         }
+        timezone={data?.timezone}
+        failed={failed}
+        onPeriodChange={(kind) => show(kind, date)}
+        onPrevious={stepTo(bounds && shiftDay(bounds.start, -1))}
+        onNext={stepTo(bounds && shiftDay(bounds.end, 1))}
         onCurrent={() => show(period, null)}
       />
       {query.isError && data !== undefined && (

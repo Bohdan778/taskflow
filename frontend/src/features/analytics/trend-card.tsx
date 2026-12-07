@@ -29,6 +29,9 @@ import type { AnalyticsPeriod } from "@/features/analytics/api"
 import { bucketLabel, type Granularity } from "@/features/analytics/period"
 import { type ChartView, ViewToggle } from "@/features/analytics/view-toggle"
 
+/** Long enough to see the lines come in, short enough not to wait for them. */
+const LINE_ANIMATION_MS = 400
+
 // Completed is the headline series, so it takes the first slot.
 const config = {
   completed: { label: "Completed", color: "var(--chart-1)" },
@@ -44,6 +47,10 @@ export function TrendCard({
   granularity: Granularity
 }) {
   const [view, setView] = useState<ChartView>("chart")
+  // Recharts redraws the lines on every period change and resize: keep it
+  // brief. Its default isAnimationActive ("auto") already skips the
+  // animation for a user who prefers reduced motion.
+  const animation = { animationDuration: LINE_ANIMATION_MS }
   const label = (start: string) => bucketLabel(start, granularity)
 
   return (
@@ -102,6 +109,7 @@ export function TrendCard({
                 stroke="var(--color-completed)"
                 strokeWidth={2}
                 dot={false}
+                {...animation}
               />
               <Line
                 dataKey="created"
@@ -109,6 +117,7 @@ export function TrendCard({
                 stroke="var(--color-created)"
                 strokeWidth={2}
                 dot={false}
+                {...animation}
               />
             </LineChart>
           </ChartContainer>
