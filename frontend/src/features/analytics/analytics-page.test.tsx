@@ -243,6 +243,133 @@ describe("Analytics page", () => {
       )
     })
   })
+
+  describe("projects", () => {
+    it("lists each project's completed of created, in the server's order", async () => {
+      stubAnalytics()
+      renderAnalytics()
+
+      const items = within(await findCard("Projects")).getAllByRole("listitem")
+      expect(items).toHaveLength(2)
+      expect(items[0]).toHaveTextContent("Website")
+      expect(items[0]).toHaveTextContent("3 of 5 completed")
+      // Tasks with no project come last, under a name of their own.
+      expect(items[1]).toHaveTextContent("No project")
+      expect(items[1]).toHaveTextContent("5 of 7 completed")
+    })
+
+    it("counts only completed tasks when none was created in the period", async () => {
+      stubAnalytics((kind, date) =>
+        json(
+          200,
+          analyticsPeriod(kind, date, {
+            projects: [
+              { project_id: 2, name: "Docs", created: 0, completed: 3 },
+            ],
+          })
+        )
+      )
+      renderAnalytics()
+
+      const [item] = within(await findCard("Projects")).getAllByRole("listitem")
+      expect(item).toHaveTextContent("3 completed")
+      expect(item).not.toHaveTextContent(" of ")
+    })
+
+    it("never says more completed of fewer created", async () => {
+      // Completed counts tasks created before the period too.
+      stubAnalytics((kind, date) =>
+        json(
+          200,
+          analyticsPeriod(kind, date, {
+            projects: [
+              { project_id: 2, name: "Docs", created: 2, completed: 4 },
+            ],
+          })
+        )
+      )
+      renderAnalytics()
+
+      const [item] = within(await findCard("Projects")).getAllByRole("listitem")
+      expect(item).toHaveTextContent("4 completed · 2 created")
+      expect(item).not.toHaveTextContent(" of ")
+    })
+
+    it("has a table with the same figures", async () => {
+      const user = userEvent.setup()
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Projects")
+      await user.click(within(card).getByRole("button", { name: "Table" }))
+
+      const rows = within(within(card).getByRole("table")).getAllByRole("row")
+      expect(
+        rows.map((row) =>
+          within(row)
+            .queryAllByRole("cell")
+            .map((cell) => cell.textContent)
+        )
+      ).toEqual([[], ["Website", "5", "3"], ["No project", "7", "5"]])
+    })
+  })
+
+  describe("time allocation", () => {
+    it("ranks scheduled time by project", async () => {
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Time allocation")
+      expect(
+        within(card).getByText("Scheduled event time by task project")
+      ).toBeInTheDocument()
+      const items = within(card).getAllByRole("listitem")
+      expect(items[0]).toHaveTextContent("Website")
+      expect(items[0]).toHaveTextContent("2 h 30 min")
+      expect(items[1]).toHaveTextContent("No project")
+      expect(items[1]).toHaveTextContent("45 min")
+    })
+
+    it("has a table with the same figures", async () => {
+      const user = userEvent.setup()
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Time allocation")
+      await user.click(within(card).getByRole("button", { name: "Table" }))
+
+      const rows = within(within(card).getByRole("table")).getAllByRole("row")
+      expect(
+        rows.slice(1).map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .map((cell) => cell.textContent)
+        )
+      ).toEqual([
+        ["Website", "2 h 30 min"],
+        ["No project", "45 min"],
+      ])
+    })
+  })
+
+  it("says so in a card whose list is empty", async () => {
+    stubAnalytics((kind, date) =>
+      json(
+        200,
+        analyticsPeriod(kind, date, { projects: [], time_allocation: [] })
+      )
+    )
+    renderAnalytics()
+
+    expect(
+      within(await findCard("Projects")).getByText(
+        "No tasks created or completed"
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(await findCard("Time allocation")).getByText("No scheduled events")
+    ).toBeInTheDocument()
+  })
 })
 
 /** The card titled so, once the figures are there. */

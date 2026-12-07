@@ -31,6 +31,8 @@ import {
   periodTitle,
   shiftDay,
 } from "@/features/analytics/period"
+import { ProjectsCard } from "@/features/analytics/projects-card"
+import { TimeCard } from "@/features/analytics/time-card"
 import { TrendCard } from "@/features/analytics/trend-card"
 import { describeError } from "@/lib/api/errors"
 import { cn } from "@/lib/utils"
@@ -121,6 +123,10 @@ export function AnalyticsPage() {
                   trend={figures.trend}
                   granularity={figures.granularity}
                 />
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <ProjectsCard projects={figures.projects} />
+                  <TimeCard allocation={figures.time_allocation} />
+                </div>
               </>
             )}
           </section>
