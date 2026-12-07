@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -159,6 +159,38 @@ describe("Delete", () => {
     )
   })
 
+  it("does not show the deleted project when its page is opened again", async () => {
+    // Its page was seen before the delete; a bookmark or the history can
+    // lead back to it.
+    const { stallReads } = stubProjects([work])
+    const { router } = renderProjects("/projects/2")
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Work" })
+    ).toBeVisible()
+    await act(() => router.navigate("/projects"))
+
+    await choose("Work", "Delete")
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete project",
+      })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "No projects yet" })
+    ).toBeVisible()
+
+    // The server is slow to say the project is gone: until then the page
+    // must not show it.
+    stallReads()
+    await act(() => router.navigate("/projects/2"))
+    expect(
+      await screen.findByRole("link", { name: "Back to projects" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Work" })
+    ).not.toBeInTheDocument()
+  })
+
   it("puts focus on the page heading once the card is gone", async () => {
     stubProjects([work, project({ id: 3, name: "Home" })])
     renderProjects()
@@ -198,5 +230,60 @@ describe("Delete", () => {
       await within(confirm).findByText("Something went wrong. Try again.")
     ).toBeVisible()
     expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+  })
+})
+
+describe("Without waiting for the reload", () => {
+  // The write is shown from the server's answer; the reload of projects and
+  // the board that follows it may take long or never come back.
+  async function loaded() {
+    expect(
+      await screen.findAllByText("0 to do · 0 in progress · 0 done")
+    ).not.toHaveLength(0)
+  }
+
+  it("moves an archived card and gives its menu focus", async () => {
+    const { stallReads, loads } = stubProjects([work])
+    renderProjects()
+    await loaded()
+    stallReads()
+    const before = loads("/api/v1/projects")
+
+    await choose("Work", "Archive")
+
+    const archived = await screen.findByRole("list", {
+      name: "Archived projects",
+    })
+    await waitFor(() =>
+      expect(
+        within(archived).getByRole("button", { name: 'Actions for "Work"' })
+      ).toHaveFocus()
+    )
+    expect(screen.getByText('Archived "Work"')).toBeInTheDocument()
+    // The projects still reload, in the background.
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
+  })
+
+  it("closes the confirmation and removes the deleted card", async () => {
+    const { stallReads, loads } = stubProjects([work, old])
+    renderProjects()
+    await loaded()
+    stallReads()
+    const before = loads("/api/v1/projects")
+
+    await choose("Work", "Delete")
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete project",
+      })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    expect(screen.queryByRole("link", { name: "Work" })).toBeNull()
+    expect(screen.getByRole("link", { name: "Old stuff" })).toBeVisible()
+    expect(screen.getByText('Deleted "Work"')).toBeInTheDocument()
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
   })
 })

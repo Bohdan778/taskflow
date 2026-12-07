@@ -25,6 +25,9 @@ export function stubProjects(
   const tasks = options.tasks ?? []
   const refuse = options.refuse ?? {}
   const writes: Write[] = []
+  // Once stallReads() is called, reads of projects and tasks never answer.
+  let stalled = false
+  const never = () => new Promise<Response>(() => {})
   async function record(request: Request) {
     const text = await request.clone().text()
     writes.push({
@@ -34,7 +37,8 @@ export function stubProjects(
     })
   }
   const extra: Record<string, Handler> = {
-    "GET /api/v1/projects": () => json(200, projects),
+    "GET /api/v1/projects": () => (stalled ? never() : json(200, projects)),
+    "GET /api/v1/tasks": () => (stalled ? never() : json(200, tasks)),
     "POST /api/v1/projects": async (request) => {
       await record(request)
       if (refuse.POST) return refuse.POST(request)
@@ -61,7 +65,11 @@ export function stubProjects(
         },
       })
     extra[`GET ${path}`] = () =>
-      index() < 0 ? notFound() : json(200, projects[index()])
+      stalled
+        ? never()
+        : index() < 0
+          ? notFound()
+          : json(200, projects[index()])
     extra[`PATCH ${path}`] = async (request) => {
       await record(request)
       if (refuse.PATCH) return refuse.PATCH(request)
@@ -82,7 +90,26 @@ export function stubProjects(
     }
   }
   const stub = stubTasks(tasks, { extra: { ...extra, ...options.extra } })
-  return { ...stub, projects, tasks, writes }
+  return {
+    ...stub,
+    projects,
+    tasks,
+    writes,
+    /** How many GET requests went to a path so far, e.g. "/api/v1/projects". */
+    loads(path: string) {
+      return stub.requests.filter(
+        (request) =>
+          request.method === "GET" && new URL(request.url).pathname === path
+      ).length
+    },
+    /**
+     * From now on GET of projects and tasks never answers, as on a slow
+     * or lost network: what a write shows must not wait for a reload.
+     */
+    stallReads() {
+      stalled = true
+    },
+  }
 }
 
 export function renderProjects(path = "/projects") {

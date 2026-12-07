@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
 
 import {
   projectOptionsKey,
@@ -47,6 +52,41 @@ export function useProject(id: number | null) {
   })
 }
 
+/**
+ * Reloads the projects after a write, all but the written one's own query,
+ * which holds the server's answer already (or, after a delete, is dropped
+ * once its page is left: reloaded while that page is still on screen, it
+ * would turn into "Project not found"). Not awaited: the write is done once
+ * the server answers, however long the reload takes.
+ */
+function reloadProjects(queryClient: QueryClient, id: number) {
+  const own = projectKey(id)
+  void queryClient.invalidateQueries({
+    queryKey: projectsKey,
+    predicate: ({ queryKey }) =>
+      !own.every((part, index) => queryKey[index] === part),
+  })
+}
+
+/**
+ * Puts a changed project, as the server returned it, into its own query and
+ * the list, so the change shows at once (an archived card is in the other
+ * list before focus goes to its menu); then reloads the projects without
+ * waiting. Not the tasks: they carry only the project's id, and take its
+ * name, color and status from the projects.
+ */
+function storeProject(queryClient: QueryClient, project: Project) {
+  const own = projectKey(project.id)
+  // A load of it that set out before the write would bring it back as it
+  // was: it is not reloaded below, so drop that load here.
+  void queryClient.cancelQueries({ queryKey: own, exact: true })
+  queryClient.setQueryData(own, project)
+  queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
+    list?.map((item) => (item.id === project.id ? project : item))
+  )
+  reloadProjects(queryClient, project.id)
+}
+
 /** Creates a project (POST /projects). */
 export function useCreateProject() {
   const queryClient = useQueryClient()
@@ -55,13 +95,19 @@ export function useCreateProject() {
       const { data } = await api.POST("/api/v1/projects", { body })
       return data!
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
+    onSuccess: (project) => {
+      // The list is in id order, and the new project's id is the highest.
+      queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
+        list ? [...list, project] : list
+      )
+      reloadProjects(queryClient, project.id)
+    },
   })
 }
 
 /**
  * Saves changed fields of a project (PATCH /projects/{id}): only those it is
- * given. Tasks show their project's name and color, so they reload too.
+ * given.
  */
 export function useUpdateProject(id: number) {
   const queryClient = useQueryClient()
@@ -73,11 +119,7 @@ export function useUpdateProject(id: number) {
       })
       return data!
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectsKey }),
-        queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ]),
+    onSuccess: (project) => storeProject(queryClient, project),
   })
 }
 
@@ -101,19 +143,43 @@ export function useSetProjectStatus() {
       })
       return data!
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectsKey }),
-        queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ]),
+    onSuccess: (project) => storeProject(queryClient, project),
   })
 }
 
 /**
- * Deletes a project (DELETE /projects/{id}). Its tasks stay, without a
- * project, so they reload with the projects. The project's own query is not
- * reloaded: its page, still on screen until it is left, would turn into
- * "Project not found".
+ * Drops a deleted project's own query, so that its page, opened again (a
+ * bookmark, the history from before), does not show the project while the
+ * server has yet to say it is gone. A page that shows it now keeps it until
+ * it is left: dropped from under that page, it would load again and turn
+ * into "Project not found" for a moment.
+ */
+function forgetProject(queryClient: QueryClient, id: number) {
+  const cache = queryClient.getQueryCache()
+  const query = cache.find({ queryKey: projectKey(id), exact: true })
+  if (!query) return
+  if (query.getObserversCount() === 0) {
+    cache.remove(query)
+    return
+  }
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.query !== query) return
+    if (event.type === "removed") {
+      unsubscribe()
+    } else if (
+      event.type === "observerRemoved" &&
+      query.getObserversCount() === 0
+    ) {
+      unsubscribe()
+      cache.remove(query)
+    }
+  })
+}
+
+/**
+ * Deletes a project (DELETE /projects/{id}): it leaves the list at once,
+ * and its own query once its page is not on screen.
+ * Its tasks stay, without a project, so they reload with the projects.
  */
 export function useDeleteProject() {
   const queryClient = useQueryClient()
@@ -124,15 +190,12 @@ export function useDeleteProject() {
       })
     },
     onSuccess: (_, id) => {
-      const own = projectKey(id)
-      return Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: projectsKey,
-          predicate: ({ queryKey }) =>
-            !own.every((part, index) => queryKey[index] === part),
-        }),
-        queryClient.invalidateQueries({ queryKey: tasksKey }),
-      ])
+      queryClient.setQueryData<Project[]>(projectOptionsKey, (list) =>
+        list?.filter((project) => project.id !== id)
+      )
+      forgetProject(queryClient, id)
+      reloadProjects(queryClient, id)
+      void queryClient.invalidateQueries({ queryKey: tasksKey })
     },
   })
 }

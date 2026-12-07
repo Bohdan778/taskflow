@@ -219,6 +219,30 @@ describe("Edit project", () => {
     expect(screen.getByText('Saved "Office"')).toHaveAttribute("role", "status")
   })
 
+  it("reloads the projects but not the board", async () => {
+    // Tasks carry only project_id: their project's name and color come
+    // from the projects.
+    const { loads } = stubProjects([work])
+    renderProjects()
+    expect(
+      await screen.findByText("0 to do · 0 in progress · 0 done")
+    ).toBeVisible()
+    const projectLoads = loads("/api/v1/projects")
+    const boardLoads = loads("/api/v1/tasks")
+
+    const dialog = await openEdit("Work")
+    await userEvent.type(within(dialog).getByLabelText("Name"), " 2")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(loads("/api/v1/projects")).toBeGreaterThan(projectLoads)
+    )
+    expect(await screen.findByRole("link", { name: "Work 2" })).toBeVisible()
+    expect(loads("/api/v1/tasks")).toBe(boardLoads)
+  })
+
   it("keeps a custom color tried against another and chosen again", async () => {
     const { writes } = stubProjects([work])
     renderProjects()
@@ -288,5 +312,68 @@ describe("Edit project", () => {
       await within(dialog).findByText("This project no longer exists.")
     ).toBeVisible()
     expect(name).toHaveValue("Work 2")
+  })
+})
+
+describe("Without waiting for the reload", () => {
+  // The write is shown from the server's answer; the reload of projects and
+  // the board that follows it may take long or never come back.
+  async function loaded() {
+    expect(
+      await screen.findByText("0 to do · 0 in progress · 0 done")
+    ).toBeVisible()
+  }
+
+  it("closes once a new project is created and shows its card", async () => {
+    const { stallReads, loads } = stubProjects([
+      project({ id: 2, name: "Work" }),
+    ])
+    renderProjects()
+    await loaded()
+    stallReads()
+    const before = loads("/api/v1/projects")
+
+    const dialog = await openNew()
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Garden")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create project" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    const active = screen.getByRole("list", { name: "Active projects" })
+    expect(
+      within(active)
+        .getAllByRole("link")
+        .map((link) => link.textContent)
+    ).toEqual(["Work", "Garden"])
+    // The projects still reload, in the background.
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
+  })
+
+  it("closes once a change is saved and shows it on the card", async () => {
+    const { stallReads, loads } = stubProjects([
+      project({ id: 2, name: "Work" }),
+    ])
+    renderProjects()
+    await loaded()
+    stallReads()
+    const before = loads("/api/v1/projects")
+
+    const dialog = await openEdit("Work")
+    const name = within(dialog).getByLabelText("Name")
+    await userEvent.clear(name)
+    await userEvent.type(name, "Office")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("link", { name: "Office" })).toBeVisible()
+    expect(screen.getByText('Saved "Office"')).toBeInTheDocument()
+    expect(loads("/api/v1/projects")).toBeGreaterThan(before)
   })
 })

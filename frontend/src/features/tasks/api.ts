@@ -2,13 +2,17 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type MutationState,
   type QueryClient,
 } from "@tanstack/react-query"
 
 import {
   applyMove,
   BOARD_STATUSES,
+  isBoardStatus,
+  putBack,
   replaceTask,
+  type BoardStatus,
   type Move,
   type Task,
 } from "@/features/tasks/board"
@@ -57,27 +61,42 @@ export function useProjectOptions() {
   })
 }
 
+/**
+ * The moves of useMoveTask, and nothing else: its onError reads the other
+ * moves' variables and context from the mutation cache as MoveState.
+ */
 export const moveKey = [...tasksKey, "move"] as const
 
 /** A move plus the task's title, for the error message. */
 export type MoveRequest = Move & { title: string }
 
+/** The board before the move, to put the card back if the server refuses. */
+type MoveContext = { previous: Task[] | undefined }
+type MoveState = MutationState<Task, Error, MoveRequest, MoveContext>
+
 /**
  * Moves a card (PATCH /tasks/reorder). The board shows the move at once;
- * if the server refuses, the board goes back to how it was (or, if later
- * moves are still in flight, the reload after them puts the card back).
+ * if the server refuses, the card goes back to where it was at once, and
+ * the moves made after it stay on screen (the order around it may differ
+ * from the server's a little until the reload).
  * Once no move is left in flight the tasks are reloaded for the positions
  * the server chose:
  * reloading after each one would put back cards that a later move has
  * already moved on screen. Moves reach the server one at a time, in order.
  *
- * onFailure hears of every move the server refuses. The mutation's own
- * error state follows only the latest move: the first of two queued moves
- * failing would go unseen.
+ * onFailure hears of every move the server refuses, with the column the
+ * card goes back to (none if a later move of the card keeps it where that
+ * one puts it). It runs before the board shows the card back: TanStack
+ * Query tells the board of the new data on a later tick (its default
+ * notifyManager scheduler, setTimeout 0; do not change it). The
+ * mutation's own error state follows only the latest move: the first of
+ * two queued moves failing would go unseen.
  */
 export function useMoveTask({
   onFailure,
-}: { onFailure?(error: Error, move: MoveRequest): void } = {}) {
+}: {
+  onFailure?(error: Error, move: MoveRequest, back?: BoardStatus): void
+} = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: moveKey,
@@ -91,7 +110,7 @@ export function useMoveTask({
       })
       return data!
     },
-    onMutate: async (move) => {
+    onMutate: async (move): Promise<MoveContext> => {
       // A reload in flight would overwrite the move with the old board.
       await queryClient.cancelQueries({ queryKey: boardKey })
       const previous = queryClient.getQueryData<Task[]>(boardKey)
@@ -101,14 +120,44 @@ export function useMoveTask({
       return { previous }
     },
     onError: (error, move, context) => {
-      // The board as it was before this move also lacks the moves made
-      // after it. While one of those is in flight the board stays as it is:
-      // the reload after the last move puts this card back.
-      const alone = queryClient.isMutating({ mutationKey: moveKey }) === 1
-      if (alone && context?.previous) {
-        queryClient.setQueryData(boardKey, context.previous)
+      const previous = context?.previous
+      let back: BoardStatus | undefined
+      if (previous) {
+        // The moves still waiting behind this one (they all came later).
+        const later = queryClient
+          .getMutationCache()
+          .findAll({ mutationKey: moveKey, status: "pending" })
+          .map((mutation) => mutation.state as MoveState)
+          .filter((state) => state.variables !== move)
+        // Only this card goes back: the board as it was before this move
+        // lacks the moves made after it and the tasks added since. A later
+        // move of the same card puts it where it was moved last instead.
+        if (!later.some((state) => state.variables?.task_id === move.task_id)) {
+          queryClient.setQueryData<Task[]>(boardKey, (board) =>
+            board ? putBack(board, previous, move.task_id) : board
+          )
+          const status = previous.find((t) => t.id === move.task_id)?.status
+          if (status && isBoardStatus(status)) back = status
+        }
+        // The later moves' boards had this card moved: put it back there
+        // too, so a later refusal puts its card back next to it, close to
+        // the server's order (see putBack; the reload after the last move
+        // settles it). The context objects are changed in place: their own
+        // onError gets the same object, so keep them plain and mutable.
+        // From the card's own next move on, those boards have it where that
+        // move puts it, as the server will.
+        for (const state of later) {
+          if (state.context) {
+            state.context.previous &&= putBack(
+              state.context.previous,
+              previous,
+              move.task_id
+            )
+          }
+          if (state.variables?.task_id === move.task_id) break
+        }
       }
-      onFailure?.(error, move)
+      onFailure?.(error, move, back)
     },
     onSettled: () => {
       // This move still counts as in flight here. The reload is not awaited:
