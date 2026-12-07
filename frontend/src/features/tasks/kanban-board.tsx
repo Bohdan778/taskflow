@@ -41,7 +41,6 @@ import {
   sameSpot,
   type BoardStatus,
   type Columns,
-  type Move,
   type Spot,
   type Task,
 } from "@/features/tasks/board"
@@ -129,6 +128,44 @@ type KanbanBoardProps = {
 /** A move the server refused. */
 type Failure = { taskId: number; title: string; error: Error }
 
+/** A card's controls that keep focus when the card moves. */
+const CONTROLS = ["menu", "handle", "link"] as const
+type Control = (typeof CONTROLS)[number]
+
+/**
+ * The card's menu trigger (data-task-menu), drag handle (data-task-handle)
+ * or title link (data-task-link).
+ */
+const controlOf = (taskId: number, control: Control) =>
+  document.querySelector<HTMLElement>(`[data-task-${control}="${taskId}"]`)
+
+/** The card's control that has focus; an item of its open menu counts as the menu. */
+function focusedControl(taskId: number): Control | undefined {
+  const focused = document.activeElement
+  if (!focused) return undefined
+  const open =
+    controlOf(taskId, "menu")?.getAttribute("aria-expanded") === "true"
+  if (open && focused.closest('[role="menu"]')) return "menu"
+  return CONTROLS.find((name) => focused === controlOf(taskId, name))
+}
+
+/** Where a card's control gets focus back once the card is there. */
+type Refocus = {
+  task_id: number
+  control: Control
+  status: BoardStatus
+  /** The card right above it; left out, anywhere in the column will do. */
+  after_id?: number | null
+}
+
+function reached(columns: Columns, target: Refocus): boolean {
+  const column = columns[target.status]
+  const index = column.findIndex((task) => task.id === target.task_id)
+  if (index < 0) return false
+  if (target.after_id === undefined) return true
+  return (index > 0 ? column[index - 1].id : null) === target.after_id
+}
+
 /** "A", "A and B", "A, B, and C". */
 const titleList = new Intl.ListFormat("en", { type: "conjunction" })
 
@@ -159,12 +196,27 @@ export function KanbanBoard({
   // The moves the server refused (the last one per card), until dismissed
   // or a new move starts. Queued moves can be refused one after another.
   const [failures, setFailures] = useState<Failure[]>([])
+  // The move a card's menu or a keyboard drag just made, or the column a
+  // refused move puts the card back in. In another column the card is a new
+  // element: the control that had focus is gone with the old one.
+  const refocus = useRef<Refocus | null>(null)
   const move = useMoveTask({
-    onFailure: (error, { task_id, title }) =>
+    onFailure: (error, { task_id, title }, back) => {
+      // Put back into another column, the card is a new element again. If
+      // one of its controls has focus (the board does not show the card back
+      // yet), it gets focus there. The column only: the card goes below its
+      // old neighbour on the whole board, which the filters may hide. Put
+      // back within its column the card stays the same element; the target
+      // is then reached at the next render, with focus still in place.
+      const control = focusedControl(task_id)
+      if (back && control) {
+        refocus.current = { task_id, control, status: back }
+      }
       setFailures((list) => [
         ...list.filter((failure) => failure.taskId !== task_id),
         { taskId: task_id, title, error },
-      ]),
+      ])
+    },
   })
   const [preview, setPreviewState] = useState<Preview | null>(null)
   // The drag handlers read this: two events can come before a re-render.
@@ -173,9 +225,6 @@ export function KanbanBoard({
     latest.current = next
     setPreviewState(next)
   }
-  // The move a card's menu just made. In another column the card is a new
-  // element: the menu trigger that had focus is gone with the old one.
-  const refocus = useRef<Move | null>(null)
   const sensors = useSensors(
     // A click on the title or the menu is not a drag.
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
@@ -196,18 +245,16 @@ export function KanbanBoard({
   const byId = new Map(tasks.map((task) => [task.id, task]))
   const active = preview ? byId.get(preview.activeId) : undefined
 
-  // Once the card is in its new spot, its menu trigger gets focus back if
+  // Once the card is where refocus says, its control gets focus back if
   // focus was lost on the way.
   useEffect(() => {
     const target = refocus.current
-    if (!target || !sameSpot(moveOf(shown, target.task_id), target)) return
+    if (!target || !reached(shown, target)) return
     refocus.current = null
     const lost =
       !document.activeElement || document.activeElement === document.body
     if (!lost) return
-    document
-      .querySelector<HTMLElement>(`[data-task-menu="${target.task_id}"]`)
-      ?.focus()
+    controlOf(target.task_id, target.control)?.focus()
   })
 
   function projectOf(task: Task) {
@@ -216,7 +263,7 @@ export function KanbanBoard({
 
   function onMove(task: Task, spot: Spot) {
     if (sameSpot(spot, moveOf(columns, task.id))) return
-    refocus.current = { ...spot, task_id: task.id }
+    refocus.current = { ...spot, task_id: task.id, control: "menu" }
     setFailures([])
     move.mutate({ ...spot, task_id: task.id, title: task.title })
   }
@@ -246,7 +293,7 @@ export function KanbanBoard({
     })
   }
 
-  function onDragEnd({ over }: DragEndEvent) {
+  function onDragEnd({ over, activatorEvent }: DragEndEvent) {
     const preview = latest.current
     if (!preview) return
     let final = preview.columns
@@ -267,6 +314,12 @@ export function KanbanBoard({
     const dropped = { ...preview, columns: final, dragging: false }
     setPreview(dropped)
     const task = byId.get(preview.activeId)!
+    // dnd-kit gives the handle focus back a frame later; a refusal can come
+    // before that, so the board keeps a target too. Not for a mouse or a
+    // finger: focus stays where they left it.
+    if (activatorEvent instanceof KeyboardEvent) {
+      refocus.current = { ...spot, task_id: task.id, control: "handle" }
+    }
     setFailures([])
     move.mutate(
       { ...spot, task_id: task.id, title: task.title },

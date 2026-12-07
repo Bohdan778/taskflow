@@ -63,6 +63,7 @@ export function SortableCard({ task, className, ...props }: SortableCardProps) {
             className={HANDLE_CLASS}
             {...attributes}
             aria-label={`Drag "${task.title}"`}
+            data-task-handle={task.id}
             onKeyDown={onHandleKeyDown}
           >
             <GripVerticalIcon aria-hidden="true" className="size-4" />
