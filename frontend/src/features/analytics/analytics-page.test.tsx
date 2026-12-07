@@ -195,4 +195,60 @@ describe("Analytics page", () => {
     expect(await screen.findByText("November 2026")).toBeInTheDocument()
     await waitFor(() => expect(figures).toHaveAttribute("aria-busy", "false"))
   })
+
+  describe("completion trend", () => {
+    it("names both series in its legend", async () => {
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Completion trend")
+      expect(within(card).getByText("Completed")).toBeInTheDocument()
+      expect(within(card).getByText("Created")).toBeInTheDocument()
+    })
+
+    it("shows each day as a table row", async () => {
+      const user = userEvent.setup()
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Completion trend")
+      await user.click(within(card).getByRole("button", { name: "Table" }))
+
+      const table = within(card).getByRole("table")
+      const rows = within(table).getAllByRole("row").slice(1)
+      expect(rows).toHaveLength(31)
+      // The fixture's third day (index 2): created 2 % 3, completed 2 % 2.
+      expect(
+        within(rows[2])
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent)
+      ).toEqual(["3 Dec", "2", "0"])
+    })
+
+    it("names a year's buckets by the week they start", async () => {
+      const user = userEvent.setup()
+      stubAnalytics()
+      renderAnalytics("?period=year&date=2026-03-15")
+
+      const card = await findCard("Completion trend")
+      await user.click(within(card).getByRole("button", { name: "Table" }))
+
+      const rows = within(within(card).getByRole("table")).getAllByRole("row")
+      // 1 Jan 2026 is a Thursday: the first bucket is cut by the year's start.
+      expect(within(rows[1]).getAllByRole("cell")[0]).toHaveTextContent(
+        "Week of 1 Jan"
+      )
+      expect(within(rows[2]).getAllByRole("cell")[0]).toHaveTextContent(
+        "Week of 5 Jan"
+      )
+    })
+  })
 })
+
+/** The card titled so, once the figures are there. */
+async function findCard(title: string) {
+  const heading = await screen.findByText(title, {
+    selector: "[data-slot=card-title]",
+  })
+  return heading.closest<HTMLElement>("[data-slot=card]")!
+}

@@ -31,6 +31,7 @@ import {
   periodTitle,
   shiftDay,
 } from "@/features/analytics/period"
+import { TrendCard } from "@/features/analytics/trend-card"
 import { describeError } from "@/lib/api/errors"
 import { cn } from "@/lib/utils"
 
@@ -114,7 +115,13 @@ export function AnalyticsPage() {
                 description="Tasks created or completed and scheduled time will show up here."
               />
             ) : (
-              <TaskTiles tasks={figures.tasks} />
+              <>
+                <TaskTiles tasks={figures.tasks} />
+                <TrendCard
+                  trend={figures.trend}
+                  granularity={figures.granularity}
+                />
+              </>
             )}
           </section>
         )}
