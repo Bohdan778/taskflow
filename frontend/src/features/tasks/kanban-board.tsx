@@ -10,6 +10,8 @@ import {
   useSensor,
   useSensors,
   type Announcements,
+  type ClientRect,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -169,6 +171,26 @@ function reached(columns: Columns, target: Refocus): boolean {
 /** "A", "A and B", "A, B, and C". */
 const titleList = new Intl.ListFormat("en", { type: "conjunction" })
 
+/**
+ * Where a dragged card's copy is over the board: its place on screen, which
+ * follows the pointer, and the page's scroll, which moves the board under it.
+ * The board has no scrolling of its own.
+ */
+type Place = { left: number; top: number; scrollX: number; scrollY: number }
+
+const placeOf = ({ left, top }: ClientRect): Place => ({
+  left,
+  top,
+  scrollX: window.scrollX,
+  scrollY: window.scrollY,
+})
+
+const samePlace = (a: Place, b: Place) =>
+  a.left === b.left &&
+  a.top === b.top &&
+  a.scrollX === b.scrollX &&
+  a.scrollY === b.scrollY
+
 /** A drag in progress, or a drop not yet in the cache. */
 type Preview = {
   columns: Columns
@@ -225,6 +247,26 @@ export function KanbanBoard({
     latest.current = next
     setPreviewState(next)
   }
+  // Where the card's copy was over the board when the card last moved to
+  // another column.
+  const movedAt = useRef<Place | null>(null)
+
+  /**
+   * The target nearest to the card's copy by their corners. A card that
+   * moves to another column changes the size of both, and the nearest target
+   * can then be back in the column it left: halfway between two columns the
+   * card went back and forth with the pointer still, until React stopped the
+   * updates and the page broke (#143). So until the copy moves over the
+   * board (the pointer moves or the page scrolls), the card stays where it
+   * went.
+   */
+  const collisionDetection: CollisionDetection = (args) => {
+    const at = movedAt.current
+    if (at && samePlace(at, placeOf(args.collisionRect))) {
+      return [{ id: args.active.id }]
+    }
+    return closestCorners(args)
+  }
   const sensors = useSensors(
     // A click on the title or the menu is not a drag.
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
@@ -270,6 +312,7 @@ export function KanbanBoard({
 
   function onDragStart({ active }: DragStartEvent) {
     const id = Number(active.id)
+    movedAt.current = null
     setPreview({
       columns,
       base: tasks,
@@ -287,6 +330,8 @@ export function KanbanBoard({
     const from = locate(current.columns, active.id)
     const to = locate(current.columns, over.id)
     if (!from || !to || from.status === to.status) return
+    const copy = active.rect.current.translated
+    movedAt.current = copy && placeOf(copy)
     setPreview({
       ...current,
       columns: moveInColumns(current.columns, current.activeId, to),
@@ -390,7 +435,7 @@ export function KanbanBoard({
       )}
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCorners}
+        collisionDetection={collisionDetection}
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         accessibility={{ announcements }}
         onDragStart={onDragStart}

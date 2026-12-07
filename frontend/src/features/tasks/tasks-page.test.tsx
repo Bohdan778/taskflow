@@ -9,6 +9,7 @@ import {
   project,
   renderTasks,
   stubBoardGeometry,
+  stubPageScroll,
   stubTasks,
   task,
 } from "@/test/tasks"
@@ -745,6 +746,99 @@ describe("TasksPage keyboard drag", () => {
     await waitFor(() =>
       expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(2)
     )
+  })
+})
+
+describe("TasksPage mouse drag", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // Halfway between two columns a dragged card can be as near to a card in
+  // one column as to a card in the other, and which one is nearer depends on
+  // the columns' size. A card moved to the other column changes it, so the
+  // card went back, and on without end, until React gave up on the updates
+  // and the page broke (#143).
+  /**
+   * Picks "Fix login" up in In progress (pressed at 300, 200) and takes it
+   * halfway to To do and a little up: as near to "Plan sprint" there as to
+   * "Deploy" in In progress, with the card in either column.
+   */
+  async function dragBetweenColumns() {
+    stubBoardGeometry({ cardHeights: { "Fix login": 140 } })
+    const { requests } = stubTasks(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 2, title: "Plan sprint", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+        task({ id: 4, title: "Fix login", status: "in_progress" }),
+        task({ id: 5, title: "Deploy", status: "in_progress" }),
+      ],
+      {
+        extra: {
+          "PATCH /api/v1/tasks/reorder": () => json(200, task({ id: 4 })),
+        },
+      }
+    )
+    renderTasks()
+    const card = await screen.findByRole("article", { name: "Fix login" })
+
+    fireEvent.mouseDown(card, { button: 0, clientX: 300, clientY: 200 })
+    // 10 px picks it up.
+    fireEvent.mouseMove(document, { clientX: 290, clientY: 200 })
+    fireEvent.mouseMove(document, { clientX: 100, clientY: 150 })
+    return { requests }
+  }
+
+  it("keeps a card still between two columns while the pointer stays", async () => {
+    const { requests } = await dragBetweenColumns()
+
+    expect(screen.queryByText(/something went wrong/i)).toBeNull()
+    // It stays where it went first, and the drop saves it there.
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+    fireEvent.mouseUp(document, { clientX: 100, clientY: 150 })
+    const reorder = await waitFor(() => {
+      const found = requests.find((r) => r.method === "PATCH")
+      expect(found).toBeDefined()
+      return found!
+    })
+    expect(await reorder.json()).toEqual({
+      task_id: 4,
+      status: "todo",
+      after_id: 1,
+    })
+  })
+
+  it("moves the card on once the pointer moves again", async () => {
+    await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    // Back over its own spot in In progress.
+    fireEvent.mouseMove(document, { clientX: 300, clientY: 200 })
+
+    expect(cards("In progress")).toEqual(["Review PR", "Fix login", "Deploy"])
+  })
+
+  it("drops the card where the pointer is after the page scrolls under it", async () => {
+    const scrollTo = stubPageScroll()
+    const { requests } = await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    // The page scrolls (as it does by itself near the edge of the window),
+    // the pointer stays: it is over "Plan sprint" now.
+    scrollTo(150)
+    fireEvent.mouseUp(document, { clientX: 100, clientY: 150 })
+
+    const reorder = await waitFor(() => {
+      const found = requests.find((r) => r.method === "PATCH")
+      expect(found).toBeDefined()
+      return found!
+    })
+    expect(await reorder.json()).toEqual({
+      task_id: 4,
+      status: "todo",
+      after_id: 2,
+    })
   })
 })
 
