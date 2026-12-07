@@ -387,6 +387,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Telegram Status
+         * @description Whether the user's Telegram is linked, and whether this server has a
+         *     bot to link it to (available).
+         */
+        get: operations["read_telegram_status_api_v1_telegram_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Telegram
+         * @description Unlink the user's Telegram account; nothing to do when none is linked.
+         */
+        delete: operations["unlink_telegram_api_v1_telegram_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/telegram/link-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Telegram Link
+         * @description A one-time link that opens the bot in Telegram and links the account
+         *     there (its /start). It works once, until expires_at (10 minutes by
+         *     default), and asking for a new one makes the earlier one stop working.
+         */
+        post: operations["create_telegram_link_api_v1_telegram_link_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -797,6 +844,27 @@ export interface components {
             category?: string | null;
             /** Project Id */
             project_id?: number | null;
+        };
+        /** TelegramLink */
+        TelegramLink: {
+            /** Url */
+            url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** TelegramStatus */
+        TelegramStatus: {
+            /** Available */
+            available: boolean;
+            /** Linked */
+            linked: boolean;
+            /** Username */
+            username: string | null;
+            /** Linked At */
+            linked_at: string | null;
         };
         /**
          * TimeAllocation
@@ -1910,6 +1978,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    read_telegram_status_api_v1_telegram_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatus"];
+                };
+            };
+        };
+    };
+    unlink_telegram_api_v1_telegram_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_telegram_link_api_v1_telegram_link_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLink"];
+                };
+            };
+            /** @description This server has no Telegram bot configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -84,5 +84,24 @@ services:
       start_interval: 5s
     restart: unless-stopped
 
+  # The Telegram bot (#30), only with its profile and a token from @BotFather:
+  #   TELEGRAM_BOT_TOKEN=... TELEGRAM_BOT_USERNAME=... docker compose --profile telegram up -d
+  # Without them the bot exits and says so in its log. One bot process per
+  # token: Telegram refuses a second poller.
+  bot:
+    build: .
+    command: ["python", "-m", "app.bot"]
+    profiles: ["telegram"]
+    environment:
+      <<: *backend-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   postgres-data:
