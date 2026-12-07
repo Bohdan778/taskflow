@@ -88,6 +88,7 @@ export function stubTasks(
  * findBy*, and failed now and then. A warm-up render (as in #98) did not
  * help: early in the run every worker is busy, not only this file's code
  * cold. findBy* still returns as soon as the board is there.
+ *
  * The default 5 s per test is not enough either (#150): a file's first test
  * renders the board, opens a dialog and types into it while every worker is
  * busy. The New project test takes 0.8 s alone, but with the whole suite in
