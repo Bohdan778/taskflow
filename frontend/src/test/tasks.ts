@@ -87,12 +87,19 @@ export function stubTasks(
  * file's first test waited up to 1.6 s for it, past the default 1 s for
  * findBy*, and failed now and then. A warm-up render (as in #98) did not
  * help: early in the run every worker is busy, not only this file's code
- * cold. findBy* still returns as soon as the board is there. The slowest
- * test took 2.4 s, so the 5 s per test stays. Call this at the top of a
- * Tasks page test file (vitest isolates files).
+ * cold. findBy* still returns as soon as the board is there.
+ * The default 5 s per test is not enough either (#150): a file's first test
+ * renders the board, opens a dialog and types into it while every worker is
+ * busy. The New project test takes 0.8 s alone, but with the whole suite in
+ * 6 workers on one core it took 5.5 s and timed out, as did the first tests
+ * of project-actions (5.7 s), and task-details reached 6.3 s. A test that
+ * times out keeps typing into the next one, which then fails too. So a test
+ * gets 15 s, as on the calendar. Call this at the top of a test file that
+ * renders the board or the projects (vitest isolates files).
  */
 export function allowSlowBoardRenders() {
   configure({ asyncUtilTimeout: 3000 })
+  vi.setConfig({ testTimeout: 15_000 })
 }
 
 export function renderTasks(search = "") {
