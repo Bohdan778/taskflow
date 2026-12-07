@@ -1,6 +1,16 @@
 """Telegram account linking (#30): one-time tokens, /start <token>, the API."""
 
+import asyncio
+import hashlib
+import re
+from datetime import timedelta
+
+import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.modules.telegram import service
+from app.modules.telegram.service import LinkResult
 
 
 async def _sql(db_engine, query: str, **params) -> list:
@@ -41,3 +51,167 @@ def test_bot_settings_blank_is_unset_and_username_loses_at():
     set_ = Settings(TELEGRAM_BOT_TOKEN="123:abc", TELEGRAM_BOT_USERNAME="@taskflow_bot")
     assert set_.TELEGRAM_BOT_USERNAME == "taskflow_bot"
     assert set_.telegram_enabled is True
+
+
+# --- service ---------------------------------------------------------------
+
+
+@pytest.fixture
+def sessions(db_engine):
+    return async_sessionmaker(db_engine, expire_on_commit=False)
+
+
+async def _token(sessions, user_id: int) -> str:
+    async with sessions() as s:
+        token, _ = await service.create_link_token(s, user_id)
+        await s.commit()
+        return token
+
+
+async def _link(
+    sessions, token: str, telegram_user_id: int = 777, username: str | None = "someone"
+) -> LinkResult:
+    async with sessions() as s:
+        result = await service.link_account(
+            s,
+            token,
+            telegram_user_id=telegram_user_id,
+            chat_id=telegram_user_id,
+            username=username,
+        )
+        await s.commit()
+        return result
+
+
+async def _accounts(db_engine) -> list[tuple]:
+    rows = await _sql(
+        db_engine,
+        "SELECT user_id, telegram_user_id, chat_id, username FROM telegram_accounts "
+        "ORDER BY user_id",
+    )
+    return [tuple(r) for r in rows]
+
+
+async def test_link_with_token_links_account(sessions, db_engine, user):
+    token = await _token(sessions, user["id"])
+
+    assert await _link(sessions, token) == LinkResult.LINKED
+    assert await _accounts(db_engine) == [(user["id"], 777, 777, "someone")]
+
+
+async def test_token_is_single_use(sessions, user):
+    token = await _token(sessions, user["id"])
+    await _link(sessions, token)
+
+    assert await _link(sessions, token, telegram_user_id=888) == LinkResult.INVALID
+
+
+async def test_unknown_token_refused(sessions, db_engine, user):
+    assert await _link(sessions, "no-such-token") == LinkResult.INVALID
+    assert await _accounts(db_engine) == []
+
+
+async def test_expired_token_refused(sessions, db_engine, user):
+    token = await _token(sessions, user["id"])
+    await _sql(
+        db_engine, "UPDATE telegram_link_tokens SET expires_at = now() - interval '1 second'"
+    )
+
+    assert await _link(sessions, token) == LinkResult.INVALID
+    assert await _accounts(db_engine) == []
+
+
+async def test_token_expires_after_ttl_on_database_clock(sessions, db_engine, user):
+    async with sessions() as s:
+        _, expires_at = await service.create_link_token(s, user["id"])
+        await s.commit()
+    [(now,)] = await _sql(db_engine, "SELECT now()")
+
+    assert timedelta(minutes=9, seconds=55) < expires_at - now <= timedelta(minutes=10)
+
+
+async def test_new_token_replaces_old(sessions, user):
+    old = await _token(sessions, user["id"])
+    new = await _token(sessions, user["id"])
+
+    assert await _link(sessions, old) == LinkResult.INVALID
+    assert await _link(sessions, new) == LinkResult.LINKED
+
+
+async def test_new_token_leaves_other_users_tokens(sessions, user, other_user):
+    others = await _token(sessions, other_user["id"])
+    await _token(sessions, user["id"])
+
+    assert await _link(sessions, others) == LinkResult.LINKED
+
+
+async def test_token_stored_hashed(sessions, db_engine, user):
+    token = await _token(sessions, user["id"])
+
+    rows = await _sql(db_engine, "SELECT token_hash FROM telegram_link_tokens")
+    assert [r.token_hash for r in rows] == [hashlib.sha256(token.encode()).hexdigest()]
+
+
+async def test_token_fits_telegram_start_parameter(sessions, user):
+    token = await _token(sessions, user["id"])
+
+    # Telegram passes ?start= on only when it is 1-64 of A-Z a-z 0-9 _ -.
+    assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", token)
+
+
+async def test_token_used_concurrently_links_once(sessions, db_engine, user):
+    token = await _token(sessions, user["id"])
+
+    results = await asyncio.gather(
+        _link(sessions, token, telegram_user_id=777), _link(sessions, token, telegram_user_id=888)
+    )
+
+    assert sorted(results) == sorted([LinkResult.LINKED, LinkResult.INVALID])
+    assert len(await _accounts(db_engine)) == 1
+
+
+async def test_relink_moves_from_other_user(sessions, db_engine, user, other_user):
+    await _link(sessions, await _token(sessions, other_user["id"]), telegram_user_id=777)
+
+    result = await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=777)
+
+    assert result == LinkResult.MOVED
+    assert await _accounts(db_engine) == [(user["id"], 777, 777, "someone")]
+
+
+async def test_relink_replaces_own_telegram(sessions, db_engine, user):
+    await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=777)
+
+    result = await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=888)
+
+    assert result == LinkResult.LINKED
+    assert await _accounts(db_engine) == [(user["id"], 888, 888, "someone")]
+
+
+async def test_link_without_username(sessions, db_engine, user):
+    await _link(sessions, await _token(sessions, user["id"]), username=None)
+
+    assert await _accounts(db_engine) == [(user["id"], 777, 777, None)]
+
+
+async def test_get_account_and_unlink(sessions, db_engine, user):
+    await _link(sessions, await _token(sessions, user["id"]))
+
+    async with sessions() as s:
+        account = await service.get_account(s, user["id"])
+        assert account is not None and account.telegram_user_id == 777
+        await service.unlink(s, user["id"])
+        await service.unlink(s, user["id"])  # not linked any more: no error
+        await s.commit()
+        assert await service.get_account(s, user["id"]) is None
+    assert await _accounts(db_engine) == []
+
+
+async def test_two_users_link_one_telegram_at_once(sessions, db_engine, user, other_user):
+    tokens = [await _token(sessions, user["id"]), await _token(sessions, other_user["id"])]
+
+    for _ in range(5):
+        results = await asyncio.gather(*(_link(sessions, t) for t in tokens))
+        assert set(results) <= {LinkResult.LINKED, LinkResult.MOVED}
+        assert len(await _accounts(db_engine)) == 1
+        tokens = [await _token(sessions, user["id"]), await _token(sessions, other_user["id"])]
