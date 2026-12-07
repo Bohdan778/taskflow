@@ -92,11 +92,13 @@ export function stubTasks(
  * The default 5 s per test is not enough either (#150): a file's first test
  * renders the board, opens a dialog and types into it while every worker is
  * busy. The New project test takes 0.8 s alone, but with the whole suite in
- * 6 workers on one core it took 5.5 s and timed out, as did the first tests
- * of project-actions (5.7 s), and task-details reached 6.3 s. A test that
- * times out keeps typing into the next one, which then fails too. So a test
- * gets 15 s, as on the calendar. Call this at the top of a test file that
- * renders the board or the projects (vitest isolates files).
+ * 6 workers on one core it took 5.5 s and timed out, as did the first test
+ * of project-actions (5.7 s). A test that times out keeps typing into the
+ * next one, which then fails too. So a test gets 15 s, as on the calendar.
+ * Under that load, harsher than a real full run, the next limit to give is
+ * the 3 s for findBy*: project-actions then missed its first render.
+ * Call this at the top of a test file that renders the board or the
+ * projects (vitest isolates files).
  */
 export function allowSlowBoardRenders() {
   configure({ asyncUtilTimeout: 3000 })
