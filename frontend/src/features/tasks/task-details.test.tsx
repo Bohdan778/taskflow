@@ -322,6 +322,86 @@ describe("task details panel", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
+  describe("when the task does not load", () => {
+    /**
+     * The board has Buy milk, but its own GET fails once; each retry then
+     * waits until the test answers it.
+     */
+    function failOnce() {
+      let calls = 0
+      let answer: (response: Response) => void = () => {}
+      stubTasks([milk()], {
+        projects: [work],
+        extra: {
+          "GET /api/v1/tasks/5": () => {
+            calls += 1
+            if (calls === 1) {
+              return apiError(500, "internal_error", "Server error")
+            }
+            return new Promise<Response>((resolve) => {
+              answer = resolve
+            })
+          },
+        },
+      })
+      return {
+        retried: () => calls === 2,
+        answer: (response: Response) => act(() => answer(response)),
+      }
+    }
+
+    /** Opens Buy milk from the board, fails its load and clicks Try again. */
+    async function retryFromBoard() {
+      const server = failOnce()
+      renderTasks()
+      await userEvent.click(
+        await screen.findByRole("link", { name: "Buy milk" })
+      )
+      const panel = await screen.findByRole("dialog", {
+        name: "Could not load the task",
+      })
+      await userEvent.click(
+        within(panel).getByRole("button", { name: "Try again" })
+      )
+      await waitFor(() => expect(server.retried()).toBe(true))
+      return { server, panel }
+    }
+
+    it("keeps the error and a waiting Try again while it retries, not the board's copy", async () => {
+      const { panel } = await retryFromBoard()
+
+      expect(panel).toHaveAccessibleName("Could not load the task")
+      const retry = within(panel).getByRole("button", { name: "Try again" })
+      expect(retry).toHaveFocus()
+      expect(retry).toHaveAttribute("aria-disabled", "true")
+      expect(within(panel).queryByLabelText("Title")).not.toBeInTheDocument()
+      expect(within(panel).getByRole("status")).toHaveTextContent("Retrying…")
+    })
+
+    it("says so when Try again fails too", async () => {
+      const { server, panel } = await retryFromBoard()
+
+      await server.answer(apiError(500, "internal_error", "Still down"))
+
+      expect(
+        await within(panel).findByText("Try again failed: Still down")
+      ).toBeInTheDocument()
+      const retry = within(panel).getByRole("button", { name: "Try again" })
+      expect(retry).toHaveFocus()
+      expect(retry).toHaveAttribute("aria-disabled", "false")
+      expect(within(panel).queryByLabelText("Title")).not.toBeInTheDocument()
+    })
+
+    it("shows the task once Try again loads it", async () => {
+      const { server } = await retryFromBoard()
+
+      await server.answer(json(200, milk({ title: "Buy oat milk" })))
+
+      const panel = await screen.findByRole("dialog", { name: "Buy oat milk" })
+      expect(within(panel).getByLabelText("Title")).toHaveValue("Buy oat milk")
+    })
+  })
+
   it("shows a deadline the server refuses at the deadline field", async () => {
     serve([milk({ start_at: "2026-12-09T08:00:00Z" })], {
       patch: () =>

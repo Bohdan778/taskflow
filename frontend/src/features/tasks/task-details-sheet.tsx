@@ -14,6 +14,8 @@ import {
 import { useBlocker, useLocation, useNavigate } from "react-router"
 
 import { PageTitle } from "@/app/document-title"
+import { useShownQuery } from "@/components/query-state"
+import { useRetryStatus } from "@/components/states"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -248,39 +250,29 @@ type TaskDetailsProps = {
   onClose(): void
 }
 
+/**
+ * The task's form, or its loading or error state. The board's copy of the
+ * task stands in while it first loads; once its load has failed, the error
+ * stays through Try again, with the button waiting and keeping focus, until
+ * the task itself comes (#154).
+ */
 function TaskDetails({ id, tz, projects, onClose }: TaskDetailsProps) {
   const query = useTask(id)
+  const { data, showsError, error, fetching } = useShownQuery(query)
 
-  if (query.data) {
-    return <TaskForm key={id} task={query.data} tz={tz} projects={projects} />
+  if (data) {
+    return <TaskForm key={id} task={data} tz={tz} projects={projects} />
   }
-  if (query.error instanceof ApiError && query.error.status === 404) {
+  if (error instanceof ApiError && error.status === 404) {
     return <NotFound onClose={onClose} />
   }
-  if (query.isError) {
+  if (showsError) {
     return (
-      <div className="flex flex-1 flex-col gap-4 p-4" role="alert">
-        <div className="flex items-start justify-between gap-2">
-          <Dialog.Title className="text-lg font-semibold">
-            Could not load the task
-          </Dialog.Title>
-          <CloseButton />
-        </div>
-        <Dialog.Description className="text-muted-foreground">
-          {describeError(query.error)}
-        </Dialog.Description>
-        <Button
-          className="self-start"
-          disabled={query.isFetching}
-          focusableWhenDisabled
-          onClick={() => void query.refetch()}
-        >
-          {query.isFetching && (
-            <Spinner data-icon="inline-start" aria-hidden="true" />
-          )}
-          Try again
-        </Button>
-      </div>
+      <LoadError
+        error={error}
+        retrying={fetching}
+        onRetry={() => void query.refetch()}
+      />
     )
   }
   return (
@@ -294,6 +286,49 @@ function TaskDetails({ id, tz, projects, onClose }: TaskDetailsProps) {
       <Skeleton className="h-24 w-full" />
       <Skeleton className="h-9 w-full" />
     </div>
+  )
+}
+
+/**
+ * The task's load failed, with Try again; it waits while the retry runs
+ * (aria-disabled, so focus stays on it), and a status says how it went.
+ */
+function LoadError({
+  error,
+  retrying,
+  onRetry,
+}: {
+  error: unknown
+  retrying: boolean
+  onRetry(): void
+}) {
+  const retryStatus = useRetryStatus(retrying, error)
+  return (
+    <>
+      <div className="flex flex-1 flex-col gap-4 p-4" role="alert">
+        <div className="flex items-start justify-between gap-2">
+          <Dialog.Title className="text-lg font-semibold">
+            Could not load the task
+          </Dialog.Title>
+          <CloseButton />
+        </div>
+        <Dialog.Description className="text-muted-foreground">
+          {describeError(error)}
+        </Dialog.Description>
+        <Button
+          className="self-start"
+          disabled={retrying}
+          focusableWhenDisabled
+          onClick={onRetry}
+        >
+          {retrying && <Spinner data-icon="inline-start" aria-hidden="true" />}
+          Try again
+        </Button>
+      </div>
+      <p role="status" className="sr-only">
+        {retryStatus}
+      </p>
+    </>
   )
 }
 
