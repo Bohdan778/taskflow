@@ -185,11 +185,20 @@ const placeOf = ({ left, top }: ClientRect): Place => ({
   scrollY: window.scrollY,
 })
 
-const samePlace = (a: Place, b: Place) =>
-  a.left === b.left &&
-  a.top === b.top &&
-  a.scrollX === b.scrollX &&
-  a.scrollY === b.scrollY
+/** How far the copy went over the board from a to b, in px. */
+const distance = (a: Place, b: Place) =>
+  Math.hypot(
+    b.left + b.scrollX - (a.left + a.scrollX),
+    b.top + b.scrollY - (a.top + a.scrollY)
+  )
+
+/**
+ * How far the copy goes over the board after a card moves to another column
+ * before the card can move to another column again. Wider than the band
+ * between two columns where the nearest target flips with the card (5 px in
+ * the tests' layout), far less than a column's width.
+ */
+const SETTLE_DISTANCE = 16
 
 /** A drag in progress, or a drop not yet in the cache. */
 type Preview = {
@@ -256,13 +265,14 @@ export function KanbanBoard({
    * moves to another column changes the size of both, and the nearest target
    * can then be back in the column it left: halfway between two columns the
    * card went back and forth with the pointer still, until React stopped the
-   * updates and the page broke (#143). So until the copy moves over the
-   * board (the pointer moves or the page scrolls), the card stays where it
-   * went.
+   * updates and the page broke (#143). With the pointer moving slowly
+   * through that band, the card went across with every move (#162). So
+   * until the copy goes SETTLE_DISTANCE over the board (the pointer moves or
+   * the page scrolls), the card stays where it went.
    */
   const collisionDetection: CollisionDetection = (args) => {
     const at = movedAt.current
-    if (at && samePlace(at, placeOf(args.collisionRect))) {
+    if (at && distance(at, placeOf(args.collisionRect)) < SETTLE_DISTANCE) {
       return [{ id: args.active.id }]
     }
     return closestCorners(args)
