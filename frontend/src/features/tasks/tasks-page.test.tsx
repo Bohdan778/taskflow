@@ -748,6 +748,59 @@ describe("TasksPage keyboard drag", () => {
   })
 })
 
+describe("TasksPage mouse drag", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // Halfway between two columns a dragged card can be as near to a card in
+  // one column as to a card in the other, and which one is nearer depends on
+  // the columns' size. A card moved to the other column changes it, so the
+  // card went back, and on without end, until React gave up on the updates
+  // and the page broke (#143).
+  it("keeps a card still between two columns while the pointer stays", async () => {
+    stubBoardGeometry({ cardHeights: { "Fix login": 140 } })
+    const { requests } = stubTasks(
+      [
+        task({ id: 1, title: "Write spec", status: "todo" }),
+        task({ id: 2, title: "Plan sprint", status: "todo" }),
+        task({ id: 3, title: "Review PR", status: "in_progress" }),
+        task({ id: 4, title: "Fix login", status: "in_progress" }),
+        task({ id: 5, title: "Deploy", status: "in_progress" }),
+      ],
+      {
+        extra: {
+          "PATCH /api/v1/tasks/reorder": () => json(200, task({ id: 4 })),
+        },
+      }
+    )
+    renderTasks()
+    const card = await screen.findByRole("article", { name: "Fix login" })
+
+    fireEvent.mouseDown(card, { button: 0, clientX: 300, clientY: 200 })
+    // 10 px picks it up.
+    fireEvent.mouseMove(document, { clientX: 290, clientY: 200 })
+    // Halfway to To do and a little up: as near to "Plan sprint" there as
+    // to "Deploy" in In progress, with the card in either column.
+    fireEvent.mouseMove(document, { clientX: 100, clientY: 150 })
+
+    expect(screen.queryByText(/something went wrong/i)).toBeNull()
+    // It stays where it went first, and the drop saves it there.
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+    fireEvent.mouseUp(document, { clientX: 100, clientY: 150 })
+    const reorder = await waitFor(() => {
+      const found = requests.find((r) => r.method === "PATCH")
+      expect(found).toBeDefined()
+      return found!
+    })
+    expect(await reorder.json()).toEqual({
+      task_id: 4,
+      status: "todo",
+      after_id: 1,
+    })
+  })
+})
+
 describe("TasksPage menu press", () => {
   afterEach(() => {
     vi.restoreAllMocks()

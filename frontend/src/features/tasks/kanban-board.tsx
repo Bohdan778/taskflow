@@ -10,6 +10,8 @@ import {
   useSensor,
   useSensors,
   type Announcements,
+  type ClientRect,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -225,6 +227,26 @@ export function KanbanBoard({
     latest.current = next
     setPreviewState(next)
   }
+  // Where the card's copy under the pointer was when the card last moved to
+  // another column.
+  const movedAt = useRef<ClientRect | null>(null)
+
+  /**
+   * The target nearest to the card's copy by their corners. A card that
+   * moves to another column changes the size of both, and the nearest target
+   * can then be back in the column it left: halfway between two columns the
+   * card went back and forth with the pointer still, until React stopped the
+   * updates and the page broke (#143). So until the copy moves, the card
+   * stays where it went.
+   */
+  const collisionDetection: CollisionDetection = (args) => {
+    const at = movedAt.current
+    const { left, top } = args.collisionRect
+    if (at && at.left === left && at.top === top) {
+      return [{ id: args.active.id }]
+    }
+    return closestCorners(args)
+  }
   const sensors = useSensors(
     // A click on the title or the menu is not a drag.
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
@@ -270,6 +292,7 @@ export function KanbanBoard({
 
   function onDragStart({ active }: DragStartEvent) {
     const id = Number(active.id)
+    movedAt.current = null
     setPreview({
       columns,
       base: tasks,
@@ -287,6 +310,7 @@ export function KanbanBoard({
     const from = locate(current.columns, active.id)
     const to = locate(current.columns, over.id)
     if (!from || !to || from.status === to.status) return
+    movedAt.current = active.rect.current.translated
     setPreview({
       ...current,
       columns: moveInColumns(current.columns, current.activeId, to),
@@ -390,7 +414,7 @@ export function KanbanBoard({
       )}
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCorners}
+        collisionDetection={collisionDetection}
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         accessibility={{ announcements }}
         onDragStart={onDragStart}
