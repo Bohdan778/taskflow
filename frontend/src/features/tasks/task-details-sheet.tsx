@@ -177,8 +177,10 @@ export function TaskDetailsSheet({
  * Base UI also asks this when its return-focus effect re-runs while the
  * panel stays open (a dependency changed), and then cancels its own return
  * (pendingReturnFocusRef in FloatingFocusManager). So the page gets focus
- * only if the panel is really closed: on every real close the route has
- * changed by then, so open is false.
+ * only if the panel is really closed: on every close that stays on the
+ * Tasks page the route has changed by then, so open is false. Leaving the
+ * page with the panel open skips it; FocusMainOnNavigate focuses the new
+ * page then.
  */
 function focusAfterClose(
   id: number | null,
