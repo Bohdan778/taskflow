@@ -57,10 +57,12 @@ describe("bootstrap", () => {
      * here, with its own limit, keeps it out of the test and its act(), so
      * the test keeps the default limit and a render that hangs still fails
      * fast. Only these tests need the app, so a slow import skips only them.
+     * With Recharts in the app (#27) the import passed 15 s in two of four
+     * full runs on a busy machine, while it takes about 2 s alone.
      */
     beforeAll(async () => {
       await import("@/app/providers")
-    }, 15_000)
+    }, 30_000)
 
     it("renders the app when VITE_API_URL is set", async () => {
       await start("http://localhost:8000")
