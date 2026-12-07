@@ -19,10 +19,12 @@ type QueryStateProps<T> = EmptyProps<T> & {
 }
 
 /**
- * The data a query has to show. Placeholder data (keepPreviousData: the last
- * key's data while the next key loads) stands in for a first load only: once
- * this key's load has failed (errorUpdatedAt, which a retry keeps), a retry
- * would otherwise bring the last key's data back in place of the error (#152).
+ * The data a query has to show. Placeholder data of any kind (the last key's
+ * data while the next key loads, as analytics has with keepPreviousData, or
+ * a detail's copy from a list cache, as the project page has) stands in for
+ * a first load only. Once this key's load has failed (errorUpdatedAt, which
+ * a retry and a refetch on return keep), the reload would otherwise put the
+ * placeholder back in place of the error, until it fails again (#152).
  */
 export function shownData<T>(query: UseQueryResult<T>): T | undefined {
   return query.isPlaceholderData && query.errorUpdatedAt > 0
