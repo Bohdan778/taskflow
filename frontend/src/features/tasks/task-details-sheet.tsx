@@ -92,8 +92,11 @@ export function TaskDetailsSheet({
   const location = useLocation()
   const open = taskId !== undefined
   const id = parseRouteId(taskId)
-  // Read by focusAfterClose once the commit is over: a layout effect has
-  // set it by then, in the same commit as Base UI's cleanup.
+  // Read by focusAfterClose in a microtask, after the commit that ran Base
+  // UI's cleanup. On a real close that cleanup comes in a later commit than
+  // the one that closed the panel (open is not a dependency of Base UI's
+  // effect); if they ever share one, this layout effect still runs before
+  // the microtask.
   const openRef = useRef(open)
   useLayoutEffect(() => {
     openRef.current = open
