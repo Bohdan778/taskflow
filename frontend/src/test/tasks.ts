@@ -93,10 +93,12 @@ export function stubTasks(
  * renders the board, opens a dialog and types into it while every worker is
  * busy. The New project test takes 0.8 s alone, but with the whole suite in
  * 6 workers on one core it took 5.5 s and timed out, as did the first test
- * of project-actions (5.7 s). A test that times out keeps typing into the
- * next one, which then fails too. So a test gets 15 s, as on the calendar.
- * Under that load, harsher than a real full run, the next limit to give is
- * the 3 s for findBy*: project-actions then missed its first render.
+ * of project-actions (5.7 s). Under that load, harsher than a real full
+ * run, the next limit to give is the 3 s for findBy*: project-actions then
+ * missed its first render. A test that times out keeps typing into the
+ * next one, which then fails too. So a test gets 15 s, as on the calendar
+ * and as the task details tests had on their own before: the slowest took
+ * 1.4 s alone and 5.2-6.9 s in full parallel runs on a busy machine.
  * Call this at the top of a test file that renders the board or the
  * projects (vitest isolates files).
  */

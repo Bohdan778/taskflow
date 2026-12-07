@@ -13,10 +13,6 @@ import {
 } from "@/test/tasks"
 
 allowSlowBoardRenders()
-// Each test renders the board, opens the panel and often types and saves:
-// alone the slowest took 1.4 s, but full parallel runs on a busy machine
-// took it to 5.2-6.9 s, past the default 5 s per test (as in the calendar).
-vi.setConfig({ testTimeout: 15_000 })
 
 const work = project({ id: 2, name: "Work" })
 const old = project({ id: 3, name: "Old stuff", status: "archived" })
