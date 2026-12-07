@@ -60,7 +60,10 @@ export function AnalyticsPage() {
   // When the period failed to load there is no answer to read its days from:
   // with a day in the URL its bounds are plain day arithmetic, so the page
   // still names it and steps on; without one only the server knows today.
-  const failed = query.isError && data === undefined
+  // A retry clears the error while it runs (QueryState keeps showing it), but
+  // errorUpdatedAt, which belongs to this period's query, stays.
+  const failed =
+    data === undefined && (query.isError || query.errorUpdatedAt > 0)
   const bounds =
     data && !query.isPlaceholderData
       ? data

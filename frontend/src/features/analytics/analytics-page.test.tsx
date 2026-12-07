@@ -204,6 +204,36 @@ describe("Analytics page", () => {
     expect(await screen.findByText("October 2026")).toBeInTheDocument()
   })
 
+  it("keeps the failed period named while Try again runs", async () => {
+    const user = userEvent.setup()
+    let calls = 0
+    let release: () => void = () => {}
+    stubAnalytics(async (kind, date) => {
+      calls += 1
+      if (calls === 1) {
+        return apiError(500, "internal_error", "Internal server error")
+      }
+      await new Promise<void>((resolve) => (release = resolve))
+      return json(200, analyticsPeriod(kind, date))
+    })
+    renderAnalytics("?period=month&date=2026-11-15")
+
+    await user.click(await screen.findByRole("button", { name: "Try again" }))
+    // The retry runs: the error and its waiting Try again stay, so does the
+    // period it is for.
+    await waitFor(() => expect(calls).toBe(2))
+    expect(screen.getByText("November 2026")).toBeInTheDocument()
+    expect(screen.queryByText("Loading period…")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Previous month" })
+    ).not.toHaveAttribute("aria-disabled", "true")
+
+    release()
+    await waitFor(() =>
+      expect(within(tile("Created")).getByText("12")).toBeInTheDocument()
+    )
+  })
+
   it("says nothing about loading next to an error for the current period", async () => {
     stubAnalytics(() =>
       apiError(500, "internal_error", "Internal server error")
