@@ -58,18 +58,22 @@ export function TimeCard({
                 key={entry.project_id ?? "none"}
                 className="flex flex-col gap-1.5 text-sm"
               >
-                <span className="truncate font-medium">
-                  {projectName(entry.name)}
-                </span>
-                <div className="flex items-center gap-2">
-                  <div
-                    aria-hidden="true"
-                    className="h-2 min-w-1 rounded-full bg-chart-1"
-                    style={{ flexBasis: `${(entry.minutes / largest) * 100}%` }}
-                  />
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate font-medium">
+                    {projectName(entry.name)}
+                  </span>
                   <span className="shrink-0 text-muted-foreground tabular-nums">
                     {formatMinutes(entry.minutes)}
                   </span>
+                </div>
+                {/* Every bar on the same full-width track, so lengths compare;
+                    the row's text carries the value. */}
+                <div aria-hidden="true" className="h-2">
+                  <div
+                    data-slot="bar"
+                    className="h-full min-w-1 rounded-full bg-chart-1"
+                    style={{ width: `${(entry.minutes / largest) * 100}%` }}
+                  />
                 </div>
               </li>
             ))}

@@ -346,6 +346,19 @@ describe("Analytics page", () => {
   })
 
   describe("time allocation", () => {
+    it("draws each bar as its share of the largest, on one common track", async () => {
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Time allocation")
+      // jsdom does no layout: check the width each bar asks of its track.
+      // A flex-basis next to the value label shrinks only the longest bar.
+      const bars = within(card)
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector<HTMLElement>("[data-slot=bar]")!)
+      expect(bars.map((bar) => bar.style.width)).toEqual(["100%", "30%"])
+    })
+
     it("ranks scheduled time by project", async () => {
       stubAnalytics()
       renderAnalytics()
