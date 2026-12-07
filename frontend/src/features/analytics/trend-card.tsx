@@ -28,7 +28,6 @@ import {
 import type { AnalyticsPeriod } from "@/features/analytics/api"
 import { bucketLabel, type Granularity } from "@/features/analytics/period"
 import { type ChartView, ViewToggle } from "@/features/analytics/view-toggle"
-import { useReducedMotion } from "@/hooks/use-reduced-motion"
 
 /** Long enough to see the lines come in, short enough not to wait for them. */
 const LINE_ANIMATION_MS = 400
@@ -48,12 +47,10 @@ export function TrendCard({
   granularity: Granularity
 }) {
   const [view, setView] = useState<ChartView>("chart")
-  // Recharts redraws the lines on every period change and resize: briefly,
-  // and not at all for a user who asked for less motion.
-  const animation = {
-    isAnimationActive: !useReducedMotion(),
-    animationDuration: LINE_ANIMATION_MS,
-  }
+  // Recharts redraws the lines on every period change and resize: keep it
+  // brief. Its default isAnimationActive ("auto") already skips the
+  // animation for a user who prefers reduced motion.
+  const animation = { animationDuration: LINE_ANIMATION_MS }
   const label = (start: string) => bucketLabel(start, granularity)
 
   return (

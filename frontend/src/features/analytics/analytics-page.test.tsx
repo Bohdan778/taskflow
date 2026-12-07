@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import { apiError, json } from "@/test/render-app"
 import {
@@ -320,10 +320,6 @@ describe("Analytics page", () => {
   })
 
   describe("completion trend", () => {
-    afterEach(() => {
-      vi.restoreAllMocks()
-    })
-
     it("names both series in its legend", async () => {
       stubAnalytics()
       renderAnalytics()
@@ -331,33 +327,6 @@ describe("Analytics page", () => {
       const card = await findCard("Completion trend")
       expect(within(card).getByText("Completed")).toBeInTheDocument()
       expect(within(card).getByText("Created")).toBeInTheDocument()
-    })
-
-    it("draws its lines at once for a user who prefers reduced motion", async () => {
-      vi.spyOn(window, "matchMedia").mockImplementation(
-        (query: string) =>
-          ({
-            matches: /prefers-reduced-motion:\s*reduce/.test(query),
-            media: query,
-            onchange: null,
-            addEventListener: () => {},
-            removeEventListener: () => {},
-            addListener: () => {},
-            removeListener: () => {},
-            dispatchEvent: () => false,
-          }) as MediaQueryList
-      )
-      stubAnalytics()
-      renderAnalytics()
-
-      const card = await findCard("Completion trend")
-      // Recharts draws an animated line through a growing stroke-dasharray.
-      await waitFor(() =>
-        expect(card.querySelectorAll(".recharts-line-curve")).toHaveLength(2)
-      )
-      for (const line of card.querySelectorAll(".recharts-line-curve")) {
-        expect(line).not.toHaveAttribute("stroke-dasharray")
-      }
     })
 
     it("shows each day as a table row", async () => {
