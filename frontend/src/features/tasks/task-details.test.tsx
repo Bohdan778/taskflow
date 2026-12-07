@@ -324,13 +324,13 @@ describe("task details panel", () => {
 
   describe("when the task does not load", () => {
     /**
-     * The board has Buy milk, but its own GET fails once; each retry then
-     * waits until the test answers it.
+     * Buy milk's own GET fails once; each retry then waits until the test
+     * answers it. The board has Buy milk unless `board` says otherwise.
      */
-    function failOnce() {
+    function failOnce(board: Task[] = [milk()]) {
       let calls = 0
       let answer: (response: Response) => void = () => {}
-      stubTasks([milk()], {
+      stubTasks(board, {
         projects: [work],
         extra: {
           "GET /api/v1/tasks/5": () => {
@@ -376,6 +376,26 @@ describe("task details panel", () => {
       expect(retry).toHaveAttribute("aria-disabled", "true")
       expect(within(panel).queryByLabelText("Title")).not.toBeInTheDocument()
       expect(within(panel).getByRole("status")).toHaveTextContent("Retrying…")
+    })
+
+    it("keeps the error while it retries a task the board does not have", async () => {
+      // No copy on the board, so no placeholder: the loading skeleton must
+      // not stand in for the error either.
+      const server = failOnce([])
+      renderApp("/tasks/5", { token: "t" })
+      const panel = await screen.findByRole("dialog", {
+        name: "Could not load the task",
+      })
+      await userEvent.click(
+        within(panel).getByRole("button", { name: "Try again" })
+      )
+      await waitFor(() => expect(server.retried()).toBe(true))
+
+      expect(panel).toHaveAccessibleName("Could not load the task")
+      const retry = within(panel).getByRole("button", { name: "Try again" })
+      expect(retry).toHaveFocus()
+      expect(retry).toHaveAttribute("aria-disabled", "true")
+      expect(panel.querySelector('[aria-busy="true"]')).toBeNull()
     })
 
     it("says so when Try again fails too", async () => {
