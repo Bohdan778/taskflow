@@ -110,6 +110,28 @@ export function EmptyState({
   )
 }
 
+/**
+ * What a status next to an error says about its retry: "Retrying…" while it
+ * runs, then "Try again failed: …" if the error is still there. The alert
+ * stays on screen through a retry, so a retry that fails with the same
+ * message would otherwise go unheard. Render it in a role="status" that is
+ * in the page from the start: a live region added with its text would not
+ * be read.
+ */
+export function useRetryStatus(retrying: boolean, error: unknown): string {
+  const [wasRetrying, setWasRetrying] = useState(retrying)
+  const [retryFailed, setRetryFailed] = useState(false)
+  if (retrying !== wasRetrying) {
+    setWasRetrying(retrying)
+    setRetryFailed(!retrying)
+  }
+  if (retrying) return "Retrying…"
+  if (!retryFailed) return ""
+  return error === undefined
+    ? "Try again failed"
+    : `Try again failed: ${describeError(error)}`
+}
+
 type ErrorStateProps = {
   title?: string
   level?: HeadingLevel
@@ -134,21 +156,7 @@ export function ErrorState({
   children,
   className,
 }: ErrorStateProps) {
-  // The alert stays on screen through a retry, so a retry that fails with
-  // the same message would go unheard: a status says how the retry went.
-  const [wasRetrying, setWasRetrying] = useState(retrying)
-  const [retryFailed, setRetryFailed] = useState(false)
-  if (retrying !== wasRetrying) {
-    setWasRetrying(retrying)
-    setRetryFailed(!retrying)
-  }
-  let retryStatus = ""
-  if (retrying) retryStatus = "Retrying…"
-  else if (retryFailed)
-    retryStatus =
-      error === undefined
-        ? "Try again failed"
-        : `Try again failed: ${describeError(error)}`
+  const retryStatus = useRetryStatus(retrying, error)
 
   const alert = (
     <Empty role="alert" className={className}>
