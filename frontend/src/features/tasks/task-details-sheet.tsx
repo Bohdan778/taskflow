@@ -181,6 +181,12 @@ export function TaskDetailsSheet({
  * Tasks page the route has changed by then, so open is false. Leaving the
  * page with the panel open skips it; FocusMainOnNavigate focuses the new
  * page then.
+ *
+ * Base UI also skips its return after a press outside the panel where the
+ * browser lacks focus({ preventScroll }), to avoid scrolling to a far-off
+ * trigger. The page still gets focus then, on purpose: the panel did close,
+ * #main-content is already in view, and focus would otherwise be left on
+ * the body.
  */
 function focusAfterClose(
   id: number | null,
