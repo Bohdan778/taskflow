@@ -171,6 +171,26 @@ function reached(columns: Columns, target: Refocus): boolean {
 /** "A", "A and B", "A, B, and C". */
 const titleList = new Intl.ListFormat("en", { type: "conjunction" })
 
+/**
+ * Where a dragged card's copy is over the board: its place on screen, which
+ * follows the pointer, and the page's scroll, which moves the board under it.
+ * The board has no scrolling of its own.
+ */
+type Place = { left: number; top: number; scrollX: number; scrollY: number }
+
+const placeOf = ({ left, top }: ClientRect): Place => ({
+  left,
+  top,
+  scrollX: window.scrollX,
+  scrollY: window.scrollY,
+})
+
+const samePlace = (a: Place, b: Place) =>
+  a.left === b.left &&
+  a.top === b.top &&
+  a.scrollX === b.scrollX &&
+  a.scrollY === b.scrollY
+
 /** A drag in progress, or a drop not yet in the cache. */
 type Preview = {
   columns: Columns
@@ -227,22 +247,22 @@ export function KanbanBoard({
     latest.current = next
     setPreviewState(next)
   }
-  // Where the card's copy under the pointer was when the card last moved to
+  // Where the card's copy was over the board when the card last moved to
   // another column.
-  const movedAt = useRef<ClientRect | null>(null)
+  const movedAt = useRef<Place | null>(null)
 
   /**
    * The target nearest to the card's copy by their corners. A card that
    * moves to another column changes the size of both, and the nearest target
    * can then be back in the column it left: halfway between two columns the
    * card went back and forth with the pointer still, until React stopped the
-   * updates and the page broke (#143). So until the copy moves, the card
-   * stays where it went.
+   * updates and the page broke (#143). So until the copy moves over the
+   * board (the pointer moves or the page scrolls), the card stays where it
+   * went.
    */
   const collisionDetection: CollisionDetection = (args) => {
     const at = movedAt.current
-    const { left, top } = args.collisionRect
-    if (at && at.left === left && at.top === top) {
+    if (at && samePlace(at, placeOf(args.collisionRect))) {
       return [{ id: args.active.id }]
     }
     return closestCorners(args)
@@ -310,7 +330,8 @@ export function KanbanBoard({
     const from = locate(current.columns, active.id)
     const to = locate(current.columns, over.id)
     if (!from || !to || from.status === to.status) return
-    movedAt.current = active.rect.current.translated
+    const copy = active.rect.current.translated
+    movedAt.current = copy && placeOf(copy)
     setPreview({
       ...current,
       columns: moveInColumns(current.columns, current.activeId, to),

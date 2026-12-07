@@ -9,6 +9,7 @@ import {
   project,
   renderTasks,
   stubBoardGeometry,
+  stubPageScroll,
   stubTasks,
   task,
 } from "@/test/tasks"
@@ -816,6 +817,28 @@ describe("TasksPage mouse drag", () => {
     fireEvent.mouseMove(document, { clientX: 300, clientY: 200 })
 
     expect(cards("In progress")).toEqual(["Review PR", "Fix login", "Deploy"])
+  })
+
+  it("drops the card where the pointer is after the page scrolls under it", async () => {
+    const scrollTo = stubPageScroll()
+    const { requests } = await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    // The page scrolls (as it does by itself near the edge of the window),
+    // the pointer stays: it is over "Plan sprint" now.
+    scrollTo(150)
+    fireEvent.mouseUp(document, { clientX: 100, clientY: 150 })
+
+    const reorder = await waitFor(() => {
+      const found = requests.find((r) => r.method === "PATCH")
+      expect(found).toBeDefined()
+      return found!
+    })
+    expect(await reorder.json()).toEqual({
+      task_id: 4,
+      status: "todo",
+      after_id: 2,
+    })
   })
 })
 

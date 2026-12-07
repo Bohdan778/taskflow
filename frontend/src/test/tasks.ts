@@ -1,5 +1,5 @@
-import { configure } from "@testing-library/react"
-import { vi } from "vitest"
+import { configure, fireEvent } from "@testing-library/react"
+import { onTestFinished, vi } from "vitest"
 
 import type { components } from "@/lib/api"
 import { kyivSettings } from "@/test/calendar"
@@ -137,6 +137,8 @@ function domRect({ left, top, width, height }: Box): DOMRect {
  * apart, a column is as tall as its cards (50 px header, 40 px footer), and
  * the card's copy under the pointer is the size of the card it was taken
  * from. A card moved to another column then changes both columns' size.
+ * The board also moves up as the page scrolls (window.scrollY, see
+ * stubPageScroll).
  */
 export function stubBoardGeometry({
   cardHeights,
@@ -166,15 +168,16 @@ export function stubBoardGeometry({
     const column = element.closest("section[aria-labelledby]")
     if (!column) return domRect({ left: 0, top: 0, width: 0, height: 0 })
     const left = columns.indexOf(column) * 400
+    const top = cardHeights ? -window.scrollY : 0
     const cards = [...column.querySelectorAll("li")]
     const card = element.closest("li")
     if (!card || !column.contains(card) || element === column) {
       const height = cardHeights ? stacked(cards, cards.length) + 40 : 1000
-      return domRect({ left, top: 0, width: 380, height })
+      return domRect({ left, top, width: 380, height })
     }
     return domRect({
       left: left + 12,
-      top: stacked(cards, cards.indexOf(card)),
+      top: top + stacked(cards, cards.indexOf(card)),
       width: 356,
       height: cardHeights ? heightOf(card) : 90,
     })
@@ -187,4 +190,33 @@ export function stubBoardGeometry({
   )
   // dnd-kit scrolls the dragged card into view; jsdom has no scrolling.
   Element.prototype.scrollIntoView ??= () => {}
+}
+
+/**
+ * Lets the page scroll in jsdom, which has no scrolling, the way dnd-kit
+ * follows it in a browser: it finds the page through
+ * document.scrollingElement (jsdom has none), listens for scroll on window
+ * and reads window.scrollY and the element's scrollTop. Call it before the
+ * drag starts; it is undone when the test finishes. Returns a function that
+ * scrolls the page to y.
+ */
+export function stubPageScroll() {
+  const page = document.documentElement
+  Object.defineProperty(document, "scrollingElement", {
+    configurable: true,
+    value: page,
+  })
+  const setScroll = (y: number) => {
+    Object.defineProperty(window, "scrollY", { configurable: true, value: y })
+    Object.defineProperty(page, "scrollTop", { configurable: true, value: y })
+  }
+  onTestFinished(() => {
+    setScroll(0)
+    Reflect.deleteProperty(document, "scrollingElement")
+    Reflect.deleteProperty(page, "scrollTop")
+  })
+  return (y: number) => {
+    setScroll(y)
+    fireEvent.scroll(window)
+  }
 }
