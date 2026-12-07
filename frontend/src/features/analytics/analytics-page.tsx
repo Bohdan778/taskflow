@@ -63,13 +63,13 @@ export function AnalyticsPage() {
         // While the next one loads, the one shown is the last period, and a
         // step from it would repeat the step just taken: wait for it.
         onStep={
-          data &&
-          !query.isPlaceholderData &&
-          ((step) =>
-            show(
-              period,
-              step < 0 ? shiftDay(data.start, -1) : shiftDay(data.end, 1)
-            ))
+          data && !query.isPlaceholderData
+            ? (step) =>
+                show(
+                  period,
+                  step < 0 ? shiftDay(data.start, -1) : shiftDay(data.end, 1)
+                )
+            : undefined
         }
         onCurrent={() => show(period, null)}
       />
