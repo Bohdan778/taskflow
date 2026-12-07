@@ -254,7 +254,9 @@ type TaskDetailsProps = {
  * The task's form, or its loading or error state. The board's copy of the
  * task stands in while it first loads; once its load has failed, the error
  * stays through Try again, with the button waiting and keeping focus, until
- * the task itself comes (#154).
+ * the task itself comes (#154). While the failed query stays cached, opening
+ * the task again shows the skeleton, not the board's copy, for the same
+ * reason: an editable copy that the error may then replace would drop edits.
  */
 function TaskDetails({ id, tz, projects, onClose }: TaskDetailsProps) {
   const query = useTask(id)
