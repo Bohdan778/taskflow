@@ -1,5 +1,5 @@
 import { ExternalLinkIcon, SendIcon } from "lucide-react"
-import { useEffect, useId, useRef, useState } from "react"
+import { type RefObject, useEffect, useId, useRef, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
 import { Alert, AlertTitle } from "@/components/ui/alert"
@@ -48,6 +48,9 @@ export function TelegramCard() {
   const [expired, setExpired] = useState(false)
   const status = useTelegramStatus({ waiting: link !== null })
   const create = useCreateTelegramLink()
+  // Set when Disconnect is confirmed: the Connect button that replaces the
+  // Disconnect one takes focus, which would otherwise fall to <body>.
+  const focusConnectRef = useRef(false)
 
   // The bot linked the account: the link has done its work.
   if (link && status.data?.linked) setLink(null)
@@ -80,11 +83,13 @@ export function TelegramCard() {
           with the TaskFlow bot.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      {/* Polite: the account is linked in Telegram, not on this page, and a
+          screen reader is told when the card changes. */}
+      <CardContent className="flex flex-col gap-3" aria-live="polite">
         <QueryState query={status} errorTitle="Could not load Telegram">
           {(data) =>
             data.linked ? (
-              <Linked status={data} />
+              <Linked status={data} focusConnectRef={focusConnectRef} />
             ) : !data.available ? (
               <p className="text-muted-foreground">
                 The Telegram bot is not set up on this server.
@@ -96,6 +101,7 @@ export function TelegramCard() {
                 pending={create.isPending}
                 error={create.error}
                 onConnect={connect}
+                focusConnectRef={focusConnectRef}
               />
             )
           }
@@ -111,13 +117,22 @@ function NotLinked({
   pending,
   error,
   onConnect,
+  focusConnectRef,
 }: {
   link: TelegramLink | null
   expired: boolean
   pending: boolean
   error: Error | null
   onConnect(): void
+  focusConnectRef: RefObject<boolean>
 }) {
+  const connectButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!focusConnectRef.current) return
+    focusConnectRef.current = false
+    connectButton.current?.focus()
+  }, [focusConnectRef])
+
   if (link) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -132,7 +147,7 @@ function NotLinked({
           Open Telegram
           <ExternalLinkIcon data-icon="inline-end" aria-hidden="true" />
         </a>
-        <p className="text-muted-foreground" aria-live="polite">
+        <p className="text-muted-foreground">
           Press Start in the chat with the bot. The link works once, for{" "}
           {minutesUntil(link.expires_at)} minutes.
         </p>
@@ -151,7 +166,12 @@ function NotLinked({
           The link expired. Connect again.
         </p>
       )}
-      <Button onClick={onConnect} disabled={pending} focusableWhenDisabled>
+      <Button
+        ref={connectButton}
+        onClick={onConnect}
+        disabled={pending}
+        focusableWhenDisabled
+      >
         {pending && <Spinner data-icon="inline-start" aria-hidden="true" />}
         Connect Telegram
       </Button>
@@ -159,13 +179,19 @@ function NotLinked({
   )
 }
 
-function Linked({ status }: { status: TelegramStatus }) {
+function Linked({
+  status,
+  focusConnectRef,
+}: {
+  status: TelegramStatus
+  /** Set while a confirmed Disconnect runs; cleared if it fails. */
+  focusConnectRef: RefObject<boolean>
+}) {
   const [asking, setAsking] = useState(false)
   const unlink = useUnlinkTelegram()
-  const statusRef = useRef<HTMLParagraphElement>(null)
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p ref={statusRef} tabIndex={-1} className="outline-none">
+      <p>
         {status.username ? `Connected as @${status.username}` : "Connected"}
       </p>
       <Button variant="outline" onClick={() => setAsking(true)}>
@@ -195,9 +221,13 @@ function Linked({ status }: { status: TelegramStatus }) {
             <AlertDialogAction
               variant="destructive"
               disabled={unlink.isPending}
-              onClick={() =>
-                unlink.mutate(undefined, { onSuccess: () => setAsking(false) })
-              }
+              onClick={() => {
+                focusConnectRef.current = true
+                unlink.mutate(undefined, {
+                  onSuccess: () => setAsking(false),
+                  onError: () => (focusConnectRef.current = false),
+                })
+              }}
             >
               {unlink.isPending && (
                 <Spinner data-icon="inline-start" aria-hidden="true" />

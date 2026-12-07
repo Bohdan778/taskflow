@@ -127,11 +127,13 @@ describe("Telegram card", () => {
     // The user presses Start in Telegram; the card asks again on its own.
     telegram.link("someone")
 
-    expect(
-      await within(region).findByText("Connected as @someone", undefined, {
-        timeout: 5000,
-      })
-    ).toBeInTheDocument()
+    const connected = await within(region).findByText(
+      "Connected as @someone",
+      undefined,
+      { timeout: 5000 }
+    )
+    // Linked in Telegram, not on this page: a screen reader is told.
+    expect(connected.closest("[aria-live=polite]")).not.toBeNull()
     expect(
       within(region).queryByRole("link", { name: /Open Telegram/ })
     ).not.toBeInTheDocument()
@@ -159,9 +161,12 @@ describe("Telegram card", () => {
     expect(calls).not.toContain("DELETE")
     await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
 
-    expect(
-      await within(card()).findByRole("button", { name: "Connect Telegram" })
-    ).toBeInTheDocument()
+    // The Disconnect button went with the account: focus goes to the button
+    // that takes its place, not to <body>.
+    const connect = await within(card()).findByRole("button", {
+      name: "Connect Telegram",
+    })
+    await waitFor(() => expect(connect).toHaveFocus())
     expect(calls).toContain("DELETE")
   })
 
