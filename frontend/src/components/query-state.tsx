@@ -32,6 +32,57 @@ export function shownData<T>(query: UseQueryResult<T>): T | undefined {
     : query.data
 }
 
+export type ShownQuery<T> = {
+  /** The data to show, as shownData gives it. */
+  data: T | undefined
+  /** Whether the error is shown: there is no data, and the load failed or
+   * is being retried. */
+  showsError: boolean
+  /** The error to show, if showsError: the one being retried while
+   * query.error is null. */
+  error: unknown
+  /** A fetch runs or waits for the network ("paused", when offline). */
+  fetching: boolean
+}
+
+/**
+ * What a query's view shows: its data, or its error, which stays through a
+ * refetch of the same query (Try again, back on the tab, the app's own
+ * retries of a 5xx). TanStack Query clears the error as that refetch starts,
+ * and a loading state in its place would drop Try again and a keyboard
+ * user's focus. A refetch of another query (a new key) loads as usual.
+ * QueryState renders it; a view with its own markup (the task panel) uses
+ * it directly.
+ */
+export function useShownQuery<T>(query: UseQueryResult<T>): ShownQuery<T> {
+  // The error being retried: query.error is null while the retry runs.
+  // Kept in state, updated while rendering as React allows for a value
+  // derived from props. errorUpdatedAt, which the retry keeps, ties it to its
+  // query: when the key changes (the calendar's week), another query's error
+  // must not stand for this one's.
+  const [lastError, setLastError] = useState<{ error: unknown; at: number }>()
+  if (query.error && query.error !== lastError?.error) {
+    setLastError({ error: query.error, at: query.errorUpdatedAt })
+  }
+  const data = shownData(query)
+  const hasData = data !== undefined
+  const fetching = query.fetchStatus !== "idle"
+  // A fetch of this query after its error on screen is a retry of it, not a
+  // first load.
+  const retrying =
+    !hasData &&
+    fetching &&
+    lastError?.at === query.errorUpdatedAt &&
+    query.errorUpdatedAt > 0
+  const showsError = !hasData && (query.isError || retrying)
+  return {
+    data,
+    showsError,
+    error: showsError ? (query.error ?? lastError?.error) : undefined,
+    fetching,
+  }
+}
+
 /**
  * Loading, error, empty or the data, for one TanStack Query result. Data on
  * screen stays when a background refetch fails (a short outage while the tab
@@ -39,12 +90,8 @@ export function shownData<T>(query: UseQueryResult<T>): T | undefined {
  * A disabled query (`enabled: false`) that has nothing yet renders nothing:
  * it is not loading, so it must not spin forever.
  *
- * Any refetch of a query whose error is on screen (Try again, back on the
- * tab, the app's own retries of a 5xx) keeps that error with a waiting Try
- * again, also while it waits for the network: TanStack Query clears the
- * error as the refetch starts, and the loading state in its place would drop
- * the button and a keyboard user's focus. ErrorState announces how the retry
- * went. A refetch of another query (a new key) loads as usual.
+ * The error stays through a retry with a waiting Try again (useShownQuery),
+ * and ErrorState announces how the retry went.
  * When the data comes, the error and its button go; if focus went with them,
  * it moves to the page (#main-content, as after a navigation) instead of
  * falling to <body>. Focus the user moved elsewhere stays there (#110).
@@ -58,27 +105,8 @@ export function QueryState<T>({
   isEmpty,
   empty,
 }: QueryStateProps<T>) {
-  // The error being retried: query.error is null while the retry runs.
-  // Kept in state, updated while rendering as React allows for a value
-  // derived from props. errorUpdatedAt, which the retry keeps, ties it to its
-  // query: when the key changes (the calendar's week), another query's error
-  // must not stand for this one's.
-  const [lastError, setLastError] = useState<{ error: unknown; at: number }>()
-  if (query.error && query.error !== lastError?.error) {
-    setLastError({ error: query.error, at: query.errorUpdatedAt })
-  }
-  const data = shownData(query)
+  const { data, showsError, error, fetching } = useShownQuery(query)
   const hasData = data !== undefined
-  // A fetch that runs or waits for the network ("paused", when offline).
-  const fetching = query.fetchStatus !== "idle"
-  // A fetch of this query after its error on screen is a retry of it, not a
-  // first load.
-  const retrying =
-    !hasData &&
-    fetching &&
-    lastError?.at === query.errorUpdatedAt &&
-    query.errorUpdatedAt > 0
-  const showsError = !hasData && (query.isError || retrying)
 
   // Whether the error, and so its Try again, has been on screen: the data
   // that replaces it settles focus, whether Try again or a refetch of its own
@@ -103,7 +131,7 @@ export function QueryState<T>({
         <ErrorState
           title={errorTitle}
           level={errorLevel}
-          error={query.error ?? lastError?.error}
+          error={error}
           onRetry={() => void query.refetch()}
           retrying={fetching}
         />
