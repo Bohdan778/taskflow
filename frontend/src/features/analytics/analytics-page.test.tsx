@@ -273,6 +273,43 @@ describe("Analytics page", () => {
     expect(screen.getByText("November 2026")).toBeInTheDocument()
   })
 
+  it("keeps the error of a failed period stepped back into while it reloads", async () => {
+    const user = userEvent.setup()
+    let novemberCalls = 0
+    stubAnalytics(async (kind, date) => {
+      if (date === "2026-11-30") {
+        novemberCalls += 1
+        if (novemberCalls === 1) {
+          return apiError(500, "internal_error", "Internal server error")
+        }
+        await new Promise<void>(() => {})
+      }
+      return json(200, analyticsPeriod(kind, date))
+    })
+    renderAnalytics()
+    await screen.findByText("December 2026")
+
+    await user.click(screen.getByRole("button", { name: "Previous month" }))
+    await screen.findByRole("heading", { name: "Could not load analytics" })
+    await user.click(screen.getByRole("button", { name: "Next month" }))
+    expect(
+      await screen.findByRole("region", { name: "Figures" })
+    ).toHaveAttribute("aria-busy", "false")
+
+    // Back into November, whose error is cached: it reloads on its own, with
+    // no Try again, and December's figures must not stand in for it.
+    await user.click(screen.getByRole("button", { name: "Previous month" }))
+    await waitFor(() => expect(novemberCalls).toBe(2))
+    expect(screen.getByText("November 2026")).toBeInTheDocument()
+    expect(screen.queryByText("December 2026")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Could not load analytics" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Figures" })
+    ).not.toBeInTheDocument()
+  })
+
   it("says nothing about loading next to an error for the current period", async () => {
     stubAnalytics(() =>
       apiError(500, "internal_error", "Internal server error")
