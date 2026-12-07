@@ -758,7 +758,12 @@ describe("TasksPage mouse drag", () => {
   // the columns' size. A card moved to the other column changes it, so the
   // card went back, and on without end, until React gave up on the updates
   // and the page broke (#143).
-  it("keeps a card still between two columns while the pointer stays", async () => {
+  /**
+   * Picks "Fix login" up in In progress (pressed at 300, 200) and takes it
+   * halfway to To do and a little up: as near to "Plan sprint" there as to
+   * "Deploy" in In progress, with the card in either column.
+   */
+  async function dragBetweenColumns() {
     stubBoardGeometry({ cardHeights: { "Fix login": 140 } })
     const { requests } = stubTasks(
       [
@@ -780,9 +785,12 @@ describe("TasksPage mouse drag", () => {
     fireEvent.mouseDown(card, { button: 0, clientX: 300, clientY: 200 })
     // 10 px picks it up.
     fireEvent.mouseMove(document, { clientX: 290, clientY: 200 })
-    // Halfway to To do and a little up: as near to "Plan sprint" there as
-    // to "Deploy" in In progress, with the card in either column.
     fireEvent.mouseMove(document, { clientX: 100, clientY: 150 })
+    return { requests }
+  }
+
+  it("keeps a card still between two columns while the pointer stays", async () => {
+    const { requests } = await dragBetweenColumns()
 
     expect(screen.queryByText(/something went wrong/i)).toBeNull()
     // It stays where it went first, and the drop saves it there.
@@ -798,6 +806,16 @@ describe("TasksPage mouse drag", () => {
       status: "todo",
       after_id: 1,
     })
+  })
+
+  it("moves the card on once the pointer moves again", async () => {
+    await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    // Back over its own spot in In progress.
+    fireEvent.mouseMove(document, { clientX: 300, clientY: 200 })
+
+    expect(cards("In progress")).toEqual(["Review PR", "Fix login", "Deploy"])
   })
 })
 
