@@ -36,9 +36,11 @@ describe("task details panel focus", () => {
     const panel = await screen.findByRole("dialog", { name: "Task not found" })
     const close = within(panel).getByRole("button", { name: "Close" })
     await waitFor(() => expect(close).toHaveFocus())
+    // Without it the call below does nothing and the test proves nothing.
+    expect(popup.finalFocus).toBeTypeOf("function")
 
     await act(async () => {
-      popup.finalFocus?.()
+      popup.finalFocus!()
       await Promise.resolve()
     })
 
