@@ -4,6 +4,7 @@ import {
   bucketLabel,
   formatMinutes,
   formatRate,
+  isApiDay,
   parsePeriodParams,
   periodTitle,
   shiftDay,
@@ -41,6 +42,27 @@ describe("parsePeriodParams", () => {
       date: null,
     })
   })
+
+  it("keeps to the days the API accepts, 0002-01-01 to 9998-12-31", () => {
+    const dateOf = (query: string) => parsePeriodParams(params(query)).date
+    expect(dateOf("date=0002-01-01")).toBe("0002-01-01")
+    expect(dateOf("date=9998-12-31")).toBe("9998-12-31")
+    expect(dateOf("date=0001-12-31")).toBeNull()
+    expect(dateOf("date=9999-01-01")).toBeNull()
+    expect(dateOf("date=0004-02-29")).toBe("0004-02-29")
+    // A year 0-99 is that year, not 1900-1999.
+    expect(dateOf("date=0050-03-01")).toBe("0050-03-01")
+    expect(dateOf("date=0003-02-29")).toBeNull()
+  })
+})
+
+describe("isApiDay", () => {
+  it("says whether the API takes a day", () => {
+    expect(isApiDay("0002-01-01")).toBe(true)
+    expect(isApiDay("0001-12-31")).toBe(false)
+    expect(isApiDay("9998-12-31")).toBe(true)
+    expect(isApiDay("9999-01-01")).toBe(false)
+  })
 })
 
 describe("shiftDay", () => {
@@ -48,6 +70,11 @@ describe("shiftDay", () => {
     expect(shiftDay("2026-03-01", -1)).toBe("2026-02-28")
     expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01")
     expect(shiftDay("2028-02-28", 1)).toBe("2028-02-29")
+  })
+
+  it("stays in years 0-99 instead of jumping to the 1900s", () => {
+    expect(shiftDay("0050-03-01", -1)).toBe("0050-02-28")
+    expect(shiftDay("0002-01-01", -1)).toBe("0001-12-31")
   })
 })
 

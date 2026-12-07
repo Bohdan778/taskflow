@@ -12,12 +12,19 @@ const KINDS: readonly PeriodKind[] = ["week", "month", "year"]
 const DEFAULT_KIND: PeriodKind = "month"
 const DAY_MS = 24 * 60 * 60 * 1000
 
+// The days GET /analytics/period accepts (EARLIEST_DAY and LATEST_DAY in
+// app/modules/analytics/schemas.py); YYYY-MM-DD strings compare as days.
+const EARLIEST_DAY = "0002-01-01"
+const LATEST_DAY = "9998-12-31"
+
 /** A YYYY-MM-DD day as the UTC midnight of that day; null if not a real day. */
 function toDate(day: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (!match) return null
   const [year, month, date] = match.slice(1).map(Number)
-  const value = new Date(Date.UTC(year, month - 1, date))
+  // Not Date.UTC: it reads years 0-99 as 1900-1999.
+  const value = new Date(0)
+  value.setUTCFullYear(year, month - 1, date)
   // 2026-02-29 rolls over to 1 March: not a day.
   return value.getUTCMonth() === month - 1 && value.getUTCDate() === date
     ? value
@@ -35,9 +42,15 @@ function format(day: string, options: Intl.DateTimeFormatOptions): string {
   }).format(toDate(day)!)
 }
 
+/** Whether the API takes this day (a real day, 0002-01-01 to 9998-12-31). */
+export function isApiDay(day: string): boolean {
+  return day >= EARLIEST_DAY && day <= LATEST_DAY && toDate(day) !== null
+}
+
 /**
  * The period asked for in the URL. Anything else falls back: an unknown
- * period to the month, a date that is not a day to none (the server's today).
+ * period to the month, a date that is not a day the API takes to none (the
+ * server's today), so a bad URL never ends on an error page.
  */
 export function parsePeriodParams(params: URLSearchParams): {
   period: PeriodKind
@@ -49,7 +62,7 @@ export function parsePeriodParams(params: URLSearchParams): {
     period: KINDS.includes(kind as PeriodKind)
       ? (kind as PeriodKind)
       : DEFAULT_KIND,
-    date: date !== null && toDate(date) ? date : null,
+    date: date !== null && isApiDay(date) ? date : null,
   }
 }
 
@@ -64,14 +77,15 @@ export function periodTitle(
   start: string,
   end: string
 ): string {
-  if (period === "month")
-    return format(start, { month: "long", year: "numeric" })
-  if (period === "year") return start.slice(0, 4)
+  // The year as the URL has it: Intl writes the year 2 as "2", not "0002".
   const [startYear, startMonth] = [start.slice(0, 4), start.slice(5, 7)]
   const [endYear, endMonth] = [end.slice(0, 4), end.slice(5, 7)]
-  const last = format(end, { day: "numeric", month: "short", year: "numeric" })
+  if (period === "month")
+    return `${format(start, { month: "long" })} ${startYear}`
+  if (period === "year") return startYear
+  const last = `${format(end, { day: "numeric", month: "short" })} ${endYear}`
   if (startYear !== endYear) {
-    return `${format(start, { day: "numeric", month: "short", year: "numeric" })} – ${last}`
+    return `${format(start, { day: "numeric", month: "short" })} ${startYear} – ${last}`
   }
   if (startMonth !== endMonth) {
     return `${format(start, { day: "numeric", month: "short" })} – ${last}`

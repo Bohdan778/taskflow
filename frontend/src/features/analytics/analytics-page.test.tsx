@@ -86,6 +86,36 @@ describe("Analytics page", () => {
     expect(asked).toEqual(["period=month"])
   })
 
+  it("asks for the current month for a day the API does not take", async () => {
+    const { asked } = stubAnalytics()
+    renderAnalytics("?period=month&date=0001-05-05")
+
+    expect(await screen.findByText("December 2026")).toBeInTheDocument()
+    expect(asked).toEqual(["period=month"])
+  })
+
+  it("does not step past the first or last day the API takes", async () => {
+    const user = userEvent.setup()
+    const { asked } = stubAnalytics()
+    const { router } = renderAnalytics("?period=year&date=9998-06-01")
+    await screen.findByText("9998")
+
+    const next = screen.getByRole("button", { name: "Next year" })
+    expect(next).toHaveAttribute("aria-disabled", "true")
+    await user.click(next)
+    expect(router.state.location.search).toBe("?period=year&date=9998-06-01")
+    expect(
+      screen.getByRole("button", { name: "Previous year" })
+    ).not.toHaveAttribute("aria-disabled", "true")
+
+    await router.navigate("/analytics?period=month&date=0002-01-15")
+    expect(await screen.findByText("January 0002")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Previous month" })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(asked.every((query) => !query.includes("date=9999"))).toBe(true)
+  })
+
   it("has no completion rate when no task was created", async () => {
     stubAnalytics((kind, date) =>
       json(

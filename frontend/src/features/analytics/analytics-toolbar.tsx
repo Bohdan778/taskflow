@@ -16,9 +16,10 @@ type AnalyticsToolbarProps = {
   title?: string
   timezone?: string
   onPeriodChange(period: PeriodKind): void
-  /** Undefined until the shown period's days are known (also while the next
-   * period loads). */
-  onStep?(step: -1 | 1): void
+  /** Each undefined (the button disabled) while there is no period to step
+   * from, or the step would leave the days the API takes. */
+  onPrevious?(): void
+  onNext?(): void
   onCurrent(): void
 }
 
@@ -28,7 +29,8 @@ export function AnalyticsToolbar({
   title,
   timezone,
   onPeriodChange,
-  onStep,
+  onPrevious,
+  onNext,
   onCurrent,
 }: AnalyticsToolbarProps) {
   return (
@@ -52,10 +54,10 @@ export function AnalyticsToolbar({
             variant="outline"
             size="icon"
             aria-label={`Previous ${period}`}
-            disabled={!onStep}
+            disabled={!onPrevious}
             // A click while the period loads must not drop focus to <body>.
             focusableWhenDisabled
-            onClick={() => onStep?.(-1)}
+            onClick={() => onPrevious?.()}
           >
             <ChevronLeftIcon />
           </Button>
@@ -66,9 +68,9 @@ export function AnalyticsToolbar({
             variant="outline"
             size="icon"
             aria-label={`Next ${period}`}
-            disabled={!onStep}
+            disabled={!onNext}
             focusableWhenDisabled
-            onClick={() => onStep?.(1)}
+            onClick={() => onNext?.()}
           >
             <ChevronRightIcon />
           </Button>

@@ -26,6 +26,7 @@ import {
 } from "@/features/analytics/api"
 import {
   formatRate,
+  isApiDay,
   type PeriodKind,
   parsePeriodParams,
   periodTitle,
@@ -51,6 +52,13 @@ export function AnalyticsPage() {
 
   const show = (kind: PeriodKind, day: string | null) =>
     setParams(day ? { period: kind, date: day } : { period: kind })
+  // A step goes to the day just before or after the period shown. While the
+  // next one loads, the one shown is the last period, and a step from it
+  // would repeat the step just taken: wait for it. Past the days the API
+  // takes there is nothing to step to.
+  const bounds = data && !query.isPlaceholderData ? data : undefined
+  const stepTo = (day: string | undefined) =>
+    day && isApiDay(day) ? () => show(period, day) : undefined
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
@@ -59,18 +67,8 @@ export function AnalyticsPage() {
         title={data && periodTitle(data.period, data.start, data.end)}
         timezone={data?.timezone}
         onPeriodChange={(kind) => show(kind, date)}
-        // The step starts from the period shown: a day just before or after it.
-        // While the next one loads, the one shown is the last period, and a
-        // step from it would repeat the step just taken: wait for it.
-        onStep={
-          data && !query.isPlaceholderData
-            ? (step) =>
-                show(
-                  period,
-                  step < 0 ? shiftDay(data.start, -1) : shiftDay(data.end, 1)
-                )
-            : undefined
-        }
+        onPrevious={stepTo(bounds && shiftDay(bounds.start, -1))}
+        onNext={stepTo(bounds && shiftDay(bounds.end, 1))}
         onCurrent={() => show(period, null)}
       />
       {query.isError && data !== undefined && (
