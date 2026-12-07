@@ -751,6 +751,11 @@ describe("TasksPage keyboard drag", () => {
 
 describe("TasksPage mouse drag", () => {
   afterEach(() => {
+    // dnd-kit takes its listeners off the document only when a drag ends,
+    // not when the board unmounts: a card still held here was dropped by
+    // the next test's mouse up, and that drop's PATCH went to the next
+    // test's server. Escape cancels the drag (this runs before cleanup).
+    fireEvent.keyDown(document, { code: "Escape" })
     vi.restoreAllMocks()
   })
 
