@@ -184,6 +184,38 @@ describe("Analytics page", () => {
     expect(await screen.findByText("December 2026")).toBeInTheDocument()
   })
 
+  it("names a period that failed to load and steps on from it", async () => {
+    const user = userEvent.setup()
+    stubAnalytics((kind, date) =>
+      date === "2026-11-15"
+        ? apiError(500, "internal_error", "Internal server error")
+        : json(200, analyticsPeriod(kind, date))
+    )
+    const { router } = renderAnalytics("?period=month&date=2026-11-15")
+
+    expect(
+      await screen.findByRole("heading", { name: "Could not load analytics" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("November 2026")).toBeInTheDocument()
+    expect(screen.queryByText("Loading period…")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Previous month" }))
+    expect(router.state.location.search).toBe("?period=month&date=2026-10-31")
+    expect(await screen.findByText("October 2026")).toBeInTheDocument()
+  })
+
+  it("says nothing about loading next to an error for the current period", async () => {
+    stubAnalytics(() =>
+      apiError(500, "internal_error", "Internal server error")
+    )
+    renderAnalytics()
+
+    expect(
+      await screen.findByRole("heading", { name: "Could not load analytics" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Loading period…")).not.toBeInTheDocument()
+  })
+
   it("keeps the figures when a refresh fails", async () => {
     let fail = false
     stubAnalytics((kind, date) =>

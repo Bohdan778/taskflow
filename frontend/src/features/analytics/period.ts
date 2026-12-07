@@ -71,6 +71,29 @@ export function shiftDay(day: string, days: number): string {
   return fromDate(new Date(toDate(day)!.getTime() + days * DAY_MS))
 }
 
+/**
+ * The first and last day of the week (from Monday), month or year that holds
+ * a day, as the server counts them. The page uses it only when the server's
+ * answer is missing (a load failed); otherwise the server's start and end.
+ */
+export function periodBounds(
+  kind: PeriodKind,
+  day: string
+): { start: string; end: string } {
+  const year = day.slice(0, 4)
+  if (kind === "year") return { start: `${year}-01-01`, end: `${year}-12-31` }
+  if (kind === "month") {
+    const start = `${day.slice(0, 7)}-01`
+    // The day before the first of the next month.
+    const next = toDate(start)!
+    next.setUTCMonth(next.getUTCMonth() + 1)
+    return { start, end: shiftDay(fromDate(next), -1) }
+  }
+  const weekday = (toDate(day)!.getUTCDay() + 6) % 7 // Monday is 0
+  const start = shiftDay(day, -weekday)
+  return { start, end: shiftDay(start, 6) }
+}
+
 /** "7–13 Dec 2026", "December 2026", "2026"; a custom range like a week. */
 export function periodTitle(
   period: PeriodKind | "custom",

@@ -29,6 +29,7 @@ import {
   isApiDay,
   type PeriodKind,
   parsePeriodParams,
+  periodBounds,
   periodTitle,
   shiftDay,
 } from "@/features/analytics/period"
@@ -56,7 +57,16 @@ export function AnalyticsPage() {
   // next one loads, the one shown is the last period, and a step from it
   // would repeat the step just taken: wait for it. Past the days the API
   // takes there is nothing to step to.
-  const bounds = data && !query.isPlaceholderData ? data : undefined
+  // When the period failed to load there is no answer to read its days from:
+  // with a day in the URL its bounds are plain day arithmetic, so the page
+  // still names it and steps on; without one only the server knows today.
+  const failed = query.isError && data === undefined
+  const bounds =
+    data && !query.isPlaceholderData
+      ? data
+      : failed && date
+        ? periodBounds(period, date)
+        : undefined
   const stepTo = (day: string | undefined) =>
     day && isApiDay(day) ? () => show(period, day) : undefined
 
@@ -64,8 +74,13 @@ export function AnalyticsPage() {
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
       <AnalyticsToolbar
         period={period}
-        title={data && periodTitle(data.period, data.start, data.end)}
+        title={
+          data
+            ? periodTitle(data.period, data.start, data.end)
+            : bounds && periodTitle(period, bounds.start, bounds.end)
+        }
         timezone={data?.timezone}
+        failed={failed}
         onPeriodChange={(kind) => show(kind, date)}
         onPrevious={stepTo(bounds && shiftDay(bounds.start, -1))}
         onNext={stepTo(bounds && shiftDay(bounds.end, 1))}

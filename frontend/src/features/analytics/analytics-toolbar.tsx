@@ -15,6 +15,8 @@ type AnalyticsToolbarProps = {
   /** The period shown, e.g. "December 2026"; none until the first load. */
   title?: string
   timezone?: string
+  /** The period failed to load: no "Loading" text next to the error. */
+  failed?: boolean
   onPeriodChange(period: PeriodKind): void
   /** Each undefined (the button disabled) while there is no period to step
    * from, or the step would leave the days the API takes. */
@@ -28,6 +30,7 @@ export function AnalyticsToolbar({
   period,
   title,
   timezone,
+  failed = false,
   onPeriodChange,
   onPrevious,
   onNext,
@@ -43,7 +46,7 @@ export function AnalyticsToolbar({
               <span className="font-medium text-foreground">{title}</span>
               {timezone && <> · Days in {timezone}</>}
             </>
-          ) : (
+          ) : failed ? null : (
             "Loading period…"
           )}
         </p>

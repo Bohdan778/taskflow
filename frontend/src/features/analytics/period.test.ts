@@ -5,6 +5,7 @@ import {
   formatMinutes,
   formatRate,
   isApiDay,
+  periodBounds,
   parsePeriodParams,
   periodTitle,
   shiftDay,
@@ -75,6 +76,28 @@ describe("shiftDay", () => {
   it("stays in years 0-99 instead of jumping to the 1900s", () => {
     expect(shiftDay("0050-03-01", -1)).toBe("0050-02-28")
     expect(shiftDay("0002-01-01", -1)).toBe("0001-12-31")
+  })
+})
+
+describe("periodBounds", () => {
+  it("gives the first and last day of the week (from Monday), month or year", () => {
+    expect(periodBounds("week", "2026-12-07")).toEqual({
+      start: "2026-12-07",
+      end: "2026-12-13",
+    })
+    // A Sunday belongs to the week that started on the Monday before.
+    expect(periodBounds("week", "2026-12-06")).toEqual({
+      start: "2026-11-30",
+      end: "2026-12-06",
+    })
+    expect(periodBounds("month", "2028-02-10")).toEqual({
+      start: "2028-02-01",
+      end: "2028-02-29",
+    })
+    expect(periodBounds("year", "0050-06-01")).toEqual({
+      start: "0050-01-01",
+      end: "0050-12-31",
+    })
   })
 })
 
