@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { focusManager } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -320,6 +321,35 @@ describe("task details panel", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("keeps saying the task does not exist while it reloads on return to the tab", async () => {
+    let calls = 0
+    stubTasks([milk()], {
+      extra: {
+        "GET /api/v1/tasks/99": () => {
+          calls += 1
+          return calls === 1
+            ? apiError(404, "not_found", "Task not found")
+            : new Promise<Response>(() => {})
+        },
+      },
+    })
+    renderApp("/tasks/99", { token: "t" })
+    const panel = await screen.findByRole("dialog", { name: "Task not found" })
+
+    try {
+      act(() => {
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      })
+      await waitFor(() => expect(calls).toBe(2))
+
+      expect(panel).toHaveAccessibleName("Task not found")
+      expect(panel.querySelector('[aria-busy="true"]')).toBeNull()
+    } finally {
+      focusManager.setFocused(undefined)
+    }
   })
 
   describe("when the task does not load", () => {
