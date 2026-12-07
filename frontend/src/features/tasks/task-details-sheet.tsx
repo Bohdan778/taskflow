@@ -3,7 +3,14 @@ import { format } from "date-fns/format"
 import { TZDate } from "@date-fns/tz"
 import { CircleCheckIcon, RotateCcwIcon, XIcon } from "lucide-react"
 import { AnimatePresence, motion, MotionConfig } from "motion/react"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react"
 import { useBlocker, useLocation, useNavigate } from "react-router"
 
 import { PageTitle } from "@/app/document-title"
@@ -85,6 +92,12 @@ export function TaskDetailsSheet({
   const location = useLocation()
   const open = taskId !== undefined
   const id = parseRouteId(taskId)
+  // Read by focusAfterClose once the commit is over: a layout effect has
+  // set it by then, in the same commit as Base UI's cleanup.
+  const openRef = useRef(open)
+  useLayoutEffect(() => {
+    openRef.current = open
+  }, [open])
 
   function close() {
     // Opened from the board: going back keeps the history as it was, so
@@ -121,7 +134,7 @@ export function TaskDetailsSheet({
                 }
               />
               <Dialog.Popup
-                finalFocus={() => focusAfterClose(id)}
+                finalFocus={() => focusAfterClose(id, openRef)}
                 className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:max-w-lg"
                 render={
                   <motion.div
@@ -157,16 +170,27 @@ export function TaskDetailsSheet({
  * itself, as after a navigation. Base UI would move it to the first tabbable
  * element inside the page instead (#main-content is not tabbable), so the
  * panel focuses the page itself and tells Base UI to leave focus alone.
+ *
+ * Base UI also asks this when its return-focus effect re-runs while the
+ * panel stays open (a dependency changed), and then cancels its own return
+ * (pendingReturnFocusRef in FloatingFocusManager). So the page gets focus
+ * only if the panel is really closed: on every real close the route has
+ * changed by then, so open is false.
  */
-function focusAfterClose(id: number | null): HTMLElement | false {
+function focusAfterClose(
+  id: number | null,
+  openRef: RefObject<boolean>
+): HTMLElement | false {
   const link = document.querySelector<HTMLElement>(
     `[${taskLinkAttribute}="${id}"]`
   )
   if (link) return link
   // Base UI returns focus in a microtask too, once the popup is gone.
-  queueMicrotask(() =>
-    document.getElementById("main-content")?.focus({ preventScroll: true })
-  )
+  queueMicrotask(() => {
+    if (!openRef.current) {
+      document.getElementById("main-content")?.focus({ preventScroll: true })
+    }
+  })
   return false
 }
 
