@@ -87,7 +87,7 @@ async def _link(
             username=username,
         )
         await s.commit()
-        return result
+        return result.result
 
 
 async def _accounts(db_engine) -> list[tuple]:
@@ -337,8 +337,15 @@ async def test_start_reply_texts(sessions, user, other_user):
 
     assert await reply(None) == bot.NO_TOKEN
     assert await reply("nope") == bot.INVALID
-    assert await reply(await _token(sessions, other_user["id"])) == bot.LINKED
-    assert await reply(await _token(sessions, user["id"])) == bot.MOVED
+    # The account is named, so a link someone else sent does not move a
+    # Telegram to their account unnoticed.
+    assert await reply(await _token(sessions, other_user["id"])) == (
+        "Your Telegram is now connected to the TaskFlow account o***@example.com."
+    )
+    assert await reply(await _token(sessions, user["id"])) == (
+        "Your Telegram is now connected to the TaskFlow account u***@example.com; "
+        "it was disconnected from the account it had before."
+    )
 
 
 class FakeTelegram(BaseSession):
@@ -394,7 +401,9 @@ async def test_start_with_token_in_private_chat_links_and_answers(sessions, db_e
     telegram = await _feed(sessions, _start_update(f"/start {token}"))
 
     sent = [c for c in telegram.calls if isinstance(c, SendMessage)]
-    assert [(m.chat_id, m.text) for m in sent] == [(777, bot.LINKED)]
+    assert [(m.chat_id, m.text) for m in sent] == [
+        (777, "Your Telegram is now connected to the TaskFlow account u***@example.com.")
+    ]
     assert await _accounts(db_engine) == [(user["id"], 777, 777, "someone")]
 
 

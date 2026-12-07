@@ -18,6 +18,7 @@ Times come from the database clock (#65)."""
 import enum
 import hashlib
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -26,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.modules.telegram.models import TelegramAccount, TelegramLinkToken
+from app.modules.users.models import User
 
 # Advisory lock class id of a Telegram account being linked:
 # pg_advisory_xact_lock(TELEGRAM_LINK_LOCK, hashtext(<telegram user id>)).
@@ -39,6 +41,14 @@ class LinkResult(enum.StrEnum):
     LINKED = "linked"
     MOVED = "moved"  # linked here, and unlinked from the user it had before
     INVALID = "invalid"  # no such token: wrong, used, replaced or expired
+
+
+@dataclass(frozen=True)
+class LinkOutcome:
+    result: LinkResult
+    # The email of the account linked to (None when INVALID): the bot names
+    # it, so a link someone else sent cannot move a Telegram unnoticed.
+    email: str | None = None
 
 
 def _hash(token: str) -> str:
@@ -70,7 +80,7 @@ async def link_account(
     telegram_user_id: int,
     chat_id: int,
     username: str | None,
-) -> LinkResult:
+) -> LinkOutcome:
     """Link the Telegram user to the token's user, using the token up.
     Does not commit."""
     user_id = await session.scalar(
@@ -81,7 +91,7 @@ async def link_account(
         .returning(TelegramLinkToken.user_id)
     )
     if user_id is None:
-        return LinkResult.INVALID
+        return LinkOutcome(LinkResult.INVALID)
 
     # Two users linking the same Telegram account at once: one after the
     # other, or both would pass the check below and one insert would fail on
@@ -108,7 +118,8 @@ async def link_account(
         .values(user_id=user_id, **values)
         .on_conflict_do_update(index_elements=[TelegramAccount.user_id], set_=values)
     )
-    return LinkResult.MOVED if moved_from is not None else LinkResult.LINKED
+    email = await session.scalar(select(User.email).where(User.id == user_id))
+    return LinkOutcome(LinkResult.MOVED if moved_from is not None else LinkResult.LINKED, email)
 
 
 async def get_account(session: AsyncSession, user_id: int) -> TelegramAccount | None:

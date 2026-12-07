@@ -13,15 +13,22 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.modules.telegram import service
 from app.modules.telegram.service import LinkResult
 
-LINKED = "Your Telegram is now connected to TaskFlow."
+# The linked account is named (its email, masked): a link is a bearer token,
+# and one someone else sent would otherwise move this Telegram to their
+# account without a word.
+LINKED = "Your Telegram is now connected to the TaskFlow account {account}."
 MOVED = (
-    "Your Telegram is now connected to this TaskFlow account; "
-    "it was disconnected from the other one."
+    "Your Telegram is now connected to the TaskFlow account {account}; "
+    "it was disconnected from the account it had before."
 )
 INVALID = "This link has expired or was already used. Open Settings in TaskFlow and connect again."
 NO_TOKEN = "To connect TaskFlow, open Settings in TaskFlow and press Connect Telegram."
 
-_REPLIES = {LinkResult.LINKED: LINKED, LinkResult.MOVED: MOVED, LinkResult.INVALID: INVALID}
+
+def mask_email(email: str) -> str:
+    """ann@example.com -> a***@example.com: enough to recognise one's own."""
+    local, _, domain = email.partition("@")
+    return f"{local[:1]}***@{domain}"
 
 
 async def start_reply(
@@ -36,11 +43,14 @@ async def start_reply(
     a valid token. Commits."""
     if not payload:
         return NO_TOKEN
-    result = await service.link_account(
+    outcome = await service.link_account(
         session, payload, telegram_user_id=telegram_user_id, chat_id=chat_id, username=username
     )
     await session.commit()
-    return _REPLIES[result]
+    if outcome.result is LinkResult.INVALID or outcome.email is None:
+        return INVALID
+    template = MOVED if outcome.result is LinkResult.MOVED else LINKED
+    return template.format(account=mask_email(outcome.email))
 
 
 def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
