@@ -19,6 +19,18 @@ type QueryStateProps<T> = EmptyProps<T> & {
 }
 
 /**
+ * The data a query has to show. Placeholder data (keepPreviousData: the last
+ * key's data while the next key loads) stands in for a first load only: once
+ * this key's load has failed (errorUpdatedAt, which a retry keeps), a retry
+ * would otherwise bring the last key's data back in place of the error (#152).
+ */
+export function shownData<T>(query: UseQueryResult<T>): T | undefined {
+  return query.isPlaceholderData && query.errorUpdatedAt > 0
+    ? undefined
+    : query.data
+}
+
+/**
  * Loading, error, empty or the data, for one TanStack Query result. Data on
  * screen stays when a background refetch fails (a short outage while the tab
  * was away): the error replaces the page only when nothing ever loaded.
@@ -53,7 +65,7 @@ export function QueryState<T>({
   if (query.error && query.error !== lastError?.error) {
     setLastError({ error: query.error, at: query.errorUpdatedAt })
   }
-  const data = query.data
+  const data = shownData(query)
   const hasData = data !== undefined
   // A fetch that runs or waits for the network ("paused", when offline).
   const fetching = query.fetchStatus !== "idle"

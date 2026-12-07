@@ -1,7 +1,7 @@
 import { ChartNoAxesColumnIcon } from "lucide-react"
 import { useSearchParams } from "react-router"
 
-import { QueryState } from "@/components/query-state"
+import { QueryState, shownData } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
 import {
   Alert,
@@ -49,7 +49,8 @@ export function AnalyticsPage() {
   const [params, setParams] = useSearchParams()
   const { period, date } = parsePeriodParams(params)
   const query = useAnalyticsPeriod({ period, date })
-  const data = query.data
+  // Not the last period's figures while a failed one is retried (#152).
+  const data = shownData(query)
 
   const show = (kind: PeriodKind, day: string | null) =>
     setParams(day ? { period: kind, date: day } : { period: kind })

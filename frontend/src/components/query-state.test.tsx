@@ -1,5 +1,6 @@
 import {
   type DefaultOptions,
+  keepPreviousData,
   onlineManager,
   QueryClient,
   QueryClientProvider,
@@ -7,6 +8,7 @@ import {
 } from "@tanstack/react-query"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
 
 import { QueryState } from "@/components/query-state"
@@ -245,6 +247,50 @@ describe("QueryState", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
 
     expect(screen.queryByText(/Week B failed/)).toBeNull()
+  })
+
+  it("keeps the error, not the last key's placeholder data, while a retry runs", async () => {
+    // Analytics keeps the last period's figures as placeholder data while
+    // the next one loads (keepPreviousData). Once the next one has failed,
+    // its retry must not bring the last period's figures back in its place.
+    function Period({ name, fetcher }: { name: string; fetcher: Fetcher }) {
+      const query = useQuery({
+        queryKey: ["period", name],
+        queryFn: fetcher,
+        placeholderData: keepPreviousData,
+      })
+      return (
+        <QueryState query={query} errorTitle="Could not load the period">
+          {(items) => <p>{items.join(", ")}</p>}
+        </QueryState>
+      )
+    }
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrap = (node: ReactNode) => (
+      <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
+    )
+    const { rerender } = render(
+      wrap(<Period name="A" fetcher={async () => ["Period A figures"]} />)
+    )
+    await screen.findByText("Period A figures")
+
+    const b = failingUntilUp(["Period B figures"])
+    rerender(wrap(<Period name="B" fetcher={b.fetcher} />))
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    b.up()
+    await user.click(retry)
+
+    expect(screen.queryByText("Period A figures")).toBeNull()
+    expect(
+      screen.getByRole("heading", { name: "Could not load the period" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Try again/ })).toHaveFocus()
+
+    await b.arrive()
+    expect(await screen.findByText("Period B figures")).toBeInTheDocument()
   })
 
   it("moves focus to the page when a refetch without Try again removes the focused button", async () => {
