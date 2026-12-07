@@ -1777,6 +1777,81 @@
         }
       }
     },
+    "/api/v1/telegram": {
+      "get": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Read Telegram Status",
+        "description": "Whether the user's Telegram is linked, and whether this server has a\nbot to link it to (available).",
+        "operationId": "read_telegram_status_api_v1_telegram_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Unlink Telegram",
+        "description": "Unlink the user's Telegram account; nothing to do when none is linked.",
+        "operationId": "unlink_telegram_api_v1_telegram_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/telegram/link-token": {
+      "post": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Create Telegram Link",
+        "description": "A one-time link that opens the bot in Telegram and links the account\nthere (its /start). It works once, until expires_at (10 minutes by\ndefault), and asking for a new one makes the earlier one stop working.",
+        "operationId": "create_telegram_link_api_v1_telegram_link_token_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLink"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no Telegram bot configured"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/": {
       "get": {
         "summary": "Root",
@@ -2925,6 +3000,68 @@
         },
         "type": "object",
         "title": "TaskUpdate"
+      },
+      "TelegramLink": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "TelegramLink"
+      },
+      "TelegramStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "linked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "linked",
+          "username",
+          "linked_at"
+        ],
+        "title": "TelegramStatus"
       },
       "TimeAllocation": {
         "properties": {

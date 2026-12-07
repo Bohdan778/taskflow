@@ -172,6 +172,22 @@ celery -A app.worker:celery_app worker -B --loglevel=INFO    # Windows: дода
 celery -A app.worker:celery_app inspect ping                 # перевірка
 ```
 
+## Telegram-бот
+
+Бот (aiogram, `app/bot.py`) — окремий процес, який сам питає Telegram про нові повідомлення (long polling), тож публічна адреса йому не потрібна. Поки що він уміє прив'язати акаунт (#30); команди додасть #31, нагадування #32.
+
+1. У Telegram напиши [@BotFather](https://t.me/BotFather) `/newbot` і отримай токен.
+2. У `.env`: `TELEGRAM_BOT_TOKEN=<токен>` і `TELEGRAM_BOT_USERNAME=<ім'я бота без @>`.
+3. Запусти бота поруч з API (та сама база з `.env`):
+
+   ```bash
+   python -m app.bot
+   ```
+
+   Або в Docker: `docker compose --profile telegram up -d` (змінні `TELEGRAM_BOT_TOKEN` і `TELEGRAM_BOT_USERNAME` з оточення). На один токен має працювати один процес бота: другий Telegram відхилить.
+
+**Прив'язка.** У застосунку **Settings → Telegram → Connect Telegram** дає одноразове посилання `t.me/<бот>?start=<токен>` на 10 хвилин. Telegram відкриває бота, кнопка **Start** надсилає `/start <токен>`, і бот прив'язує цей Telegram до акаунта. Токен спрацьовує один раз; нове посилання скасовує попереднє; у базі лише SHA-256 токена. Якщо цей Telegram уже прив'язаний до іншого акаунта, прив'язка переходить на новий. `/start` у групі бот ігнорує. API: `GET /api/v1/telegram` (статус і чи налаштований бот), `POST /api/v1/telegram/link-token` (503 без бота), `DELETE /api/v1/telegram` (відв'язати).
+
 ## Типові проблеми
 
 | Помилка | Причина і рішення |

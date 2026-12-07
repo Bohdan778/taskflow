@@ -10,6 +10,7 @@ from app.modules.habits.router import router as habits_router
 from app.modules.projects.router import router as projects_router
 from app.modules.schedule.router import router as schedule_router
 from app.modules.tasks.router import router as tasks_router
+from app.modules.telegram.router import router as telegram_router
 from app.modules.users.router import router as users_router
 
 
@@ -41,6 +42,7 @@ for _router in (
     projects_router,
     schedule_router,
     analytics_router,
+    telegram_router,
 ):
     api_v1.include_router(_router)
 app.include_router(api_v1)

@@ -7,6 +7,7 @@ from app.modules.notifications.models import Notification, NotificationStatus
 from app.modules.projects.models import Project, ProjectStatus
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
+from app.modules.telegram.models import TelegramAccount, TelegramLinkToken
 from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
 __all__ = [
@@ -21,6 +22,8 @@ __all__ = [
     "Task",
     "TaskStatus",
     "TaskStatusHistory",
+    "TelegramAccount",
+    "TelegramLinkToken",
     "User",
     "UserSettings",
 ]

@@ -1,0 +1,231 @@
+import { act, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import {
+  apiError,
+  json,
+  renderApp,
+  stubApi,
+  testUser,
+  type Handler,
+} from "@/test/render-app"
+
+const LINK = "https://t.me/taskflow_test_bot?start=one-time-token"
+
+type Status = {
+  available: boolean
+  linked: boolean
+  username: string | null
+  linked_at: string | null
+}
+
+const notLinked: Status = {
+  available: true,
+  linked: false,
+  username: null,
+  linked_at: null,
+}
+const linked = (username: string | null): Status => ({
+  available: true,
+  linked: true,
+  username,
+  linked_at: "2026-12-07T10:00:00Z",
+})
+
+/** The Telegram API over a status it keeps, as the server would. */
+function stubTelegram(initial: Status, extra: Record<string, Handler> = {}) {
+  let status = initial
+  const calls: string[] = []
+  const fetchMock = stubApi({
+    "GET /api/v1/users/me": () => json(200, testUser),
+    "GET /api/v1/telegram": () => {
+      calls.push("GET")
+      return json(200, status)
+    },
+    "POST /api/v1/telegram/link-token": () => {
+      calls.push("POST")
+      return json(201, {
+        url: LINK,
+        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      })
+    },
+    "DELETE /api/v1/telegram": () => {
+      calls.push("DELETE")
+      status = notLinked
+      return new Response(null, { status: 204 })
+    },
+    ...extra,
+  })
+  return {
+    calls,
+    fetchMock,
+    /** What the bot does on /start: the account is linked now. */
+    link: (username: string | null) => (status = linked(username)),
+  }
+}
+
+function card() {
+  return screen.getByRole("region", { name: "Telegram" })
+}
+
+async function renderSettings() {
+  renderApp("/settings", { token: "tok" })
+  await screen.findByRole("heading", { level: 1, name: "Settings" })
+  return screen.findByRole("region", { name: "Telegram" })
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("Telegram card", () => {
+  it("says so when this server has no bot", async () => {
+    stubTelegram({ ...notLinked, available: false })
+    const region = await renderSettings()
+
+    expect(
+      await within(region).findByText(
+        "The Telegram bot is not set up on this server."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(region).queryByRole("button", { name: "Connect Telegram" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("gives a one-time link to open in Telegram", async () => {
+    const user = userEvent.setup()
+    const { calls } = stubTelegram(notLinked)
+    const region = await renderSettings()
+
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+
+    const open = await within(region).findByRole("link", {
+      name: /Open Telegram/,
+    })
+    expect(open).toHaveAttribute("href", LINK)
+    expect(open).toHaveAttribute("target", "_blank")
+    expect(open).toHaveAttribute("rel", "noreferrer")
+    expect(
+      within(region).getByText(/works once, for 10 minutes/)
+    ).toBeInTheDocument()
+    expect(calls).toContain("POST")
+  })
+
+  it("shows the account once the bot has linked it", async () => {
+    const user = userEvent.setup()
+    const telegram = stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    // The user presses Start in Telegram; the card asks again on its own.
+    telegram.link("someone")
+
+    const connected = await within(region).findByText(
+      "Connected as @someone",
+      undefined,
+      { timeout: 5000 }
+    )
+    // Linked in Telegram, not on this page: a screen reader is told.
+    expect(connected.closest("[aria-live=polite]")).not.toBeNull()
+    expect(
+      within(region).queryByRole("link", { name: /Open Telegram/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("says Connected for an account without a username", async () => {
+    stubTelegram(linked(null))
+    const region = await renderSettings()
+
+    expect(await within(region).findByText("Connected")).toBeInTheDocument()
+    expect(within(region).queryByText(/@/)).not.toBeInTheDocument()
+  })
+
+  it("disconnects after asking", async () => {
+    const user = userEvent.setup()
+    const { calls } = stubTelegram(linked("someone"))
+    const region = await renderSettings()
+
+    await user.click(
+      await within(region).findByRole("button", { name: "Disconnect" })
+    )
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Disconnect Telegram?",
+    })
+    expect(calls).not.toContain("DELETE")
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+
+    // The Disconnect button went with the account: focus goes to the button
+    // that takes its place, not to <body>.
+    const connect = await within(card()).findByRole("button", {
+      name: "Connect Telegram",
+    })
+    await waitFor(() => expect(connect).toHaveFocus())
+    expect(calls).toContain("DELETE")
+  })
+
+  it("says why a link could not be made", async () => {
+    const user = userEvent.setup()
+    stubTelegram(notLinked, {
+      "POST /api/v1/telegram/link-token": () =>
+        apiError(503, "service_unavailable", "Telegram bot is not configured"),
+    })
+    const region = await renderSettings()
+
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "Telegram bot is not configured"
+    )
+  })
+
+  it("drops the link when it expires and stops asking", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const { calls } = stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000 + 1000))
+
+    await waitFor(() =>
+      expect(
+        within(region).queryByRole("link", { name: /Open Telegram/ })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      within(region).getByText("The link expired. Connect again.")
+    ).toBeInTheDocument()
+    const asked = calls.filter((c) => c === "GET").length
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(calls.filter((c) => c === "GET").length).toBe(asked)
+  })
+
+  it("shows an error with Try again when the status cannot load", async () => {
+    stubTelegram(notLinked, {
+      "GET /api/v1/telegram": () =>
+        apiError(500, "internal_error", "Internal server error"),
+    })
+    const region = await renderSettings()
+
+    expect(
+      await within(region).findByRole("heading", {
+        name: "Could not load Telegram",
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(region).getByRole("button", { name: "Try again" })
+    ).toBeInTheDocument()
+  })
+})
