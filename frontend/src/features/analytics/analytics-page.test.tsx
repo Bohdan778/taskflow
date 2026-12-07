@@ -196,6 +196,37 @@ describe("Analytics page", () => {
     await waitFor(() => expect(figures).toHaveAttribute("aria-busy", "false"))
   })
 
+  it("steps from the period being loaded, not from the one still shown", async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => {}
+    stubAnalytics(async (kind, date) => {
+      if (date !== "2026-12-07") {
+        await new Promise<void>((resolve) => (release = resolve))
+      }
+      return json(200, analyticsPeriod(kind, date))
+    })
+    const { router } = renderAnalytics()
+    await screen.findByText("December 2026")
+
+    const next = screen.getByRole("button", { name: "Next month" })
+    await user.click(next)
+    expect(router.state.location.search).toBe("?period=month&date=2027-01-01")
+    // December is still on screen: a step from it would land on January again.
+    await user.click(next)
+    expect(router.state.location.search).toBe("?period=month&date=2027-01-01")
+    expect(next).toHaveFocus()
+
+    release()
+    expect(await screen.findByText("January 2027")).toBeInTheDocument()
+    await user.click(next)
+    expect(router.state.location.search).toBe("?period=month&date=2027-02-01")
+
+    // One step each way in the history: no duplicate January to step through.
+    await router.navigate(-1)
+    await router.navigate(-1)
+    expect(router.state.location.search).toBe("")
+  })
+
   describe("completion trend", () => {
     it("names both series in its legend", async () => {
       stubAnalytics()

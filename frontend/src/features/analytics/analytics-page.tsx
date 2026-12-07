@@ -60,8 +60,11 @@ export function AnalyticsPage() {
         timezone={data?.timezone}
         onPeriodChange={(kind) => show(kind, date)}
         // The step starts from the period shown: a day just before or after it.
+        // While the next one loads, the one shown is the last period, and a
+        // step from it would repeat the step just taken: wait for it.
         onStep={
           data &&
+          !query.isPlaceholderData &&
           ((step) =>
             show(
               period,
