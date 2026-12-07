@@ -1,10 +1,210 @@
-import { PagePlaceholder } from "@/components/page-placeholder"
+import { ChartNoAxesColumnIcon } from "lucide-react"
+import { useSearchParams } from "react-router"
 
+import { QueryState } from "@/components/query-state"
+import { EmptyState, LoadingState } from "@/components/states"
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardDescription,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { AnalyticsToolbar } from "@/features/analytics/analytics-toolbar"
+import {
+  type AnalyticsPeriod,
+  useAnalyticsPeriod,
+} from "@/features/analytics/api"
+import {
+  formatRate,
+  type PeriodKind,
+  parsePeriodParams,
+  periodTitle,
+  shiftDay,
+} from "@/features/analytics/period"
+import { ProjectsCard } from "@/features/analytics/projects-card"
+import { TimeCard } from "@/features/analytics/time-card"
+import { TrendCard } from "@/features/analytics/trend-card"
+import { describeError } from "@/lib/api/errors"
+import { cn } from "@/lib/utils"
+
+/**
+ * Task figures for a week, month or year. The period lives in the URL
+ * (?period=week&date=2026-12-07), so Back steps back through the periods
+ * viewed and a link opens the same one; with no date the server picks the
+ * period that holds the user's today. Changing the kind keeps the day.
+ */
 export function AnalyticsPage() {
+  const [params, setParams] = useSearchParams()
+  const { period, date } = parsePeriodParams(params)
+  const query = useAnalyticsPeriod({ period, date })
+  const data = query.data
+
+  const show = (kind: PeriodKind, day: string | null) =>
+    setParams(day ? { period: kind, date: day } : { period: kind })
+
   return (
-    <PagePlaceholder
-      title="Analytics"
-      description="Productivity statistics over time."
-    />
+    <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+      <AnalyticsToolbar
+        period={period}
+        title={data && periodTitle(data.period, data.start, data.end)}
+        timezone={data?.timezone}
+        onPeriodChange={(kind) => show(kind, date)}
+        // The step starts from the period shown: a day just before or after it.
+        // While the next one loads, the one shown is the last period, and a
+        // step from it would repeat the step just taken: wait for it.
+        onStep={
+          data && !query.isPlaceholderData
+            ? (step) =>
+                show(
+                  period,
+                  step < 0 ? shiftDay(data.start, -1) : shiftDay(data.end, 1)
+                )
+            : undefined
+        }
+        onCurrent={() => show(period, null)}
+      />
+      {query.isError && data !== undefined && (
+        // The figures on screen stay; only refreshing them failed.
+        <Alert variant="destructive">
+          <AlertTitle>Could not refresh analytics</AlertTitle>
+          <AlertDescription>{describeError(query.error)}</AlertDescription>
+          <AlertAction>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+              focusableWhenDisabled
+            >
+              {query.isFetching && (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              )}
+              Try again
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+      <QueryState
+        query={query}
+        errorTitle="Could not load analytics"
+        loading={
+          <LoadingState label="Loading analytics">
+            <TilesSkeleton />
+          </LoadingState>
+        }
+      >
+        {(figures) => (
+          // While the next period loads, the last one stays, dimmed.
+          <section
+            aria-label="Figures"
+            aria-busy={query.isPlaceholderData}
+            className={cn(
+              "flex flex-col gap-4 transition-opacity",
+              query.isPlaceholderData && "opacity-60"
+            )}
+          >
+            {isQuiet(figures) ? (
+              <EmptyState
+                icon={ChartNoAxesColumnIcon}
+                title="No activity in this period"
+                description="Tasks created or completed and scheduled time will show up here."
+              />
+            ) : (
+              <>
+                <TaskTiles tasks={figures.tasks} />
+                <TrendCard
+                  trend={figures.trend}
+                  granularity={figures.granularity}
+                />
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <ProjectsCard projects={figures.projects} />
+                  <TimeCard allocation={figures.time_allocation} />
+                </div>
+              </>
+            )}
+          </section>
+        )}
+      </QueryState>
+    </main>
+  )
+}
+
+/** Nothing was created, completed, overdue or scheduled in the period. */
+function isQuiet(figures: AnalyticsPeriod): boolean {
+  const { created, completed, overdue } = figures.tasks
+  return (
+    created === 0 &&
+    completed === 0 &&
+    overdue === 0 &&
+    figures.trend.every((b) => b.created === 0 && b.completed === 0) &&
+    figures.projects.length === 0 &&
+    figures.time_allocation.length === 0
+  )
+}
+
+function TaskTiles({ tasks }: { tasks: AnalyticsPeriod["tasks"] }) {
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <StatTile label="Created" value={String(tasks.created)} />
+      <StatTile label="Completed" value={String(tasks.completed)} />
+      <StatTile
+        label="Completion rate"
+        value={formatRate(tasks.completion_rate)}
+        note={
+          tasks.completion_rate === null
+            ? "No tasks created"
+            : "Of tasks created, done in the period"
+        }
+      />
+      <StatTile
+        label="Overdue"
+        value={String(tasks.overdue)}
+        note="Not done by their deadline"
+      />
+    </div>
+  )
+}
+
+function StatTile({
+  label,
+  value,
+  note,
+}: {
+  label: string
+  value: string
+  note?: string
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardDescription>{label}</CardDescription>
+        <CardTitle className="text-3xl tabular-nums">{value}</CardTitle>
+      </CardHeader>
+      {note && (
+        <CardContent className="text-xs text-muted-foreground">
+          {note}
+        </CardContent>
+      )}
+    </Card>
+  )
+}
+
+function TilesSkeleton() {
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} className="h-28 rounded-xl" />
+      ))}
+    </div>
   )
 }
