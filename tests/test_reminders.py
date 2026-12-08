@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -399,6 +399,21 @@ async def test_a_database_error_skips_the_reminder_and_keeps_its_text_out_of_the
     assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
     assert "reminder" in caplog.text  # the failure is logged
     assert "Secret plan" not in caplog.text  # without the payload
+
+
+async def test_a_timezone_the_system_lacks_skips_only_that_user(sessions, two_linked):
+    first, second = two_linked
+    # Validated on save; here the system's zone data no longer has it.
+    async with sessions() as s:
+        await s.execute(
+            text("UPDATE user_settings SET timezone = 'Mars/Olympus' WHERE user_id = :id"),
+            {"id": first["id"]},
+        )
+        await s.commit()
+
+    await _run(sessions, _digests(_utc(7, 7, 0)))
+
+    assert [n.user_id for n in await _stored(sessions, reminders.MORNING_PLAN)] == [second["id"]]
 
 
 async def test_a_lost_connection_stops_the_run(client, sessions, linked, monkeypatch):
