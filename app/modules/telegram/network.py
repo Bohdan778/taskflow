@@ -2,7 +2,8 @@
 
 On some Windows machines the system resolver answers 127.0.0.2 for
 api.telegram.org when asked for any family or with AI_ADDRCONFIG, which is
-how aiohttp always asks, so the bot cannot connect. Asked for IPv4 alone,
+how aiohttp's default ThreadedResolver asks (the default while aiodns is not
+installed), so the bot cannot connect. Asked for IPv4 alone,
 without flags, the same resolver gives the real address. TELEGRAM_FORCE_IPV4
 turns that lookup on; by default the bot uses aiohttp's own resolver."""
 
