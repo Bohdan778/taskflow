@@ -401,6 +401,37 @@ describe("marking days", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("says nothing of a mark lost with a habit the user deleted", async () => {
+    let answer!: (response: Response) => void
+    stubHabits([read, run], {
+      override: {
+        "POST /api/v1/habits/1/logs": () =>
+          new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    })
+    renderHabits()
+    const item = await card("Read")
+
+    await userEvent.click(day(item, "Read, Wed, 9 December"))
+    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete habit",
+      })
+    )
+    await screen.findByText('Deleted "Read"')
+    answer(apiError(404, "not_found", "Habit not found"))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Read" })
+      ).not.toBeInTheDocument()
+    )
+    // The 404 has been handled once the reload it starts is done.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
   it("gives the server's reason when a day cannot be marked", async () => {
     // The browser's clock ran ahead of the server's near midnight.
     stubHabits([read], {

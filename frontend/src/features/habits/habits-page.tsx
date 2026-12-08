@@ -29,6 +29,7 @@ import {
   today as todayIn,
 } from "@/features/calendar/dates"
 import {
+  habitListKey,
   habitsKey,
   useHabits,
   usePendingMarks,
@@ -106,6 +107,7 @@ function Habits({
   announce(text: string): void
 }) {
   const habits = useHabits()
+  const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<Habit | null>(null)
   const setMark = useSetMark()
   const pending = usePendingMarks()
@@ -128,6 +130,12 @@ function Habits({
     setMark
       .mutateAsync({ habitId: habit.id, day, done })
       .catch((error: unknown) => {
+        const gone = error instanceof ApiError && error.status === 404
+        // Deleted here while the day was saving: the user knows.
+        const listed = queryClient
+          .getQueryData<Habit[]>(habitListKey)
+          ?.some((item) => item.id === habit.id)
+        if (gone && !listed) return
         setFailure({
           title: `Could not update "${habit.name}"`,
           message: markErrorMessage(error),
@@ -138,7 +146,7 @@ function Habits({
         const inCard =
           focused === document.body ||
           focused?.closest(`[data-habit="${habit.id}"]`)
-        if (error instanceof ApiError && error.status === 404 && inCard) {
+        if (gone && inCard) {
           heading.current?.focus()
         }
       })
