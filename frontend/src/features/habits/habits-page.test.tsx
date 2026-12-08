@@ -49,16 +49,14 @@ describe("Habits page", () => {
     })
     renderHabits()
 
+    // The list brings the streaks: they show with the habit, no request
+    // per habit (#178).
     const first = await card("Read")
     expect(first).toHaveTextContent("Ten pages")
-    expect(
-      await within(first).findByText("Current streak: 2 days")
-    ).toBeVisible()
+    expect(within(first).getByText("Current streak: 2 days")).toBeVisible()
     expect(within(first).getByText("Longest streak: 9 days")).toBeVisible()
     const second = await card("Run")
-    expect(
-      await within(second).findByText("Longest streak: 1 day")
-    ).toBeVisible()
+    expect(within(second).getByText("Longest streak: 1 day")).toBeVisible()
     expect(within(second).getByText("Current streak: 0 days")).toBeVisible()
   })
 
@@ -165,38 +163,6 @@ describe("Habits page", () => {
 
     expect(
       await screen.findByRole("heading", { name: "No habits yet" })
-    ).toBeVisible()
-  })
-
-  it("offers to load a habit's streaks again when they fail", async () => {
-    let fail = true
-    stubHabits([read], {
-      override: {
-        "GET /api/v1/habits/1/stats": () =>
-          fail
-            ? apiError(500, "internal_error", "Server error")
-            : new Response(
-                JSON.stringify({
-                  habit_id: 1,
-                  total_logs: 2,
-                  current_streak: 2,
-                  longest_streak: 2,
-                  done_today: false,
-                }),
-                { headers: { "Content-Type": "application/json" } }
-              ),
-      },
-    })
-    renderHabits()
-
-    const item = await card("Read")
-    const retry = await within(item).findByRole("button", {
-      name: "Retry streaks of Read",
-    })
-    fail = false
-    await userEvent.click(retry)
-    expect(
-      await within(item).findByText("Current streak: 2 days")
     ).toBeVisible()
   })
 })

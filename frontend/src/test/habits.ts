@@ -23,6 +23,8 @@ export function habit(
     description: null,
     created_at: "2026-11-01T10:00:00",
     logs: days.map((log_date, index) => ({ id: id * 100 + index, log_date })),
+    current_streak: 0,
+    longest_streak: 0,
     ...rest,
   }
 }
@@ -31,8 +33,9 @@ export type Streaks = { current: number; longest: number }
 
 /**
  * Stubs the habits API over a list it keeps up to date, as the server would.
- * Streaks are what `streaks` says (the server computes them, not the page),
- * read at call time so a test can change them before a write. `override`
+ * The list gives the streaks `streaks` says (the server computes them, not
+ * the page), read at call time so a test can change them before a write;
+ * there is no /stats: the page needs no request per habit (#178). `override`
  * answers a request ("POST /api/v1/habits/1/logs") instead of the stub.
  * Writes are recorded as "METHOD path?query", with the body of a create.
  */
@@ -52,7 +55,20 @@ export function stubHabits(
   const handlers: Record<string, Handler> = {
     "GET /api/v1/users/me": () => json(200, testUser),
     "GET /api/v1/users/me/settings": () => json(200, kyivSettings),
-    "GET /api/v1/habits": () => json(200, habits),
+    "GET /api/v1/habits": () =>
+      json(
+        200,
+        habits.map((item) => {
+          const given = streaks[item.id]
+          return given
+            ? {
+                ...item,
+                current_streak: given.current,
+                longest_streak: given.longest,
+              }
+            : item
+        })
+      ),
     "POST /api/v1/habits": async (request) => {
       const body = (await request.json()) as { name: string }
       bodies.push(body)
@@ -68,18 +84,6 @@ export function stubHabits(
     const gone = () => apiError(404, "habit_not_found", "Habit not found")
     const day = (request: Request) =>
       new URL(request.url).searchParams.get("log_date")!
-    handlers[`GET ${base}/stats`] = () => {
-      const found = find()
-      if (!found) return gone()
-      const { current, longest } = streaks[id] ?? { current: 0, longest: 0 }
-      return json(200, {
-        habit_id: id,
-        total_logs: found.logs.length,
-        current_streak: current,
-        longest_streak: longest,
-        done_today: false,
-      })
-    }
     handlers[`POST ${base}/logs`] = (request) => {
       const found = find()
       if (!found) return gone()

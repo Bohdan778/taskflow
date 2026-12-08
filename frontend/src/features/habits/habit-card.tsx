@@ -1,7 +1,6 @@
 import { cn } from "cn"
 import { CheckIcon, FlameIcon, Trash2Icon, TrophyIcon } from "lucide-react"
 
-import { useShownQuery } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -11,49 +10,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { dayLabel } from "@/features/calendar/dates"
-import { useHabitStats, type Habit } from "@/features/habits/api"
+import type { Habit } from "@/features/habits/api"
 
 const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`
 
-/** The current and longest streak, or a way to load them again. */
+/** The current and longest streak, as the habit list gives them. */
 function Streaks({ habit }: { habit: Habit }) {
-  const stats = useHabitStats(habit.id)
-  const { data, showsError, fetching } = useShownQuery(stats)
-  if (data) {
-    return (
-      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <span className="flex items-center gap-1.5">
-          <FlameIcon aria-hidden="true" className="size-4" />
-          Current streak: {days(data.current_streak)}
-        </span>
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <TrophyIcon aria-hidden="true" className="size-4" />
-          Longest streak: {days(data.longest_streak)}
-        </span>
-      </p>
-    )
-  }
-  if (showsError) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        Streaks did not load.
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={fetching}
-          focusableWhenDisabled
-          aria-label={`Retry streaks of ${habit.name}`}
-          onClick={() => void stats.refetch()}
-        >
-          Retry
-        </Button>
-      </p>
-    )
-  }
-  return <Skeleton className="h-5 w-56 max-w-full" />
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      <span className="flex items-center gap-1.5">
+        <FlameIcon aria-hidden="true" className="size-4" />
+        Current streak: {days(habit.current_streak)}
+      </span>
+      <span className="flex items-center gap-1.5 text-muted-foreground">
+        <TrophyIcon aria-hidden="true" className="size-4" />
+        Longest streak: {days(habit.longest_streak)}
+      </span>
+    </p>
+  )
 }
 
 type HabitCardProps = {
