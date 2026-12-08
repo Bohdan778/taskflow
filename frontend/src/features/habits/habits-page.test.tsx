@@ -136,6 +136,15 @@ describe("Habits page", () => {
     expect(screen.getByText("28 Dec 2025 – 3 Jan 2026")).toBeVisible()
   })
 
+  it("names the year of a day from another year", async () => {
+    stubHabits([read])
+    renderHabits("?to=2026-01-03")
+
+    const item = await card("Read")
+    expect(dayNames(item)[3]).toBe("Read, Wed, 31 December 2025")
+    expect(dayNames(item)[4]).toBe("Read, Thu, 1 January")
+  })
+
   it.each(["?to=2026-12-20", "?to=nonsense", "?to=2026-02-30"])(
     "shows the week up to today for %s",
     async (search) => {

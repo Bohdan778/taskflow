@@ -114,7 +114,13 @@ export function HabitCard({
                 variant={done ? "default" : "outline"}
                 aria-pressed={done}
                 aria-current={day === today ? "date" : undefined}
-                aria-label={`${habit.name}, ${dayLabel(day, "EEE, d MMMM")}`}
+                aria-label={`${habit.name}, ${dayLabel(
+                  day,
+                  // The year only where it is not this one's.
+                  day.slice(0, 4) === today.slice(0, 4)
+                    ? "EEE, d MMMM"
+                    : "EEE, d MMMM yyyy"
+                )}`}
                 // focusableWhenDisabled: focus stays while the day is saved.
                 disabled={saving.has(day)}
                 focusableWhenDisabled
