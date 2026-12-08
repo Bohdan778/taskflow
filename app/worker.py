@@ -2,8 +2,9 @@
 
     celery -A app.worker:celery_app worker -B --loglevel=INFO   (Windows: add --pool=solo)
 
--B runs beat in the worker: every DISPATCH_INTERVAL it queues the due
-notifications, and a deliver task sends each: to the user's linked Telegram
+-B runs beat in the worker: every SCHEDULE_INTERVAL it stores the reminders
+that came due (#32, app/modules/reminders), every DISPATCH_INTERVAL it
+queues the due notifications, and a deliver task sends each: to the user's linked Telegram
 chat when the bot is configured (TELEGRAM_BOT_TOKEN and _USERNAME), else to
 the log. Several workers with -B are safe (dispatch skips rows another one
 has locked), only wasteful.
@@ -31,6 +32,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.modules.notifications import channels, service
+from app.modules.reminders import service as reminders
 from app.modules.telegram.network import create_bot_session
 
 T = TypeVar("T")
@@ -39,6 +41,9 @@ T = TypeVar("T")
 DISPATCH_INTERVAL = timedelta(seconds=15)
 # Batches one tick dispatches at most; the rest wait for the next tick.
 MAX_BATCHES_PER_TICK = 10
+# How often reminders that came due are stored (#32): one goes out at most
+# this much plus DISPATCH_INTERVAL after its time.
+SCHEDULE_INTERVAL = timedelta(seconds=60)
 
 celery_app = Celery("taskflow", broker=settings.REDIS_URL)
 celery_app.conf.update(
@@ -56,7 +61,12 @@ celery_app.conf.update(
             "schedule": DISPATCH_INTERVAL.total_seconds(),
             # A tick a stopped worker missed is dropped, not piled up.
             "options": {"expires": DISPATCH_INTERVAL.total_seconds()},
-        }
+        },
+        "schedule-reminders": {
+            "task": "reminders.schedule",
+            "schedule": SCHEDULE_INTERVAL.total_seconds(),
+            "options": {"expires": SCHEDULE_INTERVAL.total_seconds()},
+        },
     },
 )
 
@@ -96,6 +106,19 @@ def dispatch_due_notifications() -> int:
         if len(ids) < service.DISPATCH_BATCH:
             break
     return total
+
+
+async def _schedule(session: AsyncSession) -> int:
+    stored = await reminders.schedule_reminders(session)
+    await session.commit()
+    return stored
+
+
+@celery_app.task(name="reminders.schedule")
+def schedule_reminders() -> int:
+    """Store the reminders that came due; the dispatcher sends them.
+    Two runs at once store each reminder once (its dedup_key)."""
+    return asyncio.run(with_session(_schedule))
 
 
 def make_bot() -> Bot:

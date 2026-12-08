@@ -120,6 +120,31 @@ async def test_deliver_task_sends_through_telegram_when_the_bot_is_configured(
     assert [m.chat_id for m in telegram.sent()] == [777]
 
 
+def test_beat_schedules_reminders():
+    entry = worker.celery_app.conf.beat_schedule["schedule-reminders"]
+    assert entry["task"] == worker.schedule_reminders.name == "reminders.schedule"
+    assert entry["schedule"] == worker.SCHEDULE_INTERVAL.total_seconds() == 60
+    assert entry["options"]["expires"] <= worker.SCHEDULE_INTERVAL.total_seconds()
+
+
+async def test_schedule_task_stores_and_commits(sessions, user):
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
+        await s.execute(
+            text(
+                "INSERT INTO tasks (title, position, priority, status, user_id, due_at) "
+                "VALUES ('Report', 1, 3, 'todo', :id, now() + interval '30 minutes')"
+            ),
+            {"id": user["id"]},
+        )
+        await s.commit()
+
+    assert await asyncio.to_thread(worker.schedule_reminders.run) == 1
+    async with sessions() as s:
+        stored = await s.scalar(text("SELECT count(*) FROM notifications"))
+    assert stored == 1
+
+
 def test_beat_runs_the_dispatcher_and_messages_are_acked_after_the_task():
     conf = worker.celery_app.conf
     entry = conf.beat_schedule["dispatch-due-notifications"]
