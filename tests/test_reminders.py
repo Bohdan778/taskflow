@@ -338,6 +338,49 @@ async def test_digest_unlinked_skipped(client, sessions, user):
 
 
 @pytest.fixture
+async def two_linked(client, sessions, linked, other_user):
+    """linked, and other_user also in Kyiv with Telegram linked."""
+    await _settings(client, other_user, timezone="Europe/Kyiv")
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=other_user["id"], telegram_user_id=778, chat_id=778))
+        await s.commit()
+    return linked, other_user
+
+
+async def test_a_failing_digest_does_not_stop_the_others(sessions, two_linked, monkeypatch):
+    first, second = two_linked
+    real = bot.morning_plan_text
+
+    async def failing_for_first(session, user_id):
+        if user_id == first["id"]:
+            raise RuntimeError("broken data")
+        return await real(session, user_id)
+
+    monkeypatch.setattr(bot, "morning_plan_text", failing_for_first)
+
+    await _run(sessions, _digests(_utc(7, 7, 0)))
+
+    assert [n.user_id for n in await _stored(sessions, reminders.MORNING_PLAN)] == [second["id"]]
+
+
+async def test_a_failing_reminder_does_not_stop_the_others(client, sessions, linked, monkeypatch):
+    real = bot.task_due_text
+
+    def failing_for_broken(task, now):
+        if task.title == "broken":
+            raise RuntimeError("broken data")
+        return real(task, now)
+
+    monkeypatch.setattr(bot, "task_due_text", failing_for_broken)
+    await _task(client, linked, timedelta(minutes=20), title="broken")
+    ok = await _task(client, linked, timedelta(minutes=30))
+
+    await _run(sessions, reminders.schedule_task_due)
+
+    assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
+
+
+@pytest.fixture
 def bot_configured(monkeypatch):
     monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
     monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")

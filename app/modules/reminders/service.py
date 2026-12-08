@@ -18,11 +18,12 @@ on work_days only, within DIGEST_GRACE: a digest the worker missed by more
 is dropped, since a morning plan at noon helps nobody. Their key is the
 local day they are about."""
 
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
     BigInteger,
@@ -47,6 +48,8 @@ from app.modules.telegram import bot
 from app.modules.telegram.models import TelegramAccount
 from app.modules.users.models import UserSettings
 from app.modules.users.service import MIDNIGHT
+
+logger = logging.getLogger(__name__)
 
 TASK_DUE = "task_due"
 EVENT_START = "event_start"
@@ -110,16 +113,46 @@ async def _store(
     user_id: int,
     key: str,
     now: datetime,
-    payload: dict[str, Any],
-) -> None:
-    await create_notification(
-        session, user_id=user_id, type=type_, dedup_key=key, scheduled_at=now, payload=payload
-    )
+    payload: Callable[[], Awaitable[dict[str, Any]]],
+) -> int:
+    """Build the payload and store the reminder, in a savepoint: one that
+    fails (a timezone the system lacks, a text that cannot be built) is
+    logged and skipped, and the rest of the run goes on. 1 if stored."""
+    try:
+        async with session.begin_nested():
+            await create_notification(
+                session,
+                user_id=user_id,
+                type=type_,
+                dedup_key=key,
+                scheduled_at=now,
+                payload=await payload(),
+            )
+    except Exception:
+        logger.exception("%s reminder %s for user %s failed", type_, key, user_id)
+        return 0
+    return 1
+
+
+async def _task_payload(task: Task, zone: str, now: datetime) -> dict[str, Any]:
+    assert task.due_at is not None
+    return {
+        "text": bot.task_due_text(task, now.astimezone(ZoneInfo(zone))),
+        "task_id": task.id,
+        "due_at": task.due_at.isoformat(),
+    }
+
+
+async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict[str, Any]:
+    return {
+        "text": bot.event_start_text(event, now.astimezone(ZoneInfo(zone))),
+        "event_id": event.id,
+        "start_time": event.start_time.isoformat(),
+    }
 
 
 async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
-    """Store the deadline reminders now due; returns how many were found.
-    Does not commit."""
+    """Store the deadline reminders now due; returns how many. Does not commit."""
     query = _due(
         select(Task).where(Task.status.in_(_OPEN), UserSettings.remind_task_due),
         TASK_DUE,
@@ -129,27 +162,22 @@ async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
         UserSettings.task_due_lead_minutes,
         limit,
     )
-    rows = (await session.execute(query)).all()
-    for task, zone, now in rows:
+    stored = 0
+    for task, zone, now in (await session.execute(query)).all():
         assert task.due_at is not None
-        await _store(
+        stored += await _store(
             session,
             TASK_DUE,
             task.user_id,
             target_key(TASK_DUE, task.id, task.due_at),
             now,
-            {
-                "text": bot.task_due_text(task, now.astimezone(ZoneInfo(zone))),
-                "task_id": task.id,
-                "due_at": task.due_at.isoformat(),
-            },
+            partial(_task_payload, task, zone, now),
         )
-    return len(rows)
+    return stored
 
 
 async def schedule_event_start(session: AsyncSession, limit: int = BATCH) -> int:
-    """Store the event reminders now due; returns how many were found.
-    Does not commit."""
+    """Store the event reminders now due; returns how many. Does not commit."""
     query = _due(
         select(ScheduleEvent).where(UserSettings.remind_event_start),
         EVENT_START,
@@ -159,21 +187,17 @@ async def schedule_event_start(session: AsyncSession, limit: int = BATCH) -> int
         UserSettings.event_start_lead_minutes,
         limit,
     )
-    rows = (await session.execute(query)).all()
-    for event, zone, now in rows:
-        await _store(
+    stored = 0
+    for event, zone, now in (await session.execute(query)).all():
+        stored += await _store(
             session,
             EVENT_START,
             event.user_id,
             target_key(EVENT_START, event.id, event.start_time),
             now,
-            {
-                "text": bot.event_start_text(event, now.astimezone(ZoneInfo(zone))),
-                "event_id": event.id,
-                "start_time": event.start_time.isoformat(),
-            },
+            partial(_event_payload, event, zone, now),
         )
-    return len(rows)
+    return stored
 
 
 def _at(day: date, at: time, zone: ZoneInfo) -> datetime:
@@ -202,8 +226,11 @@ async def _digest(
     )
     if stored:
         return 0
-    await _store(session, type_, user_id, key, now, {"text": await text(), "day": day.isoformat()})
-    return 1
+
+    async def payload() -> dict[str, Any]:
+        return {"text": await text(), "day": day.isoformat()}
+
+    return await _store(session, type_, user_id, key, now, payload)
 
 
 async def schedule_digests(session: AsyncSession, now: datetime) -> int:
@@ -216,7 +243,12 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
         .where(or_(UserSettings.morning_plan, UserSettings.evening_summary))
     )
     for prefs in users.all():
-        user_id, zone = prefs.user_id, ZoneInfo(prefs.timezone)
+        user_id = prefs.user_id
+        try:
+            zone = ZoneInfo(prefs.timezone)
+        except ZoneInfoNotFoundError:  # validated on save; the system may lack it
+            logger.exception("digests for user %s: unknown timezone", user_id)
+            continue
         local_now = now.astimezone(zone)
         today = local_now.date()
         work_days = set(prefs.work_days)
