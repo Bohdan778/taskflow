@@ -5,7 +5,7 @@ import json
 import pytest
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.errors import http_exception_handler
+from app.core.errors import ApiError, http_exception_handler
 
 
 @pytest.mark.parametrize(
@@ -70,6 +70,12 @@ async def test_only_api_error_gives_a_code_of_its_own():
     r = await http_exception_handler(None, Coded(404, "Gone"))  # type: ignore[arg-type]
 
     assert json.loads(r.body)["error"]["code"] == "not_found"
+
+
+def test_api_error_takes_its_code_by_name_only():
+    """Given by position, a code would land in details unnoticed (#177)."""
+    with pytest.raises(TypeError):
+        ApiError(404, "Gone", None, "gone")  # type: ignore[misc]
 
 
 async def test_unknown_route_uses_unified_format(client):

@@ -40,7 +40,7 @@ class ApiError(HTTPException):
     tell two errors of one status apart (else the status's code)."""
 
     def __init__(
-        self, status_code: int, message: str, details: Any = None, code: str | None = None
+        self, status_code: int, message: str, details: Any = None, *, code: str | None = None
     ):
         super().__init__(status_code=status_code, detail=message)
         self.details = details
