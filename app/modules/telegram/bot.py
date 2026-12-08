@@ -323,6 +323,31 @@ async def unknown_reply(session: AsyncSession, user_id: int) -> Reply:
     return Reply(UNKNOWN)
 
 
+# --- reminders (#32) ---------------------------------------------------------
+# Built when the reminder is stored and sent as is, so times are absolute
+# ("at 18:00"), never relative ("in an hour"): a late delivery stays true.
+
+
+def _when(moment: datetime, now: datetime) -> str:
+    """'18:00' today, else 'Wed 9 Dec 18:00'; both in now's zone."""
+    local = moment.astimezone(now.tzinfo)
+    if local.date() == now.date():
+        return f"{local:%H:%M}"
+    return f"{_weekday(local.date())} {local:%H:%M}"
+
+
+def task_due_text(task: Task, now: datetime) -> str:
+    """Reminder: #12 Write report is due at 18:00; `now` in the user's zone."""
+    assert task.due_at is not None
+    return f"Reminder: #{task.id} {_short(task.title)} is due at {_when(task.due_at, now)}"
+
+
+def event_start_text(event: ScheduleEvent, now: datetime) -> str:
+    """Starting at 09:00: Standup, until 09:30; `now` in the user's zone."""
+    end = event.end_time.astimezone(now.tzinfo)
+    return f"Starting at {_when(event.start_time, now)}: {_short(event.title)}, until {end:%H:%M}"
+
+
 async def publish_commands(bot: Bot) -> None:
     """Set the command menu Telegram shows, in private chats only (the bot ignores
     commands elsewhere). A failure is logged, not raised:
