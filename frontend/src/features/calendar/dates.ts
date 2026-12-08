@@ -126,8 +126,16 @@ export function titleOf(view: CalendarView, day: string): string {
   if (view === "day") return format(calendarDate(day), "EEE, d MMM yyyy")
   if (view === "month") return format(calendarDate(day), "MMMM yyyy")
   const days = visibleDays(view, day)
-  const first = calendarDate(days[0])
-  const last = calendarDate(days[days.length - 1])
+  return rangeTitle(days[0], days[days.length - 1])
+}
+
+/**
+ * A run of days, e.g. "7 – 13 Dec 2026": the first day's month and year
+ * only where they differ from the last's.
+ */
+export function rangeTitle(firstDay: string, lastDay: string): string {
+  const first = calendarDate(firstDay)
+  const last = calendarDate(lastDay)
   const end = format(last, "d MMM yyyy")
   if (first.getFullYear() !== last.getFullYear()) {
     return `${format(first, "d MMM yyyy")} – ${end}`

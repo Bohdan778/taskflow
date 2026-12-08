@@ -128,6 +128,14 @@ describe("Habits page", () => {
     ).toBeVisible()
   })
 
+  it("names both years of a week across New Year", async () => {
+    stubHabits([read])
+    renderHabits("?to=2026-01-03")
+
+    await card("Read")
+    expect(screen.getByText("28 Dec 2025 – 3 Jan 2026")).toBeVisible()
+  })
+
   it.each(["?to=2026-12-20", "?to=nonsense", "?to=2026-02-30"])(
     "shows the week up to today for %s",
     async (search) => {

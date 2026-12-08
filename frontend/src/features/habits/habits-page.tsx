@@ -23,9 +23,9 @@ import { formErrorFrom } from "@/features/auth/validation"
 import { useSettings } from "@/features/calendar/api"
 import {
   addDaysTo,
-  dayLabel,
   dayStart,
   parseDay,
+  rangeTitle,
   today as todayIn,
 } from "@/features/calendar/dates"
 import {
@@ -214,7 +214,7 @@ function Habits({
               Today
             </Button>
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {`${dayLabel(week[0], "d MMM")} – ${dayLabel(end, "d MMM yyyy")}`}
+              {rangeTitle(week[0], end)}
             </p>
           </div>
           <ul aria-label="Habits" className="flex flex-col gap-4">
