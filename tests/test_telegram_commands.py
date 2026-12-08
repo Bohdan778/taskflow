@@ -10,7 +10,7 @@ import pytest
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.methods import AnswerCallbackQuery, SendMessage, SetMyCommands
-from aiogram.types import InlineKeyboardMarkup, Update
+from aiogram.types import BotCommandScopeAllPrivateChats, InlineKeyboardMarkup, Update
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -806,6 +806,8 @@ async def test_publish_commands():
 
     [call] = telegram.calls
     assert isinstance(call, SetMyCommands) and call.commands == bot.COMMANDS
+    # Only private chats: the bot ignores the commands in groups.
+    assert isinstance(call.scope, BotCommandScopeAllPrivateChats)
 
 
 async def test_publish_commands_failure_does_not_stop_the_bot(caplog):

@@ -24,6 +24,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BotCommand,
+    BotCommandScopeAllPrivateChats,
     CallbackQuery,
     ErrorEvent,
     InlineKeyboardButton,
@@ -317,10 +318,11 @@ async def unknown_reply(session: AsyncSession, user_id: int) -> Reply:
 
 
 async def publish_commands(bot: Bot) -> None:
-    """Set the command menu Telegram shows. A failure is logged, not raised:
+    """Set the command menu Telegram shows, in private chats only (the bot ignores
+    commands elsewhere). A failure is logged, not raised:
     the commands work without the menu."""
     try:
-        await bot.set_my_commands(COMMANDS)
+        await bot.set_my_commands(COMMANDS, scope=BotCommandScopeAllPrivateChats())
     except TelegramAPIError:
         logger.exception("Could not set the bot's command menu")
 
