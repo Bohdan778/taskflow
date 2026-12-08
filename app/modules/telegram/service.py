@@ -220,8 +220,8 @@ async def day_summary(
     session: AsyncSession, user_id: int, day: date, limit: int = 20
 ) -> DaySummary:
     zone = await _zone(session, user_id)
-    start = _midnight(day, zone)
-    end = _midnight(day + timedelta(days=1), zone)
+    start = user_service.midnight(day, zone)
+    end = user_service.midnight(day + timedelta(days=1), zone)
     done_in_day = (
         Task.user_id == user_id,
         Task.status == TaskStatus.DONE,
@@ -235,10 +235,10 @@ async def day_summary(
     open_, open_total = await task_service.list_user_tasks(
         session,
         user_id,
-        TaskListQuery(status=_OPEN, due_to=end, sort="due_at", limit=limit),
+        TaskListQuery(status=list(OPEN_STATUSES), due_to=end, sort="due_at", limit=limit),
     )
     tomorrow = await schedule_service.list_user_events(
-        session, user_id, end, _midnight(day + timedelta(days=2), zone)
+        session, user_id, end, user_service.midnight(day + timedelta(days=2), zone)
     )
     return DaySummary(day, list(done), done_total or 0, open_, open_total, len(tomorrow))
 

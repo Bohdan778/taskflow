@@ -44,7 +44,7 @@ from app.core.config import settings
 from app.modules.notifications.models import Notification
 from app.modules.notifications.service import create_notification
 from app.modules.schedule.models import ScheduleEvent
-from app.modules.tasks.models import Task, TaskStatus
+from app.modules.tasks.models import OPEN_STATUSES, Task
 from app.modules.telegram import bot
 from app.modules.telegram.models import TelegramAccount
 from app.modules.users.models import UserSettings
@@ -61,8 +61,6 @@ EVENING_SUMMARY = "evening_summary"
 BATCH = 500
 # How late a morning plan or an evening summary may still go out.
 DIGEST_GRACE = timedelta(hours=1)
-
-_OPEN = (TaskStatus.TODO, TaskStatus.IN_PROGRESS)
 
 
 def target_key(type_: str, item_id: int, target: datetime) -> str:
@@ -168,7 +166,7 @@ async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict
 async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
     """Store the deadline reminders now due; returns how many. Does not commit."""
     query = _due(
-        select(Task).where(Task.status.in_(_OPEN), UserSettings.remind_task_due),
+        select(Task).where(Task.status.in_(OPEN_STATUSES), UserSettings.remind_task_due),
         TASK_DUE,
         Task.user_id,
         Task.id,
