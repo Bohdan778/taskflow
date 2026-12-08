@@ -92,9 +92,7 @@ describe("Habits page", () => {
     const next = screen.getByRole("button", { name: "Next week" })
     expect(next).toHaveAttribute("aria-disabled", "true")
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Previous week" })
-    )
+    await userEvent.click(screen.getByRole("button", { name: "Previous week" }))
     expect(router.state.location.search).toBe("?to=2026-12-02")
     expect(dayNames(item)[0]).toBe("Read, Thu, 26 November")
     expect(next).not.toHaveAttribute("aria-disabled", "true")
@@ -157,6 +155,104 @@ describe("Habits page", () => {
   })
 })
 
+describe("adding and deleting habits", () => {
+  it("creates a habit with a trimmed name", async () => {
+    const { bodies } = stubHabits([])
+    renderHabits()
+    await screen.findByRole("heading", { name: "No habits yet" })
+
+    await userEvent.click(screen.getByRole("button", { name: "New habit" }))
+    const dialog = await screen.findByRole("dialog")
+    await userEvent.type(within(dialog).getByLabelText("Name"), "  Stretch  ")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create habit" })
+    )
+
+    expect(await card("Stretch")).toBeVisible()
+    expect(bodies).toEqual([{ name: "Stretch" }])
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(screen.getByText('Created "Stretch"')).toBeInTheDocument()
+  })
+
+  it("asks for a name and sends nothing without one", async () => {
+    const { writes } = stubHabits([])
+    renderHabits()
+    await screen.findByRole("heading", { name: "No habits yet" })
+
+    await userEvent.click(screen.getByRole("button", { name: "New habit" }))
+    const dialog = await screen.findByRole("dialog")
+    await userEvent.type(within(dialog).getByLabelText("Name"), "   ")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create habit" })
+    )
+
+    expect(within(dialog).getByText("Enter a name.")).toBeVisible()
+    expect(within(dialog).getByLabelText("Name")).toHaveFocus()
+    expect(writes).toEqual([])
+  })
+
+  it("keeps the dialog and what was typed when creating fails", async () => {
+    stubHabits([], {
+      override: {
+        "POST /api/v1/habits": () =>
+          apiError(500, "internal_error", "Server error"),
+      },
+    })
+    renderHabits()
+    await screen.findByRole("heading", { name: "No habits yet" })
+
+    await userEvent.click(screen.getByRole("button", { name: "New habit" }))
+    const dialog = await screen.findByRole("dialog")
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Stretch")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create habit" })
+    )
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Try again."
+    )
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Stretch")
+  })
+
+  it("deletes a habit once confirmed and moves focus to the heading", async () => {
+    const { writes } = stubHabits([read, run])
+    renderHabits()
+    await card("Read")
+
+    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(writes).toEqual([])
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete habit" })
+    )
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Read" })
+      ).not.toBeInTheDocument()
+    )
+    expect(writes).toEqual(["DELETE /api/v1/habits/1"])
+    expect(screen.getByText('Deleted "Read"')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Habits" })
+      ).toHaveFocus()
+    )
+
+    // The next dialog, cancelled, gives focus back to its own button.
+    const trigger = screen.getByRole("button", { name: 'Delete "Run"' })
+    await userEvent.click(trigger)
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Keep habit",
+      })
+    )
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+})
+
 describe("marking days", () => {
   it("marks a day and reloads the streaks", async () => {
     const streaks = { 1: { current: 2, longest: 2 } }
@@ -187,9 +283,7 @@ describe("marking days", () => {
     await userEvent.click(monday)
 
     await waitFor(() => expect(monday).toHaveAttribute("aria-pressed", "false"))
-    expect(writes).toEqual([
-      "DELETE /api/v1/habits/1/logs?log_date=2026-12-07",
-    ])
+    expect(writes).toEqual(["DELETE /api/v1/habits/1/logs?log_date=2026-12-07"])
   })
 
   it("sends one request while a day is being saved", async () => {

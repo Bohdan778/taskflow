@@ -40,6 +40,54 @@ export function useHabitStats(id: number) {
   })
 }
 
+export type HabitCreate = components["schemas"]["HabitCreate"]
+
+/** Creates a habit (POST /habits). It shows at once; the list then reloads. */
+export function useCreateHabit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: HabitCreate) => {
+      const { data } = await api.POST("/api/v1/habits", { body })
+      return data!
+    },
+    onSuccess: async (created) => {
+      await queryClient.cancelQueries({ queryKey: habitListKey })
+      // The list is oldest first, so the new habit goes last.
+      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+        list ? [...list, { ...created, logs: [] }] : list
+      )
+      void queryClient.invalidateQueries({ queryKey: habitListKey })
+    },
+  })
+}
+
+/**
+ * Deletes a habit with its marks (DELETE /habits/{id}). One already gone
+ * counts as deleted.
+ */
+export function useDeleteHabit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      try {
+        await api.DELETE("/api/v1/habits/{habit_id}", {
+          params: { path: { habit_id: id } },
+        })
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error
+      }
+    },
+    onSuccess: async (_, id) => {
+      await queryClient.cancelQueries({ queryKey: habitListKey })
+      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+        list?.filter((habit) => habit.id !== id)
+      )
+      queryClient.removeQueries({ queryKey: habitStatsKey(id) })
+      void queryClient.invalidateQueries({ queryKey: habitListKey })
+    },
+  })
+}
+
 /** A day of a habit, and whether it is to be marked or not. */
 export type Mark = { habitId: number; day: string; done: boolean }
 

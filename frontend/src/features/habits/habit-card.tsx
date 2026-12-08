@@ -1,10 +1,11 @@
 import { cn } from "cn"
-import { CheckIcon, FlameIcon, TrophyIcon } from "lucide-react"
+import { CheckIcon, FlameIcon, Trash2Icon, TrophyIcon } from "lucide-react"
 
 import { useShownQuery } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -63,6 +64,7 @@ type HabitCardProps = {
   /** The days of this habit being saved. */
   saving: Set<string>
   onToggle(day: string, done: boolean): void
+  onDelete(): void
 }
 
 /** One habit: its streaks and a toggle for each day of the week shown. */
@@ -72,6 +74,7 @@ export function HabitCard({
   today,
   saving,
   onToggle,
+  onDelete,
 }: HabitCardProps) {
   const marked = new Set(habit.logs.map((log) => log.log_date))
   return (
@@ -85,6 +88,16 @@ export function HabitCard({
             {habit.description}
           </CardDescription>
         )}
+        <CardAction>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete "${habit.name}"`}
+            onClick={onDelete}
+          >
+            <Trash2Icon aria-hidden="true" />
+          </Button>
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <Streaks habit={habit} />

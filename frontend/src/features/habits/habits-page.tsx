@@ -1,10 +1,11 @@
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
+  PlusIcon,
   RepeatIcon,
   XIcon,
 } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState, type RefObject } from "react"
 import { useSearchParams } from "react-router"
 
 import { QueryState } from "@/components/query-state"
@@ -32,6 +33,7 @@ import {
   type Habit,
 } from "@/features/habits/api"
 import { HabitCard } from "@/features/habits/habit-card"
+import { DeleteHabitDialog, HabitDialog } from "@/features/habits/habit-dialog"
 import { ApiError } from "@/lib/api"
 
 type Failure = { title: string; message: string }
@@ -52,8 +54,17 @@ function HabitsSkeleton() {
  * The habits with the seven days up to `?to=` (the user's today by default:
  * a later or broken value shows that too), and the way to other weeks.
  */
-function Habits({ tz }: { tz: string }) {
+function Habits({
+  tz,
+  heading,
+  announce,
+}: {
+  tz: string
+  heading: RefObject<HTMLElement | null>
+  announce(text: string): void
+}) {
   const habits = useHabits()
+  const [deleting, setDeleting] = useState<Habit | null>(null)
   const setMark = useSetMark()
   const pending = usePendingMarks()
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -159,6 +170,10 @@ function Habits({ tz }: { tz: string }) {
                   today={today}
                   saving={savingDays(habit.id)}
                   onToggle={(day, done) => toggle(habit, day, done)}
+                  onDelete={() => {
+                    announce("")
+                    setDeleting(habit)
+                  }}
                 />
               </li>
             ))}
@@ -172,6 +187,12 @@ function Habits({ tz }: { tz: string }) {
     <>
       {alert}
       {view}
+      <DeleteHabitDialog
+        habit={deleting}
+        heading={heading}
+        onClose={() => setDeleting(null)}
+        onDeleted={(name) => announce(`Deleted "${name}"`)}
+      />
     </>
   )
 }
@@ -182,16 +203,52 @@ function Habits({ tz }: { tz: string }) {
  */
 export function HabitsPage() {
   const settings = useSettings()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [creating, setCreating] = useState(false)
+  const [announcement, setAnnouncement] = useState("")
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Habits</h1>
+      <div className="flex max-w-2xl flex-wrap items-center justify-between gap-3">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight outline-none"
+        >
+          Habits
+        </h1>
+        <Button
+          onClick={() => {
+            setAnnouncement("")
+            setCreating(true)
+          }}
+        >
+          <PlusIcon data-icon="inline-start" aria-hidden="true" />
+          New habit
+        </Button>
+      </div>
       <QueryState
         query={settings}
         errorTitle="Could not load habits"
         loading={<HabitsSkeleton />}
       >
-        {({ timezone }) => <Habits tz={timezone} />}
+        {({ timezone }) => (
+          <Habits tz={timezone} heading={heading} announce={setAnnouncement} />
+        )}
       </QueryState>
+      {creating && (
+        <HabitDialog
+          onClose={() => setCreating(false)}
+          onCreated={(name) => {
+            setCreating(false)
+            setAnnouncement(`Created "${name}"`)
+          }}
+        />
+      )}
+      {/* In the page from the start: a live region added with its text
+          would not be read. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </main>
   )
 }
