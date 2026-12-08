@@ -3,21 +3,16 @@
 import asyncio
 import hashlib
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
-from aiogram import Bot
-from aiogram.client.session.base import BaseSession
-from aiogram.methods import GetMe, SendMessage, TelegramMethod
-from aiogram.types import Chat, Update
-from aiogram.types import Message as TgMessage
-from aiogram.types import User as TgUser
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import settings
 from app.modules.telegram import bot, service
 from app.modules.telegram.service import LinkResult
+from tests.telegram_fake import feed, message_update
 
 
 async def _sql(db_engine, query: str, **params) -> list:
@@ -348,60 +343,12 @@ async def test_start_reply_texts(sessions, user, other_user):
     )
 
 
-class FakeTelegram(BaseSession):
-    """Answers the bot's Telegram API calls locally and records them."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls: list[TelegramMethod] = []
-
-    async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
-        self.calls.append(method)
-        if isinstance(method, GetMe):
-            return TgUser(id=42, is_bot=True, first_name="TaskFlow", username="taskflow_test_bot")
-        return TgMessage(
-            message_id=2,
-            date=datetime.now(UTC),
-            chat=Chat(id=method.chat_id, type="private"),
-            text=method.text,
-        )
-
-    async def stream_content(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-        raise NotImplementedError
-        yield b""
-
-    async def close(self) -> None:
-        pass
-
-
-def _start_update(text: str, chat_type: str = "private") -> Update:
-    chat_id = 777 if chat_type == "private" else -100123
-    return Update(
-        update_id=1,
-        message=TgMessage(
-            message_id=1,
-            date=datetime.now(UTC),
-            chat=Chat(id=chat_id, type=chat_type),
-            from_user=TgUser(id=777, is_bot=False, first_name="Some", username="someone"),
-            text=text,
-        ),
-    )
-
-
-async def _feed(sessions, update: Update) -> FakeTelegram:
-    telegram = FakeTelegram()
-    tg_bot = Bot(token="42:test-token", session=telegram)
-    await bot.create_dispatcher(sessions).feed_update(tg_bot, update)
-    return telegram
-
-
 async def test_start_with_token_in_private_chat_links_and_answers(sessions, db_engine, user):
     token = await _token(sessions, user["id"])
 
-    telegram = await _feed(sessions, _start_update(f"/start {token}"))
+    telegram = await feed(sessions, message_update(f"/start {token}"))
 
-    sent = [c for c in telegram.calls if isinstance(c, SendMessage)]
-    assert [(m.chat_id, m.text) for m in sent] == [
+    assert [(m.chat_id, m.text) for m in telegram.sent()] == [
         (777, "Your Telegram is now connected to the TaskFlow account u***@example.com.")
     ]
     assert await _accounts(db_engine) == [(user["id"], 777, 777, "someone")]
@@ -410,9 +357,9 @@ async def test_start_with_token_in_private_chat_links_and_answers(sessions, db_e
 async def test_start_outside_private_chat_ignored(sessions, db_engine, user):
     token = await _token(sessions, user["id"])
 
-    telegram = await _feed(sessions, _start_update(f"/start {token}", chat_type="group"))
+    telegram = await feed(sessions, message_update(f"/start {token}", chat_type="group"))
 
-    assert not any(isinstance(c, SendMessage) for c in telegram.calls)
+    assert telegram.sent() == []
     assert await _accounts(db_engine) == []
     # The token was not used up: the user can still open it in a private chat.
     assert await _link(sessions, token) == LinkResult.LINKED
