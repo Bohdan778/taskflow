@@ -133,12 +133,14 @@ export function sameSpot(a: Spot, b: Spot): boolean {
   return a.status === b.status && a.after_id === b.after_id
 }
 
-/** Board filters from the URL: ?project=<id>|none&priority=1,3. */
+/** Board filters from the URL: ?project=<id>|none&priority=1,3&due=overdue. */
 export type Filters = {
   /** A project id, "none" for tasks without one, null for any. */
   project: number | "none" | null
   /** Shown priorities; empty means all. */
   priorities: number[]
+  /** Only open tasks due before today, as the dashboard counts them. */
+  overdue?: boolean
 }
 
 function positiveInt(value: string): number | null {
@@ -158,10 +160,22 @@ export function parseFilters(params: URLSearchParams): Filters {
     project:
       project === "none" ? "none" : project ? positiveInt(project) : null,
     priorities: [...new Set(priorities)].sort((a, b) => a - b),
+    ...(params.get("due") === "overdue" && { overdue: true }),
   }
 }
 
-export function matchesFilters(task: Task, filters: Filters): boolean {
+/** todayStart: when the user's today began; a due time before it is overdue. */
+export function matchesFilters(
+  task: Task,
+  filters: Filters,
+  todayStart: Date = new Date()
+): boolean {
+  if (filters.overdue) {
+    const open = task.status === "todo" || task.status === "in_progress"
+    if (!open || !task.due_at || new Date(task.due_at) >= todayStart) {
+      return false
+    }
+  }
   const project = task.project_id ?? null
   if (filters.project === "none" && project !== null) return false
   if (typeof filters.project === "number" && project !== filters.project) {

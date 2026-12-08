@@ -3,6 +3,7 @@ import { useId } from "react"
 
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Toggle } from "@/components/ui/toggle"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { Project } from "@/features/tasks/api"
 import {
@@ -18,11 +19,14 @@ type TaskFiltersProps = {
   onChange(filters: Filters): void
 }
 
-/** Project and priority filters; the page keeps them in the URL. */
+/** Project, priority and overdue filters; the page keeps them in the URL. */
 export function TaskFilters({ filters, projects, onChange }: TaskFiltersProps) {
   const projectId = useId()
   const priorityId = useId()
-  const active = filters.project !== null || filters.priorities.length > 0
+  const active =
+    filters.project !== null ||
+    filters.priorities.length > 0 ||
+    Boolean(filters.overdue)
   // A link may name a project the user does not have: say so, rather than
   // show "All projects" over an empty board.
   const unknown = filteredProject(filters, projects) === "unknown"
@@ -86,6 +90,14 @@ export function TaskFilters({ filters, projects, onChange }: TaskFiltersProps) {
           ))}
         </ToggleGroup>
       </div>
+      <Toggle
+        variant="outline"
+        size="sm"
+        pressed={Boolean(filters.overdue)}
+        onPressedChange={(overdue) => onChange({ ...filters, overdue })}
+      >
+        Overdue
+      </Toggle>
       {active && (
         <Button
           variant="ghost"

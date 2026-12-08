@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { applyMove, type Move, type Task } from "@/features/tasks/board"
+import { kyivSettings } from "@/test/calendar"
 import { apiError, json } from "@/test/render-app"
 import {
   allowSlowBoardRenders,
@@ -193,6 +194,145 @@ describe("TasksPage board", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(router.state.location.search).toBe("")
     expect(cards("To do")).toEqual(["Urgent", "Normal", "High"])
+  })
+})
+
+describe("TasksPage overdue filter", () => {
+  // 00:30 on Tuesday 8 Dec in Kyiv, still Monday in UTC. Only Date is faked.
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-07T22:30:00Z"),
+    })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const late = [
+    // 23:00 on Monday in Kyiv: overdue.
+    task({ id: 1, title: "Yesterday", due_at: "2026-12-07T21:00:00Z" }),
+    // 00:10 today in Kyiv: not overdue, though Monday in UTC.
+    task({ id: 2, title: "Today", due_at: "2026-12-07T22:10:00Z" }),
+    task({ id: 3, title: "No date" }),
+    task({
+      id: 4,
+      title: "Started",
+      status: "in_progress",
+      due_at: "2026-12-01T10:00:00Z",
+    }),
+    task({
+      id: 5,
+      title: "Finished",
+      status: "done",
+      due_at: "2026-12-01T10:00:00Z",
+    }),
+  ]
+
+  it("shows open tasks due before today in the user's timezone", async () => {
+    stubTasks(late)
+    const { router } = renderTasks("?due=overdue")
+    await board()
+
+    expect(await screen.findByText("Yesterday")).toBeInTheDocument()
+    expect(cards("To do")).toEqual(["Yesterday"])
+    expect(cards("In progress")).toEqual(["Started"])
+    expect(cards("Done")).toEqual([])
+    expect(screen.getByRole("button", { name: "Overdue" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    // A new task has no due date, so the filter would hide it at once.
+    expect(screen.queryByRole("button", { name: "Add task" })).toBeNull()
+    expect(
+      screen.getByText("Turn off Overdue to add tasks.")
+    ).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(router.state.location.search).toBe("")
+    expect(cards("To do")).toEqual(["Yesterday", "Today", "No date"])
+  })
+
+  it("is turned on and off with its button, keeping the other filters", async () => {
+    stubTasks(late)
+    const { router } = renderTasks("?priority=3")
+    await board()
+    await screen.findByText("No date")
+
+    const toggle = screen.getByRole("button", { name: "Overdue" })
+    await userEvent.click(toggle)
+    expect(router.state.location.search).toBe("?priority=3&due=overdue")
+    expect(cards("To do")).toEqual(["Yesterday"])
+
+    await userEvent.click(toggle)
+    expect(router.state.location.search).toBe("?priority=3")
+    expect(cards("To do")).toEqual(["Yesterday", "Today", "No date"])
+  })
+
+  it("moves focus to the column a card went to when the filter hides it", async () => {
+    stubTasks(late, {
+      extra: { "PATCH /api/v1/tasks/reorder": () => new Promise(() => {}) },
+    })
+    renderTasks("?due=overdue")
+    await board()
+    await screen.findByText("Yesterday")
+
+    screen.getByRole("button", { name: 'Actions for "Yesterday"' }).focus()
+    await userEvent.keyboard("{Enter}")
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Move to Done" })
+    )
+
+    await waitFor(() => expect(cards("To do")).toEqual([]))
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Done" })).toHaveFocus()
+    )
+  })
+
+  it("moves focus there after a keyboard drag too", async () => {
+    stubBoardGeometry({ cardHeights: {} })
+    stubTasks(late, {
+      extra: { "PATCH /api/v1/tasks/reorder": () => new Promise(() => {}) },
+    })
+    renderTasks("?due=overdue")
+    await board()
+    await screen.findByText("Yesterday")
+
+    screen.getByRole("button", { name: 'Drag "Started"' }).focus()
+    await userEvent.keyboard("[Space]")
+    await userEvent.keyboard("[ArrowRight]")
+    await userEvent.keyboard("[Space]")
+
+    expect(document.querySelector('[id^="DndLiveRegion"]')).toHaveTextContent(
+      'Dropped "Started" at position 1 of 1 in Done.'
+    )
+    await waitFor(() => expect(cards("Done")).toEqual([]))
+    expect(cards("In progress")).toEqual([])
+    // dnd-kit tries to give the handle focus back a frame later.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByRole("heading", { name: "Done" })).toHaveFocus()
+  })
+
+  it("waits for the user's timezone before it says what is overdue", async () => {
+    let answer: (response: Response) => void = () => {}
+    stubTasks(late, {
+      extra: {
+        "GET /api/v1/users/me/settings": () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      },
+    })
+    renderTasks("?due=overdue")
+
+    expect(await screen.findByText("Loading tasks")).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole("region", { name: "To do" })).toBeNull()
+
+    answer(json(200, kyivSettings))
+    expect(await screen.findByText("Yesterday")).toBeInTheDocument()
+    expect(cards("To do")).toEqual(["Yesterday"])
   })
 })
 

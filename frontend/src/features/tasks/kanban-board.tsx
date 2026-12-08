@@ -97,7 +97,12 @@ function BoardColumn({ status, title, count, footer, children }: ColumnProps) {
       )}
     >
       <header className="flex items-center gap-2 px-1">
-        <h2 id={headingId} className="text-sm font-semibold">
+        <h2
+          id={headingId}
+          // Takes focus when a card moved here is hidden by the filters.
+          tabIndex={-1}
+          className="rounded-sm text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
           {title}
         </h2>
         <Badge variant="secondary">
@@ -317,15 +322,26 @@ export function KanbanBoard({
   const active = preview ? byId.get(preview.activeId) : undefined
 
   // Once the card is where refocus says, its control gets focus back if
-  // focus was lost on the way.
+  // focus was lost on the way. A card moved to a column where the filters
+  // hide it (Done, with Overdue on) has no control there: the column's
+  // heading takes the focus.
   useEffect(() => {
     const target = refocus.current
-    if (!target || !reached(shown, target)) return
-    refocus.current = null
+    if (!target) return
+    const there = reached(shown, target)
+    const hidden =
+      !there &&
+      byId.get(target.task_id)?.status === target.status &&
+      !shown[target.status].some((task) => task.id === target.task_id)
+    if (!there && !hidden) return
+    // There only in a drop's preview, which still shows a card the filters
+    // may hide once the move is in the cache: the target is kept till then.
+    if (!preview || reached(columns, target)) refocus.current = null
     const lost =
       !document.activeElement || document.activeElement === document.body
     if (!lost) return
-    controlOf(target.task_id, target.control)?.focus()
+    if (hidden) document.getElementById(`column-${target.status}`)?.focus()
+    else controlOf(target.task_id, target.control)?.focus()
   })
 
   function projectOf(task: Task) {

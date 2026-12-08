@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useSettings } from "@/features/calendar/api"
+import { dayStart, today } from "@/features/calendar/dates"
 import {
   useBoardTasks,
   useProjectOptions,
@@ -55,13 +56,14 @@ function toSearch(view: View, filters: Filters): URLSearchParams {
   if (filters.priorities.length > 0) {
     params.set("priority", filters.priorities.join(","))
   }
+  if (filters.overdue) params.set("due", "overdue")
   return params
 }
 
 /**
  * /tasks: the user's tasks as a Kanban board or a list. The view and the
- * filters live in the URL (?view=list&project=2&priority=1,2), so a filtered
- * board can be linked to and survives a reload. /tasks/:taskId opens a
+ * filters live in the URL (?view=list&project=2&priority=1,2&due=overdue),
+ * so a filtered board can be linked to and survives a reload. /tasks/:taskId opens a
  * task's details over it.
  */
 export function TasksPage() {
@@ -71,7 +73,13 @@ export function TasksPage() {
   const filters = parseFilters(params)
   const tasks = useBoardTasks()
   const projectOptions = useProjectOptions()
-  const tz = useSettings().data?.timezone
+  const settings = useSettings()
+  const tz = settings.data?.timezone
+  // Which tasks are overdue depends on where the user's day starts, so that
+  // filter waits for their settings; without them, the browser's day.
+  const zone = tz ?? browserTimezone()
+  const todayStart = dayStart(today(zone), zone)
+  const zonePending = filters.overdue === true && settings.isPending
 
   // The server refuses a task in an archived or unknown project (409, 404):
   // the board says so instead of offering Add task.
@@ -81,7 +89,10 @@ export function TasksPage() {
       ? "This project does not exist: tasks cannot be added to it."
       : target?.status === "archived"
         ? `"${target.name}" is archived: tasks cannot be added to it.`
-        : undefined
+        : filters.overdue
+          ? // A new task has no due date: the filter would hide it at once.
+            "Turn off Overdue to add tasks."
+          : undefined
 
   const projects = useMemo(
     () =>
@@ -121,65 +132,69 @@ export function TasksPage() {
         projects={projectOptions.data}
         onChange={(next) => setParams(toSearch(view, next))}
       />
-      <QueryState
-        query={tasks}
-        errorTitle="Could not load tasks"
-        loading={<BoardSkeleton />}
-      >
-        {(list: Task[]) => {
-          const columns = groupByStatus(
-            list.filter((task) => matchesFilters(task, filters))
-          )
-          const empty = COLUMNS.every(({ status }) => !columns[status].length)
-          if (view === "board") {
-            return (
-              <>
-                {empty && list.length > 0 && (
-                  // Three columns of "No tasks" would not say why.
-                  <EmptyState
-                    icon={FunnelXIcon}
-                    title="No tasks match the filters"
-                    className="flex-none p-4"
-                  >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setParams(
-                          toSearch(view, { project: null, priorities: [] })
-                        )
-                      }
-                    >
-                      Clear filters
-                    </Button>
-                  </EmptyState>
-                )}
-                <KanbanBoard
-                  tasks={list}
-                  columns={columns}
-                  projects={projects}
-                  tz={tz}
-                  newTaskDefaults={newTaskDefaults(filters)}
-                  addBlocked={addBlocked}
-                />
-              </>
+      {zonePending ? (
+        <BoardSkeleton />
+      ) : (
+        <QueryState
+          query={tasks}
+          errorTitle="Could not load tasks"
+          loading={<BoardSkeleton />}
+        >
+          {(list: Task[]) => {
+            const columns = groupByStatus(
+              list.filter((task) => matchesFilters(task, filters, todayStart))
             )
-          }
-          return empty ? (
-            <EmptyState
-              icon={ListIcon}
-              title={
-                list.length ? "No tasks match the filters" : "No tasks yet"
-              }
-            />
-          ) : (
-            <TaskList columns={columns} projects={projects} tz={tz} />
-          )
-        }}
-      </QueryState>
+            const empty = COLUMNS.every(({ status }) => !columns[status].length)
+            if (view === "board") {
+              return (
+                <>
+                  {empty && list.length > 0 && (
+                    // Three columns of "No tasks" would not say why.
+                    <EmptyState
+                      icon={FunnelXIcon}
+                      title="No tasks match the filters"
+                      className="flex-none p-4"
+                    >
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setParams(
+                            toSearch(view, { project: null, priorities: [] })
+                          )
+                        }
+                      >
+                        Clear filters
+                      </Button>
+                    </EmptyState>
+                  )}
+                  <KanbanBoard
+                    tasks={list}
+                    columns={columns}
+                    projects={projects}
+                    tz={tz}
+                    newTaskDefaults={newTaskDefaults(filters)}
+                    addBlocked={addBlocked}
+                  />
+                </>
+              )
+            }
+            return empty ? (
+              <EmptyState
+                icon={ListIcon}
+                title={
+                  list.length ? "No tasks match the filters" : "No tasks yet"
+                }
+              />
+            ) : (
+              <TaskList columns={columns} projects={projects} tz={tz} />
+            )
+          }}
+        </QueryState>
+      )}
       <TaskDetailsSheet
         taskId={taskId}
-        tz={tz ?? browserTimezone()}
+        tz={zone}
         projects={projectOptions.data}
       />
     </main>
