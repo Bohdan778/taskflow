@@ -211,7 +211,7 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 
 ### Нагадування
 
-Нагадування в Telegram (#32) створює worker (`app/modules/reminders/service.py`, beat раз на хвилину), тож потрібні налаштований бот, запущений worker з `-B` і прив'язаний Telegram. Без прив'язки нагадування не створюються. Час у тексті показано в поясі з Settings.
+Нагадування в Telegram (#32) створює worker (`app/modules/reminders/service.py`, beat раз на хвилину), тож потрібні запущений worker з `-B`, прив'язаний Telegram і змінні `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` у самого worker (у compose він бере їх з оточення, як і бот). Без бота чи без прив'язки нагадування не створюються. Час у тексті показано в поясі з Settings.
 
 - **Дедлайн задачі:** за `task_due_lead_minutes` (60) до `due_at`, для задач у todo чи in progress.
 - **Початок події:** за `event_start_lead_minutes` (15) до `start_time`.

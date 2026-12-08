@@ -38,6 +38,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.modules.notifications.models import Notification
 from app.modules.notifications.service import create_notification
 from app.modules.schedule.models import ScheduleEvent
@@ -214,13 +215,13 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
         .join(TelegramAccount, TelegramAccount.user_id == UserSettings.user_id)
         .where(or_(UserSettings.morning_plan, UserSettings.evening_summary))
     )
-    for settings in users.all():
-        user_id, zone = settings.user_id, ZoneInfo(settings.timezone)
+    for prefs in users.all():
+        user_id, zone = prefs.user_id, ZoneInfo(prefs.timezone)
         local_now = now.astimezone(zone)
         today = local_now.date()
-        work_days = set(settings.work_days)
-        if settings.morning_plan and today.isoweekday() in work_days:
-            start = _at(today, settings.work_day_start, zone)
+        work_days = set(prefs.work_days)
+        if prefs.morning_plan and today.isoweekday() in work_days:
+            start = _at(today, prefs.work_day_start, zone)
             if start <= now < start + DIGEST_GRACE:
                 found += await _digest(
                     session,
@@ -230,11 +231,11 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     now,
                     partial(bot.morning_plan_text, session, user_id),
                 )
-        if not settings.evening_summary:
+        if not prefs.evening_summary:
             continue
         # A midnight end is on the next local day: yesterday's summary.
         for day in (today, today - timedelta(days=1)):
-            end = _day_end(day, settings.work_day_end, zone)
+            end = _day_end(day, prefs.work_day_end, zone)
             if day.isoweekday() in work_days and end <= now < end + DIGEST_GRACE:
                 found += await _digest(
                     session,
@@ -249,7 +250,10 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
 
 async def schedule_reminders(session: AsyncSession) -> int:
     """Every kind of reminder due now, by the database clock; returns how
-    many were stored. Does not commit."""
+    many were stored. Does not commit. Without a configured bot, none: the
+    worker could only log them, and would mark them sent."""
+    if not settings.telegram_enabled:
+        return 0
     now = await session.scalar(select(func.now()))
     assert now is not None
     return (

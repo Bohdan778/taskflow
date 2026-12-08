@@ -10,9 +10,10 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core.config import settings
 from app.modules.notifications.models import Notification
 from app.modules.reminders import service as reminders
 from app.modules.telegram import bot
@@ -336,7 +337,22 @@ async def test_digest_unlinked_skipped(client, sessions, user):
     assert await _run(sessions, _digests(_utc(7, 16, 0))) == 0
 
 
-async def test_schedule_reminders_runs_every_kind(client, sessions, linked):
+@pytest.fixture
+def bot_configured(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+
+
+async def test_nothing_is_scheduled_without_a_bot(client, sessions, linked):
+    # The worker could only log them and mark them sent: none is stored.
+    await _task(client, linked, timedelta(minutes=30))
+    await _event(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_reminders) == 0
+    async with sessions() as s:
+        assert await s.scalar(select(func.count()).select_from(Notification)) == 0
+
+
+async def test_schedule_reminders_runs_every_kind(client, sessions, linked, bot_configured):
     await _task(client, linked, timedelta(minutes=30))
     await _event(client, linked, timedelta(minutes=10))
     assert await _run(sessions, reminders.schedule_reminders) == 2

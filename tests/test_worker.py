@@ -127,7 +127,9 @@ def test_beat_schedules_reminders():
     assert entry["options"]["expires"] <= worker.SCHEDULE_INTERVAL.total_seconds()
 
 
-async def test_schedule_task_stores_and_commits(sessions, user):
+async def test_schedule_task_stores_and_commits(sessions, user, monkeypatch):
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
     async with sessions() as s:
         s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
         await s.execute(
