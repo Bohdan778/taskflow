@@ -751,6 +751,11 @@ describe("TasksPage keyboard drag", () => {
 
 describe("TasksPage mouse drag", () => {
   afterEach(() => {
+    // dnd-kit takes its listeners off the document only when a drag ends,
+    // not when the board unmounts: a card still held here was dropped by
+    // the next test's mouse up, and that drop's PATCH went to the next
+    // test's server. Escape cancels the drag (this runs before cleanup).
+    fireEvent.keyDown(document, { code: "Escape" })
     vi.restoreAllMocks()
   })
 
@@ -807,6 +812,31 @@ describe("TasksPage mouse drag", () => {
       status: "todo",
       after_id: 1,
     })
+  })
+
+  // Each move of the pointer let the card go back across, so a slow drag
+  // through the band between the columns shook it from one to the other
+  // (#162).
+  it("keeps a card in its new column while the pointer moves slowly between two columns", async () => {
+    await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    for (const x of [101, 102, 103]) {
+      fireEvent.mouseMove(document, { clientX: x, clientY: 150 })
+      expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+    }
+  })
+
+  // The band runs up and down between the columns: a card held only for
+  // a few px still went back across every 16 px along it.
+  it("keeps a card in its new column while the pointer moves slowly along the band between two columns", async () => {
+    await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    for (let y = 149; y >= 118; y--) {
+      fireEvent.mouseMove(document, { clientX: 100, clientY: y })
+      expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+    }
   })
 
   it("moves the card on once the pointer moves again", async () => {
