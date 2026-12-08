@@ -110,7 +110,42 @@ async def test_today_uses_user_timezone(sessions, kyiv_user):
         result = await service.today(s, uid)
 
     assert result.day == day
-    assert [t.id for t in result.tasks] == [overdue, early, in_progress, late]
+    assert [t.id for t in result.tasks] == [early, in_progress, late, overdue]
+    assert result.total_tasks == 4
+
+
+async def test_today_lists_due_today_before_overdue_oldest_first(sessions, kyiv_user):
+    uid = kyiv_user["id"]
+    day = _kyiv_today()
+    old = await _task(sessions, uid, "old", due_at=_local(day - timedelta(days=5), time(9)))
+    newer = await _task(sessions, uid, "newer", due_at=_local(day - timedelta(days=1), time(9)))
+    due_late = await _task(sessions, uid, "late", due_at=_local(day, time(20)))
+    due_early = await _task(sessions, uid, "early", due_at=_local(day, time(8)))
+
+    async with sessions() as s:
+        result = await service.today(s, uid)
+
+    assert [t.id for t in result.tasks] == [due_early, due_late, old, newer]
+    assert result.total_tasks == 4
+
+
+async def test_today_loads_a_bounded_page_and_counts_the_rest(sessions, kyiv_user):
+    uid = kyiv_user["id"]
+    day = _kyiv_today()
+    for n in range(7):
+        due_at = _local(day - timedelta(days=9 - n), time(9))
+        await _task(sessions, uid, f"overdue {n}", due_at=due_at)
+    due = [
+        await _task(sessions, uid, f"due {n}", due_at=_local(day, time(10 + n))) for n in range(2)
+    ]
+
+    async with sessions() as s:
+        result = await service.today(s, uid, limit=5)
+        only_today = await service.today(s, uid, limit=2)
+
+    assert len(result.tasks) == 5 and [t.id for t in result.tasks[:2]] == due
+    assert result.total_tasks == 9
+    assert [t.id for t in only_today.tasks] == due and only_today.total_tasks == 9
 
 
 async def test_today_events(sessions, kyiv_user):
@@ -349,14 +384,37 @@ async def test_today_reply_and_buttons(sessions, linked):
     assert _texts(telegram) == [
         f"Today, {_weekday(day)}\n\n"
         "Tasks\n"
-        f"#{overdue} P2 Pay rent · overdue since {_day_month(yesterday)}\n"
-        f"#{due} P1 Call Ann · due 18:00\n\n"
+        f"#{due} P1 Call Ann · due 18:00\n"
+        f"#{overdue} P2 Pay rent · overdue since {_day_month(yesterday)}\n\n"
         "Events\n"
         "09:00–09:30 Standup"
     ]
     assert _buttons(telegram.sent()[0]) == [
-        [(f"✓ #{overdue}", f"done:{overdue}"), (f"✓ #{due}", f"done:{due}")]
+        [(f"✓ #{due}", f"done:{due}"), (f"✓ #{overdue}", f"done:{overdue}")]
     ]
+
+
+async def test_today_shows_tasks_due_today_among_many_overdue(sessions, linked):
+    uid = linked["id"]
+    day = _kyiv_today()
+    async with sessions() as s:
+        for n in range(25):
+            await task_service.create_task(
+                s, uid, title=f"old {n:02}", due_at=_local(day - timedelta(days=30 - n), time(9))
+            )
+        await s.commit()
+    due = await _task(sessions, uid, "Due today", due_at=_local(day, time(18)))
+
+    telegram = await feed(sessions, _says("/today"))
+
+    [reply] = _texts(telegram)
+    assert reply is not None
+    task_lines = reply.split("\n\nEvents\n")[0].split("\n")[3:]
+    assert task_lines[0] == f"#{due} P3 Due today · due 18:00"
+    assert len(task_lines) == 21  # 20 tasks and the "more" line
+    assert _hidden(task_lines[-1]) == 6
+    buttons = [b for row in _buttons(telegram.sent()[0]) for b in row]
+    assert len(buttons) == 20 and buttons[0] == (f"✓ #{due}", f"done:{due}")
 
 
 async def test_today_empty(sessions, linked):

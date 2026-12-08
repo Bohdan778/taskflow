@@ -172,24 +172,41 @@ async def user_now(session: AsyncSession, user_id: int) -> datetime:
 
 @dataclass(frozen=True)
 class Today:
+    """`tasks` is the page to show (at most the `limit` asked for); `total_tasks`
+    counts every open task due today or overdue, shown or not."""
+
     day: date
     tasks: list[Task]
+    total_tasks: int
     events: list[ScheduleEvent]
 
 
-async def today(session: AsyncSession, user_id: int) -> Today:
-    """The user's local day: open tasks due before its end (overdue ones
-    included; tasks without a due date are not), by due date, and the events
-    that intersect it."""
+async def today(session: AsyncSession, user_id: int, limit: int = 20) -> Today:
+    """The user's local day: the first `limit` open tasks due today (local day
+    [start, end)) by due time, then, in the room left, the overdue ones (due
+    before the start of the day), oldest first; tasks without a due date are
+    not included. The events that intersect the day.
+
+    Two queries, each loading at most `limit` tasks, so a long backlog of
+    overdue tasks neither hides today's tasks nor is loaded whole."""
     zone = await _zone(session, user_id)
     day = datetime.now(zone).date()
     start, end = _midnight(day, zone), _midnight(day + timedelta(days=1), zone)
-    tasks, _ = await task_service.list_user_tasks(
-        session, user_id, TaskListQuery(status=_OPEN, due_to=end, sort="due_at")
+    due, due_total = await task_service.list_user_tasks(
+        session,
+        user_id,
+        TaskListQuery(status=_OPEN, due_from=start, due_to=end, sort="due_at", limit=limit),
+    )
+    room = limit - len(due)
+    # Without room only the count is needed: one row is the least a page holds.
+    overdue, overdue_total = await task_service.list_user_tasks(
+        session,
+        user_id,
+        TaskListQuery(status=_OPEN, due_to=start, sort="due_at", limit=max(room, 1)),
     )
     # due_at < end never matches a NULL due_at, so tasks without one are out.
     events = await schedule_service.list_user_events(session, user_id, start, end)
-    return Today(day, tasks, events)
+    return Today(day, [*due, *overdue[: max(room, 0)]], due_total + overdue_total, events)
 
 
 async def open_tasks(

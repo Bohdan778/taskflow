@@ -206,15 +206,15 @@ async def start_reply(
 
 async def today_reply(session: AsyncSession, user_id: int) -> Reply:
     now = await service.user_now(session, user_id)
-    today = await service.today(session, user_id)
+    today = await service.today(session, user_id, limit=MAX_TASKS)
     event_lines = [event_line(e, now.tzinfo) for e in today.events]
     # Room is kept for the events, up to half the message: tasks get the rest,
     # then events whatever the tasks left.
     events_room = min(len("\n".join(event_lines)), MAX_REPLY // 2)
     tasks, shown = _fit(
-        [task_line(t, now) for t in today.tasks[:MAX_TASKS]],
+        [task_line(t, now) for t in today.tasks],
         MAX_REPLY - 100 - events_room,  # 100: the headers and "No events today."
-        total=len(today.tasks),
+        total=today.total_tasks,
     )
     head = "\n".join(
         [
