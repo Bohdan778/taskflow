@@ -15,6 +15,10 @@ class TaskStatus(enum.StrEnum):
     ARCHIVED = "archived"
 
 
+# Work still to do: what the dashboard and the bot list as due or overdue.
+OPEN_STATUSES = (TaskStatus.TODO, TaskStatus.IN_PROGRESS)
+
+
 def _status_enum() -> Enum:
     return Enum(
         TaskStatus,
