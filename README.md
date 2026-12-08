@@ -186,6 +186,8 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 
    Або в Docker: `docker compose --profile telegram up -d` (змінні `TELEGRAM_BOT_TOKEN` і `TELEGRAM_BOT_USERNAME` з оточення). На один токен має працювати один процес бота: другий Telegram відхилить.
 
+   Якщо бот не може підключитися (`Cannot connect to host api.telegram.org:443`), бо системний резолвер дає `127.0.0.2` замість адреси Telegram (бувало на Windows без IPv6), додай у `.env` `TELEGRAM_FORCE_IPV4=true`, див. [Типові проблеми](#типові-проблеми).
+
 **Прив'язка.** У застосунку **Settings → Telegram → Connect Telegram** дає одноразове посилання `t.me/<бот>?start=<токен>` на 10 хвилин. Telegram відкриває бота, кнопка **Start** надсилає `/start <токен>`, і бот прив'язує цей Telegram до акаунта. Токен спрацьовує один раз; нове посилання скасовує попереднє; у базі лише SHA-256 токена. Якщо цей Telegram уже прив'язаний до іншого акаунта, прив'язка переходить на новий. `/start` у групі бот ігнорує. API: `GET /api/v1/telegram` (статус і чи налаштований бот), `POST /api/v1/telegram/link-token` (503 без бота), `DELETE /api/v1/telegram` (відв'язати).
 
 ## Типові проблеми
@@ -199,6 +201,7 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 | `Could not connect to the message broker` (`Error 10061 connecting to localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
+| `python -m app.bot`: `Cannot connect to host api.telegram.org:443 … refused` | На деяких Windows системний резолвер дає `127.0.0.2` замість адреси Telegram (перевірка: `python -c "import socket; print(socket.getaddrinfo('api.telegram.org', 443))"`). Додай у `.env` `TELEGRAM_FORCE_IPV4=true`: бот питатиме лише IPv4-адресу (#163) |
 
 ## Frontend
 
