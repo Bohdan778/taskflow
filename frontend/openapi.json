@@ -1777,6 +1777,33 @@
         }
       }
     },
+    "/api/v1/dashboard": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Get Dashboard",
+        "description": "The start page for the user's today, in the timezone from their\nsettings: tasks due today and overdue, the next days' deadlines and\nevents, today's events, a board preview and the day's progress. See\nREADME, \"Dashboard\".",
+        "operationId": "get_dashboard_api_v1_dashboard_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/telegram": {
       "get": {
         "tags": [
@@ -1998,6 +2025,129 @@
         ],
         "title": "AnalyticsPeriod",
         "description": "Figures for a period; see README, \"Analytics\", for each formula."
+      },
+      "BoardColumn": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRead"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "total",
+          "tasks"
+        ],
+        "title": "BoardColumn",
+        "description": "A Kanban column: its first cards in board order and its task count."
+      },
+      "DailyProgress": {
+        "properties": {
+          "planned": {
+            "type": "integer",
+            "title": "Planned"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "planned",
+          "completed"
+        ],
+        "title": "DailyProgress",
+        "description": "planned: tasks due today plus tasks finished today (archived ones left\nout); completed: those of them that are done."
+      },
+      "Dashboard": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "today": {
+            "$ref": "#/components/schemas/TaskPage"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/TaskPage"
+          },
+          "upcoming": {
+            "$ref": "#/components/schemas/TaskPage"
+          },
+          "events_today": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleEventRead"
+            },
+            "type": "array",
+            "title": "Events Today"
+          },
+          "upcoming_events": {
+            "$ref": "#/components/schemas/EventPage"
+          },
+          "board": {
+            "items": {
+              "$ref": "#/components/schemas/BoardColumn"
+            },
+            "type": "array",
+            "title": "Board"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/DailyProgress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "timezone",
+          "today",
+          "overdue",
+          "upcoming",
+          "events_today",
+          "upcoming_events",
+          "board",
+          "progress"
+        ],
+        "title": "Dashboard",
+        "description": "The start page (spec 4.2) for the user's today, in the timezone from\ntheir settings. Open tasks are those in todo or in_progress; see README,\n\"Dashboard\", for each block."
+      },
+      "EventPage": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleEventRead"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "events",
+          "total"
+        ],
+        "title": "EventPage",
+        "description": "The first events of a list, and how many the list has in all."
       },
       "FreeSlot": {
         "properties": {
@@ -2708,6 +2858,28 @@
           "overdue"
         ],
         "title": "TaskFigures"
+      },
+      "TaskPage": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRead"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks",
+          "total"
+        ],
+        "title": "TaskPage",
+        "description": "The first tasks of a list, and how many the list has in all."
       },
       "TaskRead": {
         "properties": {
