@@ -1,10 +1,12 @@
 """Telegram bot commands (#31): the service data behind /today, /tasks, /week,
 /add and /done."""
 
+import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.schedule import service as schedule_service
@@ -214,3 +216,49 @@ async def test_complete_archived_task_counts_as_not_done(sessions, kyiv_user):
         task, was_not_done = await service.complete_task(s, uid, task_id)
 
     assert (task.status, was_not_done) == (TaskStatus.DONE, True)
+
+
+async def test_complete_task_not_found(sessions, kyiv_user):
+    async with sessions() as s:
+        with pytest.raises(task_service.TaskNotFound):
+            await service.complete_task(s, kyiv_user["id"], 999_999_999)
+
+
+async def _waiting_for_lock(db_engine) -> bool:
+    async with db_engine.connect() as conn:
+        return bool(await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted")))
+
+
+async def test_complete_task_reads_status_under_the_board_lock(sessions, db_engine, kyiv_user):
+    """Another transaction holds the board lock and marks the task done while
+    complete_task waits: the status it reports and records must be the one
+    after that change, not the one read before waiting."""
+    uid = kyiv_user["id"]
+    task_id = await _task(sessions, uid, "double tap")
+
+    async with sessions() as other, sessions() as mine:
+        await task_service.lock_board(other, uid)
+        completing = asyncio.create_task(service.complete_task(mine, uid, task_id))
+        for _ in range(100):  # until complete_task is waiting on the lock
+            if await _waiting_for_lock(db_engine):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("complete_task did not wait for the board lock")
+        await task_service.set_status(other, uid, task_id, TaskStatus.DONE)
+        await other.commit()
+        task, was_not_done = await completing
+        await mine.commit()
+
+    assert (task.status, was_not_done) == (TaskStatus.DONE, False)
+    async with db_engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT old_status, new_status FROM task_status_history "
+                    "WHERE task_id = :id ORDER BY id"
+                ),
+                {"id": task_id},
+            )
+        ).all()
+    assert [(r.old_status, r.new_status) for r in rows] == [(None, "todo"), ("todo", "done")]

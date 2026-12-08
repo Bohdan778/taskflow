@@ -223,7 +223,12 @@ async def add_task(session: AsyncSession, user_id: int, new: NewTask) -> Task:
 
 async def complete_task(session: AsyncSession, user_id: int, task_id: int) -> tuple[Task, bool]:
     """Mark the task done, like PATCH /tasks/{id}/status. The flag is False if
-    it already was done. Raises task_service.TaskNotFound. Does not commit."""
+    it already was done. Raises task_service.TaskNotFound. Does not commit.
+
+    The board lock is taken before the status is read, like every writer of a
+    status does (see task_service.lock_board): a /done sent twice, or a change
+    on the web, then cannot leave this one working with a stale status."""
+    await task_service.lock_board(session, user_id)
     status = (await task_service.get_task(session, user_id, task_id)).status
     task = await task_service.set_status(session, user_id, task_id, TaskStatus.DONE)
     return task, status != TaskStatus.DONE
