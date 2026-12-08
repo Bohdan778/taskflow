@@ -199,6 +199,7 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 | `Could not connect to the message broker` (`Error 10061 connecting to localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
+| `python -m app.bot`: `Cannot connect to host api.telegram.org:443 … refused` | На деяких Windows системний резолвер дає `127.0.0.2` замість адреси Telegram (перевірка: `python -c "import socket; print(socket.getaddrinfo('api.telegram.org', 443))"`). Додай у `.env` `TELEGRAM_FORCE_IPV4=true`: бот питатиме лише IPv4-адресу (#163) |
 
 ## Frontend
 
