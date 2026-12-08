@@ -10,7 +10,8 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramRetryAfter
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
+from aiohttp import ClientConnectorError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.notifications.models import Notification
@@ -58,5 +59,11 @@ def telegram_channel(
         except TelegramRetryAfter as e:
             # Telegram refused it before sending: flood control.
             raise TransientDeliveryError(str(e)) from e
+        except TelegramNetworkError as e:
+            # No connection was made (DNS, refused, TLS): the request never
+            # left. A timeout or a dropped connection may come after it did.
+            if isinstance(e.original, ClientConnectorError):
+                raise TransientDeliveryError(str(e)) from None  # .original holds the token
+            raise
 
     return send_telegram

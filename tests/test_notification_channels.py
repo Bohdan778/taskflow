@@ -5,8 +5,10 @@ from datetime import UTC, datetime
 
 import pytest
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import SendMessage
+from aiohttp import ClientConnectorError, ServerDisconnectedError
+from aiohttp.client_reqrep import ConnectionKey
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.notifications import channels, service
@@ -101,6 +103,40 @@ async def test_retry_after_is_transient(sessions, user):
 
     assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.RETRY
     assert (await _row(sessions, nid)).status == NotificationStatus.PENDING
+
+
+def _network_error(method, original: BaseException) -> TelegramNetworkError:
+    """As aiogram's session raises it: the aiohttp error kept on .original."""
+    error = TelegramNetworkError(method, f"{type(original).__name__}")
+    error.original = original
+    return error
+
+
+def _refused() -> ClientConnectorError:
+    key = ConnectionKey("api.telegram.org", 443, True, True, None, None, None)
+    return ClientConnectorError(key, ConnectionRefusedError(111, "Connection refused"))
+
+
+async def test_no_connection_is_transient(sessions, user):
+    # DNS failure or a refused connection: the request never left, so retry.
+    await _link(sessions, user["id"])
+    nid = await _queued(sessions, user["id"], {"text": "hello"})
+    telegram = FailingTelegram(lambda m: _network_error(m, _refused()))
+
+    assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.RETRY
+    assert (await _row(sessions, nid)).status == NotificationStatus.PENDING
+
+
+@pytest.mark.parametrize(
+    "original", [TimeoutError(), ServerDisconnectedError()], ids=["timeout", "disconnected"]
+)
+async def test_error_after_sending_is_not_retried(sessions, user, original):
+    # The message may have gone out: not sent again.
+    await _link(sessions, user["id"])
+    nid = await _queued(sessions, user["id"], {"text": "hello"})
+    telegram = FailingTelegram(lambda m: _network_error(m, original))
+
+    assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.FAILED
 
 
 async def test_blocked_bot_fails(sessions, user):
