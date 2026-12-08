@@ -127,12 +127,21 @@ function Habits({
     // days saved at once.
     setMark
       .mutateAsync({ habitId: habit.id, day, done })
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
         setFailure({
           title: `Could not update "${habit.name}"`,
           message: markErrorMessage(error),
         })
-      )
+        // The habit is gone and its card goes with the reload: focus in it
+        // would fall to <body>. Focus the user moved elsewhere stays.
+        const focused = document.activeElement
+        const inCard =
+          focused === document.body ||
+          focused?.closest(`[data-habit="${habit.id}"]`)
+        if (error instanceof ApiError && error.status === 404 && inCard) {
+          heading.current?.focus()
+        }
+      })
   }
 
   const savingDays = (habitId: number) =>
@@ -202,7 +211,7 @@ function Habits({
           </div>
           <ul aria-label="Habits" className="flex flex-col gap-4">
             {list.map((habit) => (
-              <li key={habit.id}>
+              <li key={habit.id} data-habit={habit.id}>
                 <HabitCard
                   habit={habit}
                   week={week}

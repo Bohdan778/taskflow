@@ -435,5 +435,9 @@ describe("marking days", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "This habit no longer exists."
     )
+    // Its day had focus: it goes to the page's heading, not to <body>.
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Habits" })
+    ).toHaveFocus()
   })
 })
