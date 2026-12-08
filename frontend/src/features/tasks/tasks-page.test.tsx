@@ -827,6 +827,18 @@ describe("TasksPage mouse drag", () => {
     }
   })
 
+  // The band runs up and down between the columns: a card held only for
+  // a few px still went back across every 16 px along it.
+  it("keeps a card in its new column while the pointer moves slowly along the band between two columns", async () => {
+    await dragBetweenColumns()
+    expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+
+    for (let y = 149; y >= 118; y--) {
+      fireEvent.mouseMove(document, { clientX: 100, clientY: y })
+      expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])
+    }
+  })
+
   it("moves the card on once the pointer moves again", async () => {
     await dragBetweenColumns()
     expect(cards("To do")).toEqual(["Write spec", "Fix login", "Plan sprint"])

@@ -185,18 +185,28 @@ const placeOf = ({ left, top }: ClientRect): Place => ({
   scrollY: window.scrollY,
 })
 
-/** How far the copy went over the board from a to b, in px. */
-const distance = (a: Place, b: Place) =>
-  Math.hypot(
-    b.left + b.scrollX - (a.left + a.scrollX),
-    b.top + b.scrollY - (a.top + a.scrollY)
-  )
+/**
+ * How far the copy went over the board from a to b in the direction from
+ * one column to another, in px. The direction runs between the columns' top
+ * left corners: across, as the columns stand side by side, or down the page
+ * on a narrow screen, where they stand one under another.
+ */
+function towards(a: Place, b: Place, from: ClientRect, to: ClientRect) {
+  const dx = to.left - from.left
+  const dy = to.top - from.top
+  const length = Math.hypot(dx, dy)
+  if (length === 0) return 0
+  const movedX = b.left + b.scrollX - (a.left + a.scrollX)
+  const movedY = b.top + b.scrollY - (a.top + a.scrollY)
+  return (movedX * dx + movedY * dy) / length
+}
 
 /**
- * How far the copy goes over the board after a card moves to another column
- * before the card can move to another column again. Wider than the band
- * between two columns where the nearest target flips with the card (5 px in
- * the tests' layout), far less than a column's width.
+ * How far the copy has to go toward the column a card just left before the
+ * card goes back to it. The band between two columns where the nearest
+ * target flips with the card is a few px across (5 px in the tests' layout,
+ * more for a tall card) and runs up and down between them, so only a move
+ * toward that column counts; 16 px is far less than a column's width.
  */
 const SETTLE_DISTANCE = 16
 
@@ -256,26 +266,35 @@ export function KanbanBoard({
     latest.current = next
     setPreviewState(next)
   }
-  // Where the card's copy was over the board when the card last moved to
-  // another column.
-  const movedAt = useRef<Place | null>(null)
+  // The card's last move to another column: where its copy was over the
+  // board then, and the column it left.
+  const moved = useRef<{ at: Place; from: BoardStatus } | null>(null)
 
   /**
    * The target nearest to the card's copy by their corners. A card that
    * moves to another column changes the size of both, and the nearest target
    * can then be back in the column it left: halfway between two columns the
    * card went back and forth with the pointer still, until React stopped the
-   * updates and the page broke (#143). With the pointer moving slowly
-   * through that band, the card went across with every move (#162). So
-   * until the copy goes SETTLE_DISTANCE over the board (the pointer moves or
-   * the page scrolls), the card stays where it went.
+   * updates and the page broke (#143), and with the pointer moving slowly
+   * through that band it went across with every move (#162). So the card
+   * goes back to the column it left only once its copy has gone
+   * SETTLE_DISTANCE toward that column (the pointer moves or the page
+   * scrolls); until then it stays where it is. Targets in its own column and
+   * in a third one are not held.
    */
   const collisionDetection: CollisionDetection = (args) => {
-    const at = movedAt.current
-    if (at && distance(at, placeOf(args.collisionRect)) < SETTLE_DISTANCE) {
-      return [{ id: args.active.id }]
-    }
-    return closestCorners(args)
+    const collisions = closestCorners(args)
+    const last = moved.current
+    const board = latest.current?.columns
+    if (!last || !board || collisions.length === 0) return collisions
+    const nearest = locate(board, collisions[0].id)
+    const own = locate(board, args.active.id)
+    if (!own || nearest?.status !== last.from) return collisions
+    const from = args.droppableRects.get(columnId(own.status))
+    const to = args.droppableRects.get(columnId(last.from))
+    const gone =
+      from && to ? towards(last.at, placeOf(args.collisionRect), from, to) : 0
+    return gone >= SETTLE_DISTANCE ? collisions : [{ id: args.active.id }]
   }
   const sensors = useSensors(
     // A click on the title or the menu is not a drag.
@@ -322,7 +341,7 @@ export function KanbanBoard({
 
   function onDragStart({ active }: DragStartEvent) {
     const id = Number(active.id)
-    movedAt.current = null
+    moved.current = null
     setPreview({
       columns,
       base: tasks,
@@ -341,7 +360,7 @@ export function KanbanBoard({
     const to = locate(current.columns, over.id)
     if (!from || !to || from.status === to.status) return
     const copy = active.rect.current.translated
-    movedAt.current = copy && placeOf(copy)
+    moved.current = copy && { at: placeOf(copy), from: from.status }
     setPreview({
       ...current,
       columns: moveInColumns(current.columns, current.activeId, to),
