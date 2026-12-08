@@ -13,20 +13,32 @@ t.me/<bot>?start=<token>; Telegram sends it back to the bot as
   (the owner's decision, 2026-12-07): the token proves the web account, the
   /start the Telegram one.
 
-Times come from the database clock (#65)."""
+Times come from the database clock (#65).
+
+The bot commands (#31) read and write the linked user's data through the
+task, schedule and user services; "today" is the local day in the timezone
+from the user's settings. Open tasks are those in todo or in_progress."""
 
 import enum
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.modules.schedule import service as schedule_service
+from app.modules.schedule.models import ScheduleEvent
+from app.modules.tasks import service as task_service
+from app.modules.tasks.models import Task, TaskStatus
+from app.modules.tasks.schemas import TaskListQuery
+from app.modules.telegram.add_command import NewTask
 from app.modules.telegram.models import TelegramAccount, TelegramLinkToken
+from app.modules.users import service as user_service
 from app.modules.users.models import User
 
 # Advisory lock class id of a Telegram account being linked:
@@ -129,3 +141,111 @@ async def get_account(session: AsyncSession, user_id: int) -> TelegramAccount | 
 async def unlink(session: AsyncSession, user_id: int) -> None:
     """Forget the user's Telegram account, if any. Does not commit."""
     await session.execute(delete(TelegramAccount).where(TelegramAccount.user_id == user_id))
+
+
+_OPEN = [TaskStatus.TODO, TaskStatus.IN_PROGRESS]
+
+
+async def linked_user_id(session: AsyncSession, telegram_user_id: int) -> int | None:
+    """The user this Telegram account is linked to, or None."""
+    return await session.scalar(
+        select(TelegramAccount.user_id).where(TelegramAccount.telegram_user_id == telegram_user_id)
+    )
+
+
+async def _zone(session: AsyncSession, user_id: int) -> ZoneInfo:
+    # get_settings creates a missing row: the caller commits (or not, for a read).
+    return ZoneInfo((await user_service.get_settings(session, user_id)).timezone)
+
+
+def _midnight(day: date, zone: ZoneInfo) -> datetime:
+    """The start of the local day, as the UTC instant: a day with a change to
+    or from summer time is 23 or 25 hours long, so ends are built from the
+    local date, never by adding 24 hours."""
+    return datetime.combine(day, time(0), tzinfo=zone).astimezone(UTC)
+
+
+async def user_now(session: AsyncSession, user_id: int) -> datetime:
+    """The current time in the user's timezone (aware)."""
+    return datetime.now(await _zone(session, user_id))
+
+
+@dataclass(frozen=True)
+class Today:
+    """`tasks` is the page to show (at most the `limit` asked for); `total_tasks`
+    counts every open task due today or overdue, shown or not."""
+
+    day: date
+    tasks: list[Task]
+    total_tasks: int
+    events: list[ScheduleEvent]
+
+
+async def today(session: AsyncSession, user_id: int, limit: int = 20) -> Today:
+    """The user's local day: the first `limit` open tasks due today (local day
+    [start, end)) by due time, then, in the room left, the overdue ones (due
+    before the start of the day), oldest first; tasks without a due date are
+    not included. The events that intersect the day.
+
+    Two queries, each loading at most `limit` tasks, so a long backlog of
+    overdue tasks neither hides today's tasks nor is loaded whole."""
+    zone = await _zone(session, user_id)
+    day = datetime.now(zone).date()
+    start, end = _midnight(day, zone), _midnight(day + timedelta(days=1), zone)
+    due, due_total = await task_service.list_user_tasks(
+        session,
+        user_id,
+        TaskListQuery(status=_OPEN, due_from=start, due_to=end, sort="due_at", limit=limit),
+    )
+    room = limit - len(due)
+    # Without room only the count is needed: one row is the least a page holds.
+    overdue, overdue_total = await task_service.list_user_tasks(
+        session,
+        user_id,
+        TaskListQuery(status=_OPEN, due_to=start, sort="due_at", limit=max(room, 1)),
+    )
+    # due_at < end never matches a NULL due_at, so tasks without one are out.
+    events = await schedule_service.list_user_events(session, user_id, start, end)
+    return Today(day, [*due, *overdue[: max(room, 0)]], due_total + overdue_total, events)
+
+
+async def open_tasks(
+    session: AsyncSession, user_id: int, limit: int = 20
+) -> tuple[list[Task], int]:
+    """The first `limit` open tasks, the most important (priority 1) first,
+    ties by id, and how many open tasks there are in all."""
+    return await task_service.list_user_tasks(
+        session, user_id, TaskListQuery(status=_OPEN, sort="priority", limit=limit)
+    )
+
+
+async def upcoming_events(
+    session: AsyncSession, user_id: int, days: int = 7
+) -> list[ScheduleEvent]:
+    """Events from now (one already in progress is included) to the end of the
+    local day `days - 1` days ahead; today is the first day."""
+    zone = await _zone(session, user_id)
+    now = datetime.now(zone)
+    end = _midnight(now.date() + timedelta(days=days), zone)
+    return await schedule_service.list_user_events(session, user_id, now.astimezone(UTC), end)
+
+
+async def add_task(session: AsyncSession, user_id: int, new: NewTask) -> Task:
+    """Create the task from /add, its due date stored in UTC. Does not commit."""
+    due_at = new.due_at.astimezone(UTC) if new.due_at is not None else None
+    return await task_service.create_task(
+        session, user_id, title=new.title, priority=new.priority, due_at=due_at
+    )
+
+
+async def complete_task(session: AsyncSession, user_id: int, task_id: int) -> tuple[Task, bool]:
+    """Mark the task done, like PATCH /tasks/{id}/status. The flag is False if
+    it already was done. Raises task_service.TaskNotFound. Does not commit.
+
+    The board lock is taken before the status is read, like every writer of a
+    status does (see task_service.lock_board): a /done sent twice, or a change
+    on the web, then cannot leave this one working with a stale status."""
+    await task_service.lock_board(session, user_id)
+    status = (await task_service.get_task(session, user_id, task_id)).status
+    task = await task_service.set_status(session, user_id, task_id, TaskStatus.DONE)
+    return task, status != TaskStatus.DONE

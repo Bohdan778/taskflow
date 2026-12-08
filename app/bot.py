@@ -19,7 +19,7 @@ from aiogram import Bot
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import settings
-from app.modules.telegram.bot import create_dispatcher
+from app.modules.telegram.bot import create_dispatcher, publish_commands
 from app.modules.telegram.network import create_bot_session
 
 
@@ -37,6 +37,7 @@ async def main() -> None:
     )
     try:
         dispatcher = create_dispatcher(async_sessionmaker(engine, expire_on_commit=False))
+        await publish_commands(bot)  # the / menu; a failure is logged, not fatal
         await dispatcher.start_polling(bot)
     finally:
         await bot.session.close()

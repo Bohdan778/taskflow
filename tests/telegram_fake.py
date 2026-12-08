@@ -1,0 +1,107 @@
+"""A local stand-in for the Telegram Bot API and builders of incoming updates,
+for driving the bot's dispatcher in tests."""
+
+from datetime import UTC, datetime
+
+from aiogram import Bot
+from aiogram.client.session.base import BaseSession
+from aiogram.methods import AnswerCallbackQuery, GetMe, SendMessage, SetMyCommands, TelegramMethod
+from aiogram.types import CallbackQuery, Chat, Update
+from aiogram.types import Message as TgMessage
+from aiogram.types import User as TgUser
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.modules.telegram import bot
+
+BOT_USER = TgUser(id=42, is_bot=True, first_name="TaskFlow", username="taskflow_test_bot")
+GROUP_CHAT_ID = -100123
+
+
+class FakeTelegram(BaseSession):
+    """Answers the bot's Telegram API calls locally and records them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[TelegramMethod] = []
+
+    async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
+        self.calls.append(method)
+        if isinstance(method, GetMe):
+            return BOT_USER
+        if isinstance(method, AnswerCallbackQuery | SetMyCommands):
+            return True
+        return TgMessage(
+            message_id=2,
+            date=datetime.now(UTC),
+            chat=Chat(id=method.chat_id, type="private"),
+            text=method.text,
+        )
+
+    async def stream_content(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        raise NotImplementedError
+        yield b""
+
+    async def close(self) -> None:
+        pass
+
+    def sent(self) -> list[SendMessage]:
+        return [c for c in self.calls if isinstance(c, SendMessage)]
+
+    def answered(self) -> list[AnswerCallbackQuery]:
+        return [c for c in self.calls if isinstance(c, AnswerCallbackQuery)]
+
+
+def _chat(telegram_user_id: int, chat_type: str) -> Chat:
+    chat_id = telegram_user_id if chat_type == "private" else GROUP_CHAT_ID
+    return Chat(id=chat_id, type=chat_type)
+
+
+def _sender(telegram_user_id: int) -> TgUser:
+    return TgUser(id=telegram_user_id, is_bot=False, first_name="Some", username="someone")
+
+
+def message_update(text: str, *, user_id: int = 777, chat_type: str = "private") -> Update:
+    """A text message from the Telegram user `user_id`; in a private chat its
+    chat id is the user id, as in Telegram."""
+    return Update(
+        update_id=1,
+        message=TgMessage(
+            message_id=1,
+            date=datetime.now(UTC),
+            chat=_chat(user_id, chat_type),
+            from_user=_sender(user_id),
+            text=text,
+        ),
+    )
+
+
+def callback_update(data: str, *, user_id: int = 777, chat_type: str = "private") -> Update:
+    """A press of an inline button with callback data `data` under a bot message."""
+    return Update(
+        update_id=1,
+        callback_query=CallbackQuery(
+            id="cb-1",
+            from_user=_sender(user_id),
+            chat_instance="ci-1",
+            data=data,
+            message=TgMessage(
+                message_id=5,
+                date=datetime.now(UTC),
+                chat=_chat(user_id, chat_type),
+                from_user=BOT_USER,
+                text="a list",
+            ),
+        ),
+    )
+
+
+async def feed(
+    sessions: async_sessionmaker[AsyncSession],
+    update: Update,
+    telegram: FakeTelegram | None = None,
+) -> FakeTelegram:
+    """Run one update through the bot's dispatcher; the calls it made to Telegram."""
+    telegram = telegram or FakeTelegram()
+    tg_bot = Bot(token="42:test-token", session=telegram)
+    await bot.create_dispatcher(sessions).feed_update(tg_bot, update)
+    return telegram
