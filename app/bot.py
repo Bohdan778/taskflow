@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import settings
 from app.modules.telegram.bot import create_dispatcher
+from app.modules.telegram.network import create_bot_session
 
 
 async def main() -> None:
@@ -30,7 +31,10 @@ async def main() -> None:
         )
     assert settings.TELEGRAM_BOT_TOKEN is not None
     engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True)
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN)
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN,
+        session=create_bot_session(force_ipv4=settings.TELEGRAM_FORCE_IPV4),
+    )
     try:
         dispatcher = create_dispatcher(async_sessionmaker(engine, expire_on_commit=False))
         await dispatcher.start_polling(bot)
