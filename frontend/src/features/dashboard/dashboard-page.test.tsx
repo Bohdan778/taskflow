@@ -112,7 +112,7 @@ describe("Dashboard page", () => {
     ).toHaveAttribute("href", "/tasks/12")
     expect(
       within(today).getByRole("link", { name: "3 more overdue" })
-    ).toHaveAttribute("href", "/tasks")
+    ).toHaveAttribute("href", "/tasks?due=overdue")
 
     const schedule = region("Today's schedule")
     expect(within(schedule).getByText("09:00–09:30")).toBeInTheDocument()
@@ -198,6 +198,147 @@ describe("Dashboard page", () => {
     expect(
       within(upcoming).getByRole("link", { name: "1 more event" })
     ).toHaveAttribute("href", "/calendar")
+  })
+
+  it("gives the date of an event's start or end on another day", async () => {
+    stubDashboard(() =>
+      dashboard({
+        events_today: [
+          // From 22:00 on Monday to 02:00 today, in Kyiv.
+          calendarEvent({
+            id: 1,
+            title: "Night shift",
+            start_time: "2026-12-07T20:00:00Z",
+            end_time: "2026-12-08T00:00:00Z",
+          }),
+          // From 09:00 today to 09:00 on Friday.
+          calendarEvent({
+            id: 2,
+            title: "Conference",
+            start_time: "2026-12-08T07:00:00Z",
+            end_time: "2026-12-11T07:00:00Z",
+          }),
+          // 22:00 to midnight: the midnight closes today.
+          calendarEvent({
+            id: 3,
+            title: "Release",
+            start_time: "2026-12-08T20:00:00Z",
+            end_time: "2026-12-08T22:00:00Z",
+          }),
+        ],
+        upcoming_events: {
+          events: [
+            // From 23:00 on Thursday 31 Dec to 01:00 in the next year.
+            calendarEvent({
+              id: 4,
+              title: "New Year",
+              start_time: "2026-12-31T21:00:00Z",
+              end_time: "2026-12-31T23:00:00Z",
+            }),
+          ],
+          total: 1,
+        },
+      })
+    )
+    renderDashboard()
+
+    const schedule = await screen.findByRole("region", {
+      name: "Today's schedule",
+    })
+    const row = (title: string) =>
+      within(schedule).getByRole("link", { name: new RegExp(title) })
+    expect(row("Night shift")).toHaveTextContent("7 Dec 22:00 – 02:00")
+    expect(row("Conference")).toHaveTextContent("09:00 – 11 Dec 09:00")
+    expect(row("Release")).toHaveTextContent("22:00–00:00")
+    expect(
+      within(region("Upcoming")).getByRole("link", { name: /New Year/ })
+    ).toHaveTextContent("23:00 – 1 Jan 2027 01:00")
+  })
+
+  it("gives the year of a task overdue since another year", async () => {
+    stubDashboard(() =>
+      dashboard({
+        overdue: {
+          tasks: [
+            task({ id: 1, title: "Old", due_at: "2025-12-08T10:00:00Z" }),
+            task({ id: 2, title: "Recent", due_at: "2026-12-07T10:00:00Z" }),
+          ],
+          total: 2,
+        },
+      })
+    )
+    renderDashboard()
+
+    const today = await screen.findByRole("region", { name: "Today" })
+    expect(within(today).getByRole("link", { name: /Old/ })).toHaveTextContent(
+      "Mon 8 Dec 2025"
+    )
+    expect(
+      within(today).getByRole("link", { name: /Recent/ }).textContent
+    ).toBe("Mon 7 DecRecent")
+  })
+
+  it("links to the rest of today's tasks", async () => {
+    stubDashboard(() =>
+      dashboard({
+        today: {
+          tasks: [
+            task({ id: 1, title: "One", due_at: "2026-12-08T15:00:00Z" }),
+          ],
+          total: 3,
+        },
+      })
+    )
+    renderDashboard()
+
+    expect(
+      await screen.findByRole("link", { name: "2 more due today" })
+    ).toHaveAttribute("href", "/tasks")
+  })
+
+  it("adds a task due tomorrow", async () => {
+    const user = userEvent.setup()
+    const { requests } = stubDashboard(undefined, {
+      "POST /api/v1/tasks": async (request) =>
+        json(200, task({ id: 53, ...(await request.json()) })),
+    })
+    renderDashboard()
+
+    const quickAdd = await screen.findByRole("region", { name: "Quick add" })
+    await user.type(within(quickAdd).getByLabelText("Task title"), "Soon")
+    await user.selectOptions(within(quickAdd).getByLabelText("Due"), "Tomorrow")
+    await user.click(within(quickAdd).getByRole("button", { name: "Add task" }))
+
+    await waitFor(() =>
+      expect(requests.some((r) => r.method === "POST")).toBe(true)
+    )
+    const post = requests.find((r) => r.method === "POST")!
+    // 23:59 on Wednesday 9 Dec in Kyiv.
+    expect((await post.json()).due_at).toBe("2026-12-09T21:59:00.000Z")
+  })
+
+  it("says why a task was not added and keeps its title", async () => {
+    const user = userEvent.setup()
+    stubDashboard(undefined, {
+      "POST /api/v1/tasks": () =>
+        apiError(409, "conflict", "You have too many tasks"),
+    })
+    renderDashboard()
+
+    const quickAdd = await screen.findByRole("region", { name: "Quick add" })
+    const title = within(quickAdd).getByLabelText("Task title")
+    await user.type(title, "One more{Enter}")
+
+    const error = await within(quickAdd).findByRole("alert")
+    expect(error).toHaveTextContent("You have too many tasks")
+    expect(title).toHaveAttribute("aria-invalid", "true")
+    expect(title).toHaveAccessibleDescription("You have too many tasks")
+    expect(title).toHaveValue("One more")
+
+    // Typing takes the error away.
+    await user.type(title, "!")
+    expect(within(quickAdd).queryByRole("alert")).toBeNull()
+    expect(title).not.toHaveAttribute("aria-invalid")
   })
 
   it("adds a task due today and reloads the dashboard", async () => {

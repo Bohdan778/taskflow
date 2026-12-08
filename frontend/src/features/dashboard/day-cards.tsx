@@ -18,10 +18,31 @@ import type { Task } from "@/features/tasks/board"
 
 const DAY_PATTERN = "EEE d MMM"
 
-export function eventTime(event: DashboardEvent, tz: string): string {
-  const start = timeOf(new Date(event.start_time), tz)
-  const end = timeOf(new Date(event.end_time), tz)
-  return `${start}–${end}`
+/** The day as pattern says, with the year if it is not the year of `from`. */
+function dateLabel(day: string, from: string, pattern: string): string {
+  const sameYear = day.slice(0, 4) === from.slice(0, 4)
+  return dayLabel(day, sameYear ? pattern : `${pattern} yyyy`)
+}
+
+/**
+ * An event's times as listed under `day`: "09:00–10:00", with the date of a
+ * start or an end that falls on another day. An end at 00:00 closes the day
+ * before. The no-break spaces leave a narrow column to wrap after the dash
+ * or between a date and its time.
+ */
+function eventTime(event: DashboardEvent, tz: string, day: string): string {
+  const start = new Date(event.start_time)
+  const end = new Date(event.end_time)
+  const from = timeOf(start, tz)
+  const to = timeOf(end, tz)
+  const startDay = dayOf(tz, start)
+  const lastDay = dayOf(tz, new Date(end.getTime() - 1))
+  if (startDay === day && lastDay === day) return `${from}–${to}`
+  const dated = (on: string, time: string) =>
+    `${dateLabel(on, day, "d MMM").replaceAll(" ", "\u00a0")} ${time}`
+  const first = startDay === day ? from : dated(startDay, from)
+  const last = lastDay === day ? to : dated(dayOf(tz, end), to)
+  return `${first}\u00a0– ${last}`
 }
 
 function calendarDay(day: string) {
@@ -96,13 +117,17 @@ export function TodayCard({
             {data.overdue.tasks.map((task) =>
               row(
                 task,
-                dayLabel(dayOf(tz, new Date(task.due_at!)), DAY_PATTERN)
+                dateLabel(
+                  dayOf(tz, new Date(task.due_at!)),
+                  data.date,
+                  DAY_PATTERN
+                )
               )
             )}
           </ul>
           <MoreLink
             hidden={data.overdue.total - data.overdue.tasks.length}
-            to="/tasks"
+            to="/tasks?due=overdue"
             what="overdue"
           />
         </div>
@@ -125,7 +150,7 @@ export function ScheduleCard({ data }: { data: Dashboard }) {
             <ItemRow
               key={event.id}
               to={calendarDay(data.date)}
-              meta={eventTime(event, data.timezone)}
+              meta={eventTime(event, data.timezone, data.date)}
               title={event.title}
             />
           ))}
@@ -190,7 +215,7 @@ function upcomingDays(data: Dashboard) {
         at,
         day,
         to: calendarDay(day),
-        meta: eventTime(event, tz),
+        meta: eventTime(event, tz, day),
         title: event.title,
       }
     }),
