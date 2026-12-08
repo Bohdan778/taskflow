@@ -965,6 +965,36 @@ export interface components {
              */
             work_days: number[];
             /**
+             * Remind Task Due
+             * @description Telegram reminder before a task's deadline. Default on.
+             */
+            remind_task_due: boolean;
+            /**
+             * Task Due Lead Minutes
+             * @description Minutes before the deadline that it is sent, 1 to 1440. Default 60.
+             */
+            task_due_lead_minutes: number;
+            /**
+             * Remind Event Start
+             * @description Telegram reminder before an event starts. Default on.
+             */
+            remind_event_start: boolean;
+            /**
+             * Event Start Lead Minutes
+             * @description Minutes before the start that it is sent, 1 to 1440. Default 15.
+             */
+            event_start_lead_minutes: number;
+            /**
+             * Morning Plan
+             * @description The day's tasks and events in Telegram at work_day_start, on work days. Default on.
+             */
+            morning_plan: boolean;
+            /**
+             * Evening Summary
+             * @description What was done and what is left, in Telegram at work_day_end, on work days. Default on.
+             */
+            evening_summary: boolean;
+            /**
              * Updated At
              * Format: date-time
              */
@@ -992,6 +1022,18 @@ export interface components {
             work_day_end?: string;
             /** Work Days */
             work_days?: number[];
+            /** Remind Task Due */
+            remind_task_due?: boolean;
+            /** Task Due Lead Minutes */
+            task_due_lead_minutes?: number;
+            /** Remind Event Start */
+            remind_event_start?: boolean;
+            /** Event Start Lead Minutes */
+            event_start_lead_minutes?: number;
+            /** Morning Plan */
+            morning_plan?: boolean;
+            /** Evening Summary */
+            evening_summary?: boolean;
         };
         /** ValidationError */
         ValidationError: {
