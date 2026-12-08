@@ -136,13 +136,15 @@ export function HabitCard({
                 >
                   {dayLabel(day, "EEE")}
                 </span>
-                {saving.has(day) ? (
-                  <Spinner role={undefined} aria-hidden="true" />
-                ) : done ? (
-                  <CheckIcon aria-hidden="true" />
-                ) : (
-                  <span className="text-sm">{dayLabel(day, "d")}</span>
-                )}
+                {/* The date stays in sight; the check or spinner joins it. */}
+                <span className="flex items-center gap-0.5 text-sm">
+                  {dayLabel(day, "d")}
+                  {saving.has(day) ? (
+                    <Spinner role={undefined} aria-hidden="true" />
+                  ) : (
+                    done && <CheckIcon aria-hidden="true" />
+                  )}
+                </span>
               </Button>
             )
           })}

@@ -80,7 +80,10 @@ describe("Habits page", () => {
       "aria-pressed",
       "true"
     )
+    // A marked day keeps its date in sight, as an unmarked one has it.
+    expect(day(item, "Read, Tue, 8 December")).toHaveTextContent("Tue8")
     const today = day(item, "Read, Wed, 9 December")
+    expect(today).toHaveTextContent("Wed9")
     expect(today).toHaveAttribute("aria-pressed", "false")
     expect(today).toHaveAttribute("aria-current", "date")
   })
