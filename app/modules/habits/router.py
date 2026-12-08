@@ -1,10 +1,11 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
+from app.core.errors import ApiError
 from app.modules.habits import service as habit_service
 from app.modules.habits.schemas import (
     HabitCreate,
@@ -19,19 +20,23 @@ from app.schemas.common import PathId
 router = APIRouter(prefix="/habits", tags=["habits"])
 
 
-# Service errors and the HTTP answer for each.
-_HTTP: dict[type[Exception], tuple[int, str]] = {
-    habit_service.HabitNotFound: (404, "Habit not found"),
-    habit_service.FutureDate: (400, "Cannot log a future date"),
-    habit_service.AlreadyLogged: (409, "Already logged for this date"),
-    habit_service.MarkNotFound: (404, "Mark not found"),
+# Service errors and the HTTP answer for each: status, message, and a code of
+# its own where the status's code is not enough. The two 404s of
+# DELETE /habits/{id}/logs need one: the frontend counts an unmarked day as
+# already done and a deleted habit as a failure (alreadySo in
+# frontend/src/features/habits/api.ts).
+_HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
+    habit_service.HabitNotFound: (404, "Habit not found", "habit_not_found"),
+    habit_service.FutureDate: (400, "Cannot log a future date", None),
+    habit_service.AlreadyLogged: (409, "Already logged for this date", None),
+    habit_service.MarkNotFound: (404, "Mark not found", "mark_not_found"),
 }
 _ERRORS = tuple(_HTTP)
 
 
-def _http_error(e: Exception) -> HTTPException:
-    status, message = _HTTP[type(e)]
-    return HTTPException(status_code=status, detail=message)
+def _http_error(e: Exception) -> ApiError:
+    status, message, code = _HTTP[type(e)]
+    return ApiError(status, message, code=code)
 
 
 @router.post("", response_model=HabitRead, status_code=201)

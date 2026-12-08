@@ -65,7 +65,7 @@ export function stubHabits(
   for (const { id } of initial) {
     const base = `/api/v1/habits/${id}`
     const find = () => habits.find((item) => item.id === id)
-    const gone = () => apiError(404, "not_found", "Habit not found")
+    const gone = () => apiError(404, "habit_not_found", "Habit not found")
     const day = (request: Request) =>
       new URL(request.url).searchParams.get("log_date")!
     handlers[`GET ${base}/stats`] = () => {

@@ -36,15 +36,23 @@ def error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:
 
 class ApiError(HTTPException):
     """An HTTP error whose body carries details (JSON-ready), e.g. the
-    records a 409 conflicts with."""
+    records a 409 conflicts with, or a code of its own where clients must
+    tell two errors of one status apart (else the status's code)."""
 
-    def __init__(self, status_code: int, message: str, details: Any = None):
+    def __init__(
+        self, status_code: int, message: str, details: Any = None, *, code: str | None = None
+    ):
         super().__init__(status_code=status_code, detail=message)
         self.details = details
+        self.code = code
 
 
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-    code = _CODES.get(exc.status_code, "internal_error" if exc.status_code >= 500 else "error")
+    # Only ours: another class's `code` may not be a string (#177).
+    own = exc.code if isinstance(exc, ApiError) else None
+    code = own or _CODES.get(
+        exc.status_code, "internal_error" if exc.status_code >= 500 else "error"
+    )
     message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
     return JSONResponse(
         error_body(code, message, getattr(exc, "details", None)),

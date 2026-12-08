@@ -329,7 +329,7 @@ describe("deleting habits that fail or are gone", () => {
     stubHabits([read], {
       override: {
         "DELETE /api/v1/habits/1": () =>
-          apiError(404, "not_found", "Habit not found"),
+          apiError(404, "habit_not_found", "Habit not found"),
       },
     })
     renderHabits()
@@ -458,7 +458,8 @@ describe("marking days", () => {
     {
       write: "DELETE",
       label: "Read, Mon, 7 December",
-      response: () => apiError(404, "not_found", "Mark not found"),
+      // The code tells it from a deleted habit; the wording is for people.
+      response: () => apiError(404, "mark_not_found", "No mark on that day"),
       pressed: "false",
     },
   ])(
@@ -528,7 +529,7 @@ describe("marking days", () => {
       })
     )
     await screen.findByText('Deleted "Read"')
-    answer(apiError(404, "not_found", "Habit not found"))
+    answer(apiError(404, "habit_not_found", "Habit not found"))
 
     await waitFor(() =>
       expect(
@@ -555,6 +556,24 @@ describe("marking days", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Cannot log a future date"
+    )
+  })
+
+  it("drops a habit deleted elsewhere once cancelling a mark fails", async () => {
+    const { habits } = stubHabits([read, run])
+    renderHabits()
+    const item = await card("Read")
+
+    habits.shift()
+    await userEvent.click(day(item, "Read, Mon, 7 December"))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Read" })
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This habit no longer exists."
     )
   })
 
