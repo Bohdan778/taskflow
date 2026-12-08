@@ -2,7 +2,7 @@
 Every query is scoped to the user; nothing here writes."""
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -98,12 +98,6 @@ def _period(kind, first: date, last: date) -> Period:
     return Period(kind, first, last, granularity)
 
 
-def _midnight(day: date, tz: ZoneInfo) -> datetime:
-    """The instant the day starts in tz (DST-safe: midnight exists or is
-    moved forward by zoneinfo)."""
-    return datetime.combine(day, time(), tz).astimezone(UTC)
-
-
 def _bucket_start(day: date, period: Period) -> date:
     if period.granularity == "day":
         return day
@@ -175,7 +169,8 @@ async def period_figures(
     tz = ZoneInfo(settings.timezone)
     today = datetime.now(tz).date()  # read the clock once for the whole answer
     period = resolve_period(query, today)
-    start, end = _midnight(period.first, tz), _midnight(period.last + timedelta(days=1), tz)
+    start = user_service.midnight(period.first, tz)
+    end = user_service.midnight(period.last + timedelta(days=1), tz)
 
     # The task's project comes with each row: no later query by a list of ids,
     # which would need one bind parameter per task.
