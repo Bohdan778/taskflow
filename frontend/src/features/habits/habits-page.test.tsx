@@ -299,7 +299,95 @@ describe("adding and deleting habits", () => {
   })
 })
 
+describe("deleting habits that fail or are gone", () => {
+  it("keeps the dialog with the reason when deleting fails", async () => {
+    stubHabits([read], {
+      override: {
+        "DELETE /api/v1/habits/1": () =>
+          apiError(500, "internal_error", "Server error"),
+      },
+    })
+    renderHabits()
+    await card("Read")
+
+    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    const dialog = await screen.findByRole("alertdialog")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete habit" })
+    )
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Try again."
+    )
+    // Still listed, under the modal dialog.
+    expect(
+      screen.getByRole("heading", { name: "Read", hidden: true })
+    ).toBeInTheDocument()
+  })
+
+  it("counts a habit already deleted elsewhere as deleted", async () => {
+    stubHabits([read], {
+      override: {
+        "DELETE /api/v1/habits/1": () =>
+          apiError(404, "not_found", "Habit not found"),
+      },
+    })
+    renderHabits()
+    await card("Read")
+
+    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete habit",
+      })
+    )
+
+    expect(await screen.findByText('Deleted "Read"')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+  })
+})
+
 describe("marking days", () => {
+  it("saves two days of a habit at once, each on its own", async () => {
+    const answers = new Map<string, (response: Response) => void>()
+    const { habits } = stubHabits([read], {
+      override: {
+        // Answered by the test; a day saved is kept, as the server would.
+        "POST /api/v1/habits/1/logs": (request) => {
+          const log_date = new URL(request.url).searchParams.get("log_date")!
+          return new Promise<Response>((resolve) =>
+            answers.set(log_date, (response) => {
+              if (response.ok) habits[0].logs.push({ id: 9, log_date })
+              resolve(response)
+            })
+          )
+        },
+      },
+    })
+    renderHabits()
+    const item = await card("Read")
+    const friday = day(item, "Read, Fri, 4 December")
+    const saturday = day(item, "Read, Sat, 5 December")
+
+    await userEvent.click(friday)
+    await userEvent.click(saturday)
+    await waitFor(() => expect(answers.size).toBe(2))
+    expect(friday).toHaveAttribute("aria-disabled", "true")
+    expect(saturday).toHaveAttribute("aria-disabled", "true")
+
+    answers.get("2026-12-05")!(apiError(500, "internal_error", "Server error"))
+    answers.get("2026-12-04")!(json(201, { id: 9, log_date: "2026-12-04" }))
+
+    await waitFor(() => expect(friday).toHaveAttribute("aria-pressed", "true"))
+    expect(saturday).toHaveAttribute("aria-pressed", "false")
+    expect(saturday).not.toHaveAttribute("aria-disabled", "true")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      'Could not update "Read"'
+    )
+  })
+
   it("marks a day and reloads the streaks", async () => {
     const streaks = { 1: { current: 2, longest: 2 } }
     const { writes } = stubHabits([read], { streaks })
