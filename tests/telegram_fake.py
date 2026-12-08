@@ -95,9 +95,13 @@ def callback_update(data: str, *, user_id: int = 777, chat_type: str = "private"
     )
 
 
-async def feed(sessions: async_sessionmaker[AsyncSession], update: Update) -> FakeTelegram:
+async def feed(
+    sessions: async_sessionmaker[AsyncSession],
+    update: Update,
+    telegram: FakeTelegram | None = None,
+) -> FakeTelegram:
     """Run one update through the bot's dispatcher; the calls it made to Telegram."""
-    telegram = FakeTelegram()
+    telegram = telegram or FakeTelegram()
     tg_bot = Bot(token="42:test-token", session=telegram)
     await bot.create_dispatcher(sessions).feed_update(tg_bot, update)
     return telegram

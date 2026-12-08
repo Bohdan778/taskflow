@@ -1,19 +1,25 @@
-"""Telegram bot commands (#31): the service data behind /today, /tasks, /week,
-/add and /done."""
+"""Telegram bot commands (#31): the service data behind /today, /tasks,
+/schedule, /add and /done, and the bot's handlers and replies (with #159)."""
 
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from aiogram import Bot
+from aiogram.exceptions import TelegramNetworkError
+from aiogram.methods import SendMessage, SetMyCommands
+from aiogram.types import InlineKeyboardMarkup, Update
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.schedule import service as schedule_service
 from app.modules.tasks import service as task_service
 from app.modules.tasks.models import TaskStatus
-from app.modules.telegram import service
-from app.modules.telegram.add_command import NewTask
+from app.modules.tasks.schemas import TaskListQuery
+from app.modules.telegram import bot, service
+from app.modules.telegram.add_command import USAGE, NewTask
+from tests.telegram_fake import FakeTelegram, callback_update, feed, message_update
 
 KYIV = ZoneInfo("Europe/Kyiv")
 TELEGRAM_ID = 4242
@@ -262,3 +268,374 @@ async def test_complete_task_reads_status_under_the_board_lock(sessions, db_engi
             )
         ).all()
     assert [(r.old_status, r.new_status) for r in rows] == [(None, "todo"), ("todo", "done")]
+
+
+# --- bot -------------------------------------------------------------------
+
+
+def _day_month(day: date) -> str:
+    return f"{day.day} {day:%b}"
+
+
+def _weekday(day: date) -> str:
+    return f"{day:%a} {day.day} {day:%b}"
+
+
+async def _link(sessions, user_id: int, telegram_user_id: int = TELEGRAM_ID) -> None:
+    async with sessions() as s:
+        token, _ = await service.create_link_token(s, user_id)
+        await service.link_account(
+            s, token, telegram_user_id=telegram_user_id, chat_id=telegram_user_id, username=None
+        )
+        await s.commit()
+
+
+@pytest.fixture
+async def linked(sessions, kyiv_user):
+    await _link(sessions, kyiv_user["id"])
+    return kyiv_user
+
+
+def _says(text: str, chat_type: str = "private") -> Update:
+    return message_update(text, user_id=TELEGRAM_ID, chat_type=chat_type)
+
+
+def _press(data: str, chat_type: str = "private") -> Update:
+    return callback_update(data, user_id=TELEGRAM_ID, chat_type=chat_type)
+
+
+def _texts(telegram: FakeTelegram) -> list[str | None]:
+    assert all(m.chat_id == TELEGRAM_ID for m in telegram.sent())
+    return [m.text for m in telegram.sent()]
+
+
+def _buttons(message: SendMessage) -> list[list[tuple[str, str | None]]]:
+    markup = message.reply_markup
+    assert isinstance(markup, InlineKeyboardMarkup)
+    return [[(b.text, b.callback_data) for b in row] for row in markup.inline_keyboard]
+
+
+async def _task_count(db_engine) -> int:
+    async with db_engine.connect() as conn:
+        return int(await conn.scalar(text("SELECT count(*) FROM tasks")) or 0)
+
+
+async def _status(sessions, user_id: int, task_id: int) -> TaskStatus:
+    async with sessions() as s:
+        return (await task_service.get_task(s, user_id, task_id)).status
+
+
+@pytest.mark.parametrize("command", ["/today", "/tasks", "/add Buy milk", "/done 1", "/schedule"])
+async def test_commands_need_a_linked_account(sessions, db_engine, user, command):
+    telegram = await feed(sessions, _says(command))
+
+    assert _texts(telegram) == [bot.NOT_LINKED]
+    assert await _task_count(db_engine) == 0
+
+
+async def test_today_reply_and_buttons(sessions, linked):
+    uid = linked["id"]
+    day = _kyiv_today()
+    yesterday = day - timedelta(days=1)
+    overdue = await _task(sessions, uid, "Pay rent", priority=2, due_at=_local(yesterday, time(9)))
+    due = await _task(sessions, uid, "Call Ann", priority=1, due_at=_local(day, time(18)))
+    await _task(sessions, uid, "Later", due_at=_local(day + timedelta(days=1), time(9)))
+    await _task(sessions, uid, "Someday")
+    await _event(sessions, uid, "Standup", _local(day, time(9)), _local(day, time(9, 30)))
+
+    telegram = await feed(sessions, _says("/today"))
+
+    assert _texts(telegram) == [
+        f"Today, {_weekday(day)}\n\n"
+        "Tasks\n"
+        f"#{overdue} P2 Pay rent · overdue since {_day_month(yesterday)}\n"
+        f"#{due} P1 Call Ann · due 18:00\n\n"
+        "Events\n"
+        "09:00–09:30 Standup"
+    ]
+    assert _buttons(telegram.sent()[0]) == [
+        [(f"✓ #{overdue}", f"done:{overdue}"), (f"✓ #{due}", f"done:{due}")]
+    ]
+
+
+async def test_today_empty(sessions, linked):
+    telegram = await feed(sessions, _says("/today"))
+
+    assert _texts(telegram) == [
+        f"Today, {_weekday(_kyiv_today())}\n\nTasks\nNothing due today.\n\nEvents\nNo events today."
+    ]
+    assert telegram.sent()[0].reply_markup is None
+
+
+async def test_tasks_reply_lists_more(sessions, linked):
+    uid = linked["id"]
+    later = _kyiv_today() + timedelta(days=30)
+    long_id = await _task(sessions, uid, "x" * 150, priority=1, due_at=_local(later, time(10)))
+    ids = [await _task(sessions, uid, f"Task {n}") for n in range(21)]
+
+    telegram = await feed(sessions, _says("/tasks"))
+
+    lines = [f"#{long_id} P1 {'x' * 99}… · due {_day_month(later)}"]
+    lines += [f"#{ids[n]} P3 Task {n}" for n in range(19)]
+    assert _texts(telegram) == ["\n".join([*lines, "…and 2 more in TaskFlow."])]
+    listed = [long_id, *ids[:19]]
+    assert _buttons(telegram.sent()[0]) == [
+        [(f"✓ #{i}", f"done:{i}") for i in listed[row : row + 4]] for row in range(0, 20, 4)
+    ]
+
+
+async def test_tasks_none_open(sessions, linked):
+    telegram = await feed(sessions, _says("/tasks"))
+
+    assert _texts(telegram) == ["No open tasks."]
+    assert telegram.sent()[0].reply_markup is None
+
+
+async def test_schedule_reply_groups_by_day(sessions, linked):
+    uid = linked["id"]
+    day_1 = _kyiv_today() + timedelta(days=1)
+    day_3 = _kyiv_today() + timedelta(days=3)
+    night = _local(day_3, time(23))
+    await _event(sessions, uid, "Review", _local(day_1, time(14)), _local(day_1, time(15)))
+    await _event(sessions, uid, "Standup", _local(day_1, time(9)), _local(day_1, time(10)))
+    await _event(sessions, uid, "Night shift", night, night + timedelta(hours=2))
+
+    telegram = await feed(sessions, _says("/schedule"))
+
+    assert _texts(telegram) == [
+        f"{_weekday(day_1)}\n"
+        "09:00–10:00 Standup\n"
+        "14:00–15:00 Review\n\n"
+        f"{_weekday(day_3)}\n"
+        "23:00–01:00 Night shift"
+    ]
+
+
+async def test_schedule_empty_and_capped(sessions, linked):
+    uid = linked["id"]
+    telegram = await feed(sessions, _says("/schedule"))
+    assert _texts(telegram) == ["No events in the next 7 days."]
+
+    day = _kyiv_today() + timedelta(days=1)
+    start = _local(day, time(8))
+    async with sessions() as s:
+        for n in range(52):
+            begins = start + timedelta(minutes=15 * n)
+            await schedule_service.create_event(
+                s, uid, title=f"E{n}", start_time=begins, end_time=begins + timedelta(minutes=10)
+            )
+        await s.commit()
+
+    telegram = await feed(sessions, _says("/schedule"))
+
+    [reply] = _texts(telegram)
+    assert reply is not None
+    lines = reply.split("\n")
+    assert lines[:2] == [_weekday(day), "08:00–08:10 E0"]
+    assert len(lines) == 52
+    assert lines[50:] == ["20:15–20:25 E49", "…and 2 more in TaskFlow."]
+
+
+async def test_add_creates_task_and_answers(sessions, linked):
+    uid = linked["id"]
+    tomorrow = _kyiv_today() + timedelta(days=1)
+
+    telegram = await feed(sessions, _says("/add Write report !1 tomorrow 18:00"))
+    plain = await feed(sessions, _says("/add Someday"))
+
+    async with sessions() as s:
+        tasks, _ = await task_service.list_user_tasks(s, uid, TaskListQuery())
+    [report, someday] = sorted(tasks, key=lambda t: t.id)
+    assert (report.title, report.priority, report.due_at) == (
+        "Write report",
+        1,
+        _local(tomorrow, time(18)),
+    )
+    assert (someday.title, someday.priority, someday.due_at) == ("Someday", 3, None)
+    assert _texts(telegram) == [
+        f"Added #{report.id}: Write report · P1 · due {_weekday(tomorrow)} 18:00"
+    ]
+    assert _texts(plain) == [f"Added #{someday.id}: Someday · P3"]
+
+
+async def test_add_error_answers_and_creates_nothing(sessions, db_engine, linked):
+    bad_date = await feed(sessions, _says("/add Call Ann 31.02"))
+    empty = await feed(sessions, _says("/add"))
+
+    assert _texts(bad_date) == [f'Can\'t read the date or time "31.02". {USAGE}']
+    assert _texts(empty) == [USAGE]
+    assert await _task_count(db_engine) == 0
+
+
+async def test_done_command(sessions, linked):
+    uid = linked["id"]
+    task_id = await _task(sessions, uid, "Finish me")
+
+    done = await feed(sessions, _says(f"/done {task_id}"))
+    again = await feed(sessions, _says(f"/done #{task_id}"))
+
+    assert _texts(done) == ["Done: Finish me"]
+    assert _texts(again) == ["Already done: Finish me"]
+    assert await _status(sessions, uid, task_id) == TaskStatus.DONE
+    for bad in ["/done", "/done abc", "/done 0", "/done -3", "/done 4 5", "/done ４２"]:
+        assert _texts(await feed(sessions, _says(bad))) == [bot.DONE_USAGE], bad
+    # Beyond the id column's range: not found rather than a database error.
+    assert _texts(await feed(sessions, _says("/done 99999999999"))) == [
+        "Task #99999999999 not found."
+    ]
+
+
+async def test_done_other_users_task_not_found(sessions, linked, other_user):
+    foreign = await _task(sessions, other_user["id"], "Not yours")
+
+    telegram = await feed(sessions, _says(f"/done {foreign}"))
+
+    assert _texts(telegram) == [f"Task #{foreign} not found."]
+    assert await _status(sessions, other_user["id"], foreign) == TaskStatus.TODO
+
+
+async def test_done_button_marks_done_and_answers_callback(sessions, linked):
+    uid = linked["id"]
+    task_id = await _task(sessions, uid, "Press me")
+
+    first = await feed(sessions, _press(f"done:{task_id}"))
+    second = await feed(sessions, _press(f"done:{task_id}"))
+    missing = await feed(sessions, _press("done:999999999"))
+
+    assert [(a.callback_query_id, a.text) for a in first.answered()] == [("cb-1", "Done")]
+    assert _texts(first) == ["Done: Press me"]
+    assert [a.text for a in second.answered()] == ["Already done"]
+    assert _texts(second) == ["Already done: Press me"]
+    assert [a.text for a in missing.answered()] == ["Not found"]
+    assert _texts(missing) == ["Task #999999999 not found."]
+    assert await _status(sessions, uid, task_id) == TaskStatus.DONE
+
+
+@pytest.mark.parametrize("data", ["done:abc", "done:0", "done:", "done:-1", "other:1"])
+async def test_done_button_with_bad_data_is_ignored(sessions, linked, data):
+    telegram = await feed(sessions, _press(data))
+
+    assert [a.text for a in telegram.answered()] == [None]
+    assert telegram.sent() == []
+
+
+async def test_done_button_after_unlink_says_not_linked(sessions, linked):
+    uid = linked["id"]
+    task_id = await _task(sessions, uid, "Press me")
+    async with sessions() as s:
+        await service.unlink(s, uid)
+        await s.commit()
+
+    telegram = await feed(sessions, _press(f"done:{task_id}"))
+
+    assert len(telegram.answered()) == 1
+    assert _texts(telegram) == [bot.NOT_LINKED]
+    assert await _status(sessions, uid, task_id) == TaskStatus.TODO
+
+
+async def test_done_button_after_move_to_other_user_not_found(sessions, linked, other_user):
+    uid = linked["id"]
+    task_id = await _task(sessions, uid, "Press me")
+    await _link(sessions, other_user["id"])  # this Telegram now belongs to other_user
+
+    telegram = await feed(sessions, _press(f"done:{task_id}"))
+
+    assert _texts(telegram) == [f"Task #{task_id} not found."]
+    assert await _status(sessions, uid, task_id) == TaskStatus.TODO
+
+
+async def test_help_and_start_without_token_when_linked(sessions, user):
+    assert _texts(await feed(sessions, _says("/start"))) == [bot.NO_TOKEN]
+    assert _texts(await feed(sessions, _says("/help"))) == [bot.NOT_LINKED]
+
+    await _link(sessions, user["id"])
+
+    assert _texts(await feed(sessions, _says("/help"))) == [bot.HELP]
+    assert _texts(await feed(sessions, _says("/start"))) == [bot.HELP]
+    for command in ["/today", "/tasks", "/add", "/done", "/schedule", "/help"]:
+        assert command in bot.HELP
+    assert "/add Write report !1 tomorrow 18:00" in bot.HELP
+    assert [c.command for c in bot.COMMANDS] == [
+        "today",
+        "tasks",
+        "add",
+        "done",
+        "schedule",
+        "help",
+    ]
+
+
+async def test_unknown_text(sessions, user):
+    assert _texts(await feed(sessions, _says("hello"))) == [bot.NOT_LINKED]
+
+    await _link(sessions, user["id"])
+
+    assert _texts(await feed(sessions, _says("hello"))) == [bot.UNKNOWN]
+    assert _texts(await feed(sessions, _says("/nope"))) == [bot.UNKNOWN]
+
+
+async def test_failure_answers_something_went_wrong(sessions, linked, monkeypatch, caplog):
+    async def broken(*args, **kwargs):
+        raise RuntimeError("database is gone")
+
+    monkeypatch.setattr(service, "open_tasks", broken)
+    monkeypatch.setattr(service, "complete_task", broken)
+
+    # The error handler marks the update handled: feed_update does not raise.
+    command = await feed(sessions, _says("/tasks"))
+    button = await feed(sessions, _press("done:1"))
+
+    assert _texts(command) == [bot.SOMETHING_WRONG]
+    assert _texts(button) == [bot.SOMETHING_WRONG]
+    assert [a.text for a in button.answered()] == [None]
+    failures = [r for r in caplog.records if r.exc_info and r.exc_info[0] is RuntimeError]
+    assert len(failures) == 2
+
+
+class _TelegramDown(FakeTelegram):
+    """Telegram unreachable for sending messages and setting commands."""
+
+    async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
+        if isinstance(method, SendMessage | SetMyCommands):
+            self.calls.append(method)
+            raise TelegramNetworkError(method=method, message="unreachable")
+        return await super().make_request(bot, method, timeout)
+
+
+async def test_failure_to_apologise_is_logged_and_swallowed(sessions, linked, caplog):
+    telegram = await feed(sessions, _says("/tasks"), telegram=_TelegramDown())
+
+    # The /tasks reply failed, then the apology failed too: both are logged.
+    assert _texts(telegram) == ["No open tasks.", bot.SOMETHING_WRONG]
+    assert sum(1 for r in caplog.records if r.exc_info) == 2
+
+
+async def test_commands_ignored_outside_private_chat(sessions, db_engine, linked):
+    task_id = await _task(sessions, linked["id"], "Group")
+
+    for command in ["/today", "/tasks", "/add Buy milk", f"/done {task_id}", "/help", "hi"]:
+        telegram = await feed(sessions, _says(command, chat_type="group"))
+        assert telegram.calls == [], command
+    button = await feed(sessions, _press(f"done:{task_id}", chat_type="group"))
+
+    assert button.calls == []
+    assert await _task_count(db_engine) == 1
+    assert await _status(sessions, linked["id"], task_id) == TaskStatus.TODO
+
+
+async def test_publish_commands():
+    telegram = FakeTelegram()
+
+    await bot.publish_commands(Bot(token="42:test-token", session=telegram))
+
+    [call] = telegram.calls
+    assert isinstance(call, SetMyCommands) and call.commands == bot.COMMANDS
+
+
+async def test_publish_commands_failure_does_not_stop_the_bot(caplog):
+    telegram = _TelegramDown()
+
+    await bot.publish_commands(Bot(token="42:test-token", session=telegram))
+
+    assert len(telegram.calls) == 1
+    assert any(r.exc_info for r in caplog.records)
