@@ -23,7 +23,7 @@ import enum
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
@@ -34,7 +34,7 @@ from app.core.config import settings
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks import service as task_service
-from app.modules.tasks.models import Task, TaskStatus
+from app.modules.tasks.models import OPEN_STATUSES, Task, TaskStatus
 from app.modules.tasks.schemas import TaskListQuery
 from app.modules.telegram.add_command import NewTask
 from app.modules.telegram.models import TelegramAccount, TelegramLinkToken
@@ -143,9 +143,6 @@ async def unlink(session: AsyncSession, user_id: int) -> None:
     await session.execute(delete(TelegramAccount).where(TelegramAccount.user_id == user_id))
 
 
-_OPEN = [TaskStatus.TODO, TaskStatus.IN_PROGRESS]
-
-
 async def linked_user_id(session: AsyncSession, telegram_user_id: int) -> int | None:
     """The user this Telegram account is linked to, or None."""
     return await session.scalar(
@@ -156,13 +153,6 @@ async def linked_user_id(session: AsyncSession, telegram_user_id: int) -> int | 
 async def _zone(session: AsyncSession, user_id: int) -> ZoneInfo:
     # get_settings creates a missing row: the caller commits (or not, for a read).
     return ZoneInfo((await user_service.get_settings(session, user_id)).timezone)
-
-
-def _midnight(day: date, zone: ZoneInfo) -> datetime:
-    """The start of the local day, as the UTC instant: a day with a change to
-    or from summer time is 23 or 25 hours long, so ends are built from the
-    local date, never by adding 24 hours."""
-    return datetime.combine(day, time(0), tzinfo=zone).astimezone(UTC)
 
 
 async def user_now(session: AsyncSession, user_id: int) -> datetime:
@@ -191,18 +181,21 @@ async def today(session: AsyncSession, user_id: int, limit: int = 20) -> Today:
     overdue tasks neither hides today's tasks nor is loaded whole."""
     zone = await _zone(session, user_id)
     day = datetime.now(zone).date()
-    start, end = _midnight(day, zone), _midnight(day + timedelta(days=1), zone)
+    start = user_service.midnight(day, zone)
+    end = user_service.midnight(day + timedelta(days=1), zone)
     due, due_total = await task_service.list_user_tasks(
         session,
         user_id,
-        TaskListQuery(status=_OPEN, due_from=start, due_to=end, sort="due_at", limit=limit),
+        TaskListQuery(
+            status=list(OPEN_STATUSES), due_from=start, due_to=end, sort="due_at", limit=limit
+        ),
     )
     room = limit - len(due)
     # Without room only the count is needed: one row is the least a page holds.
     overdue, overdue_total = await task_service.list_user_tasks(
         session,
         user_id,
-        TaskListQuery(status=_OPEN, due_to=start, sort="due_at", limit=max(room, 1)),
+        TaskListQuery(status=list(OPEN_STATUSES), due_to=start, sort="due_at", limit=max(room, 1)),
     )
     # due_at < end never matches a NULL due_at, so tasks without one are out.
     events = await schedule_service.list_user_events(session, user_id, start, end)
@@ -256,7 +249,7 @@ async def open_tasks(
     """The first `limit` open tasks, the most important (priority 1) first,
     ties by id, and how many open tasks there are in all."""
     return await task_service.list_user_tasks(
-        session, user_id, TaskListQuery(status=_OPEN, sort="priority", limit=limit)
+        session, user_id, TaskListQuery(status=list(OPEN_STATUSES), sort="priority", limit=limit)
     )
 
 
@@ -267,7 +260,7 @@ async def upcoming_events(
     local day `days - 1` days ahead; today is the first day."""
     zone = await _zone(session, user_id)
     now = datetime.now(zone)
-    end = _midnight(now.date() + timedelta(days=days), zone)
+    end = user_service.midnight(now.date() + timedelta(days=days), zone)
     return await schedule_service.list_user_events(session, user_id, now.astimezone(UTC), end)
 
 

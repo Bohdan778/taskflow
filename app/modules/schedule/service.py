@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,21 +88,53 @@ async def _locked_event(session: AsyncSession, user_id: int, event_id: int) -> S
     return event
 
 
-async def list_user_events(
-    session: AsyncSession,
+def _events_query(
     user_id: int,
-    start: datetime | None = None,
-    end: datetime | None = None,
-) -> list[ScheduleEvent]:
-    """The user's events by start_time; with start / end, only those that
-    intersect [start, end) (half-open, like the events themselves)."""
+    start: datetime | None,
+    end: datetime | None,
+    starts_from: datetime | None,
+) -> Select:
     query = select(ScheduleEvent).where(ScheduleEvent.user_id == user_id)
     if start is not None:
         query = query.where(ScheduleEvent.end_time > start)
     if end is not None:
         query = query.where(ScheduleEvent.start_time < end)
-    result = await session.scalars(query.order_by(ScheduleEvent.start_time))
-    return list(result)
+    if starts_from is not None:
+        query = query.where(ScheduleEvent.start_time >= starts_from)
+    return query
+
+
+async def list_user_events(
+    session: AsyncSession,
+    user_id: int,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    *,
+    starts_from: datetime | None = None,
+    limit: int | None = None,
+) -> list[ScheduleEvent]:
+    """The user's events by start_time; with start / end, only those that
+    intersect [start, end) (half-open, like the events themselves). With
+    starts_from, only those that start then or later: one already running at
+    that moment is left out. At most limit of them, the earliest."""
+    query = _events_query(user_id, start, end, starts_from).order_by(ScheduleEvent.start_time)
+    if limit is not None:
+        query = query.limit(limit)
+    return list(await session.scalars(query))
+
+
+async def count_user_events(
+    session: AsyncSession,
+    user_id: int,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    *,
+    starts_from: datetime | None = None,
+) -> int:
+    """How many events list_user_events would give without a limit."""
+    query = _events_query(user_id, start, end, starts_from)
+    count = await session.scalar(select(func.count()).select_from(query.subquery()))
+    return count or 0
 
 
 async def conflicting_events(

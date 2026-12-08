@@ -1,6 +1,6 @@
 """Users and their settings. Nothing here commits: the caller commits."""
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -52,6 +52,12 @@ async def today(session: AsyncSession, user_id: int) -> date:
     that day even while it is still yesterday in UTC."""
     settings = await get_settings(session, user_id)
     return datetime.now(ZoneInfo(settings.timezone)).date()
+
+
+def midnight(day: date, zone: ZoneInfo) -> datetime:
+    """The start of the local day as a UTC instant: built from the local date,
+    since a day with a change to or from summer time is not 24 hours long."""
+    return datetime.combine(day, time(0), tzinfo=zone).astimezone(UTC)
 
 
 class InvalidWorkHours(ValueError):

@@ -12,6 +12,7 @@ import {
   putBack,
   replaceTask,
   sameSpot,
+  type Filters,
   type Task,
 } from "@/features/tasks/board"
 import { task } from "@/test/tasks"
@@ -229,13 +230,16 @@ describe("filters", () => {
     const inProject = task({ project_id: 2, priority: 1 })
     const loose = task({ project_id: null, priority: 3 })
     const all = { project: null, priorities: [] }
-    expect(matchesFilters(inProject, all)).toBe(true)
-    expect(matchesFilters(inProject, { ...all, project: 2 })).toBe(true)
-    expect(matchesFilters(loose, { ...all, project: 2 })).toBe(false)
-    expect(matchesFilters(loose, { ...all, project: "none" })).toBe(true)
-    expect(matchesFilters(inProject, { ...all, project: "none" })).toBe(false)
-    expect(matchesFilters(inProject, { ...all, priorities: [1, 2] })).toBe(true)
-    expect(matchesFilters(loose, { ...all, priorities: [1, 2] })).toBe(false)
+    // Only the overdue filter looks at the day.
+    const matches = (item: Task, filters: Filters) =>
+      matchesFilters(item, filters, new Date("2026-12-08T00:00:00Z"))
+    expect(matches(inProject, all)).toBe(true)
+    expect(matches(inProject, { ...all, project: 2 })).toBe(true)
+    expect(matches(loose, { ...all, project: 2 })).toBe(false)
+    expect(matches(loose, { ...all, project: "none" })).toBe(true)
+    expect(matches(inProject, { ...all, project: "none" })).toBe(false)
+    expect(matches(inProject, { ...all, priorities: [1, 2] })).toBe(true)
+    expect(matches(loose, { ...all, priorities: [1, 2] })).toBe(false)
   })
 })
 
