@@ -102,6 +102,32 @@ describe("Habits page", () => {
     expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
   })
 
+  it("moves on to the next day at midnight where the user is", async () => {
+    // 300 ms before midnight in Kyiv; the clock runs on from there.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-09T21:59:59.700Z"),
+      shouldAdvanceTime: true,
+    })
+    const streaks = { 1: { current: 2, longest: 2 } }
+    stubHabits([read], { streaks })
+    renderHabits()
+    const item = await card("Read")
+    await within(item).findByText("Current streak: 2 days")
+    expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
+
+    // An unmarked new day: the server's current streak may have ended.
+    streaks[1] = { current: 0, longest: 2 }
+    expect(
+      await within(item).findByRole("button", {
+        name: "Read, Thu, 10 December",
+      })
+    ).toHaveAttribute("aria-current", "date")
+    expect(
+      await within(item).findByText("Current streak: 0 days")
+    ).toBeVisible()
+  })
+
   it.each(["?to=2026-12-20", "?to=nonsense", "?to=2026-02-30"])(
     "shows the week up to today for %s",
     async (search) => {

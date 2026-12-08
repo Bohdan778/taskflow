@@ -5,7 +5,8 @@ import {
   RepeatIcon,
   XIcon,
 } from "lucide-react"
-import { useRef, useState, type RefObject } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { useSearchParams } from "react-router"
 
 import { QueryState } from "@/components/query-state"
@@ -23,10 +24,12 @@ import { useSettings } from "@/features/calendar/api"
 import {
   addDaysTo,
   dayLabel,
+  dayStart,
   parseDay,
   today as todayIn,
 } from "@/features/calendar/dates"
 import {
+  habitsKey,
   useHabits,
   usePendingMarks,
   useSetMark,
@@ -51,6 +54,34 @@ function HabitsSkeleton() {
 }
 
 /**
+ * Today in tz, which moves on at midnight there while the page stays open:
+ * a day marked just after midnight is the new one. Then the habits and
+ * their streaks reload, as the server's current streaks count up to today.
+ */
+function useToday(tz: string): string {
+  const today = todayIn(tz)
+  const [, rerender] = useState(0)
+  const queryClient = useQueryClient()
+  const shown = useRef(today)
+
+  useEffect(() => {
+    // A timer runs late in a background tab, never early: if it still finds
+    // the old day, it is set again.
+    const delay = dayStart(addDaysTo(today, 1), tz).getTime() - Date.now()
+    const timer = setTimeout(() => rerender((n) => n + 1), Math.max(delay, 0))
+    return () => clearTimeout(timer)
+  })
+
+  useEffect(() => {
+    if (shown.current === today) return
+    shown.current = today
+    void queryClient.invalidateQueries({ queryKey: habitsKey })
+  }, [today, queryClient])
+
+  return today
+}
+
+/**
  * The habits with the seven days up to `?to=` (the user's today by default:
  * a later or broken value shows that too), and the way to other weeks.
  */
@@ -69,7 +100,7 @@ function Habits({
   const pending = usePendingMarks()
   const [failure, setFailure] = useState<Failure | null>(null)
   const [params, setParams] = useSearchParams()
-  const today = todayIn(tz)
+  const today = useToday(tz)
   const asked = parseDay(params.get("to"), tz)
   const end = asked < today ? asked : today
   const week = Array.from({ length: 7 }, (_, i) => addDaysTo(end, i - 6))
