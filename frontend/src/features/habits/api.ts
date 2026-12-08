@@ -94,16 +94,13 @@ export type Mark = { habitId: number; day: string; done: boolean }
 const markKey = [...habitsKey, "mark"] as const
 
 /**
- * The server's refusals that mean the day is already as asked. Both 404s
- * share the code "not_found", so the unmarked day is told from a deleted
- * habit by its message: `_HTTP` in app/modules/habits/router.py, pinned by
- * tests/test_habits.py.
+ * The server's refusals that mean the day is already as asked. A day with
+ * no mark is told from a deleted habit, also a 404, by its code (`_HTTP` in
+ * app/modules/habits/router.py).
  */
 function alreadySo(error: unknown, done: boolean): boolean {
   if (!(error instanceof ApiError)) return false
-  return done
-    ? error.status === 409
-    : error.status === 404 && error.message === "Mark not found"
+  return done ? error.status === 409 : error.code === "mark_not_found"
 }
 
 async function sendMark({ habitId, day, done }: Mark) {

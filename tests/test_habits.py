@@ -157,7 +157,11 @@ async def test_unmark_of_a_day_not_marked_is_404(client, auth_headers):
     r = await _unmark(client, auth_headers, habit["id"], "2026-01-05")
 
     assert r.status_code == 404, r.text
-    assert r.json()["error"]["message"] == "Mark not found"
+    assert r.json()["error"] == {
+        "code": "mark_not_found",
+        "message": "Mark not found",
+        "details": None,
+    }
 
 
 async def test_unmark_on_another_users_habit_is_404(client, auth_headers, other_auth_headers):
@@ -167,7 +171,11 @@ async def test_unmark_on_another_users_habit_is_404(client, auth_headers, other_
     r = await _unmark(client, other_auth_headers, habit["id"], "2026-01-05")
 
     assert r.status_code == 404, r.text
-    assert r.json()["error"]["message"] == "Habit not found"
+    assert r.json()["error"] == {
+        "code": "habit_not_found",
+        "message": "Habit not found",
+        "details": None,
+    }
     listed = (await client.get("/api/v1/habits", headers=auth_headers)).json()
     assert len(listed[0]["logs"]) == 1
 
