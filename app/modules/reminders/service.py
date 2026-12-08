@@ -130,6 +130,8 @@ async def _store(
                 payload=await payload(),
             )
     except DBAPIError as e:
+        if e.connection_invalidated:
+            raise  # the database is gone, not this reminder: the run stops
         # Only the error's class: its message carries the statement's
         # parameters, the payload, which is the user's content.
         logger.error(

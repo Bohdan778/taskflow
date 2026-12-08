@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import settings
@@ -398,6 +399,24 @@ async def test_a_database_error_skips_the_reminder_and_keeps_its_text_out_of_the
     assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
     assert "reminder" in caplog.text  # the failure is logged
     assert "Secret plan" not in caplog.text  # without the payload
+
+
+async def test_a_lost_connection_stops_the_run(client, sessions, linked, monkeypatch):
+    # Not one reminder's fault: the run fails at once, not row after row.
+    calls = 0
+
+    async def lost(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise DBAPIError("INSERT", {}, ConnectionResetError(), connection_invalidated=True)
+
+    monkeypatch.setattr(reminders, "create_notification", lost)
+    await _task(client, linked, timedelta(minutes=20))
+    await _task(client, linked, timedelta(minutes=30))
+
+    with pytest.raises(DBAPIError):
+        await _run(sessions, reminders.schedule_task_due)
+    assert calls == 1
 
 
 @pytest.fixture
