@@ -76,7 +76,7 @@ export function ItemRow({
         )}
       >
         {meta && (
-          <span className="w-24 shrink-0 text-muted-foreground tabular-nums">
+          <span className="w-28 shrink-0 text-muted-foreground tabular-nums">
             {meta}
           </span>
         )}

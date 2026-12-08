@@ -3,6 +3,7 @@ import { LoadingState } from "@/components/states"
 import { Skeleton } from "@/components/ui/skeleton"
 import { dayLabel } from "@/features/calendar/dates"
 import { useDashboard } from "@/features/dashboard/api"
+import { AssistantCard } from "@/features/dashboard/assistant-card"
 import { BoardCard } from "@/features/dashboard/board-card"
 import {
   ProgressCard,
@@ -10,10 +11,7 @@ import {
   TodayCard,
   UpcomingCard,
 } from "@/features/dashboard/day-cards"
-import {
-  AssistantCard,
-  QuickAddCard,
-} from "@/features/dashboard/quick-add-card"
+import { QuickAddCard } from "@/features/dashboard/quick-add-card"
 
 const GRID = "grid gap-4 lg:grid-cols-3"
 

@@ -1,9 +1,7 @@
-import { cn } from "cn"
-import { BotIcon, PlusIcon } from "lucide-react"
+import { PlusIcon } from "lucide-react"
 import { useId, useRef, useState, type FormEvent } from "react"
-import { Link } from "react-router"
 
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldError,
@@ -129,24 +127,6 @@ export function QuickAddCard({ data }: { data: Dashboard }) {
       <p role="status" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
-    </DashboardCard>
-  )
-}
-
-/** The way to the assistant; a stub until Phase 5 (#33–#37). */
-export function AssistantCard() {
-  return (
-    <DashboardCard title="AI Assistant">
-      <p className="text-sm text-muted-foreground">
-        Coming soon: ask about your tasks and plan your day.
-      </p>
-      <Link
-        to="/assistant"
-        className={cn(buttonVariants({ variant: "outline" }), "self-start")}
-      >
-        <BotIcon data-icon="inline-start" aria-hidden="true" />
-        Open assistant
-      </Link>
     </DashboardCard>
   )
 }
