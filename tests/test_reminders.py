@@ -380,6 +380,26 @@ async def test_a_failing_reminder_does_not_stop_the_others(client, sessions, lin
     assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
 
 
+async def test_a_database_error_skips_the_reminder_and_keeps_its_text_out_of_the_log(
+    client, sessions, linked, caplog, monkeypatch
+):
+    # PostgreSQL refuses \u0000 in jsonb: the INSERT itself fails, in its savepoint.
+    real = bot.task_due_text
+    monkeypatch.setattr(
+        bot,
+        "task_due_text",
+        lambda task, now: "Secret plan \x00" if task.title == "broken" else real(task, now),
+    )
+    await _task(client, linked, timedelta(minutes=20), title="broken")
+    ok = await _task(client, linked, timedelta(minutes=30))
+
+    await _run(sessions, reminders.schedule_task_due)
+
+    assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
+    assert "reminder" in caplog.text  # the failure is logged
+    assert "Secret plan" not in caplog.text  # without the payload
+
+
 @pytest.fixture
 def bot_configured(monkeypatch):
     monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "42:test-token")

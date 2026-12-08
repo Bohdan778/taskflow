@@ -37,6 +37,7 @@ from sqlalchemy import (
     or_,
     select,
 )
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -128,6 +129,17 @@ async def _store(
                 scheduled_at=now,
                 payload=await payload(),
             )
+    except DBAPIError as e:
+        # Only the error's class: its message carries the statement's
+        # parameters, the payload, which is the user's content.
+        logger.error(
+            "%s reminder %s for user %s failed: %s",
+            type_,
+            key,
+            user_id,
+            type(e.orig or e).__name__,
+        )
+        return 0
     except Exception:
         logger.exception("%s reminder %s for user %s failed", type_, key, user_id)
         return 0
