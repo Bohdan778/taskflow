@@ -44,6 +44,7 @@ def create_bot_session(*, force_ipv4: bool) -> AiohttpSession:
     session = AiohttpSession()
     if force_ipv4:
         # aiogram builds its TCPConnector from these arguments; it has no
-        # public option for the resolver (aiogram 3.34).
+        # public option for the resolver (aiogram 3.34). Setting a proxy on
+        # the session replaces these arguments and drops the resolver.
         session._connector_init["resolver"] = IPv4Resolver()
     return session
