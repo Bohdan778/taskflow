@@ -81,4 +81,9 @@ async def test_request_waits_for_a_delete_of_the_habit_and_answers_404(
         await conn.execute(text("DELETE FROM habits WHERE id = :id"), {"id": h["id"]})
         r = await run_after_commit_of(conn, request)
     assert r.status_code == 404, r.text
-    assert r.json()["error"]["message"] == "Habit not found"
+    # The frontend tells a deleted habit from an unmarked day by the code.
+    assert r.json()["error"] == {
+        "code": "habit_not_found",
+        "message": "Habit not found",
+        "details": None,
+    }
