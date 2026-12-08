@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { calendarEvent } from "@/test/calendar"
 import {
@@ -74,6 +74,19 @@ const full = dashboard({
 })
 
 describe("Dashboard page", () => {
+  // Quick add takes today from the clock: the stubbed dashboards are for
+  // Tuesday 8 Dec in Kyiv, so the clock says that day (12:00 there). Only
+  // Date is faked; timers stay real for Testing Library.
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-08T10:00:00Z"),
+    })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it("shows the day's blocks", async () => {
     stubDashboard(() => full)
     renderDashboard()
@@ -222,6 +235,29 @@ describe("Dashboard page", () => {
     expect(within(quickAdd).getByRole("status")).toHaveTextContent(
       'Added "Buy milk"'
     )
+  })
+
+  it("takes today when the task is added, not when the page loaded", async () => {
+    // 00:30 on Wednesday 9 Dec in Kyiv; the dashboard was loaded for Tuesday.
+    vi.setSystemTime(new Date("2026-12-08T22:30:00Z"))
+    const user = userEvent.setup()
+    const { requests } = stubDashboard(undefined, {
+      "POST /api/v1/tasks": async (request) =>
+        json(200, task({ id: 52, ...(await request.json()) })),
+    })
+    renderDashboard()
+
+    const quickAdd = await screen.findByRole("region", { name: "Quick add" })
+    await user.type(within(quickAdd).getByLabelText("Task title"), "Late one")
+    await user.selectOptions(within(quickAdd).getByLabelText("Due"), "Today")
+    await user.click(within(quickAdd).getByRole("button", { name: "Add task" }))
+
+    await waitFor(() =>
+      expect(requests.some((r) => r.method === "POST")).toBe(true)
+    )
+    const post = requests.find((r) => r.method === "POST")!
+    // 23:59 on Wednesday 9 Dec in Kyiv, not Tuesday.
+    expect((await post.json()).due_at).toBe("2026-12-09T21:59:00.000Z")
   })
 
   it("adds a task without a due date", async () => {

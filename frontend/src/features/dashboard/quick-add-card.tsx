@@ -13,7 +13,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
-import { addDaysTo, fromLocalInput } from "@/features/calendar/dates"
+import { addDaysTo, fromLocalInput, today } from "@/features/calendar/dates"
 import type { Dashboard } from "@/features/dashboard/api"
 import { DashboardCard } from "@/features/dashboard/dashboard-card"
 import { useCreateTask } from "@/features/tasks/api"
@@ -27,12 +27,14 @@ type Due = "" | "today" | "tomorrow"
 
 /**
  * The due time a choice means: 23:59 of that day in the user's timezone, as
- * the bot's /add gives a date without a time.
+ * the bot's /add gives a date without a time. Today is taken now, not from
+ * the dashboard (data.date): a page left open past midnight would give a
+ * task due yesterday.
  */
-function dueAt(due: Due, data: Dashboard): string | undefined {
+function dueAt(due: Due, tz: string): string | undefined {
   if (!due) return undefined
-  const day = due === "today" ? data.date : addDaysTo(data.date, 1)
-  return fromLocalInput(`${day}T23:59`, data.timezone)!.toISOString()
+  const day = due === "today" ? today(tz) : addDaysTo(today(tz), 1)
+  return fromLocalInput(`${day}T23:59`, tz)!.toISOString()
 }
 
 /**
@@ -58,7 +60,7 @@ export function QuickAddCard({ data }: { data: Dashboard }) {
       input.current?.focus()
       return
     }
-    const due_at = dueAt(due, data)
+    const due_at = dueAt(due, data.timezone)
     create.mutate(
       { title: trimmed, priority: DEFAULT_PRIORITY, ...(due_at && { due_at }) },
       {
