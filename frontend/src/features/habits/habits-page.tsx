@@ -1,10 +1,23 @@
-import { ChevronLeftIcon, ChevronRightIcon, RepeatIcon } from "lucide-react"
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  RepeatIcon,
+  XIcon,
+} from "lucide-react"
+import { useState } from "react"
 import { useSearchParams } from "react-router"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formErrorFrom } from "@/features/auth/validation"
 import { useSettings } from "@/features/calendar/api"
 import {
   addDaysTo,
@@ -12,8 +25,16 @@ import {
   parseDay,
   today as todayIn,
 } from "@/features/calendar/dates"
-import { useHabits } from "@/features/habits/api"
+import {
+  useHabits,
+  usePendingMarks,
+  useSetMark,
+  type Habit,
+} from "@/features/habits/api"
 import { HabitCard } from "@/features/habits/habit-card"
+import { ApiError } from "@/lib/api"
+
+type Failure = { title: string; message: string }
 
 function HabitsSkeleton() {
   return (
@@ -33,6 +54,9 @@ function HabitsSkeleton() {
  */
 function Habits({ tz }: { tz: string }) {
   const habits = useHabits()
+  const setMark = useSetMark()
+  const pending = usePendingMarks()
+  const [failure, setFailure] = useState<Failure | null>(null)
   const [params, setParams] = useSearchParams()
   const today = todayIn(tz)
   const asked = parseDay(params.get("to"), tz)
@@ -44,7 +68,47 @@ function Habits({ tz }: { tz: string }) {
     setParams(to < today ? { to } : {})
   }
 
-  return (
+  function toggle(habit: Habit, day: string, done: boolean) {
+    setFailure(null)
+    // mutateAsync: mutate's own callbacks run only for the latest of several
+    // days saved at once.
+    setMark
+      .mutateAsync({ habitId: habit.id, day, done })
+      .catch((error: unknown) =>
+        setFailure({
+          title: `Could not update "${habit.name}"`,
+          message:
+            error instanceof ApiError && error.status === 404
+              ? "This habit no longer exists."
+              : formErrorFrom(error),
+        })
+      )
+  }
+
+  const savingDays = (habitId: number) =>
+    new Set(
+      pending.filter((mark) => mark.habitId === habitId).map((mark) => mark.day)
+    )
+
+  // Above the list: a habit deleted elsewhere leaves it with its error.
+  const alert = failure && (
+    <Alert variant="destructive" className="max-w-2xl">
+      <AlertTitle>{failure.title}</AlertTitle>
+      <AlertDescription>{failure.message}</AlertDescription>
+      <AlertAction>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Dismiss"
+          onClick={() => setFailure(null)}
+        >
+          <XIcon aria-hidden="true" />
+        </Button>
+      </AlertAction>
+    </Alert>
+  )
+
+  const view = (
     <QueryState
       query={habits}
       errorTitle="Could not load habits"
@@ -89,13 +153,26 @@ function Habits({ tz }: { tz: string }) {
           <ul aria-label="Habits" className="flex flex-col gap-4">
             {list.map((habit) => (
               <li key={habit.id}>
-                <HabitCard habit={habit} week={week} today={today} />
+                <HabitCard
+                  habit={habit}
+                  week={week}
+                  today={today}
+                  saving={savingDays(habit.id)}
+                  onToggle={(day, done) => toggle(habit, day, done)}
+                />
               </li>
             ))}
           </ul>
         </div>
       )}
     </QueryState>
+  )
+
+  return (
+    <>
+      {alert}
+      {view}
+    </>
   )
 }
 

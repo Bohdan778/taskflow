@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { dayLabel } from "@/features/calendar/dates"
 import { useHabitStats, type Habit } from "@/features/habits/api"
 
@@ -59,19 +60,28 @@ type HabitCardProps = {
   /** The days to show, oldest first. */
   week: string[]
   today: string
+  /** The days of this habit being saved. */
+  saving: Set<string>
+  onToggle(day: string, done: boolean): void
 }
 
 /** One habit: its streaks and a toggle for each day of the week shown. */
-export function HabitCard({ habit, week, today }: HabitCardProps) {
+export function HabitCard({
+  habit,
+  week,
+  today,
+  saving,
+  onToggle,
+}: HabitCardProps) {
   const marked = new Set(habit.logs.map((log) => log.log_date))
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2 className="break-words">{habit.name}</h2>
+          <h2 className="wrap-break-word">{habit.name}</h2>
         </CardTitle>
         {habit.description && (
-          <CardDescription className="break-words">
+          <CardDescription className="wrap-break-word">
             {habit.description}
           </CardDescription>
         )}
@@ -92,13 +102,19 @@ export function HabitCard({ habit, week, today }: HabitCardProps) {
                 aria-pressed={done}
                 aria-current={day === today ? "date" : undefined}
                 aria-label={`${habit.name}, ${dayLabel(day, "EEE, d MMMM")}`}
+                // focusableWhenDisabled: focus stays while the day is saved.
+                disabled={saving.has(day)}
+                focusableWhenDisabled
+                onClick={() => onToggle(day, !done)}
                 className={cn(
                   "h-14 min-w-0 flex-col gap-0.5 px-0",
                   day === today && "ring-2 ring-ring"
                 )}
               >
                 <span className="text-xs">{dayLabel(day, "EEE")}</span>
-                {done ? (
+                {saving.has(day) ? (
+                  <Spinner role={undefined} aria-hidden="true" />
+                ) : done ? (
                   <CheckIcon aria-hidden="true" />
                 ) : (
                   <span className="text-sm">{dayLabel(day, "d")}</span>

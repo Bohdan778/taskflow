@@ -1,6 +1,11 @@
-import { useQuery } from "@tanstack/react-query"
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 
-import { api, type components } from "@/lib/api"
+import { api, ApiError, type components } from "@/lib/api"
 
 export type Habit = components["schemas"]["HabitWithLogs"]
 export type HabitStats = components["schemas"]["HabitStats"]
@@ -32,5 +37,74 @@ export function useHabitStats(id: number) {
       })
       return data!
     },
+  })
+}
+
+/** A day of a habit, and whether it is to be marked or not. */
+export type Mark = { habitId: number; day: string; done: boolean }
+
+const markKey = [...habitsKey, "mark"] as const
+
+/** The server's refusals that mean the day is already as asked. */
+function alreadySo(error: unknown, done: boolean): boolean {
+  if (!(error instanceof ApiError)) return false
+  return done
+    ? error.status === 409
+    : error.status === 404 && error.message === "Mark not found"
+}
+
+async function sendMark({ habitId, day, done }: Mark) {
+  const params = { path: { habit_id: habitId }, query: { log_date: day } }
+  try {
+    if (done) await api.POST("/api/v1/habits/{habit_id}/logs", { params })
+    else await api.DELETE("/api/v1/habits/{habit_id}/logs", { params })
+  } catch (error) {
+    if (!alreadySo(error, done)) throw error
+  }
+}
+
+/** The habit with the day marked or not; a log's id is never shown. */
+function withMark(habit: Habit, { day, done }: Mark): Habit {
+  const logs = habit.logs.filter((log) => log.log_date !== day)
+  return {
+    ...habit,
+    logs: done ? [...logs, { id: 0, log_date: day }] : logs,
+  }
+}
+
+/**
+ * Marks a day or cancels its mark. The day shows as saved once the server
+ * answers; the habits and the streaks then reload without waiting. After a
+ * failure they reload too: the habit may be gone.
+ */
+export function useSetMark() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: markKey,
+    mutationFn: sendMark,
+    onSuccess: async (_, mark) => {
+      // A load that set out before the write would undo it on screen.
+      await queryClient.cancelQueries({ queryKey: habitListKey })
+      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+        list?.map((habit) =>
+          habit.id === mark.habitId ? withMark(habit, mark) : habit
+        )
+      )
+      void queryClient.invalidateQueries({ queryKey: habitListKey })
+      void queryClient.invalidateQueries({
+        queryKey: habitStatsKey(mark.habitId),
+      })
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: habitsKey })
+    },
+  })
+}
+
+/** The marks being saved now. */
+export function usePendingMarks(): Mark[] {
+  return useMutationState({
+    filters: { mutationKey: markKey, status: "pending" },
+    select: (mutation) => mutation.state.variables as Mark,
   })
 }

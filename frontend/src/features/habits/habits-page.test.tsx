@@ -1,9 +1,9 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { habit, renderHabits, stubHabits } from "@/test/habits"
-import { apiError } from "@/test/render-app"
+import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders } from "@/test/tasks"
 
 allowSlowBoardRenders()
@@ -154,5 +154,148 @@ describe("Habits page", () => {
     expect(
       await within(item).findByText("Current streak: 2 days")
     ).toBeVisible()
+  })
+})
+
+describe("marking days", () => {
+  it("marks a day and reloads the streaks", async () => {
+    const streaks = { 1: { current: 2, longest: 2 } }
+    const { writes } = stubHabits([read], { streaks })
+    renderHabits()
+    const item = await card("Read")
+    await within(item).findByText("Current streak: 2 days")
+
+    streaks[1] = { current: 3, longest: 3 }
+    await userEvent.click(day(item, "Read, Wed, 9 December"))
+
+    expect(
+      await within(item).findByText("Current streak: 3 days")
+    ).toBeVisible()
+    expect(day(item, "Read, Wed, 9 December")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(writes).toEqual(["POST /api/v1/habits/1/logs?log_date=2026-12-09"])
+  })
+
+  it("cancels the mark of a past day", async () => {
+    const { writes } = stubHabits([read])
+    renderHabits()
+    const item = await card("Read")
+    const monday = day(item, "Read, Mon, 7 December")
+
+    await userEvent.click(monday)
+
+    await waitFor(() => expect(monday).toHaveAttribute("aria-pressed", "false"))
+    expect(writes).toEqual([
+      "DELETE /api/v1/habits/1/logs?log_date=2026-12-07",
+    ])
+  })
+
+  it("sends one request while a day is being saved", async () => {
+    let answer!: (response: Response) => void
+    const { writes } = stubHabits([read], {
+      override: {
+        "POST /api/v1/habits/1/logs": () =>
+          new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    })
+    renderHabits()
+    const item = await card("Read")
+    const wednesday = day(item, "Read, Wed, 9 December")
+
+    await userEvent.click(wednesday)
+    await waitFor(() =>
+      expect(wednesday).toHaveAttribute("aria-disabled", "true")
+    )
+    await userEvent.click(wednesday)
+
+    expect(writes).toHaveLength(1)
+    expect(wednesday).toHaveFocus()
+    answer(json(201, { id: 9, log_date: "2026-12-09" }))
+    await waitFor(() =>
+      expect(wednesday).not.toHaveAttribute("aria-disabled", "true")
+    )
+  })
+
+  // Another tab or the phone got there first: what was asked for holds. The
+  // list reload is held back, so the page must show it from the answer.
+  it.each([
+    {
+      write: "POST",
+      label: "Read, Wed, 9 December",
+      response: () => apiError(409, "conflict", "Already logged for this date"),
+      pressed: "true",
+    },
+    {
+      write: "DELETE",
+      label: "Read, Mon, 7 December",
+      response: () => apiError(404, "not_found", "Mark not found"),
+      pressed: "false",
+    },
+  ])(
+    "takes a refused $write as done",
+    async ({ write, label, response, pressed }) => {
+      let loads = 0
+      stubHabits([read], {
+        override: {
+          [`${write} /api/v1/habits/1/logs`]: response,
+          "GET /api/v1/habits": () =>
+            loads++ === 0 ? json(200, [read]) : new Promise(() => {}),
+        },
+      })
+      renderHabits()
+      const item = await card("Read")
+
+      await userEvent.click(day(item, label))
+
+      await waitFor(() =>
+        expect(day(item, label)).toHaveAttribute("aria-pressed", pressed)
+      )
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    }
+  )
+
+  it("says when a mark could not be saved", async () => {
+    stubHabits([read], {
+      override: {
+        "POST /api/v1/habits/1/logs": () =>
+          apiError(500, "internal_error", "Server error"),
+      },
+    })
+    renderHabits()
+    const item = await card("Read")
+
+    await userEvent.click(day(item, "Read, Wed, 9 December"))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent('Could not update "Read"')
+    expect(alert).toHaveTextContent("Something went wrong. Try again.")
+    expect(day(item, "Read, Wed, 9 December")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Dismiss" })
+    )
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("drops a habit deleted elsewhere once marking it fails", async () => {
+    const { habits } = stubHabits([read, run])
+    renderHabits()
+    const item = await card("Read")
+
+    habits.shift()
+    await userEvent.click(day(item, "Read, Wed, 9 December"))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Read" })
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This habit no longer exists."
+    )
   })
 })
