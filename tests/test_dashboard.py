@@ -146,6 +146,43 @@ async def test_events_today_and_upcoming(client, kiritimati):
     assert body["upcoming_events"]["total"] == 1
 
 
+async def test_events_across_midnight(client, kiritimati):
+    """An event running over midnight belongs to every day it touches: today's
+    schedule takes one from yesterday, and upcoming (events that start after
+    today) does not take one that starts today and ends tomorrow."""
+    today = _today()
+    yesterday = today - timedelta(days=1)
+    tomorrow = today + timedelta(days=1)
+    await _event(
+        client, kiritimati, "from yesterday", _local(yesterday, time(23)), _local(today, time(1))
+    )
+    await _event(
+        client, kiritimati, "into tomorrow", _local(today, time(23)), _local(tomorrow, time(1))
+    )
+    await _event(client, kiritimati, "next", _local(tomorrow, time(9)), _local(tomorrow, time(10)))
+
+    body = (await client.get(URL, headers=kiritimati)).json()
+    assert [e["title"] for e in body["events_today"]] == ["from yesterday", "into tomorrow"]
+    assert [e["title"] for e in body["upcoming_events"]["events"]] == ["next"]
+    assert body["upcoming_events"]["total"] == 1
+
+
+async def test_upcoming_events_are_limited_with_total(client, kiritimati):
+    tomorrow = _today() + timedelta(days=1)
+    for hour in range(12):
+        await _event(
+            client,
+            kiritimati,
+            f"slot {hour:02}",
+            _local(tomorrow, time(hour)),
+            _local(tomorrow, time(hour, 30)),
+        )
+
+    upcoming = (await client.get(URL, headers=kiritimati)).json()["upcoming_events"]
+    assert [e["title"] for e in upcoming["events"]] == [f"slot {h:02}" for h in range(10)]
+    assert upcoming["total"] == 12
+
+
 async def test_board_preview(client, auth_headers):
     todo = [await _task(client, auth_headers, f"todo {n}") for n in range(5)]
     await _task(client, auth_headers, "doing", "in_progress")

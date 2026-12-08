@@ -3,7 +3,7 @@ from the task and schedule services in one request. "Today" is the local day
 in the timezone from the user's settings; nothing here writes (a missing
 settings row is created by get_settings, and the caller does not commit)."""
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
@@ -19,7 +19,7 @@ from app.modules.dashboard.schemas import (
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.schemas import ScheduleEventRead
 from app.modules.tasks import service as task_service
-from app.modules.tasks.models import Task, TaskStatus
+from app.modules.tasks.models import OPEN_STATUSES, Task, TaskStatus
 from app.modules.tasks.schemas import TaskListQuery, TaskRead
 from app.modules.users import service as user_service
 
@@ -30,14 +30,7 @@ PREVIEW_CARDS = 3
 # The upcoming block covers this many local days after today.
 UPCOMING_DAYS = 7
 
-_OPEN = [TaskStatus.TODO, TaskStatus.IN_PROGRESS]
 _BOARD = [TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.DONE]
-
-
-def _midnight(day: date, zone: ZoneInfo) -> datetime:
-    """The start of the local day as a UTC instant: built from the local date,
-    since a day with a change to or from summer time is not 24 hours long."""
-    return datetime.combine(day, time(0), tzinfo=zone).astimezone(UTC)
 
 
 async def _page(session: AsyncSession, user_id: int, query: TaskListQuery) -> TaskPage:
@@ -77,13 +70,17 @@ async def get_dashboard(session: AsyncSession, user_id: int) -> Dashboard:
     timezone = (await user_service.get_settings(session, user_id)).timezone
     zone = ZoneInfo(timezone)
     day = datetime.now(zone).date()
-    start = _midnight(day, zone)
-    end = _midnight(day + timedelta(days=1), zone)
-    upcoming_end = _midnight(day + timedelta(days=1 + UPCOMING_DAYS), zone)
+    start = user_service.midnight(day, zone)
+    end = user_service.midnight(day + timedelta(days=1), zone)
+    upcoming_end = user_service.midnight(day + timedelta(days=1 + UPCOMING_DAYS), zone)
 
     def open_due(due_from: datetime | None, due_to: datetime) -> TaskListQuery:
         return TaskListQuery(
-            status=_OPEN, due_from=due_from, due_to=due_to, sort="due_at", limit=LIST_LIMIT
+            status=list(OPEN_STATUSES),
+            due_from=due_from,
+            due_to=due_to,
+            sort="due_at",
+            limit=LIST_LIMIT,
         )
 
     board = []
@@ -91,11 +88,12 @@ async def get_dashboard(session: AsyncSession, user_id: int) -> Dashboard:
         column = TaskListQuery(status=[status], limit=PREVIEW_CARDS)
         page = await _page(session, user_id, column)
         board.append(BoardColumn(status=status, total=page.total, tasks=page.tasks))
-    upcoming_events = [
-        event
-        for event in await schedule_service.list_user_events(session, user_id, end, upcoming_end)
-        if event.start_time >= end
-    ]
+    upcoming_events = await schedule_service.list_user_events(
+        session, user_id, end=upcoming_end, starts_from=end, limit=LIST_LIMIT
+    )
+    upcoming_total = await schedule_service.count_user_events(
+        session, user_id, end=upcoming_end, starts_from=end
+    )
     return Dashboard(
         date=day,
         timezone=timezone,
@@ -107,8 +105,8 @@ async def get_dashboard(session: AsyncSession, user_id: int) -> Dashboard:
             for event in await schedule_service.list_user_events(session, user_id, start, end)
         ],
         upcoming_events=EventPage(
-            events=[ScheduleEventRead.model_validate(e) for e in upcoming_events[:LIST_LIMIT]],
-            total=len(upcoming_events),
+            events=[ScheduleEventRead.model_validate(e) for e in upcoming_events],
+            total=upcoming_total,
         ),
         board=board,
         progress=await _progress(session, user_id, start, end),
