@@ -1,0 +1,113 @@
+import { cn } from "cn"
+import { CheckIcon, FlameIcon, TrophyIcon } from "lucide-react"
+
+import { useShownQuery } from "@/components/query-state"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { dayLabel } from "@/features/calendar/dates"
+import { useHabitStats, type Habit } from "@/features/habits/api"
+
+const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`
+
+/** The current and longest streak, or a way to load them again. */
+function Streaks({ habit }: { habit: Habit }) {
+  const stats = useHabitStats(habit.id)
+  const { data, showsError, fetching } = useShownQuery(stats)
+  if (data) {
+    return (
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <span className="flex items-center gap-1.5">
+          <FlameIcon aria-hidden="true" className="size-4" />
+          Current streak: {days(data.current_streak)}
+        </span>
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <TrophyIcon aria-hidden="true" className="size-4" />
+          Longest streak: {days(data.longest_streak)}
+        </span>
+      </p>
+    )
+  }
+  if (showsError) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        Streaks did not load.
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={fetching}
+          focusableWhenDisabled
+          aria-label={`Retry streaks of ${habit.name}`}
+          onClick={() => void stats.refetch()}
+        >
+          Retry
+        </Button>
+      </p>
+    )
+  }
+  return <Skeleton className="h-5 w-56 max-w-full" />
+}
+
+type HabitCardProps = {
+  habit: Habit
+  /** The days to show, oldest first. */
+  week: string[]
+  today: string
+}
+
+/** One habit: its streaks and a toggle for each day of the week shown. */
+export function HabitCard({ habit, week, today }: HabitCardProps) {
+  const marked = new Set(habit.logs.map((log) => log.log_date))
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2 className="break-words">{habit.name}</h2>
+        </CardTitle>
+        {habit.description && (
+          <CardDescription className="break-words">
+            {habit.description}
+          </CardDescription>
+        )}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Streaks habit={habit} />
+        <div
+          role="group"
+          aria-label={`Days of ${habit.name}`}
+          className="grid max-w-md grid-cols-7 gap-1"
+        >
+          {week.map((day) => {
+            const done = marked.has(day)
+            return (
+              <Button
+                key={day}
+                variant={done ? "default" : "outline"}
+                aria-pressed={done}
+                aria-current={day === today ? "date" : undefined}
+                aria-label={`${habit.name}, ${dayLabel(day, "EEE, d MMMM")}`}
+                className={cn(
+                  "h-14 min-w-0 flex-col gap-0.5 px-0",
+                  day === today && "ring-2 ring-ring"
+                )}
+              >
+                <span className="text-xs">{dayLabel(day, "EEE")}</span>
+                {done ? (
+                  <CheckIcon aria-hidden="true" />
+                ) : (
+                  <span className="text-sm">{dayLabel(day, "d")}</span>
+                )}
+              </Button>
+            )
+          })}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}

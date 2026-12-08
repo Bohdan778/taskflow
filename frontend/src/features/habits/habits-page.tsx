@@ -1,5 +1,120 @@
-import { PagePlaceholder } from "@/components/page-placeholder"
+import { ChevronLeftIcon, ChevronRightIcon, RepeatIcon } from "lucide-react"
+import { useSearchParams } from "react-router"
 
+import { QueryState } from "@/components/query-state"
+import { EmptyState, LoadingState } from "@/components/states"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useSettings } from "@/features/calendar/api"
+import {
+  addDaysTo,
+  dayLabel,
+  parseDay,
+  today as todayIn,
+} from "@/features/calendar/dates"
+import { useHabits } from "@/features/habits/api"
+import { HabitCard } from "@/features/habits/habit-card"
+
+function HabitsSkeleton() {
+  return (
+    <LoadingState label="Loading habits">
+      <div className="flex flex-col gap-4">
+        {[0, 1].map((key) => (
+          <Skeleton key={key} className="h-44 w-full" />
+        ))}
+      </div>
+    </LoadingState>
+  )
+}
+
+/**
+ * The habits with the seven days up to `?to=` (the user's today by default:
+ * a later or broken value shows that too), and the way to other weeks.
+ */
+function Habits({ tz }: { tz: string }) {
+  const habits = useHabits()
+  const [params, setParams] = useSearchParams()
+  const today = todayIn(tz)
+  const asked = parseDay(params.get("to"), tz)
+  const end = asked < today ? asked : today
+  const week = Array.from({ length: 7 }, (_, i) => addDaysTo(end, i - 6))
+
+  function show(to: string) {
+    // Today is left out of the URL, so a bookmark keeps up with the days.
+    setParams(to < today ? { to } : {})
+  }
+
+  return (
+    <QueryState
+      query={habits}
+      errorTitle="Could not load habits"
+      loading={<HabitsSkeleton />}
+      isEmpty={(list) => list.length === 0}
+      empty={
+        <EmptyState
+          icon={RepeatIcon}
+          title="No habits yet"
+          description="Add something you want to do every day."
+        />
+      }
+    >
+      {(list) => (
+        <div className="flex max-w-2xl flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Previous week"
+              onClick={() => show(addDaysTo(end, -7))}
+            >
+              <ChevronLeftIcon aria-hidden="true" />
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Next week"
+              disabled={end === today}
+              focusableWhenDisabled
+              onClick={() => show(addDaysTo(end, 7))}
+            >
+              <ChevronRightIcon aria-hidden="true" />
+            </Button>
+            <Button variant="outline" onClick={() => show(today)}>
+              Today
+            </Button>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {`${dayLabel(week[0], "d MMM")} – ${dayLabel(end, "d MMM yyyy")}`}
+            </p>
+          </div>
+          <ul aria-label="Habits" className="flex flex-col gap-4">
+            {list.map((habit) => (
+              <li key={habit.id}>
+                <HabitCard habit={habit} week={week} today={today} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </QueryState>
+  )
+}
+
+/**
+ * /habits: each habit with its streaks and a week of days to mark. Days are
+ * those of the timezone in the user's settings, as the server counts them.
+ */
 export function HabitsPage() {
-  return <PagePlaceholder title="Habits" description="Track daily habits." />
+  const settings = useSettings()
+  return (
+    <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Habits</h1>
+      <QueryState
+        query={settings}
+        errorTitle="Could not load habits"
+        loading={<HabitsSkeleton />}
+      >
+        {({ timezone }) => <Habits tz={timezone} />}
+      </QueryState>
+    </main>
+  )
 }
