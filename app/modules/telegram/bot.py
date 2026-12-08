@@ -8,7 +8,7 @@ other commands would show one person's tasks to the whole group.
 
 Every command acts for the TaskFlow user linked to the sender's Telegram
 id (an unlinked sender gets NOT_LINKED), and shows days and times in that
-user's timezone. Replies are plain text, within Telegram's 4096 characters:
+user's timezone. Replies are plain text, within Telegram's 4096 UTF-16 units:
 lists are capped and long titles shortened."""
 
 import logging
@@ -88,8 +88,8 @@ COMMANDS = [
 ]
 
 MAX_TASKS = 20  # at most this many task lines (and Done buttons) in /today and /tasks
-# Telegram refuses a message over 4096 characters: lists stop short of this
-# length, the rest counted in "…and N more in TaskFlow.".
+# Telegram refuses a message over 4096 UTF-16 code units (see _tg_len): lists
+# stop short of this length, the rest counted in "…and N more in TaskFlow.".
 MAX_REPLY = 4000
 MAX_TITLE = 100  # characters of a title in a list line
 BUTTONS_PER_ROW = 4
@@ -131,23 +131,29 @@ def _short(title: str) -> str:
     return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
 
 
+def _tg_len(text: str) -> int:
+    """Length as Telegram counts it, in UTF-16 code units: a character outside
+    the BMP (most emoji) is two."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def _more(hidden: int) -> str:
     return f"…and {hidden} more in TaskFlow."
 
 
 def _fit(entries: Sequence[str], budget: int, total: int | None = None) -> tuple[list[str], int]:
-    """The first entries that fit in `budget` characters when joined with
+    """The first entries that fit in `budget` UTF-16 units when joined with
     newlines, then "…and N more" if any are left out (of `total`, when there
     are more than `entries`); and how many entries were kept."""
     total = len(entries) if total is None else total
-    if total == len(entries) and len("\n".join(entries)) <= budget:
+    if total == len(entries) and _tg_len("\n".join(entries)) <= budget:
         return list(entries), len(entries)
-    room = budget - len(_more(total)) - 1  # the widest "…and N more" line
+    room = budget - _tg_len(_more(total)) - 1  # the widest "…and N more" line
     kept, used = 0, -1  # no newline before the first entry
     for entry in entries:
-        if used + 1 + len(entry) > room:
+        if used + 1 + _tg_len(entry) > room:
             break
-        used += 1 + len(entry)
+        used += 1 + _tg_len(entry)
         kept += 1
     return [*entries[:kept], _more(total - kept)], kept
 
@@ -217,7 +223,7 @@ async def today_reply(session: AsyncSession, user_id: int) -> Reply:
     event_lines = [event_line(e, now.tzinfo) for e in today.events]
     # Room is kept for the events, up to half the message: tasks get the rest,
     # then events whatever the tasks left.
-    events_room = min(len("\n".join(event_lines)), MAX_REPLY // 2)
+    events_room = min(_tg_len("\n".join(event_lines)), MAX_REPLY // 2)
     tasks, shown = _fit(
         [task_line(t, now) for t in today.tasks],
         MAX_REPLY - 100 - events_room,  # 100: the headers and "No events today."
@@ -234,7 +240,7 @@ async def today_reply(session: AsyncSession, user_id: int) -> Reply:
             "",  # the events follow this newline
         ]
     )
-    events, _ = _fit(event_lines, MAX_REPLY - len(head))
+    events, _ = _fit(event_lines, MAX_REPLY - _tg_len(head))
     text = head + "\n".join(events or ["No events today."])
     return Reply(text, done_buttons(today.tasks[:shown]))
 

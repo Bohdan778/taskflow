@@ -476,7 +476,14 @@ async def test_schedule_empty(sessions, linked):
     assert _texts(telegram) == ["No events in the next 7 days."]
 
 
-TELEGRAM_LIMIT = 4096  # characters in one message
+TELEGRAM_LIMIT = 4096  # UTF-16 code units in one message
+
+
+def _tg_len(text: str) -> int:
+    """Telegram counts UTF-16 code units: an emoji outside the BMP is two."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 _EVENT_LINE = re.compile(r"\d\d:\d\d–\d\d:\d\d ")
 
 
@@ -504,10 +511,49 @@ async def test_schedule_reply_fits_telegram_limit(sessions, linked):
     telegram = await feed(sessions, _says("/schedule"))
 
     [reply] = _texts(telegram)
-    assert reply is not None and len(reply) <= TELEGRAM_LIMIT
+    assert reply is not None and _tg_len(reply) <= TELEGRAM_LIMIT
     lines = reply.split("\n")
     shown = sum(1 for line in lines if _EVENT_LINE.match(line))
     assert shown + _hidden(lines[-1]) == 60
+
+
+async def test_schedule_reply_with_emoji_titles_fits_telegram_limit(sessions, linked):
+    uid = linked["id"]
+    async with sessions() as s:
+        for n in range(60):
+            day = _kyiv_today() + timedelta(days=1 + n // 10)
+            begins = _local(day, time(8)) + timedelta(minutes=30 * (n % 10))
+            await schedule_service.create_event(
+                s,
+                uid,
+                title="🎉" * 100,
+                start_time=begins,
+                end_time=begins + timedelta(minutes=20),
+            )
+        await s.commit()
+
+    telegram = await feed(sessions, _says("/schedule"))
+
+    [reply] = _texts(telegram)
+    assert reply is not None and _tg_len(reply) <= TELEGRAM_LIMIT
+    lines = reply.split("\n")
+    shown = sum(1 for line in lines if _EVENT_LINE.match(line))
+    assert shown + _hidden(lines[-1]) == 60
+
+
+async def test_tasks_reply_with_emoji_titles_fits_telegram_limit(sessions, linked):
+    uid = linked["id"]
+    async with sessions() as s:
+        for _ in range(20):
+            await task_service.create_task(s, uid, title="🎉" * 100)
+        await s.commit()
+
+    telegram = await feed(sessions, _says("/tasks"))
+
+    [reply] = _texts(telegram)
+    assert reply is not None and _tg_len(reply) <= TELEGRAM_LIMIT
+    lines = reply.split("\n")
+    assert len(lines) - 1 + _hidden(lines[-1]) == 20
 
 
 async def test_today_reply_fits_telegram_limit(sessions, linked):
@@ -532,7 +578,7 @@ async def test_today_reply_fits_telegram_limit(sessions, linked):
     telegram = await feed(sessions, _says("/today"))
 
     [reply] = _texts(telegram)
-    assert reply is not None and len(reply) <= TELEGRAM_LIMIT
+    assert reply is not None and _tg_len(reply) <= TELEGRAM_LIMIT
     tasks, events = reply.split("\n\nEvents\n")
     task_lines = tasks.split("\n")[3:]
     event_lines = events.split("\n")
