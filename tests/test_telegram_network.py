@@ -2,6 +2,7 @@
 
 import socket
 
+import pytest
 from aiohttp.resolver import DefaultResolver
 
 from app.core.config import Settings
@@ -31,18 +32,16 @@ async def test_resolver_asks_for_ipv4_without_addrconfig(monkeypatch):
     ]
 
 
-async def test_resolver_raises_oserror_when_name_does_not_resolve(monkeypatch):
+async def test_resolver_raises_gaierror_when_name_does_not_resolve(monkeypatch):
     def fake_getaddrinfo(*args, **kwargs):
         raise socket.gaierror(11001, "getaddrinfo failed")
 
     monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
 
-    try:
+    # aiohttp turns gaierror into ClientConnectorDNSError; an empty list
+    # would surface as a vaguer "no address" error.
+    with pytest.raises(socket.gaierror):
         await IPv4Resolver().resolve("nowhere.invalid", 443)
-    except OSError:
-        pass
-    else:  # pragma: no cover
-        raise AssertionError("expected OSError")
 
 
 async def test_session_uses_ipv4_resolver_only_when_forced():
