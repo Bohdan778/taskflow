@@ -119,12 +119,17 @@ export function HabitCard({
                 disabled={saving.has(day)}
                 focusableWhenDisabled
                 onClick={() => onToggle(day, !done)}
-                className={cn(
-                  "h-14 min-w-0 flex-col gap-0.5 px-0",
-                  day === today && "ring-2 ring-ring"
-                )}
+                className="h-14 min-w-0 flex-col gap-0.5 px-0"
               >
-                <span className="text-xs">{dayLabel(day, "EEE")}</span>
+                {/* Today is not ringed: a ring reads as keyboard focus. */}
+                <span
+                  className={cn(
+                    "text-xs",
+                    day === today && "font-bold underline underline-offset-4"
+                  )}
+                >
+                  {dayLabel(day, "EEE")}
+                </span>
                 {saving.has(day) ? (
                   <Spinner role={undefined} aria-hidden="true" />
                 ) : done ? (
