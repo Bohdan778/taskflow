@@ -34,6 +34,7 @@ from aiogram.types import (
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.schedule.models import ScheduleEvent
+from app.modules.tasks import service as task_service
 from app.modules.tasks.models import Task
 from app.modules.tasks.service import TaskNotFound
 from app.modules.telegram import service
@@ -57,6 +58,11 @@ NOT_LINKED = (
     "Open Settings in TaskFlow and press Connect Telegram."
 )
 SOMETHING_WRONG = "Something went wrong. Try again in a minute."
+# Retrying cannot help here: the user has to make room first.
+LIST_FULL = (
+    "Can't add the task: your task list has no room at the end. "
+    "Move or delete some tasks in TaskFlow and try again."
+)
 UNKNOWN = "I don't know that command. Send /help to see what I can do."
 DONE_USAGE = "Usage: /done <task id>, e.g. /done 42. Task ids are shown in /today and /tasks."
 HELP = "\n".join(
@@ -268,7 +274,10 @@ async def add_reply(session: AsyncSession, user_id: int, args: str | None) -> Re
         new = parse_add(args or "", await service.user_now(session, user_id))
     except AddCommandError as error:
         return Reply(str(error))
-    task = await service.add_task(session, user_id, new)
+    try:
+        task = await service.add_task(session, user_id, new)
+    except task_service.NoRoomAtEnd:
+        return Reply(LIST_FULL)
     text = f"Added #{task.id}: {task.title} · P{task.priority}"
     if new.due_at is not None:
         text += f" · due {_weekday(new.due_at.date())} {new.due_at:%H:%M}"

@@ -587,6 +587,23 @@ async def test_add_error_answers_and_creates_nothing(sessions, db_engine, linked
     assert await _task_count(db_engine) == 0
 
 
+async def test_add_with_a_full_task_list_explains_and_creates_nothing(
+    sessions, db_engine, linked, monkeypatch
+):
+    async def no_room(session, user_id):
+        raise task_service.NoRoomAtEnd("no room at the end of the list; pass position explicitly")
+
+    monkeypatch.setattr(task_service, "next_position", no_room)
+
+    telegram = await feed(sessions, _says("/add Buy milk"))
+
+    assert _texts(telegram) == [
+        "Can't add the task: your task list has no room at the end. "
+        "Move or delete some tasks in TaskFlow and try again."
+    ]
+    assert await _task_count(db_engine) == 0
+
+
 async def test_done_command(sessions, linked):
     uid = linked["id"]
     task_id = await _task(sessions, uid, "Finish me")
