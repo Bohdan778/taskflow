@@ -168,7 +168,7 @@ export function parseFilters(params: URLSearchParams): Filters {
 export function matchesFilters(
   task: Task,
   filters: Filters,
-  todayStart: Date = new Date()
+  todayStart: Date
 ): boolean {
   if (filters.overdue) {
     const open = task.status === "todo" || task.status === "in_progress"
