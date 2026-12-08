@@ -2,13 +2,14 @@
 /schedule, /add and /done, and the bot's handlers and replies (with #159)."""
 
 import asyncio
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 from aiogram import Bot
-from aiogram.exceptions import TelegramNetworkError
-from aiogram.methods import SendMessage, SetMyCommands
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
+from aiogram.methods import AnswerCallbackQuery, SendMessage, SetMyCommands
 from aiogram.types import InlineKeyboardMarkup, Update
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -411,29 +412,90 @@ async def test_schedule_reply_groups_by_day(sessions, linked):
     ]
 
 
-async def test_schedule_empty_and_capped(sessions, linked):
-    uid = linked["id"]
+async def test_schedule_empty(sessions, linked):
     telegram = await feed(sessions, _says("/schedule"))
+
     assert _texts(telegram) == ["No events in the next 7 days."]
 
-    day = _kyiv_today() + timedelta(days=1)
-    start = _local(day, time(8))
+
+TELEGRAM_LIMIT = 4096  # characters in one message
+_EVENT_LINE = re.compile(r"\d\d:\d\d–\d\d:\d\d ")
+
+
+def _hidden(line: str) -> int:
+    match = re.fullmatch(r"…and (\d+) more in TaskFlow\.", line)
+    assert match, line
+    return int(match[1])
+
+
+async def test_schedule_reply_fits_telegram_limit(sessions, linked):
+    uid = linked["id"]
     async with sessions() as s:
-        for n in range(52):
-            begins = start + timedelta(minutes=15 * n)
+        for n in range(60):
+            day = _kyiv_today() + timedelta(days=1 + n // 10)
+            begins = _local(day, time(8)) + timedelta(minutes=30 * (n % 10))
             await schedule_service.create_event(
-                s, uid, title=f"E{n}", start_time=begins, end_time=begins + timedelta(minutes=10)
+                s,
+                uid,
+                title=f"{n:02} " + "e" * 150,
+                start_time=begins,
+                end_time=begins + timedelta(minutes=20),
             )
         await s.commit()
 
     telegram = await feed(sessions, _says("/schedule"))
 
     [reply] = _texts(telegram)
-    assert reply is not None
+    assert reply is not None and len(reply) <= TELEGRAM_LIMIT
     lines = reply.split("\n")
-    assert lines[:2] == [_weekday(day), "08:00–08:10 E0"]
-    assert len(lines) == 52
-    assert lines[50:] == ["20:15–20:25 E49", "…and 2 more in TaskFlow."]
+    shown = sum(1 for line in lines if _EVENT_LINE.match(line))
+    assert shown + _hidden(lines[-1]) == 60
+
+
+async def test_today_reply_fits_telegram_limit(sessions, linked):
+    uid = linked["id"]
+    day = _kyiv_today()
+    async with sessions() as s:
+        for n in range(25):
+            await task_service.create_task(
+                s, uid, title=f"{n:02} " + "t" * 150, due_at=_local(day, time(23, 30))
+            )
+        for n in range(35):
+            begins = _local(day, time(0)) + timedelta(minutes=15 * n)
+            await schedule_service.create_event(
+                s,
+                uid,
+                title=f"{n:02} " + "e" * 150,
+                start_time=begins,
+                end_time=begins + timedelta(minutes=10),
+            )
+        await s.commit()
+
+    telegram = await feed(sessions, _says("/today"))
+
+    [reply] = _texts(telegram)
+    assert reply is not None and len(reply) <= TELEGRAM_LIMIT
+    tasks, events = reply.split("\n\nEvents\n")
+    task_lines = tasks.split("\n")[3:]
+    event_lines = events.split("\n")
+    assert len(task_lines) - 1 + _hidden(task_lines[-1]) == 25
+    assert len(event_lines) - 1 + _hidden(event_lines[-1]) == 35
+    buttons = [b for row in _buttons(telegram.sent()[0]) for b in row]
+    # Buttons for the listed tasks only.
+    assert [text for text, _ in buttons] == [f"✓ {line.split(' ')[0]}" for line in task_lines[:-1]]
+
+
+async def test_titles_with_newlines_stay_on_one_line(sessions, linked):
+    uid = linked["id"]
+    day = _kyiv_today() + timedelta(days=1)
+    task_id = await _task(sessions, uid, "Buy\nmilk  and\tbread")
+    await _event(sessions, uid, "Stand\n\nup", _local(day, time(9)), _local(day, time(10)))
+
+    tasks = await feed(sessions, _says("/tasks"))
+    schedule = await feed(sessions, _says("/schedule"))
+
+    assert _texts(tasks) == [f"#{task_id} P3 Buy milk and bread"]
+    assert _texts(schedule) == [f"{_weekday(day)}\n09:00–10:00 Stand up"]
 
 
 async def test_add_creates_task_and_answers(sessions, linked):
@@ -517,6 +579,45 @@ async def test_done_button_with_bad_data_is_ignored(sessions, linked, data):
 
     assert [a.text for a in telegram.answered()] == [None]
     assert telegram.sent() == []
+
+
+async def test_done_button_for_deleted_task_not_found(sessions, db_engine, linked):
+    uid = linked["id"]
+    task_id = await _task(sessions, uid, "Gone")
+    async with sessions() as s:
+        await task_service.delete_task(s, uid, task_id)
+        await s.commit()
+
+    telegram = await feed(sessions, _press(f"done:{task_id}"))
+
+    assert [a.text for a in telegram.answered()] == ["Not found"]
+    assert _texts(telegram) == [f"Task #{task_id} not found."]
+    assert await _task_count(db_engine) == 0
+    async with db_engine.connect() as conn:
+        history = await conn.scalar(
+            text("SELECT count(*) FROM task_status_history WHERE task_id = :id"), {"id": task_id}
+        )
+    assert history == 0
+
+
+class _CallbackExpired(FakeTelegram):
+    """Telegram refuses the callback answer (the query is too old)."""
+
+    async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
+        if isinstance(method, AnswerCallbackQuery):
+            self.calls.append(method)
+            raise TelegramBadRequest(method=method, message="query is too old")
+        return await super().make_request(bot, method, timeout)
+
+
+async def test_done_button_result_sent_when_callback_answer_fails(sessions, linked):
+    uid = linked["id"]
+    task_id = await _task(sessions, uid, "Press me")
+
+    telegram = await feed(sessions, _press(f"done:{task_id}"), telegram=_CallbackExpired())
+
+    assert _texts(telegram) == ["Done: Press me"]
+    assert await _status(sessions, uid, task_id) == TaskStatus.DONE
 
 
 async def test_done_button_after_unlink_says_not_linked(sessions, linked):

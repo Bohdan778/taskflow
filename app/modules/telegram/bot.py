@@ -17,7 +17,6 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
-from itertools import groupby
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
@@ -81,8 +80,10 @@ COMMANDS = [
     BotCommand(command="help", description="What the bot can do"),
 ]
 
-MAX_TASKS = 20  # task lines (and Done buttons) in /today and /tasks
-MAX_EVENTS = 50  # event lines in /schedule
+MAX_TASKS = 20  # at most this many task lines (and Done buttons) in /today and /tasks
+# Telegram refuses a message over 4096 characters: lists stop short of this
+# length, the rest counted in "…and N more in TaskFlow.".
+MAX_REPLY = 4000
 MAX_TITLE = 100  # characters of a title in a list line
 BUTTONS_PER_ROW = 4
 # tasks.id is a 4-byte integer: a larger id is no task, and would fail in SQL.
@@ -117,11 +118,31 @@ def _weekday(day: date) -> str:
 
 
 def _short(title: str) -> str:
+    """The title on one line (runs of whitespace, newlines too, become one
+    space), cut to MAX_TITLE characters."""
+    title = " ".join(title.split())
     return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
 
 
-def _more(hidden: int) -> list[str]:
-    return [f"…and {hidden} more in TaskFlow."] if hidden > 0 else []
+def _more(hidden: int) -> str:
+    return f"…and {hidden} more in TaskFlow."
+
+
+def _fit(entries: Sequence[str], budget: int, total: int | None = None) -> tuple[list[str], int]:
+    """The first entries that fit in `budget` characters when joined with
+    newlines, then "…and N more" if any are left out (of `total`, when there
+    are more than `entries`); and how many entries were kept."""
+    total = len(entries) if total is None else total
+    if total == len(entries) and len("\n".join(entries)) <= budget:
+        return list(entries), len(entries)
+    room = budget - len(_more(total)) - 1  # the widest "…and N more" line
+    kept, used = 0, -1  # no newline before the first entry
+    for entry in entries:
+        if used + 1 + len(entry) > room:
+            break
+        used += 1 + len(entry)
+        kept += 1
+    return [*entries[:kept], _more(total - kept)], kept
 
 
 def task_line(task: Task, now: datetime) -> str:
@@ -186,10 +207,16 @@ async def start_reply(
 async def today_reply(session: AsyncSession, user_id: int) -> Reply:
     now = await service.user_now(session, user_id)
     today = await service.today(session, user_id)
-    shown = today.tasks[:MAX_TASKS]
-    tasks = [task_line(t, now) for t in shown] + _more(len(today.tasks) - len(shown))
-    events = [event_line(e, now.tzinfo) for e in today.events]
-    text = "\n".join(
+    event_lines = [event_line(e, now.tzinfo) for e in today.events]
+    # Room is kept for the events, up to half the message: tasks get the rest,
+    # then events whatever the tasks left.
+    events_room = min(len("\n".join(event_lines)), MAX_REPLY // 2)
+    tasks, shown = _fit(
+        [task_line(t, now) for t in today.tasks[:MAX_TASKS]],
+        MAX_REPLY - 100 - events_room,  # 100: the headers and "No events today."
+        total=len(today.tasks),
+    )
+    head = "\n".join(
         [
             f"Today, {_weekday(today.day)}",
             "",
@@ -197,10 +224,12 @@ async def today_reply(session: AsyncSession, user_id: int) -> Reply:
             *(tasks or ["Nothing due today."]),
             "",
             "Events",
-            *(events or ["No events today."]),
+            "",  # the events follow this newline
         ]
     )
-    return Reply(text, done_buttons(shown))
+    events, _ = _fit(event_lines, MAX_REPLY - len(head))
+    text = head + "\n".join(events or ["No events today."])
+    return Reply(text, done_buttons(today.tasks[:shown]))
 
 
 async def tasks_reply(session: AsyncSession, user_id: int) -> Reply:
@@ -208,8 +237,8 @@ async def tasks_reply(session: AsyncSession, user_id: int) -> Reply:
     tasks, total = await service.open_tasks(session, user_id, limit=MAX_TASKS)
     if not tasks:
         return Reply("No open tasks.")
-    lines = [task_line(t, now) for t in tasks] + _more(total - len(tasks))
-    return Reply("\n".join(lines), done_buttons(tasks))
+    lines, shown = _fit([task_line(t, now) for t in tasks], MAX_REPLY, total=total)
+    return Reply("\n".join(lines), done_buttons(tasks[:shown]))
 
 
 async def schedule_reply(session: AsyncSession, user_id: int) -> Reply:
@@ -217,13 +246,20 @@ async def schedule_reply(session: AsyncSession, user_id: int) -> Reply:
     events = await service.upcoming_events(session, user_id)
     if not events:
         return Reply("No events in the next 7 days.")
-    shown = events[:MAX_EVENTS]
-    days = [
-        "\n".join([_weekday(day), *(event_line(e, zone) for e in group)])
-        for day, group in groupby(shown, key=lambda e: e.start_time.astimezone(zone).date())
-    ]
+    # One entry per event; the first of a day carries the day's header (after
+    # a blank line, but for the first day), so the cut never orphans a header.
+    entries = []
+    day = None
+    for event in events:
+        line = event_line(event, zone)
+        start = event.start_time.astimezone(zone).date()
+        if start != day:
+            header = _weekday(start) if day is None else f"\n{_weekday(start)}"
+            line = f"{header}\n{line}"
+            day = start
+        entries.append(line)
     # "…and N more" right under the last line, as in /today and /tasks.
-    return Reply("\n".join(["\n\n".join(days), *_more(len(events) - len(shown))]))
+    return Reply("\n".join(_fit(entries, MAX_REPLY)[0]))
 
 
 async def add_reply(session: AsyncSession, user_id: int, args: str | None) -> Reply:
@@ -371,7 +407,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             else:
                 text, short = await complete(session, user_id, int(match[1]))
                 await session.commit()
-        await callback.answer(short)
+        # The change is committed: a refused answer (the query is too old) must
+        # not turn the result below into "Something went wrong".
+        with suppress(TelegramAPIError):
+            await callback.answer(short)
         # A new message, not an edit of the list: the list stays as it was.
         await bot.send_message(callback.message.chat.id, text)
 
