@@ -137,6 +137,7 @@ export function ScheduleCard({ data }: { data: Dashboard }) {
 
 type UpcomingItem = {
   key: string
+  kind: "task" | "event"
   at: Date
   day: string
   to: string
@@ -144,14 +145,35 @@ type UpcomingItem = {
   title: string
 }
 
-/** Deadlines and events of the next days, by time, grouped by local day. */
-function upcomingDays(data: Dashboard): [string, UpcomingItem[]][] {
+/**
+ * Up to when a list the server cut at its limit is complete: the time of its
+ * last item shown (the server sorts by it). A list sent whole is complete
+ * throughout.
+ */
+function shownUntil<T>(shown: T[], total: number, at: (item: T) => string) {
+  if (shown.length >= total) return Infinity
+  return shown.length ? new Date(at(shown.at(-1)!)).getTime() : -Infinity
+}
+
+/**
+ * Deadlines and events of the next days, by time, grouped by local day, and
+ * how many of each are not shown. The server cuts the two lists apart, so
+ * past the end of a cut list the other one would show days as if they had
+ * none of its kind: items are shown only up to where both lists are complete.
+ */
+function upcomingDays(data: Dashboard) {
   const tz = data.timezone
+  const { upcoming, upcoming_events: events } = data
+  const until = Math.min(
+    shownUntil(upcoming.tasks, upcoming.total, (task) => task.due_at!),
+    shownUntil(events.events, events.total, (event) => event.start_time)
+  )
   const items: UpcomingItem[] = [
-    ...data.upcoming.tasks.map((task) => {
+    ...upcoming.tasks.map((task) => {
       const at = new Date(task.due_at!)
       return {
         key: `task-${task.id}`,
+        kind: "task" as const,
         at,
         day: dayOf(tz, at),
         to: `/tasks/${task.id}`,
@@ -159,11 +181,12 @@ function upcomingDays(data: Dashboard): [string, UpcomingItem[]][] {
         title: task.title,
       }
     }),
-    ...data.upcoming_events.events.map((event) => {
+    ...events.events.map((event) => {
       const at = new Date(event.start_time)
       const day = dayOf(tz, at)
       return {
         key: `event-${event.id}`,
+        kind: "event" as const,
         at,
         day,
         to: calendarDay(day),
@@ -171,12 +194,20 @@ function upcomingDays(data: Dashboard): [string, UpcomingItem[]][] {
         title: event.title,
       }
     }),
-  ].sort((a, b) => a.at.getTime() - b.at.getTime())
+  ]
+    .filter((item) => item.at.getTime() <= until)
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
   const days = new Map<string, UpcomingItem[]>()
   for (const item of items) {
     days.set(item.day, [...(days.get(item.day) ?? []), item])
   }
-  return [...days]
+  const shown = (kind: UpcomingItem["kind"]) =>
+    items.filter((item) => item.kind === kind).length
+  return {
+    days: [...days],
+    hiddenTasks: upcoming.total - shown("task"),
+    hiddenEvents: events.total - shown("event"),
+  }
 }
 
 export function UpcomingCard({
@@ -186,7 +217,7 @@ export function UpcomingCard({
   data: Dashboard
   className?: string
 }) {
-  const days = upcomingDays(data)
+  const { days, hiddenTasks, hiddenEvents } = upcomingDays(data)
   return (
     <DashboardCard
       title="Upcoming"
@@ -215,14 +246,14 @@ export function UpcomingCard({
         ))
       )}
       <MoreLink
-        hidden={data.upcoming.total - data.upcoming.tasks.length}
+        hidden={hiddenTasks}
         to="/tasks"
-        what="deadlines"
+        what={hiddenTasks === 1 ? "deadline" : "deadlines"}
       />
       <MoreLink
-        hidden={data.upcoming_events.total - data.upcoming_events.events.length}
+        hidden={hiddenEvents}
         to="/calendar"
-        what="events"
+        what={hiddenEvents === 1 ? "event" : "events"}
       />
     </DashboardCard>
   )

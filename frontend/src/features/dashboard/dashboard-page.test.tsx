@@ -145,6 +145,48 @@ describe("Dashboard page", () => {
     expect(screen.getByText("Nothing in the next 7 days")).toBeInTheDocument()
   })
 
+  it("shows upcoming days only as far as both cut lists reach", async () => {
+    // The server sends 10 of 12 deadlines, all on Wednesday 9 Dec (10:00 to
+    // 19:00 in Kyiv); the event on Monday 14 Dec comes after the two hidden
+    // deadlines may fall, so that day cannot be shown as complete.
+    const deadlines = Array.from({ length: 10 }, (_, n) =>
+      task({
+        id: 300 + n,
+        title: `Deadline ${n}`,
+        due_at: `2026-12-09T${String(8 + n).padStart(2, "0")}:00:00Z`,
+      })
+    )
+    stubDashboard(() =>
+      dashboard({
+        upcoming: { tasks: deadlines, total: 12 },
+        upcoming_events: {
+          events: [
+            calendarEvent({
+              id: 9,
+              title: "Offsite",
+              start_time: "2026-12-14T08:00:00Z",
+              end_time: "2026-12-14T09:00:00Z",
+            }),
+          ],
+          total: 1,
+        },
+      })
+    )
+    renderDashboard()
+
+    const upcoming = await screen.findByRole("region", { name: "Upcoming" })
+    expect(
+      within(upcoming).getByRole("heading", { name: "Wed 9 Dec" })
+    ).toBeInTheDocument()
+    expect(within(upcoming).queryByText("Offsite")).toBeNull()
+    expect(
+      within(upcoming).getByRole("link", { name: "2 more deadlines" })
+    ).toHaveAttribute("href", "/tasks")
+    expect(
+      within(upcoming).getByRole("link", { name: "1 more event" })
+    ).toHaveAttribute("href", "/calendar")
+  })
+
   it("adds a task due today and reloads the dashboard", async () => {
     const user = userEvent.setup()
     let shown = dashboard()
