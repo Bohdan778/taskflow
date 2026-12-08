@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.notifications.models import Notification
 from app.modules.reminders import service as reminders
+from app.modules.telegram import bot
 from app.modules.telegram.models import TelegramAccount
 
 SETTINGS = "/api/v1/users/me/settings"
@@ -235,3 +236,107 @@ async def test_event_start_switch_off(client, sessions, linked):
 async def test_started_event_not_reminded(client, sessions, linked):
     await _event(client, linked, timedelta(minutes=-5))
     assert await _run(sessions, reminders.schedule_event_start) == 0
+
+
+# --- morning plan and evening summary ----------------------------------------
+# Monday 7 Dec 2026; Kyiv is UTC+2 in winter, so 09:00 there is 07:00 UTC.
+
+
+def _utc(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, tzinfo=UTC)
+
+
+def _digests(now: datetime):
+    return lambda s: reminders.schedule_digests(s, now)
+
+
+async def _keys(sessions, type_: str) -> list[str]:
+    return [n.dedup_key for n in await _stored(sessions, type_)]
+
+
+async def test_morning_plan_at_local_work_day_start(client, sessions, linked):
+    await _settings(client, linked, evening_summary=False)
+
+    assert await _run(sessions, _digests(_utc(7, 6, 59))) == 0  # 08:59 in Kyiv
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 1  # 09:00 in Kyiv
+
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert n.dedup_key == "morning_plan:2026-12-07"
+    assert n.payload["text"].startswith("Good morning!")
+
+
+async def test_morning_plan_skips_non_work_day(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(12, 7, 0))) == 0  # Saturday
+
+
+async def test_morning_plan_not_after_grace(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 8, 0))) == 0  # an hour late
+    assert await _run(sessions, _digests(_utc(7, 7, 59))) == 1
+
+
+async def test_morning_plan_idempotent(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 1
+    assert await _run(sessions, _digests(_utc(7, 7, 1))) == 0
+    assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-07"]
+
+
+async def test_evening_summary_at_work_day_end(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 1  # 18:00 in Kyiv
+    assert await _keys(sessions, reminders.EVENING_SUMMARY) == ["evening_summary:2026-12-07"]
+    assert (
+        (await _stored(sessions, reminders.EVENING_SUMMARY))[0]
+        .payload["text"]
+        .startswith("Evening summary, Mon 7 Dec")
+    )
+
+
+async def test_evening_summary_at_midnight_end(client, sessions, linked):
+    await _settings(client, linked, work_day_start="16:00", work_day_end="00:00")
+
+    # 00:00 on Tuesday in Kyiv ends Monday: Monday's summary.
+    assert await _run(sessions, _digests(_utc(7, 22, 0))) == 1
+    assert await _keys(sessions, reminders.EVENING_SUMMARY) == ["evening_summary:2026-12-07"]
+
+
+async def test_evening_summary_at_midnight_end_of_non_work_day(client, sessions, linked):
+    await _settings(
+        client, linked, work_day_start="16:00", work_day_end="00:00", work_days=[2, 3, 4, 5]
+    )
+    # Monday is not a work day: nothing at Tuesday's 00:00, though Tuesday is.
+    assert await _run(sessions, _digests(_utc(7, 22, 0))) == 0
+
+
+async def test_evening_summary_text(client, sessions, linked):
+    done = await _task(client, linked, None, title="Send invoice")
+    r = await client.patch(
+        f"{TASKS}/{done}/status", json={"status": "done"}, headers=linked["headers"]
+    )
+    assert r.status_code == 200, r.text
+    await _task(client, linked, timedelta(hours=-1), title="Call bank")  # overdue, still open
+    await _task(client, linked, None, title="Someday")  # no deadline: not in the summary
+
+    async with sessions() as s:
+        now = datetime.now(KYIV)
+        text = await bot.evening_summary_text(s, linked["id"], now.date(), now)
+
+    assert "Done (1)" in text and "Send invoice" in text
+    assert "Still open (1)" in text and "Call bank" in text
+    assert "Someday" not in text
+    assert "No events tomorrow." in text
+
+
+async def test_digest_switches_off(client, sessions, linked):
+    await _settings(client, linked, morning_plan=False, evening_summary=False)
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 0
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 0
+
+
+async def test_digest_unlinked_skipped(client, sessions, user):
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 0
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 0
+
+
+async def test_schedule_reminders_runs_every_kind(client, sessions, linked):
+    await _task(client, linked, timedelta(minutes=30))
+    await _event(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_reminders) == 2

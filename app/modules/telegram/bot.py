@@ -348,6 +348,46 @@ def event_start_text(event: ScheduleEvent, now: datetime) -> str:
     return f"Starting at {_when(event.start_time, now)}: {_short(event.title)}, until {end:%H:%M}"
 
 
+async def morning_plan_text(session: AsyncSession, user_id: int) -> str:
+    """The /today list, greeted: the morning plan."""
+    return "Good morning!\n\n" + (await today_reply(session, user_id)).text
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+async def evening_summary_text(
+    session: AsyncSession, user_id: int, day: date, now: datetime
+) -> str:
+    """What was done on `day` and what is left; `now` in the user's zone."""
+    summary = await service.day_summary(session, user_id, day, limit=MAX_TASKS)
+    tomorrow = (
+        f"Tomorrow: {_count(summary.tomorrow_events, 'event', 'events')}."
+        if summary.tomorrow_events
+        else "No events tomorrow."
+    )
+    # Two lists, each with half of the room the headers leave.
+    room = (MAX_REPLY - 200) // 2
+    done, _ = _fit(
+        [f"#{t.id} {_short(t.title)}" for t in summary.done], room, total=summary.done_total
+    )
+    left, _ = _fit([task_line(t, now) for t in summary.open], room, total=summary.open_total)
+    return "\n".join(
+        [
+            f"Evening summary, {_weekday(day)}",
+            "",
+            f"Done ({summary.done_total})",
+            *(done or ["Nothing marked done."]),
+            "",
+            f"Still open ({summary.open_total})",
+            *(left or ["Nothing left for today."]),
+            "",
+            tomorrow,
+        ]
+    )
+
+
 async def publish_commands(bot: Bot) -> None:
     """Set the command menu Telegram shows, in private chats only (the bot ignores
     commands elsewhere). A failure is logged, not raised:

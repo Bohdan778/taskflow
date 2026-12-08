@@ -10,9 +10,17 @@ Nothing is ever stored twice: dedup_key names the reminder, and for a
 deadline or a start it carries the time itself, so moving a deadline makes
 a new reminder while changing the lead time does not. Only users with a
 linked Telegram account and the reminder switched on in their settings
-get one; the text is built here, in the user's timezone."""
+get one; the text is built here, in the user's timezone.
 
-from datetime import datetime
+The morning plan goes out at work_day_start and the evening summary at
+work_day_end (00:00 as the end is the midnight after the day), local time,
+on work_days only, within DIGEST_GRACE: a digest the worker missed by more
+is dropped, since a morning plan at noon helps nobody. Their key is the
+local day they are about."""
+
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -25,6 +33,7 @@ from sqlalchemy import (
     cast,
     exists,
     func,
+    or_,
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +45,7 @@ from app.modules.tasks.models import Task, TaskStatus
 from app.modules.telegram import bot
 from app.modules.telegram.models import TelegramAccount
 from app.modules.users.models import UserSettings
+from app.modules.users.service import MIDNIGHT
 
 TASK_DUE = "task_due"
 EVENT_START = "event_start"
@@ -44,6 +54,8 @@ EVENING_SUMMARY = "evening_summary"
 
 # Reminders one run stores at most, of each kind; the rest wait a minute.
 BATCH = 500
+# How late a morning plan or an evening summary may still go out.
+DIGEST_GRACE = timedelta(hours=1)
 
 _OPEN = (TaskStatus.TODO, TaskStatus.IN_PROGRESS)
 
@@ -161,3 +173,87 @@ async def schedule_event_start(session: AsyncSession, limit: int = BATCH) -> int
             },
         )
     return len(rows)
+
+
+def _at(day: date, at: time, zone: ZoneInfo) -> datetime:
+    """The local time `at` on `day`, as the UTC instant."""
+    return datetime.combine(day, at, tzinfo=zone).astimezone(UTC)
+
+
+def _day_end(day: date, end: time, zone: ZoneInfo) -> datetime:
+    """When the working day `day` ends: 00:00 is the midnight after it."""
+    return _at(day + timedelta(days=1), MIDNIGHT, zone) if end == MIDNIGHT else _at(day, end, zone)
+
+
+async def _digest(
+    session: AsyncSession,
+    type_: str,
+    user_id: int,
+    day: date,
+    now: datetime,
+    text: Callable[[], Awaitable[str]],
+) -> int:
+    """Store the digest of `day` unless it is stored already; 1 if it was not.
+    The text is built only for a digest not stored yet."""
+    key = f"{type_}:{day.isoformat()}"
+    stored = await session.scalar(
+        select(exists().where(Notification.user_id == user_id, Notification.dedup_key == key))
+    )
+    if stored:
+        return 0
+    await _store(session, type_, user_id, key, now, {"text": await text(), "day": day.isoformat()})
+    return 1
+
+
+async def schedule_digests(session: AsyncSession, now: datetime) -> int:
+    """Store the morning plans and evening summaries due at `now` (aware);
+    returns how many. Does not commit."""
+    found = 0
+    users = await session.scalars(
+        select(UserSettings)
+        .join(TelegramAccount, TelegramAccount.user_id == UserSettings.user_id)
+        .where(or_(UserSettings.morning_plan, UserSettings.evening_summary))
+    )
+    for settings in users.all():
+        user_id, zone = settings.user_id, ZoneInfo(settings.timezone)
+        local_now = now.astimezone(zone)
+        today = local_now.date()
+        work_days = set(settings.work_days)
+        if settings.morning_plan and today.isoweekday() in work_days:
+            start = _at(today, settings.work_day_start, zone)
+            if start <= now < start + DIGEST_GRACE:
+                found += await _digest(
+                    session,
+                    MORNING_PLAN,
+                    user_id,
+                    today,
+                    now,
+                    partial(bot.morning_plan_text, session, user_id),
+                )
+        if not settings.evening_summary:
+            continue
+        # A midnight end is on the next local day: yesterday's summary.
+        for day in (today, today - timedelta(days=1)):
+            end = _day_end(day, settings.work_day_end, zone)
+            if day.isoweekday() in work_days and end <= now < end + DIGEST_GRACE:
+                found += await _digest(
+                    session,
+                    EVENING_SUMMARY,
+                    user_id,
+                    day,
+                    now,
+                    partial(bot.evening_summary_text, session, user_id, day, local_now),
+                )
+    return found
+
+
+async def schedule_reminders(session: AsyncSession) -> int:
+    """Every kind of reminder due now, by the database clock; returns how
+    many were stored. Does not commit."""
+    now = await session.scalar(select(func.now()))
+    assert now is not None
+    return (
+        await schedule_task_due(session)
+        + await schedule_event_start(session)
+        + await schedule_digests(session, now)
+    )
