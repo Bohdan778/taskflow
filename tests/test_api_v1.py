@@ -1,6 +1,11 @@
 """API versioning, /users/me and the unified error format (issue #4)."""
 
+import json
+
 import pytest
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.errors import http_exception_handler
 
 
 @pytest.mark.parametrize(
@@ -52,6 +57,19 @@ async def test_validation_error_uses_unified_format(client):
     assert error["message"]
     assert isinstance(error["details"], list) and error["details"]
     assert {"loc", "msg"} <= set(error["details"][0])
+
+
+async def test_only_api_error_gives_a_code_of_its_own():
+    """Another HTTP error with a `code` attribute (an int, as in Starlette's
+    WebSocketException) keeps the status's code: the client expects a string
+    (#177)."""
+
+    class Coded(StarletteHTTPException):
+        code = 1008
+
+    r = await http_exception_handler(None, Coded(404, "Gone"))  # type: ignore[arg-type]
+
+    assert json.loads(r.body)["error"]["code"] == "not_found"
 
 
 async def test_unknown_route_uses_unified_format(client):

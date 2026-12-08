@@ -48,7 +48,9 @@ class ApiError(HTTPException):
 
 
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-    code = getattr(exc, "code", None) or _CODES.get(
+    # Only ours: another class's `code` may not be a string (#177).
+    own = exc.code if isinstance(exc, ApiError) else None
+    code = own or _CODES.get(
         exc.status_code, "internal_error" if exc.status_code >= 500 else "error"
     )
     message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
