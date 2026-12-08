@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.modules.users.models import MAX_LEAD_MINUTES
 from app.schemas.common import NotSent
 
 # The zone names of the pinned tzdata package: the same list on every OS.
@@ -39,6 +40,8 @@ WorkDays = Annotated[
     Field(min_length=1, max_length=7 * 4),
     AfterValidator(_unique_sorted),
 ]
+# Minutes before a deadline or an event start that a reminder goes out.
+LeadMinutes = Annotated[int, Field(ge=1, le=MAX_LEAD_MINUTES)]
 
 
 class UserRead(BaseModel):
@@ -61,6 +64,26 @@ class UserSettingsRead(BaseModel):
     work_days: list[int] = Field(
         description="Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday."
     )
+    remind_task_due: bool = Field(
+        description="Telegram reminder before a task's deadline. Default on."
+    )
+    task_due_lead_minutes: int = Field(
+        description="Minutes before the deadline that it is sent, 1 to 1440. Default 60."
+    )
+    remind_event_start: bool = Field(
+        description="Telegram reminder before an event starts. Default on."
+    )
+    event_start_lead_minutes: int = Field(
+        description="Minutes before the start that it is sent, 1 to 1440. Default 15."
+    )
+    morning_plan: bool = Field(
+        description="The day's tasks and events in Telegram at work_day_start, on work days. "
+        "Default on."
+    )
+    evening_summary: bool = Field(
+        description="What was done and what is left, in Telegram at work_day_end, on work days. "
+        "Default on."
+    )
     updated_at: datetime
 
 
@@ -74,8 +97,25 @@ class UserSettingsUpdate(BaseModel):
     work_day_start: LocalTime | NotSent = None
     work_day_end: LocalTime | NotSent = None
     work_days: WorkDays | NotSent = None
+    remind_task_due: bool | NotSent = None
+    task_due_lead_minutes: LeadMinutes | NotSent = None
+    remind_event_start: bool | NotSent = None
+    event_start_lead_minutes: LeadMinutes | NotSent = None
+    morning_plan: bool | NotSent = None
+    evening_summary: bool | NotSent = None
 
-    @field_validator("timezone", "work_day_start", "work_day_end", "work_days")
+    @field_validator(
+        "timezone",
+        "work_day_start",
+        "work_day_end",
+        "work_days",
+        "remind_task_due",
+        "task_due_lead_minutes",
+        "remind_event_start",
+        "event_start_lead_minutes",
+        "morning_plan",
+        "evening_summary",
+    )
     @classmethod
     def not_null(cls, v):
         if v is None:

@@ -202,6 +202,47 @@ async def today(session: AsyncSession, user_id: int, limit: int = 20) -> Today:
     return Today(day, [*due, *overdue[: max(room, 0)]], due_total + overdue_total, events)
 
 
+@dataclass(frozen=True)
+class DaySummary:
+    """The evening summary of a local day (#32): the first `limit` tasks done
+    that day and of the open ones due by its end (overdue included), with
+    the totals of each, and how many events the next day has."""
+
+    day: date
+    done: list[Task]
+    done_total: int
+    open: list[Task]
+    open_total: int
+    tomorrow_events: int
+
+
+async def day_summary(
+    session: AsyncSession, user_id: int, day: date, limit: int = 20
+) -> DaySummary:
+    zone = await _zone(session, user_id)
+    start = user_service.midnight(day, zone)
+    end = user_service.midnight(day + timedelta(days=1), zone)
+    done_in_day = (
+        Task.user_id == user_id,
+        Task.status == TaskStatus.DONE,
+        Task.completed_at >= start,
+        Task.completed_at < end,
+    )
+    done = await session.scalars(
+        select(Task).where(*done_in_day).order_by(Task.completed_at, Task.id).limit(limit)
+    )
+    done_total = await session.scalar(select(func.count()).select_from(Task).where(*done_in_day))
+    open_, open_total = await task_service.list_user_tasks(
+        session,
+        user_id,
+        TaskListQuery(status=list(OPEN_STATUSES), due_to=end, sort="due_at", limit=limit),
+    )
+    tomorrow = await schedule_service.list_user_events(
+        session, user_id, end, user_service.midnight(day + timedelta(days=2), zone)
+    )
+    return DaySummary(day, list(done), done_total or 0, open_, open_total, len(tomorrow))
+
+
 async def open_tasks(
     session: AsyncSession, user_id: int, limit: int = 20
 ) -> tuple[list[Task], int]:

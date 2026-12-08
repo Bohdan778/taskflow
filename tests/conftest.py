@@ -98,6 +98,17 @@ def migrated_database():
 
 
 @pytest.fixture(autouse=True)
+def no_real_telegram(monkeypatch):
+    """Tests never reach the real Bot API, whatever .env says: the worker
+    sends reminders through the bot when one is configured (#32). A test
+    that needs the bot configured sets these itself."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", None)
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", None)
+
+
+@pytest.fixture(autouse=True)
 def fast_password_hashing(monkeypatch):
     """Cheap Argon2 parameters: hashing dominates test time otherwise."""
     from argon2 import PasswordHasher

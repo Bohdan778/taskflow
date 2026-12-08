@@ -1,0 +1,307 @@
+"""Reminders (#32): which Notifications to store, and when.
+
+The worker runs schedule_reminders every minute. A reminder is due from
+`target - lead` until the target (a task's deadline, an event's start):
+one the scheduler missed while the worker was down is still sent before
+its target, never after. It is stored as a notification due now; the
+notifications service delivers it (see its docstring).
+
+Nothing is ever stored twice: dedup_key names the reminder, and for a
+deadline or a start it carries the time itself, so moving a deadline makes
+a new reminder while changing the lead time does not. Only users with a
+linked Telegram account and the reminder switched on in their settings
+get one; the text is built here, in the user's timezone.
+
+The morning plan goes out at work_day_start and the evening summary at
+work_day_end (00:00 as the end is the midnight after the day), local time,
+on work_days only, within DIGEST_GRACE: a digest the worker missed by more
+is dropped, since a morning plan at noon helps nobody. Their key is the
+local day they are about."""
+
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    Select,
+    SQLColumnExpression,
+    String,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+)
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.modules.notifications.models import Notification
+from app.modules.notifications.service import create_notification
+from app.modules.schedule.models import ScheduleEvent
+from app.modules.tasks.models import OPEN_STATUSES, Task
+from app.modules.telegram import bot
+from app.modules.telegram.models import TelegramAccount
+from app.modules.users.models import UserSettings
+from app.modules.users.service import MIDNIGHT
+
+logger = logging.getLogger(__name__)
+
+TASK_DUE = "task_due"
+EVENT_START = "event_start"
+MORNING_PLAN = "morning_plan"
+EVENING_SUMMARY = "evening_summary"
+
+# Reminders one run stores at most, of each kind; the rest wait a minute.
+BATCH = 500
+# How late a morning plan or an evening summary may still go out.
+DIGEST_GRACE = timedelta(hours=1)
+
+
+def target_key(type_: str, item_id: int, target: datetime) -> str:
+    """task_due:42:1796745600: the item and its time, in whole epoch seconds."""
+    return f"{type_}:{item_id}:{int(target.timestamp() // 1)}"
+
+
+def _sql_key(
+    type_: str, item_id: SQLColumnExpression[int], target: SQLColumnExpression[datetime]
+) -> ColumnElement[str]:
+    """target_key in SQL, to skip reminders already stored."""
+    seconds = cast(func.floor(func.extract("epoch", target)), BigInteger)
+    return f"{type_}:" + cast(item_id, String) + ":" + cast(seconds, String)
+
+
+def _due(
+    query: Select,
+    type_: str,
+    user_id: SQLColumnExpression[int],
+    item_id: SQLColumnExpression[int],
+    target: SQLColumnExpression[datetime],
+    lead_minutes: SQLColumnExpression[int],
+    limit: int,
+) -> Select:
+    """The rows of `query` whose reminder is due now and not yet stored, with
+    the user's timezone and the database's now."""
+    now = func.now()
+    stored = exists().where(
+        Notification.user_id == user_id,
+        Notification.dedup_key == _sql_key(type_, item_id, target),
+    )
+    return (
+        query.add_columns(UserSettings.timezone, now.label("now"))
+        .join(UserSettings, UserSettings.user_id == user_id)
+        .join(TelegramAccount, TelegramAccount.user_id == user_id)
+        .where(
+            target > now,
+            target - func.make_interval(0, 0, 0, 0, 0, lead_minutes) <= now,
+            ~stored,
+        )
+        .order_by(target)
+        .limit(limit)
+    )
+
+
+async def _store(
+    session: AsyncSession,
+    type_: str,
+    user_id: int,
+    key: str,
+    now: datetime,
+    payload: Callable[[], Awaitable[dict[str, Any]]],
+) -> int:
+    """Build the payload and store the reminder, in a savepoint: one that
+    fails (a timezone the system lacks, a text that cannot be built) is
+    logged and skipped, and the rest of the run goes on. 1 if stored."""
+    try:
+        async with session.begin_nested():
+            await create_notification(
+                session,
+                user_id=user_id,
+                type=type_,
+                dedup_key=key,
+                scheduled_at=now,
+                payload=await payload(),
+            )
+    except DBAPIError as e:
+        if e.connection_invalidated:
+            raise  # the database is gone, not this reminder: the run stops
+        # Only the error's class: its message carries the statement's
+        # parameters, the payload, which is the user's content.
+        logger.error(
+            "%s reminder %s for user %s failed: %s",
+            type_,
+            key,
+            user_id,
+            type(e.orig or e).__name__,
+        )
+        return 0
+    except Exception:
+        logger.exception("%s reminder %s for user %s failed", type_, key, user_id)
+        return 0
+    return 1
+
+
+async def _task_payload(task: Task, zone: str, now: datetime) -> dict[str, Any]:
+    assert task.due_at is not None
+    return {
+        "text": bot.task_due_text(task, now.astimezone(ZoneInfo(zone))),
+        "task_id": task.id,
+        "due_at": task.due_at.isoformat(),
+    }
+
+
+async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict[str, Any]:
+    return {
+        "text": bot.event_start_text(event, now.astimezone(ZoneInfo(zone))),
+        "event_id": event.id,
+        "start_time": event.start_time.isoformat(),
+    }
+
+
+async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
+    """Store the deadline reminders now due; returns how many. Does not commit."""
+    query = _due(
+        select(Task).where(Task.status.in_(OPEN_STATUSES), UserSettings.remind_task_due),
+        TASK_DUE,
+        Task.user_id,
+        Task.id,
+        Task.due_at,  # type: ignore[arg-type]  # nullable; NULL > now() is never true
+        UserSettings.task_due_lead_minutes,
+        limit,
+    )
+    stored = 0
+    for task, zone, now in (await session.execute(query)).all():
+        assert task.due_at is not None
+        stored += await _store(
+            session,
+            TASK_DUE,
+            task.user_id,
+            target_key(TASK_DUE, task.id, task.due_at),
+            now,
+            partial(_task_payload, task, zone, now),
+        )
+    return stored
+
+
+async def schedule_event_start(session: AsyncSession, limit: int = BATCH) -> int:
+    """Store the event reminders now due; returns how many. Does not commit."""
+    query = _due(
+        select(ScheduleEvent).where(UserSettings.remind_event_start),
+        EVENT_START,
+        ScheduleEvent.user_id,
+        ScheduleEvent.id,
+        ScheduleEvent.start_time,
+        UserSettings.event_start_lead_minutes,
+        limit,
+    )
+    stored = 0
+    for event, zone, now in (await session.execute(query)).all():
+        stored += await _store(
+            session,
+            EVENT_START,
+            event.user_id,
+            target_key(EVENT_START, event.id, event.start_time),
+            now,
+            partial(_event_payload, event, zone, now),
+        )
+    return stored
+
+
+def _at(day: date, at: time, zone: ZoneInfo) -> datetime:
+    """The local time `at` on `day`, as the UTC instant."""
+    return datetime.combine(day, at, tzinfo=zone).astimezone(UTC)
+
+
+def _day_end(day: date, end: time, zone: ZoneInfo) -> datetime:
+    """When the working day `day` ends: 00:00 is the midnight after it."""
+    return _at(day + timedelta(days=1), MIDNIGHT, zone) if end == MIDNIGHT else _at(day, end, zone)
+
+
+async def _digest(
+    session: AsyncSession,
+    type_: str,
+    user_id: int,
+    day: date,
+    now: datetime,
+    text: Callable[[], Awaitable[str]],
+) -> int:
+    """Store the digest of `day` unless it is stored already; 1 if it was not.
+    The text is built only for a digest not stored yet."""
+    key = f"{type_}:{day.isoformat()}"
+    stored = await session.scalar(
+        select(exists().where(Notification.user_id == user_id, Notification.dedup_key == key))
+    )
+    if stored:
+        return 0
+
+    async def payload() -> dict[str, Any]:
+        return {"text": await text(), "day": day.isoformat()}
+
+    return await _store(session, type_, user_id, key, now, payload)
+
+
+async def schedule_digests(session: AsyncSession, now: datetime) -> int:
+    """Store the morning plans and evening summaries due at `now` (aware);
+    returns how many. Does not commit."""
+    found = 0
+    users = await session.scalars(
+        select(UserSettings)
+        .join(TelegramAccount, TelegramAccount.user_id == UserSettings.user_id)
+        .where(or_(UserSettings.morning_plan, UserSettings.evening_summary))
+    )
+    for prefs in users.all():
+        user_id = prefs.user_id
+        try:
+            zone = ZoneInfo(prefs.timezone)
+        except ZoneInfoNotFoundError:  # validated on save; the system may lack it
+            logger.exception("digests for user %s: unknown timezone", user_id)
+            continue
+        local_now = now.astimezone(zone)
+        today = local_now.date()
+        work_days = set(prefs.work_days)
+        if prefs.morning_plan and today.isoweekday() in work_days:
+            start = _at(today, prefs.work_day_start, zone)
+            if start <= now < start + DIGEST_GRACE:
+                found += await _digest(
+                    session,
+                    MORNING_PLAN,
+                    user_id,
+                    today,
+                    now,
+                    partial(bot.morning_plan_text, session, user_id),
+                )
+        if not prefs.evening_summary:
+            continue
+        # A midnight end is on the next local day: yesterday's summary.
+        for day in (today, today - timedelta(days=1)):
+            end = _day_end(day, prefs.work_day_end, zone)
+            if day.isoweekday() in work_days and end <= now < end + DIGEST_GRACE:
+                found += await _digest(
+                    session,
+                    EVENING_SUMMARY,
+                    user_id,
+                    day,
+                    now,
+                    partial(bot.evening_summary_text, session, user_id, day, local_now),
+                )
+    return found
+
+
+async def schedule_reminders(session: AsyncSession) -> int:
+    """Every kind of reminder due now, by the database clock; returns how
+    many were stored. Does not commit. Without a configured bot, none: the
+    worker could only log them, and would mark them sent."""
+    if not settings.telegram_enabled:
+        return 0
+    now = await session.scalar(select(func.now()))
+    assert now is not None
+    return (
+        await schedule_task_due(session)
+        + await schedule_event_start(session)
+        + await schedule_digests(session, now)
+    )

@@ -3408,6 +3408,36 @@
             "title": "Work Days",
             "description": "Working ISO weekdays (Monday 1 .. Sunday 7). Default Monday to Friday."
           },
+          "remind_task_due": {
+            "type": "boolean",
+            "title": "Remind Task Due",
+            "description": "Telegram reminder before a task's deadline. Default on."
+          },
+          "task_due_lead_minutes": {
+            "type": "integer",
+            "title": "Task Due Lead Minutes",
+            "description": "Minutes before the deadline that it is sent, 1 to 1440. Default 60."
+          },
+          "remind_event_start": {
+            "type": "boolean",
+            "title": "Remind Event Start",
+            "description": "Telegram reminder before an event starts. Default on."
+          },
+          "event_start_lead_minutes": {
+            "type": "integer",
+            "title": "Event Start Lead Minutes",
+            "description": "Minutes before the start that it is sent, 1 to 1440. Default 15."
+          },
+          "morning_plan": {
+            "type": "boolean",
+            "title": "Morning Plan",
+            "description": "The day's tasks and events in Telegram at work_day_start, on work days. Default on."
+          },
+          "evening_summary": {
+            "type": "boolean",
+            "title": "Evening Summary",
+            "description": "What was done and what is left, in Telegram at work_day_end, on work days. Default on."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -3420,6 +3450,12 @@
           "work_day_start",
           "work_day_end",
           "work_days",
+          "remind_task_due",
+          "task_due_lead_minutes",
+          "remind_event_start",
+          "event_start_lead_minutes",
+          "morning_plan",
+          "evening_summary",
           "updated_at"
         ],
         "title": "UserSettingsRead"
@@ -3451,6 +3487,34 @@
             "maxItems": 28,
             "minItems": 1,
             "title": "Work Days"
+          },
+          "remind_task_due": {
+            "type": "boolean",
+            "title": "Remind Task Due"
+          },
+          "task_due_lead_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Task Due Lead Minutes"
+          },
+          "remind_event_start": {
+            "type": "boolean",
+            "title": "Remind Event Start"
+          },
+          "event_start_lead_minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Event Start Lead Minutes"
+          },
+          "morning_plan": {
+            "type": "boolean",
+            "title": "Morning Plan"
+          },
+          "evening_summary": {
+            "type": "boolean",
+            "title": "Evening Summary"
           }
         },
         "type": "object",

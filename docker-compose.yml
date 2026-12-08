@@ -63,7 +63,13 @@ services:
       - --schedule=/tmp/celerybeat-schedule
       - --hostname=worker@%h
       - --loglevel=INFO
-    environment: *backend-env
+    # The bot's token too: the worker sends the reminders (#32). Without it
+    # no reminder is made.
+    environment:
+      <<: *backend-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_FORCE_IPV4: ${TELEGRAM_FORCE_IPV4:-false}
     depends_on:
       postgres:
         condition: service_healthy

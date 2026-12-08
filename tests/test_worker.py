@@ -6,12 +6,15 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
+from aiogram import Bot
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import worker
 from app.modules.notifications import service
 from app.modules.notifications.models import Notification, NotificationStatus
+from app.modules.telegram.models import TelegramAccount
+from tests.telegram_fake import FakeTelegram
 
 
 @pytest.fixture
@@ -98,6 +101,61 @@ async def test_deliver_task_sends_a_queued_notification_once(sessions, user, enq
     async with sessions() as s:
         row = await s.get(Notification, nid)
     assert row is not None and row.status == NotificationStatus.SENT
+
+
+async def test_deliver_task_sends_through_telegram_when_the_bot_is_configured(
+    sessions, user, enqueued, monkeypatch
+):
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    telegram = FakeTelegram()
+    monkeypatch.setattr(worker, "make_bot", lambda: Bot(token="42:test-token", session=telegram))
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
+        await s.commit()
+    nid = await _create(sessions, user["id"], "k")
+    await asyncio.to_thread(worker.dispatch_due_notifications.run)
+
+    assert await asyncio.to_thread(worker.deliver_notification.run, nid) == "sent"
+    assert [m.chat_id for m in telegram.sent()] == [777]
+
+
+def test_beat_schedules_reminders():
+    entry = worker.celery_app.conf.beat_schedule["schedule-reminders"]
+    assert entry["task"] == worker.schedule_reminders.name == "reminders.schedule"
+    assert entry["schedule"] == worker.SCHEDULE_INTERVAL.total_seconds() == 60
+    assert entry["options"]["expires"] <= worker.SCHEDULE_INTERVAL.total_seconds()
+
+
+async def test_schedule_task_stores_and_commits(sessions, user, monkeypatch):
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
+        await s.execute(
+            text(
+                "INSERT INTO tasks (title, position, priority, status, user_id, due_at) "
+                "VALUES ('Report', 1, 3, 'todo', :id, now() + interval '30 minutes')"
+            ),
+            {"id": user["id"]},
+        )
+        await s.commit()
+
+    assert await asyncio.to_thread(worker.schedule_reminders.run) == 1
+    async with sessions() as s:
+        stored = await s.scalar(text("SELECT count(*) FROM notifications"))
+    assert stored == 1
+
+
+def test_worker_start_warns_without_a_bot(caplog, monkeypatch):
+    worker.warn_without_bot()
+    assert "no reminders" in caplog.text
+
+    caplog.clear()
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    worker.warn_without_bot()
+    assert caplog.text == ""
 
 
 def test_beat_runs_the_dispatcher_and_messages_are_acked_after_the_task():

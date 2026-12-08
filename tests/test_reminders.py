@@ -1,0 +1,455 @@
+"""Reminders (#32): the scheduler stores one Notification per reminder that is
+due, for users with a linked Telegram account, and running it again (or
+twice at once) stores nothing more.
+
+Deadlines and starts are set relative to now; the scheduler compares them
+with the database clock, the same clock as this machine's."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.core.config import settings
+from app.modules.notifications.models import Notification
+from app.modules.reminders import service as reminders
+from app.modules.telegram import bot
+from app.modules.telegram.models import TelegramAccount
+
+SETTINGS = "/api/v1/users/me/settings"
+TASKS = "/api/v1/tasks"
+EVENTS = "/api/v1/schedule"
+KYIV = ZoneInfo("Europe/Kyiv")
+
+
+@pytest.fixture
+def sessions(db_engine):
+    return async_sessionmaker(db_engine, expire_on_commit=False)
+
+
+@pytest.fixture
+async def linked(client, sessions, user):
+    """The user, in Kyiv, with Telegram linked."""
+    r = await client.patch(SETTINGS, json={"timezone": "Europe/Kyiv"}, headers=user["headers"])
+    assert r.status_code == 200, r.text
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
+        await s.commit()
+    return user
+
+
+def _iso(when: datetime) -> str:
+    return when.isoformat().replace("+00:00", "Z")
+
+
+async def _task(client, user, due_in: timedelta | None, title: str = "Write report") -> int:
+    body: dict = {"title": title}
+    if due_in is not None:
+        body["due_at"] = _iso(datetime.now(UTC).replace(microsecond=0) + due_in)
+    r = await client.post(TASKS, json=body, headers=user["headers"])
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+async def _event(client, user, starts_in: timedelta, title: str = "Standup") -> int:
+    start = datetime.now(UTC).replace(microsecond=0) + starts_in
+    body = {
+        "title": title,
+        "start_time": _iso(start),
+        "end_time": _iso(start + timedelta(minutes=30)),
+    }
+    r = await client.post(EVENTS, json=body, headers=user["headers"])
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _run(sessions, schedule) -> int:
+    async with sessions() as s:
+        found = await schedule(s)
+        await s.commit()
+        return found
+
+
+async def _stored(sessions, type_: str) -> list[Notification]:
+    async with sessions() as s:
+        rows = await s.scalars(
+            select(Notification).where(Notification.type == type_).order_by(Notification.id)
+        )
+        return list(rows)
+
+
+async def _settings(client, user, **fields) -> None:
+    r = await client.patch(SETTINGS, json=fields, headers=user["headers"])
+    assert r.status_code == 200, r.text
+
+
+# --- task deadlines -----------------------------------------------------------
+
+
+async def test_task_due_within_lead_creates_one(client, sessions, linked):
+    task_id = await _task(client, linked, timedelta(minutes=30))
+
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+
+    [n] = await _stored(sessions, reminders.TASK_DUE)
+    assert n.user_id == linked["id"]
+    assert n.scheduled_at <= datetime.now(UTC)
+    assert n.payload["task_id"] == task_id
+    due = datetime.fromisoformat(n.payload["due_at"])
+    assert n.dedup_key == f"task_due:{task_id}:{int(due.timestamp())}"
+    text = n.payload["text"]
+    assert "Write report" in text and f"#{task_id}" in text
+    assert f"{due.astimezone(KYIV):%H:%M}" in text  # the user's local time
+
+
+async def test_task_due_outside_lead_creates_none(client, sessions, linked):
+    await _task(client, linked, timedelta(hours=2))
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+    assert await _stored(sessions, reminders.TASK_DUE) == []
+
+
+async def test_custom_lead(client, sessions, linked):
+    await _settings(client, linked, task_due_lead_minutes=180)
+    await _task(client, linked, timedelta(hours=2))
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+
+
+async def test_rerun_is_idempotent(client, sessions, linked):
+    await _task(client, linked, timedelta(minutes=30))
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+    assert len(await _stored(sessions, reminders.TASK_DUE)) == 1
+
+
+async def test_concurrent_runs_create_one(client, sessions, linked):
+    await _task(client, linked, timedelta(minutes=30))
+    await asyncio.gather(*(_run(sessions, reminders.schedule_task_due) for _ in range(2)))
+    assert len(await _stored(sessions, reminders.TASK_DUE)) == 1
+
+
+async def test_moved_deadline_reminds_again(client, sessions, linked):
+    task_id = await _task(client, linked, timedelta(minutes=30))
+    await _run(sessions, reminders.schedule_task_due)
+    new_due = _iso(datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=45))
+    r = await client.patch(
+        f"{TASKS}/{task_id}", json={"due_at": new_due}, headers=linked["headers"]
+    )
+    assert r.status_code == 200, r.text
+
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+    assert len({n.dedup_key for n in await _stored(sessions, reminders.TASK_DUE)}) == 2
+
+
+async def test_lead_change_does_not_remind_again(client, sessions, linked):
+    await _task(client, linked, timedelta(minutes=30))
+    await _run(sessions, reminders.schedule_task_due)
+    await _settings(client, linked, task_due_lead_minutes=90)
+
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+    assert len(await _stored(sessions, reminders.TASK_DUE)) == 1
+
+
+async def test_late_run_still_reminds_before_target(client, sessions, linked):
+    # Its reminder was due 50 minutes ago (a stopped worker): sent once, now.
+    await _task(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+
+
+async def test_past_target_never_reminds(client, sessions, linked):
+    await _task(client, linked, timedelta(minutes=-10))
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+
+
+async def test_done_task_and_no_due_skipped(client, sessions, linked):
+    done = await _task(client, linked, timedelta(minutes=30))
+    r = await client.patch(
+        f"{TASKS}/{done}/status", json={"status": "done"}, headers=linked["headers"]
+    )
+    assert r.status_code == 200, r.text
+    await _task(client, linked, None)
+
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+
+
+async def test_unlinked_user_skipped(client, sessions, user):
+    await _task(client, user, timedelta(minutes=30))
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+
+
+async def test_disabled_switch_skipped(client, sessions, linked):
+    await _settings(client, linked, remind_task_due=False)
+    await _task(client, linked, timedelta(minutes=30))
+    assert await _run(sessions, reminders.schedule_task_due) == 0
+
+
+async def test_only_linked_users_are_reminded(client, sessions, linked, other_user):
+    await _task(client, linked, timedelta(minutes=30))
+    await _task(client, other_user, timedelta(minutes=30))  # not linked
+
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+    [n] = await _stored(sessions, reminders.TASK_DUE)
+    assert n.user_id == linked["id"]
+
+
+# --- event starts -------------------------------------------------------------
+
+
+async def test_event_start_within_lead_creates_one(client, sessions, linked):
+    event_id = await _event(client, linked, timedelta(minutes=10))
+
+    assert await _run(sessions, reminders.schedule_event_start) == 1
+
+    [n] = await _stored(sessions, reminders.EVENT_START)
+    start = datetime.fromisoformat(n.payload["start_time"])
+    assert n.payload["event_id"] == event_id
+    assert n.dedup_key == f"event_start:{event_id}:{int(start.timestamp())}"
+    assert "Standup" in n.payload["text"]
+    assert f"{start.astimezone(KYIV):%H:%M}" in n.payload["text"]
+
+
+async def test_event_start_outside_lead_creates_none(client, sessions, linked):
+    await _event(client, linked, timedelta(minutes=30))
+    assert await _run(sessions, reminders.schedule_event_start) == 0
+
+
+async def test_event_start_custom_lead(client, sessions, linked):
+    await _settings(client, linked, event_start_lead_minutes=60)
+    await _event(client, linked, timedelta(minutes=30))
+    assert await _run(sessions, reminders.schedule_event_start) == 1
+
+
+async def test_event_start_idempotent(client, sessions, linked):
+    await _event(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_event_start) == 1
+    assert await _run(sessions, reminders.schedule_event_start) == 0
+    assert len(await _stored(sessions, reminders.EVENT_START)) == 1
+
+
+async def test_event_start_switch_off(client, sessions, linked):
+    await _settings(client, linked, remind_event_start=False)
+    await _event(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_event_start) == 0
+
+
+async def test_started_event_not_reminded(client, sessions, linked):
+    await _event(client, linked, timedelta(minutes=-5))
+    assert await _run(sessions, reminders.schedule_event_start) == 0
+
+
+# --- morning plan and evening summary ----------------------------------------
+# Monday 7 Dec 2026; Kyiv is UTC+2 in winter, so 09:00 there is 07:00 UTC.
+
+
+def _utc(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, tzinfo=UTC)
+
+
+def _digests(now: datetime):
+    return lambda s: reminders.schedule_digests(s, now)
+
+
+async def _keys(sessions, type_: str) -> list[str]:
+    return [n.dedup_key for n in await _stored(sessions, type_)]
+
+
+async def test_morning_plan_at_local_work_day_start(client, sessions, linked):
+    await _settings(client, linked, evening_summary=False)
+
+    assert await _run(sessions, _digests(_utc(7, 6, 59))) == 0  # 08:59 in Kyiv
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 1  # 09:00 in Kyiv
+
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert n.dedup_key == "morning_plan:2026-12-07"
+    assert n.payload["text"].startswith("Good morning!")
+
+
+async def test_morning_plan_skips_non_work_day(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(12, 7, 0))) == 0  # Saturday
+
+
+async def test_morning_plan_not_after_grace(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 8, 0))) == 0  # an hour late
+    assert await _run(sessions, _digests(_utc(7, 7, 59))) == 1
+
+
+async def test_morning_plan_idempotent(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 1
+    assert await _run(sessions, _digests(_utc(7, 7, 1))) == 0
+    assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-07"]
+
+
+async def test_evening_summary_at_work_day_end(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 1  # 18:00 in Kyiv
+    assert await _keys(sessions, reminders.EVENING_SUMMARY) == ["evening_summary:2026-12-07"]
+    assert (
+        (await _stored(sessions, reminders.EVENING_SUMMARY))[0]
+        .payload["text"]
+        .startswith("Evening summary, Mon 7 Dec")
+    )
+
+
+async def test_evening_summary_at_midnight_end(client, sessions, linked):
+    await _settings(client, linked, work_day_start="16:00", work_day_end="00:00")
+
+    # 00:00 on Tuesday in Kyiv ends Monday: Monday's summary.
+    assert await _run(sessions, _digests(_utc(7, 22, 0))) == 1
+    assert await _keys(sessions, reminders.EVENING_SUMMARY) == ["evening_summary:2026-12-07"]
+
+
+async def test_evening_summary_at_midnight_end_of_non_work_day(client, sessions, linked):
+    await _settings(
+        client, linked, work_day_start="16:00", work_day_end="00:00", work_days=[2, 3, 4, 5]
+    )
+    # Monday is not a work day: nothing at Tuesday's 00:00, though Tuesday is.
+    assert await _run(sessions, _digests(_utc(7, 22, 0))) == 0
+
+
+async def test_evening_summary_text(client, sessions, linked):
+    done = await _task(client, linked, None, title="Send invoice")
+    r = await client.patch(
+        f"{TASKS}/{done}/status", json={"status": "done"}, headers=linked["headers"]
+    )
+    assert r.status_code == 200, r.text
+    await _task(client, linked, timedelta(hours=-1), title="Call bank")  # overdue, still open
+    await _task(client, linked, None, title="Someday")  # no deadline: not in the summary
+
+    async with sessions() as s:
+        now = datetime.now(KYIV)
+        text = await bot.evening_summary_text(s, linked["id"], now.date(), now)
+
+    assert "Done (1)" in text and "Send invoice" in text
+    assert "Still open (1)" in text and "Call bank" in text
+    assert "Someday" not in text
+    assert "No events tomorrow." in text
+
+
+async def test_digest_switches_off(client, sessions, linked):
+    await _settings(client, linked, morning_plan=False, evening_summary=False)
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 0
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 0
+
+
+async def test_digest_unlinked_skipped(client, sessions, user):
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 0
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 0
+
+
+@pytest.fixture
+async def two_linked(client, sessions, linked, other_user):
+    """linked, and other_user also in Kyiv with Telegram linked."""
+    await _settings(client, other_user, timezone="Europe/Kyiv")
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=other_user["id"], telegram_user_id=778, chat_id=778))
+        await s.commit()
+    return linked, other_user
+
+
+async def test_a_failing_digest_does_not_stop_the_others(sessions, two_linked, monkeypatch):
+    first, second = two_linked
+    real = bot.morning_plan_text
+
+    async def failing_for_first(session, user_id):
+        if user_id == first["id"]:
+            raise RuntimeError("broken data")
+        return await real(session, user_id)
+
+    monkeypatch.setattr(bot, "morning_plan_text", failing_for_first)
+
+    await _run(sessions, _digests(_utc(7, 7, 0)))
+
+    assert [n.user_id for n in await _stored(sessions, reminders.MORNING_PLAN)] == [second["id"]]
+
+
+async def test_a_failing_reminder_does_not_stop_the_others(client, sessions, linked, monkeypatch):
+    real = bot.task_due_text
+
+    def failing_for_broken(task, now):
+        if task.title == "broken":
+            raise RuntimeError("broken data")
+        return real(task, now)
+
+    monkeypatch.setattr(bot, "task_due_text", failing_for_broken)
+    await _task(client, linked, timedelta(minutes=20), title="broken")
+    ok = await _task(client, linked, timedelta(minutes=30))
+
+    await _run(sessions, reminders.schedule_task_due)
+
+    assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
+
+
+async def test_a_database_error_skips_the_reminder_and_keeps_its_text_out_of_the_log(
+    client, sessions, linked, caplog, monkeypatch
+):
+    # PostgreSQL refuses \u0000 in jsonb: the INSERT itself fails, in its savepoint.
+    real = bot.task_due_text
+    monkeypatch.setattr(
+        bot,
+        "task_due_text",
+        lambda task, now: "Secret plan \x00" if task.title == "broken" else real(task, now),
+    )
+    await _task(client, linked, timedelta(minutes=20), title="broken")
+    ok = await _task(client, linked, timedelta(minutes=30))
+
+    await _run(sessions, reminders.schedule_task_due)
+
+    assert [n.payload["task_id"] for n in await _stored(sessions, reminders.TASK_DUE)] == [ok]
+    assert "reminder" in caplog.text  # the failure is logged
+    assert "Secret plan" not in caplog.text  # without the payload
+
+
+async def test_a_timezone_the_system_lacks_skips_only_that_user(sessions, two_linked):
+    first, second = two_linked
+    # Validated on save; here the system's zone data no longer has it.
+    async with sessions() as s:
+        await s.execute(
+            text("UPDATE user_settings SET timezone = 'Mars/Olympus' WHERE user_id = :id"),
+            {"id": first["id"]},
+        )
+        await s.commit()
+
+    await _run(sessions, _digests(_utc(7, 7, 0)))
+
+    assert [n.user_id for n in await _stored(sessions, reminders.MORNING_PLAN)] == [second["id"]]
+
+
+async def test_a_lost_connection_stops_the_run(client, sessions, linked, monkeypatch):
+    # Not one reminder's fault: the run fails at once, not row after row.
+    calls = 0
+
+    async def lost(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise DBAPIError("INSERT", {}, ConnectionResetError(), connection_invalidated=True)
+
+    monkeypatch.setattr(reminders, "create_notification", lost)
+    await _task(client, linked, timedelta(minutes=20))
+    await _task(client, linked, timedelta(minutes=30))
+
+    with pytest.raises(DBAPIError):
+        await _run(sessions, reminders.schedule_task_due)
+    assert calls == 1
+
+
+@pytest.fixture
+def bot_configured(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+
+
+async def test_nothing_is_scheduled_without_a_bot(client, sessions, linked):
+    # The worker could only log them and mark them sent: none is stored.
+    await _task(client, linked, timedelta(minutes=30))
+    await _event(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_reminders) == 0
+    async with sessions() as s:
+        assert await s.scalar(select(func.count()).select_from(Notification)) == 0
+
+
+async def test_schedule_reminders_runs_every_kind(client, sessions, linked, bot_configured):
+    await _task(client, linked, timedelta(minutes=30))
+    await _event(client, linked, timedelta(minutes=10))
+    assert await _run(sessions, reminders.schedule_reminders) == 2

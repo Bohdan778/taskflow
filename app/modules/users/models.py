@@ -21,6 +21,11 @@ DEFAULT_TIMEZONE = "UTC"
 DEFAULT_WORK_DAY_START = time(9, 0)
 DEFAULT_WORK_DAY_END = time(18, 0)
 DEFAULT_WORK_DAYS = (1, 2, 3, 4, 5)  # Monday to Friday
+# How many minutes before a task's deadline and an event's start a reminder
+# goes out, until the user chooses otherwise (issue #32); at most a day.
+DEFAULT_TASK_DUE_LEAD = 60
+DEFAULT_EVENT_START_LEAD = 15
+MAX_LEAD_MINUTES = 1440
 
 
 class User(Base):
@@ -48,6 +53,14 @@ class UserSettings(Base):
             "cardinality(work_days) > 0 AND work_days <@ '{1,2,3,4,5,6,7}'::smallint[]",
             name="ck_user_settings_work_days",
         ),
+        CheckConstraint(
+            f"task_due_lead_minutes BETWEEN 1 AND {MAX_LEAD_MINUTES}",
+            name="ck_user_settings_task_due_lead",
+        ),
+        CheckConstraint(
+            f"event_start_lead_minutes BETWEEN 1 AND {MAX_LEAD_MINUTES}",
+            name="ck_user_settings_event_start_lead",
+        ),
     )
 
     user_id: Mapped[int] = mapped_column(
@@ -71,6 +84,23 @@ class UserSettings(Base):
         default=lambda: list(DEFAULT_WORK_DAYS),
         server_default=text("'{1,2,3,4,5}'"),
     )
+    # Telegram reminders (#32), sent only while a Telegram account is linked:
+    # before a task's deadline, before an event starts, the day's plan at
+    # work_day_start and its summary at work_day_end, on work_days.
+    remind_task_due: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    task_due_lead_minutes: Mapped[int] = mapped_column(
+        SmallInteger,
+        default=DEFAULT_TASK_DUE_LEAD,
+        server_default=text(str(DEFAULT_TASK_DUE_LEAD)),
+    )
+    remind_event_start: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    event_start_lead_minutes: Mapped[int] = mapped_column(
+        SmallInteger,
+        default=DEFAULT_EVENT_START_LEAD,
+        server_default=text(str(DEFAULT_EVENT_START_LEAD)),
+    )
+    morning_plan: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    evening_summary: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

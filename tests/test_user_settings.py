@@ -204,3 +204,50 @@ async def test_an_end_before_the_start_is_still_refused_after_a_midnight_end(cli
     assert r.status_code == 422, r.text
     again = (await client.get(URL, headers=headers)).json()
     assert (again["work_day_start"], again["work_day_end"]) == ("16:00:00", "00:00:00")
+
+
+# --- reminders (#32) ----------------------------------------------------------
+
+REMINDER_DEFAULTS = {
+    "remind_task_due": True,
+    "task_due_lead_minutes": 60,
+    "remind_event_start": True,
+    "event_start_lead_minutes": 15,
+    "morning_plan": True,
+    "evening_summary": True,
+}
+
+
+async def test_settings_reminder_defaults(client, user):
+    r = await client.get(URL, headers=user["headers"])
+    assert r.status_code == 200, r.text
+    assert {k: r.json().get(k) for k in REMINDER_DEFAULTS} == REMINDER_DEFAULTS
+
+
+async def test_patch_reminder_settings(client, user):
+    r = await client.patch(
+        URL, json={"task_due_lead_minutes": 30, "morning_plan": False}, headers=user["headers"]
+    )
+    assert r.status_code == 200, r.text
+
+    again = (await client.get(URL, headers=user["headers"])).json()
+    assert {k: again.get(k) for k in REMINDER_DEFAULTS} == {
+        **REMINDER_DEFAULTS,
+        "task_due_lead_minutes": 30,
+        "morning_plan": False,
+    }
+
+
+@pytest.mark.parametrize("field", ["task_due_lead_minutes", "event_start_lead_minutes"])
+@pytest.mark.parametrize(("value", "status"), [(0, 422), (1, 200), (1440, 200), (1441, 422)])
+async def test_reminder_lead_bounds(client, user, field, value, status):
+    r = await client.patch(URL, json={field: value}, headers=user["headers"])
+    assert r.status_code == status, r.text
+    if status == 200:
+        assert (await client.get(URL, headers=user["headers"])).json()[field] == value
+
+
+@pytest.mark.parametrize("field", list(REMINDER_DEFAULTS))
+async def test_reminder_fields_not_null(client, user, field):
+    r = await client.patch(URL, json={field: None}, headers=user["headers"])
+    assert r.status_code == 422, r.text

@@ -36,7 +36,8 @@ class NotificationStatus(enum.StrEnum):
 class Notification(Base):
     """A message to a user, delivered by the worker (app/worker.py) at
     scheduled_at. dedup_key names what the notification is about (for example
-    "task_due:42:2026-12-07T10:00Z"): creating it again with the same key
+    "task_due:42:1796637600", the task and its deadline in epoch seconds,
+    see app/modules/reminders/service.py): creating it again with the same key
     returns the existing row, so a reminder is never stored, nor sent, twice."""
 
     __tablename__ = "notifications"
