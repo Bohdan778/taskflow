@@ -387,6 +387,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dashboard
+         * @description The start page for the user's today, in the timezone from their
+         *     settings: tasks due today and overdue, the next days' deadlines and
+         *     events, today's events, a board preview and the day's progress. See
+         *     README, "Dashboard".
+         */
+        get: operations["get_dashboard_api_v1_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/telegram": {
         parameters: {
             query?: never;
@@ -506,6 +529,62 @@ export interface components {
             time_allocation: components["schemas"]["TimeAllocation"][];
             /** Habits */
             habits: components["schemas"]["HabitFigures"][];
+        };
+        /**
+         * BoardColumn
+         * @description A Kanban column: its first cards in board order and its task count.
+         */
+        BoardColumn: {
+            status: components["schemas"]["TaskStatus"];
+            /** Total */
+            total: number;
+            /** Tasks */
+            tasks: components["schemas"]["TaskRead"][];
+        };
+        /**
+         * DailyProgress
+         * @description planned: tasks due today plus tasks finished today (archived ones left
+         *     out); completed: those of them that are done.
+         */
+        DailyProgress: {
+            /** Planned */
+            planned: number;
+            /** Completed */
+            completed: number;
+        };
+        /**
+         * Dashboard
+         * @description The start page (spec 4.2) for the user's today, in the timezone from
+         *     their settings. Open tasks are those in todo or in_progress; see README,
+         *     "Dashboard", for each block.
+         */
+        Dashboard: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Timezone */
+            timezone: string;
+            today: components["schemas"]["TaskPage"];
+            overdue: components["schemas"]["TaskPage"];
+            upcoming: components["schemas"]["TaskPage"];
+            /** Events Today */
+            events_today: components["schemas"]["ScheduleEventRead"][];
+            upcoming_events: components["schemas"]["EventPage"];
+            /** Board */
+            board: components["schemas"]["BoardColumn"][];
+            progress: components["schemas"]["DailyProgress"];
+        };
+        /**
+         * EventPage
+         * @description The first events of a list, and how many the list has in all.
+         */
+        EventPage: {
+            /** Events */
+            events: components["schemas"]["ScheduleEventRead"][];
+            /** Total */
+            total: number;
         };
         /** FreeSlot */
         FreeSlot: {
@@ -761,6 +840,16 @@ export interface components {
             completion_rate: number | null;
             /** Overdue */
             overdue: number;
+        };
+        /**
+         * TaskPage
+         * @description The first tasks of a list, and how many the list has in all.
+         */
+        TaskPage: {
+            /** Tasks */
+            tasks: components["schemas"]["TaskRead"][];
+            /** Total */
+            total: number;
         };
         /** TaskRead */
         TaskRead: {
@@ -1977,6 +2066,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dashboard_api_v1_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
                 };
             };
         };

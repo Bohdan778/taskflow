@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
+from app.modules.dashboard.router import router as dashboard_router
 from app.modules.habits.router import router as habits_router
 from app.modules.projects.router import router as projects_router
 from app.modules.schedule.router import router as schedule_router
@@ -42,6 +43,7 @@ for _router in (
     projects_router,
     schedule_router,
     analytics_router,
+    dashboard_router,
     telegram_router,
 ):
     api_v1.include_router(_router)
