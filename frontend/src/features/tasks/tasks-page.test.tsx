@@ -290,6 +290,37 @@ describe("TasksPage overdue filter", () => {
     )
   })
 
+  it("brings focus back with a hidden card the server refuses to move", async () => {
+    let answer: (response: Response) => void = () => {}
+    stubTasks(late, {
+      extra: {
+        "PATCH /api/v1/tasks/reorder": () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      },
+    })
+    renderTasks("?due=overdue")
+    await board()
+    await screen.findByText("Yesterday")
+    const menu = () =>
+      screen.getByRole("button", { name: 'Actions for "Yesterday"' })
+
+    menu().focus()
+    await userEvent.keyboard("{Enter}")
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Move to Done" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Done" })).toHaveFocus()
+    )
+    answer(apiError(409, "conflict", "The board changed"))
+
+    await screen.findByRole("alert")
+    await waitFor(() => expect(cards("To do")).toEqual(["Yesterday"]))
+    await waitFor(() => expect(menu()).toHaveFocus())
+  })
+
   it("moves focus there after a keyboard drag too", async () => {
     stubBoardGeometry({ cardHeights: {} })
     stubTasks(late, {

@@ -246,6 +246,20 @@ export function KanbanBoard({
   // refused move puts the card back in. In another column the card is a new
   // element: the control that had focus is gone with the old one.
   const refocus = useRef<Refocus | null>(null)
+  // The column heading that has the focus in place of a card the filters
+  // hid, and the card's control it stands for.
+  const standIn = useRef<{
+    task_id: number
+    control: Control
+    heading: HTMLElement
+  } | null>(null)
+  /** The heading, while it still has the focus in this card's place. */
+  function standingFor(taskId: number) {
+    const held = standIn.current
+    return held?.task_id === taskId && held.heading === document.activeElement
+      ? held
+      : undefined
+  }
   const move = useMoveTask({
     onFailure: (error, { task_id, title }, back) => {
       // Put back into another column, the card is a new element again. If
@@ -254,7 +268,8 @@ export function KanbanBoard({
       // old neighbour on the whole board, which the filters may hide. Put
       // back within its column the card stays the same element; the target
       // is then reached at the next render, with focus still in place.
-      const control = focusedControl(task_id)
+      // So does a card the filters hid, with the heading in its place.
+      const control = focusedControl(task_id) ?? standingFor(task_id)?.control
       if (back && control) {
         refocus.current = { task_id, control, status: back }
       }
@@ -338,10 +353,22 @@ export function KanbanBoard({
     // may hide once the move is in the cache: the target is kept till then.
     if (!preview || reached(columns, target)) refocus.current = null
     const lost =
-      !document.activeElement || document.activeElement === document.body
+      !document.activeElement ||
+      document.activeElement === document.body ||
+      standingFor(target.task_id) !== undefined
     if (!lost) return
-    if (hidden) document.getElementById(`column-${target.status}`)?.focus()
-    else controlOf(target.task_id, target.control)?.focus()
+    if (!hidden) {
+      controlOf(target.task_id, target.control)?.focus()
+      return
+    }
+    const heading = document.getElementById(`column-${target.status}`)
+    if (!heading) return
+    heading.focus()
+    standIn.current = {
+      task_id: target.task_id,
+      control: target.control,
+      heading,
+    }
   })
 
   function projectOf(task: Task) {
