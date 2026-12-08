@@ -2362,6 +2362,14 @@
             },
             "type": "array",
             "title": "Logs"
+          },
+          "current_streak": {
+            "type": "integer",
+            "title": "Current Streak"
+          },
+          "longest_streak": {
+            "type": "integer",
+            "title": "Longest Streak"
           }
         },
         "type": "object",
@@ -2370,7 +2378,9 @@
           "name",
           "description",
           "created_at",
-          "logs"
+          "logs",
+          "current_streak",
+          "longest_streak"
         ],
         "title": "HabitWithLogs"
       },

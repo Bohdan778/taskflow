@@ -679,6 +679,10 @@ export interface components {
             created_at: string;
             /** Logs */
             logs: components["schemas"]["HabitLogRead"][];
+            /** Current Streak */
+            current_streak: number;
+            /** Longest Streak */
+            longest_streak: number;
         };
         /** ProjectCreate */
         ProjectCreate: {

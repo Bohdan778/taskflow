@@ -55,7 +55,7 @@ async def get_habits(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await habit_service.list_user_habits(session, current_user.id)
+    return await habit_service.list_habits_with_streaks(session, current_user.id)
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)
