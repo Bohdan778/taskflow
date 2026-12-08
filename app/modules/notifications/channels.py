@@ -1,5 +1,5 @@
-"""Where a notification goes. For now only the log: Telegram comes with
-#30-#32 and replaces `send`.
+"""Where a notification goes: the Telegram chat linked to its user (#32), or
+the log while no bot is configured (app/worker.py picks one).
 
 A channel raises TransientDeliveryError only when the message surely did not
 go out (a refused connection, Telegram's 429): only then is it tried again.
@@ -7,14 +7,24 @@ Any other exception, a timeout included, may come after the message went
 out, so the notification fails and is not repeated."""
 
 import logging
+from collections.abc import Awaitable, Callable
+
+from aiogram import Bot
+from aiogram.exceptions import TelegramRetryAfter
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.notifications.models import Notification
+from app.modules.telegram import service as telegram_service
 
 logger = logging.getLogger(__name__)
 
 
 class TransientDeliveryError(Exception):
     """Not delivered, and safe to try again later."""
+
+
+class RecipientNotLinked(Exception):
+    """The user has no Telegram account linked now; trying again will not help."""
 
 
 async def send(notification: Notification) -> None:
@@ -26,3 +36,27 @@ async def send(notification: Notification) -> None:
         notification.user_id,
         notification.type,
     )
+
+
+def telegram_channel(
+    sessions: async_sessionmaker[AsyncSession], bot: Bot
+) -> Callable[[Notification], Awaitable[None]]:
+    """Sends payload["text"] to the chat of the user's linked Telegram account,
+    looked up at sending time: an account unlinked since the notification
+    was made gets nothing, and the notification fails with RecipientNotLinked."""
+
+    async def send_telegram(notification: Notification) -> None:
+        # A session of its own, closed before the request: no transaction
+        # stays open while Telegram answers.
+        async with sessions() as session:
+            account = await telegram_service.get_account(session, notification.user_id)
+        if account is None:
+            raise RecipientNotLinked(f"user {notification.user_id} has no Telegram linked")
+        text = notification.payload.get("text") or notification.type
+        try:
+            await bot.send_message(account.chat_id, text)
+        except TelegramRetryAfter as e:
+            # Telegram refused it before sending: flood control.
+            raise TransientDeliveryError(str(e)) from e
+
+    return send_telegram

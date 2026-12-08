@@ -3,8 +3,10 @@
     celery -A app.worker:celery_app worker -B --loglevel=INFO   (Windows: add --pool=solo)
 
 -B runs beat in the worker: every DISPATCH_INTERVAL it queues the due
-notifications, and a deliver task sends each. Several workers with -B are
-safe (dispatch skips rows another one has locked), only wasteful.
+notifications, and a deliver task sends each: to the user's linked Telegram
+chat when the bot is configured (TELEGRAM_BOT_TOKEN and _USERNAME), else to
+the log. Several workers with -B are safe (dispatch skips rows another one
+has locked), only wasteful.
 
 The tasks are thin: the notifications service decides, in the database,
 what is sent and when (see its docstring). Each task runs its coroutine in
@@ -22,12 +24,14 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import TypeVar
 
+from aiogram import Bot
 from celery import Celery
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.modules.notifications import channels, service
+from app.modules.telegram.network import create_bot_session
 
 T = TypeVar("T")
 
@@ -94,9 +98,31 @@ def dispatch_due_notifications() -> int:
     return total
 
 
+def make_bot() -> Bot:
+    """The bot that sends notifications; only while settings.telegram_enabled."""
+    assert settings.TELEGRAM_BOT_TOKEN is not None
+    return Bot(
+        settings.TELEGRAM_BOT_TOKEN,
+        session=create_bot_session(force_ipv4=settings.TELEGRAM_FORCE_IPV4),
+    )
+
+
+async def _deliver(notification_id: int) -> service.DeliveryOutcome:
+    """Through Telegram when a bot is configured (#32), else to the log."""
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    bot = make_bot() if settings.telegram_enabled else None
+    try:
+        send = channels.send if bot is None else channels.telegram_channel(sessions, bot)
+        async with sessions() as session:
+            return await service.deliver(session, notification_id, send)
+    finally:
+        if bot is not None:
+            await bot.session.close()
+        await engine.dispose()
+
+
 @celery_app.task(name="notifications.deliver")
 def deliver_notification(notification_id: int) -> str:
     """Send one queued notification; returns the service.DeliveryOutcome."""
-    return asyncio.run(
-        with_session(lambda session: service.deliver(session, notification_id, channels.send))
-    ).value
+    return asyncio.run(_deliver(notification_id)).value
