@@ -401,6 +401,24 @@ describe("marking days", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("gives the server's reason when a day cannot be marked", async () => {
+    // The browser's clock ran ahead of the server's near midnight.
+    stubHabits([read], {
+      override: {
+        "POST /api/v1/habits/1/logs": () =>
+          apiError(400, "bad_request", "Cannot log a future date"),
+      },
+    })
+    renderHabits()
+    const item = await card("Read")
+
+    await userEvent.click(day(item, "Read, Wed, 9 December"))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cannot log a future date"
+    )
+  })
+
   it("drops a habit deleted elsewhere once marking it fails", async () => {
     const { habits } = stubHabits([read, run])
     renderHabits()

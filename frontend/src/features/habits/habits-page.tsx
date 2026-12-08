@@ -38,8 +38,19 @@ import {
 import { HabitCard } from "@/features/habits/habit-card"
 import { DeleteHabitDialog, HabitDialog } from "@/features/habits/habit-dialog"
 import { ApiError } from "@/lib/api"
+import { describeError } from "@/lib/api/errors"
 
 type Failure = { title: string; message: string }
+
+function markErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return "This habit no longer exists."
+    // A future day (the browser's clock ahead of the server's): trying
+    // again fails the same way, and the server's message says why.
+    if (error.status === 400) return describeError(error)
+  }
+  return formErrorFrom(error)
+}
 
 function HabitsSkeleton() {
   return (
@@ -119,10 +130,7 @@ function Habits({
       .catch((error: unknown) =>
         setFailure({
           title: `Could not update "${habit.name}"`,
-          message:
-            error instanceof ApiError && error.status === 404
-              ? "This habit no longer exists."
-              : formErrorFrom(error),
+          message: markErrorMessage(error),
         })
       )
   }
