@@ -147,6 +147,17 @@ async def test_schedule_task_stores_and_commits(sessions, user, monkeypatch):
     assert stored == 1
 
 
+def test_worker_start_warns_without_a_bot(caplog, monkeypatch):
+    worker.warn_without_bot()
+    assert "no reminders" in caplog.text
+
+    caplog.clear()
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    worker.warn_without_bot()
+    assert caplog.text == ""
+
+
 def test_beat_runs_the_dispatcher_and_messages_are_acked_after_the_task():
     conf = worker.celery_app.conf
     entry = conf.beat_schedule["dispatch-due-notifications"]

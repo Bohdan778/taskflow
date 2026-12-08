@@ -21,12 +21,14 @@ that answers counts.
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import TypeVar
 
 from aiogram import Bot
 from celery import Celery
+from celery.signals import worker_ready
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -34,6 +36,8 @@ from app.core.config import settings
 from app.modules.notifications import channels, service
 from app.modules.reminders import service as reminders
 from app.modules.telegram.network import create_bot_session
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -106,6 +110,17 @@ def dispatch_due_notifications() -> int:
         if len(ids) < service.DISPATCH_BATCH:
             break
     return total
+
+
+@worker_ready.connect
+def warn_without_bot(**_: object) -> None:
+    """Say at start that this worker makes no reminders: linked users would
+    otherwise get none with nothing in the log to tell why."""
+    if not settings.telegram_enabled:
+        logger.warning(
+            "TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_USERNAME is not set: no reminders "
+            "will be made or sent from this worker"
+        )
 
 
 async def _schedule(session: AsyncSession) -> int:
