@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.models import Habit, HabitLog
-from app.modules.habits.schemas import HabitStats
+from app.modules.habits.schemas import HabitLogRead, HabitRead, HabitStats, HabitWithLogs
 from app.modules.habits.streaks import calculate_streaks
 from app.modules.users import service as user_service
 
@@ -74,6 +74,24 @@ async def list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
         .order_by(Habit.id)
     )
     return list(result)
+
+
+async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[HabitWithLogs]:
+    """The user's habits with their marks and streaks up to the user's today,
+    oldest habit first."""
+    today = await user_service.today(session, user_id)
+    listed = []
+    for habit in await list_user_habits(session, user_id):
+        current, longest = calculate_streaks([log.log_date for log in habit.logs], today)
+        listed.append(
+            HabitWithLogs(
+                **HabitRead.model_validate(habit).model_dump(),
+                logs=[HabitLogRead.model_validate(log) for log in habit.logs],
+                current_streak=current,
+                longest_streak=longest,
+            )
+        )
+    return listed
 
 
 async def create_habit(

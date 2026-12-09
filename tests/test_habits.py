@@ -121,6 +121,28 @@ async def test_streak_counts_up_to_the_users_today(client, auth_headers, fixed_c
     assert overview.json()["best_current_streak"] == 3
 
 
+async def test_habit_list_gives_each_habits_streaks(client, auth_headers, fixed_clock):
+    # Kyiv's today is 11 March: the screen gets every habit's streaks in one
+    # request instead of a /stats request per habit (#178).
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    read = await _create_habit(client, auth_headers, "Read")
+    run = await _create_habit(client, auth_headers, "Run")
+    await _create_habit(client, auth_headers, "Swim")
+    for day in ("2026-03-01", "2026-03-02", "2026-03-03", "2026-03-10", "2026-03-11"):
+        assert (await _mark(client, auth_headers, read["id"], day)).status_code == 201
+    # Not yet marked today: the streak up to yesterday still counts.
+    for day in ("2026-03-09", "2026-03-10"):
+        assert (await _mark(client, auth_headers, run["id"], day)).status_code == 201
+
+    listed = await client.get("/api/v1/habits", headers=auth_headers)
+
+    assert [(h["name"], h["current_streak"], h["longest_streak"]) for h in listed.json()] == [
+        ("Read", 2, 3),
+        ("Run", 2, 2),
+        ("Swim", 0, 0),
+    ]
+
+
 async def _unmark(client, headers, habit_id, day=None):
     params = {"log_date": day} if day else None
     return await client.delete(f"/api/v1/habits/{habit_id}/logs", params=params, headers=headers)

@@ -26,6 +26,10 @@ class HabitLogRead(BaseModel):
 
 class HabitWithLogs(HabitRead):
     logs: list[HabitLogRead]
+    # Up to the user's today, as in HabitStats: the list needs no /stats
+    # request per habit (#178).
+    current_streak: int
+    longest_streak: int
 
 
 class HabitStats(BaseModel):
