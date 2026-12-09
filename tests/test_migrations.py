@@ -755,3 +755,39 @@ def test_created_at_migration_downgrade_restores_the_database_clock(scratch_db):
         "SELECT created_at::text AS t FROM users UNION ALL SELECT created_at::text FROM habits"
     )
     assert [r["t"] for r in rows] == ["2026-12-09 02:53:12", "2026-12-09 02:53:12"]
+
+
+# Alembic as `alembic upgrade head` runs it, with the migration context
+# reporting the session's TimeZone and the zone env.py kept.
+_REPORT_MIGRATION_SESSION = """
+from alembic import command
+from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+
+run = MigrationContext.run_migrations
+
+
+def report(self, **kw):
+    zone = self.connection.exec_driver_sql("SHOW TimeZone").scalar()
+    print("session:", zone, "database:", self.config.attributes.get("database_timezone"))
+    return run(self, **kw)
+
+
+MigrationContext.run_migrations = report
+command.upgrade(Config("alembic.ini"), "head")
+"""
+
+
+def test_migrations_run_in_utc_on_a_database_in_another_zone(scratch_db):
+    """Alembic's session runs in UTC whatever the database's TimeZone, and
+    the database's own zone is kept for the old migrations (#189)."""
+    _set_database_timezone("Europe/Kyiv")
+    run = subprocess.run(
+        [sys.executable, "-c", _REPORT_MIGRATION_SESSION],
+        cwd=ROOT,
+        env={**os.environ, "DATABASE_URL": SCRATCH_URL},
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stderr
+    assert "session: UTC database: Europe/Kyiv" in run.stdout.splitlines()

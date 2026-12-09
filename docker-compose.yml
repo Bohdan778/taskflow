@@ -18,6 +18,11 @@ x-backend-env: &backend-env
 services:
   postgres:
     image: postgres:16
+    # UTC, said explicitly rather than left to the image (#189): SQL that
+    # turns a timestamptz into a date runs in the server's zone. The app and
+    # Alembic set UTC for their own sessions too; psql and dumps use this one.
+    # The production setup (#40) keeps it.
+    command: ["postgres", "-c", "timezone=UTC"]
     environment:
       POSTGRES_USER: taskflow
       POSTGRES_PASSWORD: taskflow

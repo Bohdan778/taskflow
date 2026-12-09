@@ -13,13 +13,14 @@ Data transfer rules (no data is lost):
   created_at (the real completion time was never recorded).
 * created_at and task_status_history.changed_at become timestamptz. Their
   naive values came from now() cast to a timestamp without a zone, that is
-  the database session's TimeZone, not UTC (#186). So they are converted with
-  the plain cast, which reads them in that same TimeZone, and nothing moves;
-  a database running in UTC reads them as UTC. As in a8c2e4f6b0d1, this holds
-  while Alembic's connection has the TimeZone the app wrote with. Databases
-  that ran the first version of this migration (AT TIME ZONE 'UTC') with
-  another TimeZone keep those rows moved by its offset; #186 has the query
-  that finds them and moves them back.
+  the database session's TimeZone, not UTC (#186). So they are read in the
+  database's own TimeZone, and nothing moves; a database running in UTC
+  reads them as UTC. As in a8c2e4f6b0d1, env.py reads that zone before it
+  sets Alembic's session to UTC (#189); offline (--sql) the plain cast reads
+  them in the TimeZone of the session that runs the script. Databases that
+  ran the first version of this migration (AT TIME ZONE 'UTC') with another
+  TimeZone keep those rows moved by its offset; #186 has the query that
+  finds them and moves them back.
 
 NOT NULL columns (position, updated_at) are added in three steps:
 nullable -> backfill -> NOT NULL.
@@ -32,7 +33,7 @@ Create Date: 2026-12-03 16:00:00.000000
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 # revision identifiers, used by Alembic.
 revision: str = 'c4d8e1f0a9b2'
@@ -41,6 +42,16 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 TZ = sa.DateTime(timezone=True)
+
+
+def _on_database_clock(column: str) -> str:
+    """USING for the type change: the column read in the database's own
+    TimeZone, both ways (timestamp <-> timestamptz)."""
+    zone = context.config.attributes.get("database_timezone")
+    if zone is None:
+        return column
+    quoted = zone.replace("'", "''")
+    return f"{column} AT TIME ZONE '{quoted}'"
 
 
 def upgrade() -> None:
@@ -62,16 +73,23 @@ def upgrade() -> None:
         "SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY id) AS rn "
         "FROM tasks) n WHERE t.id = n.id"
     )
-    op.execute("UPDATE tasks SET updated_at = created_at")
-    op.execute("UPDATE tasks SET completed_at = created_at WHERE status = 'done'")
+    created_at = _on_database_clock("created_at")
+    op.execute(f"UPDATE tasks SET updated_at = {created_at}")
+    op.execute(f"UPDATE tasks SET completed_at = {created_at} WHERE status = 'done'")
 
     # 3. constraints and type changes
     op.alter_column('tasks', 'position', nullable=False)
     op.alter_column(
         'tasks', 'updated_at', nullable=False, server_default=sa.text('now()')
     )
-    op.execute("ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamptz")
-    op.execute("ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamptz")
+    op.execute(
+        "ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamptz "
+        f"USING {_on_database_clock('created_at')}"
+    )
+    op.execute(
+        "ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamptz "
+        f"USING {_on_database_clock('changed_at')}"
+    )
 
     # New tasks no longer write due_date; it is dropped in the next migration.
     op.alter_column('tasks', 'due_date', nullable=True)
@@ -87,8 +105,14 @@ def downgrade() -> None:
     )
     op.alter_column('tasks', 'due_date', nullable=False)
 
-    op.execute("ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamp")
-    op.execute("ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamp")
+    op.execute(
+        "ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamp "
+        f"USING {_on_database_clock('changed_at')}"
+    )
+    op.execute(
+        "ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamp "
+        f"USING {_on_database_clock('created_at')}"
+    )
 
     op.drop_column('tasks', 'completed_at')
     op.drop_column('tasks', 'updated_at')

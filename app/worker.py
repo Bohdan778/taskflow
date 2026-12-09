@@ -29,10 +29,11 @@ from typing import TypeVar
 from aiogram import Bot
 from celery import Celery
 from celery.signals import worker_ready
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.database import make_engine
 from app.modules.notifications import channels, service
 from app.modules.reminders import service as reminders
 from app.modules.telegram.network import create_bot_session
@@ -76,7 +77,7 @@ celery_app.conf.update(
 
 
 async def with_session(fn: Callable[[AsyncSession], Awaitable[T]]) -> T:
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    engine = make_engine(poolclass=NullPool)
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
             return await fn(session)
@@ -147,7 +148,7 @@ def make_bot() -> Bot:
 
 async def _deliver(notification_id: int) -> service.DeliveryOutcome:
     """Through Telegram when a bot is configured (#32), else to the log."""
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    engine = make_engine(poolclass=NullPool)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     bot = make_bot() if settings.telegram_enabled else None
     try:
