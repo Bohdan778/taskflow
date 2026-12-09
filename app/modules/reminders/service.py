@@ -152,6 +152,8 @@ async def _task_payload(task: Task, zone: str, now: datetime) -> dict[str, Any]:
         "text": bot.task_due_text(task, now.astimezone(ZoneInfo(zone))),
         "task_id": task.id,
         "due_at": task.due_at.isoformat(),
+        # Not sent once the deadline passed (a retry can run late, #171).
+        "expires_at": task.due_at.isoformat(),
     }
 
 
@@ -160,6 +162,7 @@ async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict
         "text": bot.event_start_text(event, now.astimezone(ZoneInfo(zone))),
         "event_id": event.id,
         "start_time": event.start_time.isoformat(),
+        "expires_at": event.start_time.isoformat(),
     }
 
 
