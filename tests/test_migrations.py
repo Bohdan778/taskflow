@@ -292,6 +292,9 @@ def test_fields_migration_downgrade_restores_the_database_clock(scratch_db):
     assert alembic("upgrade", BEFORE_FIELDS).returncode == 0
     _seed_done_task_on_the_kyiv_clock()
     assert alembic("upgrade", "head").returncode == 0
+    # Pinned here too: reading them as UTC both ways would also round-trip.
+    upgraded = run_sql("SELECT (created_at AT TIME ZONE 'UTC')::text AS t FROM tasks")
+    assert [r["t"] for r in upgraded] == ["2026-12-02 23:02:38"]
 
     down = alembic("downgrade", BEFORE_FIELDS)
     assert down.returncode == 0, down.stderr
