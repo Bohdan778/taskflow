@@ -5,7 +5,10 @@ Their values came from now() cast to a timestamp without a zone, that is the
 database session's TimeZone, not UTC: on a database whose TimeZone is
 Europe/Kyiv they are Kyiv local time. So they are converted with the plain
 cast, which reads them in that same TimeZone, and nothing moves. A database
-running in UTC (the Docker image's default) reads them as UTC.
+running in UTC (the Docker image's default) reads them as UTC. This holds
+while Alembic's connection has the TimeZone the app wrote with: neither sets
+one, so both get the database's; a session TimeZone set for only one of
+them would move the values.
 
 Revision ID: a8c2e4f6b0d1
 Revises: c3e7a9b1d5f4
