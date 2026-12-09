@@ -258,6 +258,18 @@ async def test_an_expired_notification_fails_without_sending(sessions, user):
     assert row.last_error is not None and row.last_error.startswith("expired")
 
 
+async def test_an_expired_notification_is_logged_without_its_payload(sessions, user, caplog):
+    payload = {"expires_at": PAST.isoformat(), "text": "Secret plan"}
+    nid = await _create(sessions, user["id"], payload=payload)
+    await _dispatch(sessions)
+
+    with caplog.at_level(logging.INFO, logger="app.modules.notifications.service"):
+        async with sessions() as s:
+            await service.deliver(s, nid, Recorder())
+    assert f"notification {nid} expired" in caplog.text
+    assert "Secret plan" not in caplog.text
+
+
 async def test_a_retry_that_comes_after_expiry_is_not_sent(sessions, user):
     expires = datetime.now(UTC) + timedelta(minutes=30)
     nid = await _create(sessions, user["id"], payload={"expires_at": expires.isoformat()})

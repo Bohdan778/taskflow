@@ -185,6 +185,8 @@ async def deliver(session: AsyncSession, notification_id: int, send: Send) -> De
     )
     if expired is not None:
         await session.commit()
+        # The id only: the payload is the user's content.
+        logger.info("notification %s expired before it could be sent", notification_id)
         return DeliveryOutcome.FAILED
 
     claimed = await session.scalar(
