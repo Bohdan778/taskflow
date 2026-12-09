@@ -289,6 +289,23 @@ describe("Telegram card", () => {
     )
   })
 
+  it("keeps counting when this computer's clock is set while the link is out", async () => {
+    // A clock that runs ahead is what NTP corrects: the wall clock jumps,
+    // the time the link has left does not.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    vi.setSystemTime(Date.now() - 20 * 60_000)
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))
+    expect(linkNote(region)).toHaveTextContent("works once, for 6 minutes.")
+  })
+
   it("does not announce the countdown to screen readers", async () => {
     // The card is a polite live region (for "Connected"): a countdown in it
     // would be read out every minute.

@@ -32,7 +32,9 @@ import {
 import { describeError } from "@/lib/api/errors"
 
 /**
- * A link and when it stops working on this computer's clock: its lifetime
+ * A link and when it stops working, on performance.now(): the monotonic
+ * clock setTimeout also runs on, which setting the system clock (NTP
+ * correcting one that ran ahead) does not move. Its lifetime is
  * counted from when it was asked for (the server's lifetime starts before it
  * answers, so the card never outlives the token), not the server's
  * expires_at, which a clock that is off would read wrong (#158).
@@ -41,7 +43,10 @@ type ActiveLink = TelegramLink & { deadline: number }
 
 /** "N minutes" left until `deadline`, at least 1. */
 function minutesLeft(deadline: number): string {
-  const minutes = Math.max(1, Math.ceil((deadline - Date.now()) / 60_000))
+  const minutes = Math.max(
+    1,
+    Math.ceil((deadline - performance.now()) / 60_000)
+  )
   return minutes === 1 ? "1 minute" : `${minutes} minutes`
 }
 
@@ -71,14 +76,14 @@ export function TelegramCard() {
         setLink(null)
         setExpired(true)
       },
-      Math.max(0, link.deadline - Date.now())
+      Math.max(0, link.deadline - performance.now())
     )
     return () => clearTimeout(timer)
   }, [link])
 
   const connect = () => {
     setExpired(false)
-    const askedAt = Date.now()
+    const askedAt = performance.now()
     create.mutate(undefined, {
       onSuccess: (data) =>
         setLink({ ...data, deadline: askedAt + data.expires_in * 1000 }),
