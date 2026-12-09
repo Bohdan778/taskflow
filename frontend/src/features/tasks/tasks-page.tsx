@@ -25,7 +25,7 @@ import {
   type Task,
 } from "@/features/tasks/board"
 import { KanbanBoard } from "@/features/tasks/kanban-board"
-import { browserTimezone } from "@/features/tasks/task-card"
+import { browserTimezone } from "@/lib/timezone"
 import { TaskDetailsSheet } from "@/features/tasks/task-details-sheet"
 import { TaskFilters } from "@/features/tasks/task-filters"
 import { TaskList } from "@/features/tasks/task-list"

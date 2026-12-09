@@ -9,12 +9,12 @@ import {
 import type { Project } from "@/features/tasks/api"
 import { COLUMNS, type Columns } from "@/features/tasks/board"
 import {
-  browserTimezone,
   PriorityBadge,
   ProjectLabel,
   shortDate,
   TaskLink,
 } from "@/features/tasks/task-card"
+import { browserTimezone } from "@/lib/timezone"
 
 type TaskListProps = {
   columns: Columns

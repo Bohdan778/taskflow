@@ -21,11 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useSettings } from "@/features/calendar/api"
 import { useUpdateSettings } from "@/features/settings/settings-api"
 import { describeError } from "@/lib/api/errors"
-
-/** The zone this device is set to, as the browser names it. */
-function deviceTimezone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone
-}
+import { browserTimezone } from "@/lib/timezone"
 
 /**
  * The zones to choose from: the browser's IANA list, plus UTC, which the
@@ -82,7 +78,7 @@ function TimezoneForm({ saved }: { saved: string }) {
   const [justSaved, setJustSaved] = useState(false)
   const saveButton = useRef<HTMLButtonElement>(null)
   const update = useUpdateSettings()
-  const device = deviceTimezone()
+  const device = browserTimezone()
   const chosen = draft ?? saved
   const options = timezoneOptions(saved, chosen, device)
 

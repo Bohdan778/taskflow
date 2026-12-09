@@ -8,12 +8,10 @@ import { Link, useLocation } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import type { Project } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
+import { browserTimezone } from "@/lib/timezone"
 
 /** Marks the link to a task on the page, for focus after its details close. */
 export const taskLinkAttribute = "data-task-link"
-
-export const browserTimezone = () =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone
 
 /**
  * A link that opens the task's details over the board, keeping the board's
