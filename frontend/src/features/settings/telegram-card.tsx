@@ -33,8 +33,9 @@ import { describeError } from "@/lib/api/errors"
 
 /**
  * A link and when it stops working on this computer's clock: its lifetime
- * counted from when the answer came, not the server's expires_at, which a
- * clock that is off would read wrong (#158).
+ * counted from when it was asked for (the server's lifetime starts before it
+ * answers, so the card never outlives the token), not the server's
+ * expires_at, which a clock that is off would read wrong (#158).
  */
 type ActiveLink = TelegramLink & { deadline: number }
 
@@ -77,9 +78,10 @@ export function TelegramCard() {
 
   const connect = () => {
     setExpired(false)
+    const askedAt = Date.now()
     create.mutate(undefined, {
       onSuccess: (data) =>
-        setLink({ ...data, deadline: Date.now() + data.expires_in * 1000 }),
+        setLink({ ...data, deadline: askedAt + data.expires_in * 1000 }),
     })
   }
 

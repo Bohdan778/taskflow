@@ -261,6 +261,34 @@ describe("Telegram card", () => {
     }
   )
 
+  it("counts the lifetime from when the link was asked for", async () => {
+    // The server starts the token's 10 minutes before it answers: a slow
+    // answer must not make the card outlive the token.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubTelegram(notLinked, {
+      "POST /api/v1/telegram/link-token": async () => {
+        const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString()
+        await new Promise((r) => setTimeout(r, 30_000))
+        return json(201, { url: LINK, expires_at: expiresAt, expires_in: 600 })
+      },
+    })
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    // 10:01 after the request, 9:31 after the answer.
+    await act(() => vi.advanceTimersByTimeAsync(9 * 60_000 + 31_000))
+    await waitFor(() =>
+      expect(
+        within(region).queryByRole("link", { name: /Open Telegram/ })
+      ).not.toBeInTheDocument()
+    )
+  })
+
   it("does not announce the countdown to screen readers", async () => {
     // The card is a polite live region (for "Connected"): a countdown in it
     // would be read out every minute.
