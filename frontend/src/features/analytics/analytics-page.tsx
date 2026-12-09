@@ -33,6 +33,7 @@ import {
   periodTitle,
   shiftDay,
 } from "@/features/analytics/period"
+import { HabitsCard } from "@/features/analytics/habits-card"
 import { ProjectsCard } from "@/features/analytics/projects-card"
 import { TimeCard } from "@/features/analytics/time-card"
 import { TrendCard } from "@/features/analytics/trend-card"
@@ -134,7 +135,7 @@ export function AnalyticsPage() {
               <EmptyState
                 icon={ChartNoAxesColumnIcon}
                 title="No activity in this period"
-                description="Tasks created or completed and scheduled time will show up here."
+                description="Tasks created or completed, scheduled time and habit marks will show up here."
               />
             ) : (
               <>
@@ -146,6 +147,7 @@ export function AnalyticsPage() {
                 <div className="grid gap-4 lg:grid-cols-2">
                   <ProjectsCard projects={figures.projects} />
                   <TimeCard allocation={figures.time_allocation} />
+                  <HabitsCard habits={figures.habits} />
                 </div>
               </>
             )}
@@ -156,7 +158,10 @@ export function AnalyticsPage() {
   )
 }
 
-/** Nothing was created, completed, overdue or scheduled in the period. */
+/**
+ * Nothing was created, completed, overdue, scheduled or marked in the
+ * period. A habit's streak alone is not activity: it may predate the period.
+ */
 function isQuiet(figures: AnalyticsPeriod): boolean {
   const { created, completed, overdue } = figures.tasks
   return (
@@ -165,7 +170,8 @@ function isQuiet(figures: AnalyticsPeriod): boolean {
     overdue === 0 &&
     figures.trend.every((b) => b.created === 0 && b.completed === 0) &&
     figures.projects.length === 0 &&
-    figures.time_allocation.length === 0
+    figures.time_allocation.length === 0 &&
+    figures.habits.every((habit) => habit.marks === 0)
   )
 }
 

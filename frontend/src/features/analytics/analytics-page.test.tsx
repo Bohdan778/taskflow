@@ -153,6 +153,16 @@ describe("Analytics page", () => {
           trend: [],
           projects: [],
           time_allocation: [],
+          // A habit with a streak from before, but no mark in the period.
+          habits: [
+            {
+              habit_id: 1,
+              name: "Run",
+              marks: 0,
+              current_streak: 0,
+              longest_streak: 4,
+            },
+          ],
         })
       )
     )
@@ -564,11 +574,70 @@ describe("Analytics page", () => {
     })
   })
 
+  describe("habits", () => {
+    it("lists each habit's marks in the period and its streaks", async () => {
+      stubAnalytics()
+      renderAnalytics()
+
+      const card = await findCard("Habits")
+      const items = within(card).getAllByRole("listitem")
+      expect(items).toHaveLength(2)
+      expect(items[0]).toHaveTextContent("Run")
+      expect(items[0]).toHaveTextContent("12 marks")
+      expect(items[0]).toHaveTextContent("Current streak 3 days")
+      expect(items[0]).toHaveTextContent("Longest 9 days")
+      expect(items[1]).toHaveTextContent("Read")
+      expect(items[1]).toHaveTextContent("1 mark")
+      expect(items[1]).not.toHaveTextContent("1 marks")
+      expect(items[1]).toHaveTextContent("Current streak 0 days")
+      expect(items[1]).toHaveTextContent("Longest 1 day")
+    })
+
+    it("counts habit marks as activity in the period", async () => {
+      stubAnalytics((kind, date) =>
+        json(
+          200,
+          analyticsPeriod(kind, date, {
+            tasks: {
+              created: 0,
+              completed: 0,
+              completion_rate: null,
+              overdue: 0,
+            },
+            trend: [],
+            projects: [],
+            time_allocation: [],
+            habits: [
+              {
+                habit_id: 1,
+                name: "Run",
+                marks: 2,
+                current_streak: 2,
+                longest_streak: 2,
+              },
+            ],
+          })
+        )
+      )
+      renderAnalytics()
+
+      const [item] = within(await findCard("Habits")).getAllByRole("listitem")
+      expect(item).toHaveTextContent("2 marks")
+      expect(
+        screen.queryByText("No activity in this period")
+      ).not.toBeInTheDocument()
+    })
+  })
+
   it("says so in a card whose list is empty", async () => {
     stubAnalytics((kind, date) =>
       json(
         200,
-        analyticsPeriod(kind, date, { projects: [], time_allocation: [] })
+        analyticsPeriod(kind, date, {
+          projects: [],
+          time_allocation: [],
+          habits: [],
+        })
       )
     )
     renderAnalytics()
@@ -580,6 +649,9 @@ describe("Analytics page", () => {
     ).toBeInTheDocument()
     expect(
       within(await findCard("Time allocation")).getByText("No scheduled events")
+    ).toBeInTheDocument()
+    expect(
+      within(await findCard("Habits")).getByText("No habits yet")
     ).toBeInTheDocument()
   })
 })
