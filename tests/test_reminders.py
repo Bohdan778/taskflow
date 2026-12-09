@@ -6,7 +6,7 @@ Deadlines and starts are set relative to now; the scheduler compares them
 with the database clock, the same clock as this machine's."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -285,6 +285,43 @@ async def test_morning_plan_idempotent(client, sessions, linked):
     assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-07"]
 
 
+async def test_late_morning_plan_comes_after_midnight_once(client, sessions, linked):
+    # #173: a day starting at 23:30 keeps its hour of grace past midnight.
+    await _settings(
+        client, linked, work_day_start="23:30", work_day_end="00:00", evening_summary=False
+    )
+
+    # The worker was down from 23:00 Monday until 00:10 Tuesday in Kyiv.
+    assert await _run(sessions, _digests(_utc(7, 22, 10))) == 1
+    assert await _run(sessions, _digests(_utc(7, 22, 20))) == 0
+    assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-07"]
+    # Monday's plan, though it comes on Tuesday.
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert "Today, Mon 7 Dec" in n.payload["text"]
+
+
+async def test_late_morning_plan_grace_ends_an_hour_after_the_start(client, sessions, linked):
+    await _settings(
+        client, linked, work_day_start="23:30", work_day_end="00:00", evening_summary=False
+    )
+
+    # Nothing is stored yet, so only the end of the hour can say no.
+    assert await _run(sessions, _digests(_utc(7, 22, 30))) == 0  # 00:30 in Kyiv
+    assert await _run(sessions, _digests(_utc(7, 22, 29))) == 1  # 00:29
+
+
+async def test_late_morning_plan_of_a_work_day_comes_on_a_day_off(client, sessions, linked):
+    await _settings(
+        client, linked, work_day_start="23:30", work_day_end="00:00", evening_summary=False
+    )
+
+    # Friday's plan; 00:10 is already Saturday, which is not a work day.
+    assert await _run(sessions, _digests(_utc(11, 22, 10))) == 1
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert "Today, Fri 11 Dec" in n.payload["text"]
+    assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-11"]
+
+
 async def test_evening_summary_at_work_day_end(client, sessions, linked):
     assert await _run(sessions, _digests(_utc(7, 16, 0))) == 1  # 18:00 in Kyiv
     assert await _keys(sessions, reminders.EVENING_SUMMARY) == ["evening_summary:2026-12-07"]
@@ -330,6 +367,42 @@ async def test_evening_summary_text(client, sessions, linked):
     assert "No events tomorrow." in text
 
 
+async def _event_at(client, user, start: datetime) -> None:
+    body = {
+        "title": "Standup",
+        "start_time": _iso(start),
+        "end_time": _iso(start + timedelta(minutes=30)),
+    }
+    r = await client.post(EVENTS, json=body, headers=user["headers"])
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize(
+    ("sent_at", "label"),
+    [
+        (datetime(2026, 12, 7, 18, 0, tzinfo=KYIV), "Tomorrow: 1 event."),
+        # #173: a day that ends at 00:00 is summed up on the next day, whose
+        # events are then today's.
+        (datetime(2026, 12, 8, 0, 0, tzinfo=KYIV), "Today: 1 event."),
+    ],
+)
+async def test_evening_summary_names_the_next_day(client, sessions, linked, sent_at, label):
+    await _event_at(client, linked, datetime(2026, 12, 8, 10, 0, tzinfo=KYIV))
+    async with sessions() as s:
+        text = await bot.evening_summary_text(s, linked["id"], date(2026, 12, 7), sent_at)
+    assert text.splitlines()[-1] == label
+
+
+async def test_evening_summary_after_midnight_without_events(client, sessions, linked):
+    sent_at = datetime(2026, 12, 8, 0, 0, tzinfo=KYIV)
+    async with sessions() as s:
+        text = await bot.evening_summary_text(s, linked["id"], date(2026, 12, 7), sent_at)
+    assert text.splitlines()[-1] == "No events today."
+    # "Today" is the next day here; the summed-up day is named otherwise.
+    assert "Nothing left from the day." in text
+    assert "Nothing left for today." not in text
+
+
 async def test_digest_switches_off(client, sessions, linked):
     await _settings(client, linked, morning_plan=False, evening_summary=False)
     assert await _run(sessions, _digests(_utc(7, 7, 0))) == 0
@@ -355,10 +428,10 @@ async def test_a_failing_digest_does_not_stop_the_others(sessions, two_linked, m
     first, second = two_linked
     real = bot.morning_plan_text
 
-    async def failing_for_first(session, user_id):
+    async def failing_for_first(session, user_id, day):
         if user_id == first["id"]:
             raise RuntimeError("broken data")
-        return await real(session, user_id)
+        return await real(session, user_id, day)
 
     monkeypatch.setattr(bot, "morning_plan_text", failing_for_first)
 

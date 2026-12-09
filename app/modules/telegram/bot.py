@@ -217,9 +217,9 @@ async def start_reply(
     return template.format(account=mask_email(outcome.email))
 
 
-async def today_reply(session: AsyncSession, user_id: int) -> Reply:
+async def today_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
     now = await service.user_now(session, user_id)
-    today = await service.today(session, user_id, limit=MAX_TASKS)
+    today = await service.today(session, user_id, limit=MAX_TASKS, day=day)
     event_lines = [event_line(e, now.tzinfo) for e in today.events]
     # Room is kept for the events, up to half the message: tasks get the rest,
     # then events whatever the tasks left.
@@ -348,9 +348,10 @@ def event_start_text(event: ScheduleEvent, now: datetime) -> str:
     return f"Starting at {_when(event.start_time, now)}: {_short(event.title)}, until {end:%H:%M}"
 
 
-async def morning_plan_text(session: AsyncSession, user_id: int) -> str:
-    """The /today list, greeted: the morning plan."""
-    return "Good morning!\n\n" + (await today_reply(session, user_id)).text
+async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
+    """The /today list of `day`, greeted: the morning plan. Of its own day even
+    when it comes after midnight (#173)."""
+    return "Good morning!\n\n" + (await today_reply(session, user_id, day)).text
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -362,10 +363,14 @@ async def evening_summary_text(
 ) -> str:
     """What was done on `day` and what is left; `now` in the user's zone."""
     summary = await service.day_summary(session, user_id, day, limit=MAX_TASKS)
+    # Sent once the next day has begun (an end at 00:00, or a late summary),
+    # "today" is that next day, and the summed-up day is not called so (#173).
+    after = now.date() > day
+    next_day = "today" if after else "tomorrow"
     tomorrow = (
-        f"Tomorrow: {_count(summary.tomorrow_events, 'event', 'events')}."
+        f"{next_day.capitalize()}: {_count(summary.tomorrow_events, 'event', 'events')}."
         if summary.tomorrow_events
-        else "No events tomorrow."
+        else f"No events {next_day}."
     )
     # Two lists, each with half of the room the headers leave.
     room = (MAX_REPLY - 200) // 2
@@ -381,7 +386,7 @@ async def evening_summary_text(
             *(done or ["Nothing marked done."]),
             "",
             f"Still open ({summary.open_total})",
-            *(left or ["Nothing left for today."]),
+            *(left or ["Nothing left from the day." if after else "Nothing left for today."]),
             "",
             tomorrow,
         ]
