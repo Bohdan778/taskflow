@@ -124,7 +124,13 @@ async def db_engine(migrated_database):
     # event loop. The pool matters on Windows: there Postgres starts a process
     # for every connection (100-200 ms), and without a pool every request of a
     # test opened its own connection (#115).
-    engine = make_engine()  # DATABASE_URL is TEST_DATABASE_URL here
+    from app.core.config import settings
+
+    # make_engine() connects to settings.DATABASE_URL, which is the test
+    # database only because os.environ is set above before `app` is imported;
+    # the DELETEs below must never reach another database.
+    assert settings.DATABASE_URL == TEST_DATABASE_URL
+    engine = make_engine()
     # DELETE, not TRUNCATE: on tables this small TRUNCATE costs about 200 ms
     # (new files for every table and index) against a few ms (#115). Children
     # go first, so no foreign key sees a missing parent. Ids are not reset
