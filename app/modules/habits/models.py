@@ -15,8 +15,9 @@ class Habit(Base):
     description: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+    # By day: clients read the marks in order (#183).
     logs: Mapped[list["HabitLog"]] = relationship(
-        back_populates="habit", cascade="all, delete-orphan"
+        back_populates="habit", cascade="all, delete-orphan", order_by="HabitLog.log_date"
     )
 
 

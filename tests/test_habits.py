@@ -255,3 +255,19 @@ async def test_habit_created_at_is_an_instant_with_its_offset(client, auth_heade
         created = datetime.fromisoformat(value)
         assert created.tzinfo is not None, f"{value} has no timezone"
         assert abs(created - before) < timedelta(minutes=1)
+
+
+async def test_habit_logs_come_by_date(client, auth_headers):
+    """Marks come back by day, whatever order they were added in (#183)."""
+    habit = await _create_habit(client, auth_headers)
+    for day in ("2026-03-07", "2026-03-08", "2026-03-01", "2026-03-02"):
+        assert (await _mark(client, auth_headers, habit["id"], day)).status_code == 201
+
+    listed = (await client.get("/api/v1/habits", headers=auth_headers)).json()
+
+    assert [log["log_date"] for log in listed[0]["logs"]] == [
+        "2026-03-01",
+        "2026-03-02",
+        "2026-03-07",
+        "2026-03-08",
+    ]
