@@ -362,10 +362,12 @@ async def evening_summary_text(
 ) -> str:
     """What was done on `day` and what is left; `now` in the user's zone."""
     summary = await service.day_summary(session, user_id, day, limit=MAX_TASKS)
+    # A day that ends at 00:00 is summed up once the next day has begun (#173).
+    next_day = "today" if now.date() > day else "tomorrow"
     tomorrow = (
-        f"Tomorrow: {_count(summary.tomorrow_events, 'event', 'events')}."
+        f"{next_day.capitalize()}: {_count(summary.tomorrow_events, 'event', 'events')}."
         if summary.tomorrow_events
-        else "No events tomorrow."
+        else f"No events {next_day}."
     )
     # Two lists, each with half of the room the headers leave.
     room = (MAX_REPLY - 200) // 2

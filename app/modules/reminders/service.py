@@ -267,14 +267,16 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
         local_now = now.astimezone(zone)
         today = local_now.date()
         work_days = set(prefs.work_days)
-        if prefs.morning_plan and today.isoweekday() in work_days:
-            start = _at(today, prefs.work_day_start, zone)
-            if start <= now < start + DIGEST_GRACE:
+        # Yesterday too: a start after 23:00 has part of its grace past
+        # midnight, on the next local day (#173).
+        for day in (today, today - timedelta(days=1)) if prefs.morning_plan else ():
+            start = _at(day, prefs.work_day_start, zone)
+            if day.isoweekday() in work_days and start <= now < start + DIGEST_GRACE:
                 found += await _digest(
                     session,
                     MORNING_PLAN,
                     user_id,
-                    today,
+                    day,
                     now,
                     partial(bot.morning_plan_text, session, user_id),
                 )
