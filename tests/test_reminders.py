@@ -295,10 +295,19 @@ async def test_late_morning_plan_comes_after_midnight_once(client, sessions, lin
     assert await _run(sessions, _digests(_utc(7, 22, 10))) == 1
     assert await _run(sessions, _digests(_utc(7, 22, 20))) == 0
     assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-07"]
-    assert await _run(sessions, _digests(_utc(7, 22, 30))) == 0  # the hour is over
     # Monday's plan, though it comes on Tuesday.
     [n] = await _stored(sessions, reminders.MORNING_PLAN)
     assert "Today, Mon 7 Dec" in n.payload["text"]
+
+
+async def test_late_morning_plan_grace_ends_an_hour_after_the_start(client, sessions, linked):
+    await _settings(
+        client, linked, work_day_start="23:30", work_day_end="00:00", evening_summary=False
+    )
+
+    # Nothing is stored yet, so only the end of the hour can say no.
+    assert await _run(sessions, _digests(_utc(7, 22, 30))) == 0  # 00:30 in Kyiv
+    assert await _run(sessions, _digests(_utc(7, 22, 29))) == 1  # 00:29
 
 
 async def test_late_morning_plan_of_a_work_day_comes_on_a_day_off(client, sessions, linked):
