@@ -217,9 +217,9 @@ async def start_reply(
     return template.format(account=mask_email(outcome.email))
 
 
-async def today_reply(session: AsyncSession, user_id: int) -> Reply:
+async def today_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
     now = await service.user_now(session, user_id)
-    today = await service.today(session, user_id, limit=MAX_TASKS)
+    today = await service.today(session, user_id, limit=MAX_TASKS, day=day)
     event_lines = [event_line(e, now.tzinfo) for e in today.events]
     # Room is kept for the events, up to half the message: tasks get the rest,
     # then events whatever the tasks left.
@@ -348,9 +348,10 @@ def event_start_text(event: ScheduleEvent, now: datetime) -> str:
     return f"Starting at {_when(event.start_time, now)}: {_short(event.title)}, until {end:%H:%M}"
 
 
-async def morning_plan_text(session: AsyncSession, user_id: int) -> str:
-    """The /today list, greeted: the morning plan."""
-    return "Good morning!\n\n" + (await today_reply(session, user_id)).text
+async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
+    """The /today list of `day`, greeted: the morning plan. Of its own day even
+    when it comes after midnight (#173)."""
+    return "Good morning!\n\n" + (await today_reply(session, user_id, day)).text
 
 
 def _count(n: int, one: str, many: str) -> str:

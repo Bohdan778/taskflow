@@ -296,6 +296,9 @@ async def test_late_morning_plan_comes_after_midnight_once(client, sessions, lin
     assert await _run(sessions, _digests(_utc(7, 22, 20))) == 0
     assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-07"]
     assert await _run(sessions, _digests(_utc(7, 22, 30))) == 0  # the hour is over
+    # Monday's plan, though it comes on Tuesday.
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert "Today, Mon 7 Dec" in n.payload["text"]
 
 
 async def test_late_morning_plan_of_a_work_day_comes_on_a_day_off(client, sessions, linked):
@@ -305,6 +308,8 @@ async def test_late_morning_plan_of_a_work_day_comes_on_a_day_off(client, sessio
 
     # Friday's plan; 00:10 is already Saturday, which is not a work day.
     assert await _run(sessions, _digests(_utc(11, 22, 10))) == 1
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert "Today, Fri 11 Dec" in n.payload["text"]
     assert await _keys(sessions, reminders.MORNING_PLAN) == ["morning_plan:2026-12-11"]
 
 
@@ -411,10 +416,10 @@ async def test_a_failing_digest_does_not_stop_the_others(sessions, two_linked, m
     first, second = two_linked
     real = bot.morning_plan_text
 
-    async def failing_for_first(session, user_id):
+    async def failing_for_first(session, user_id, day):
         if user_id == first["id"]:
             raise RuntimeError("broken data")
-        return await real(session, user_id)
+        return await real(session, user_id, day)
 
     monkeypatch.setattr(bot, "morning_plan_text", failing_for_first)
 

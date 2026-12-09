@@ -278,7 +278,7 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     user_id,
                     day,
                     now,
-                    partial(bot.morning_plan_text, session, user_id),
+                    partial(bot.morning_plan_text, session, user_id, day),
                 )
         if not prefs.evening_summary:
             continue
