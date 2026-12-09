@@ -104,6 +104,7 @@ describe("Time zone card", () => {
     const { patched, fetchMock } = stubSettings("Europe/Kyiv")
     const { region } = await renderTimezone()
     const telegramAsked = asked(fetchMock, "GET /api/v1/telegram")
+    const settingsAsked = asked(fetchMock, "GET /api/v1/users/me/settings")
 
     await user.selectOptions(
       within(region).getByLabelText("Time zone"),
@@ -124,6 +125,10 @@ describe("Time zone card", () => {
       expect(asked(fetchMock, "GET /api/v1/telegram")).toBeGreaterThan(
         telegramAsked
       )
+    )
+    // The settings themselves came with the PATCH answer: not asked again.
+    expect(asked(fetchMock, "GET /api/v1/users/me/settings")).toBe(
+      settingsAsked
     )
   })
 

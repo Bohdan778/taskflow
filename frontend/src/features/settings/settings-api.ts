@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { settingsKey, type UserSettings } from "@/features/calendar/api"
 import { api, type components } from "@/lib/api"
@@ -6,8 +6,8 @@ import { api, type components } from "@/lib/api"
 export type SettingsUpdate = components["schemas"]["UserSettingsUpdate"]
 
 /**
- * PATCH /users/me/settings. The answer is the new settings. Every query is
- * asked again: the timezone decides the user's "today", which
+ * PATCH /users/me/settings. The answer is the new settings. Every other
+ * query is asked again: the timezone decides the user's "today", which
  * habit streaks, analytics, the dashboard and the calendar all count from.
  */
 export function useUpdateSettings() {
@@ -21,7 +21,11 @@ export function useUpdateSettings() {
     },
     onSuccess: (settings) => {
       queryClient.setQueryData<UserSettings>(settingsKey, settings)
-      void queryClient.invalidateQueries()
+      // Not the settings: the answer above is them, as the server has them.
+      const settingsHash = hashKey(settingsKey)
+      void queryClient.invalidateQueries({
+        predicate: (query) => query.queryHash !== settingsHash,
+      })
     },
   })
 }
