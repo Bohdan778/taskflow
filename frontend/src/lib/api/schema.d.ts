@@ -947,6 +947,8 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /** Expires In */
+            expires_in: number;
         };
         /** TelegramStatus */
         TelegramStatus: {

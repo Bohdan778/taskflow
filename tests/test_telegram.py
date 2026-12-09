@@ -55,6 +55,25 @@ def test_bot_settings_blank_is_unset_and_username_loses_at():
     assert set_.telegram_enabled is True
 
 
+@pytest.mark.parametrize("minutes", [0, 1441, 100_000])
+def test_link_ttl_out_of_range_is_refused(minutes):
+    # #158: above a day, nobody waits for the link; far above, the browser's
+    # setTimeout overflows (2^31 ms) and drops the link at once.
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="TELEGRAM_LINK_TOKEN_TTL_MINUTES"):
+        Settings(_env_file=None, TELEGRAM_LINK_TOKEN_TTL_MINUTES=minutes)
+
+
+def test_link_ttl_of_a_day_is_allowed():
+    from app.core.config import Settings
+
+    day = Settings(_env_file=None, TELEGRAM_LINK_TOKEN_TTL_MINUTES=1440)
+    assert day.TELEGRAM_LINK_TOKEN_TTL_MINUTES == 1440
+
+
 # --- service ---------------------------------------------------------------
 
 
@@ -247,11 +266,13 @@ async def test_link_token_url_and_expiry(client, db_engine, user, bot_configured
 
     assert r.status_code == 201, r.text
     body = r.json()
-    assert set(body) == {"url", "expires_at"}
+    assert set(body) == {"url", "expires_at", "expires_in"}
     token = _token_from(body["url"])
     [(now,)] = await _sql(db_engine, "SELECT now()")
     expires_at = datetime.fromisoformat(body["expires_at"])
     assert timedelta(minutes=9, seconds=55) < expires_at - now <= timedelta(minutes=10)
+    # #158: the lifetime itself, for a client whose clock is not the server's.
+    assert body["expires_in"] == 600
     rows = await _sql(db_engine, "SELECT token_hash FROM telegram_link_tokens")
     assert [r.token_hash for r in rows] == [hashlib.sha256(token.encode()).hexdigest()]
 
