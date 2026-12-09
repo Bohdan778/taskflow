@@ -18,7 +18,8 @@ Data transfer rules (no data is lost):
   a database running in UTC reads them as UTC. As in a8c2e4f6b0d1, this holds
   while Alembic's connection has the TimeZone the app wrote with. Databases
   that ran the first version of this migration (AT TIME ZONE 'UTC') with
-  another TimeZone keep those rows moved by its offset (#186).
+  another TimeZone keep those rows moved by its offset; #186 has the query
+  that finds them and moves them back.
 
 NOT NULL columns (position, updated_at) are added in three steps:
 nullable -> backfill -> NOT NULL.
