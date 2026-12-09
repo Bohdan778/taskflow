@@ -46,6 +46,10 @@ def run_migrations_offline() -> None:
 
     """
     url = config.get_main_option("sqlalchemy.url")
+    # No connection, so no database zone: the old migrations use the plain
+    # cast, read in the TimeZone of the session that runs the script (#189).
+    # A zone left by an online run with the same Config must not leak in.
+    config.attributes.pop("database_timezone", None)
     context.configure(
         url=url,
         target_metadata=target_metadata,
