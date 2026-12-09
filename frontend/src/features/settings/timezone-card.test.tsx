@@ -159,9 +159,10 @@ describe("Time zone card", () => {
     expect(within(region).getByLabelText("Time zone")).toHaveValue("Asia/Tokyo")
     // Chosen, not saved yet.
     expect(patched).toEqual([])
-    expect(
-      within(region).getByRole("button", { name: "Save" })
-    ).not.toHaveAttribute("aria-disabled", "true")
+    const save = within(region).getByRole("button", { name: "Save" })
+    expect(save).not.toHaveAttribute("aria-disabled", "true")
+    // The button pressed is gone; focus goes on to the next step, not <body>.
+    expect(save).toHaveFocus()
   })
 
   it("does not offer the device's time zone when it is the saved one", async () => {

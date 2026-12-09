@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -80,6 +80,7 @@ function TimezoneForm({ saved }: { saved: string }) {
   // null: nothing chosen since the last save, the saved zone is shown.
   const [draft, setDraft] = useState<string | null>(null)
   const [justSaved, setJustSaved] = useState(false)
+  const saveButton = useRef<HTMLButtonElement>(null)
   const update = useUpdateSettings()
   const device = deviceTimezone()
   const chosen = draft ?? saved
@@ -134,6 +135,7 @@ function TimezoneForm({ saved }: { saved: string }) {
       </FieldGroup>
       <div className="flex flex-wrap items-center gap-2">
         <Button
+          ref={saveButton}
           type="submit"
           disabled={chosen === saved || update.isPending}
           focusableWhenDisabled
@@ -147,7 +149,12 @@ function TimezoneForm({ saved }: { saved: string }) {
           <Button
             type="button"
             variant="outline"
-            onClick={() => choose(device)}
+            onClick={() => {
+              choose(device)
+              // This button goes away with the choice: focus moves on to
+              // saving it instead of falling to <body>.
+              saveButton.current?.focus()
+            }}
           >
             Use this device's time zone ({zoneLabel(device)})
           </Button>
