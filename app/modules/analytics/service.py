@@ -21,7 +21,6 @@ from app.modules.analytics.schemas import (
 )
 from app.modules.habits import service as habit_service
 from app.modules.habits.models import Habit
-from app.modules.habits.streaks import calculate_streaks
 from app.modules.projects.models import Project
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks.models import Task, TaskStatus, TaskStatusHistory
@@ -264,17 +263,13 @@ async def _time_allocation(
 async def _habits(
     session: AsyncSession, user_id: int, period: Period, today: date
 ) -> list[HabitFigures]:
-    figures = []
-    for habit in await habit_service.list_user_habits(session, user_id):
-        dates = [log.log_date for log in habit.logs]
-        current, longest = calculate_streaks(dates, today)
-        figures.append(
-            HabitFigures(
-                habit_id=habit.id,
-                name=habit.name,
-                marks=sum(period.first <= d <= period.last for d in dates),
-                current_streak=current,
-                longest_streak=longest,
-            )
+    return [
+        HabitFigures(
+            habit_id=s.habit.id,
+            name=s.habit.name,
+            marks=sum(period.first <= log.log_date <= period.last for log in s.habit.logs),
+            current_streak=s.current,
+            longest_streak=s.longest,
         )
-    return figures
+        for s in await habit_service.habit_streaks(session, user_id, today)
+    ]

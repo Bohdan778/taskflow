@@ -4,6 +4,7 @@ Writes do not commit: the router does. What a write answers with is flushed
 and loaded before the commit, so a DELETE committed right after it cannot
 turn the answer into a 500 (#81)."""
 
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import delete, select
@@ -65,7 +66,7 @@ async def _locked_habit(
     return habit
 
 
-async def list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
+async def _list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
     """The user's habits with their marks, oldest habit first."""
     result = await session.scalars(
         select(Habit)
@@ -76,22 +77,41 @@ async def list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
     return list(result)
 
 
+@dataclass(frozen=True)
+class HabitStreaks:
+    """A habit, its marks loaded, with its current and longest streak."""
+
+    habit: Habit
+    current: int
+    longest: int
+
+
+async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> list[HabitStreaks]:
+    """Each of the user's habits, its marks loaded, with its streaks up to
+    `today`, oldest habit first. The one place that turns a user's habits into
+    streaks (#181); habit_stats counts a single habit with the same
+    calculate_streaks. The caller gives `today`, so an answer that reads the
+    clock once counts every figure from the same day."""
+    streaks = []
+    for habit in await _list_user_habits(session, user_id):
+        current, longest = calculate_streaks([log.log_date for log in habit.logs], today)
+        streaks.append(HabitStreaks(habit=habit, current=current, longest=longest))
+    return streaks
+
+
 async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[HabitWithLogs]:
     """The user's habits with their marks and streaks up to the user's today,
     oldest habit first."""
     today = await user_service.today(session, user_id)
-    listed = []
-    for habit in await list_user_habits(session, user_id):
-        current, longest = calculate_streaks([log.log_date for log in habit.logs], today)
-        listed.append(
-            HabitWithLogs(
-                **HabitRead.model_validate(habit).model_dump(),
-                logs=[HabitLogRead.model_validate(log) for log in habit.logs],
-                current_streak=current,
-                longest_streak=longest,
-            )
+    return [
+        HabitWithLogs(
+            **HabitRead.model_validate(s.habit).model_dump(),
+            logs=[HabitLogRead.model_validate(log) for log in s.habit.logs],
+            current_streak=s.current,
+            longest_streak=s.longest,
         )
-    return listed
+        for s in await habit_streaks(session, user_id, today)
+    ]
 
 
 async def create_habit(
@@ -178,10 +198,4 @@ async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> Hab
 async def best_current_streak(session: AsyncSession, user_id: int) -> int:
     """The longest current streak among the user's habits, up to their today."""
     today = await user_service.today(session, user_id)
-    rows = await session.execute(
-        select(HabitLog.habit_id, HabitLog.log_date).join(Habit).where(Habit.user_id == user_id)
-    )
-    by_habit: dict[int, list[date]] = {}
-    for habit_id, day in rows:
-        by_habit.setdefault(habit_id, []).append(day)
-    return max((calculate_streaks(days, today)[0] for days in by_habit.values()), default=0)
+    return max((s.current for s in await habit_streaks(session, user_id, today)), default=0)

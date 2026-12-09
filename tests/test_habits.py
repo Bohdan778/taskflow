@@ -216,3 +216,28 @@ async def test_service_callers_get_the_users_today_too(client, user, db_engine, 
     assert log.log_date == date(2026, 3, 11)
     assert stats.done_today is True
     assert stats.current_streak == 1
+
+
+async def test_habit_streaks_count_up_to_the_given_today(client, user, db_engine):
+    """The one place that turns habits into streaks (#181): it counts up to
+    the today it is given, so analytics can read the clock once for a whole
+    answer, and it keeps a habit with no marks."""
+    read = await _create_habit(client, user["headers"], "Read")
+    await _create_habit(client, user["headers"], "Swim")
+    for day in ("2026-03-09", "2026-03-10", "2026-03-11"):
+        assert (await _mark(client, user["headers"], read["id"], day)).status_code == 201
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        # 12 March not marked yet: the streak up to the 11th still counts.
+        on_12th = await habit_service.habit_streaks(session, user["id"], date(2026, 3, 12))
+        # 13 March: the 12th was missed, the streak is over.
+        on_13th = await habit_service.habit_streaks(session, user["id"], date(2026, 3, 13))
+
+    assert [(s.habit.name, s.current, s.longest) for s in on_12th] == [
+        ("Read", 3, 3),
+        ("Swim", 0, 0),
+    ]
+    assert [(s.habit.name, s.current, s.longest) for s in on_13th] == [
+        ("Read", 0, 3),
+        ("Swim", 0, 0),
+    ]
