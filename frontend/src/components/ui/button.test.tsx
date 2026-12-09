@@ -33,6 +33,18 @@ describe("Button", () => {
     )
   })
 
+  it('marks an enabled focusable button aria-disabled="false"', () => {
+    render(<Button focusableWhenDisabled>Save</Button>)
+
+    // Base UI writes aria-disabled="false" here. Tailwind's aria-disabled:
+    // matches only "true" (and not-aria-disabled: everything else), so this
+    // button keeps the enabled look; a bare aria-disabled would dim it.
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    )
+  })
+
   it("keeps the focus ring visible on a focusable disabled button", () => {
     render(
       <Button disabled focusableWhenDisabled>
