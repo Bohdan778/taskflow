@@ -363,8 +363,10 @@ async def evening_summary_text(
 ) -> str:
     """What was done on `day` and what is left; `now` in the user's zone."""
     summary = await service.day_summary(session, user_id, day, limit=MAX_TASKS)
-    # A day that ends at 00:00 is summed up once the next day has begun (#173).
-    next_day = "today" if now.date() > day else "tomorrow"
+    # Sent once the next day has begun (an end at 00:00, or a late summary),
+    # "today" is that next day, and the summed-up day is not called so (#173).
+    after = now.date() > day
+    next_day = "today" if after else "tomorrow"
     tomorrow = (
         f"{next_day.capitalize()}: {_count(summary.tomorrow_events, 'event', 'events')}."
         if summary.tomorrow_events
@@ -384,7 +386,7 @@ async def evening_summary_text(
             *(done or ["Nothing marked done."]),
             "",
             f"Still open ({summary.open_total})",
-            *(left or ["Nothing left for today."]),
+            *(left or ["Nothing left from the day." if after else "Nothing left for today."]),
             "",
             tomorrow,
         ]

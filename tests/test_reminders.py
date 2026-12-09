@@ -389,6 +389,9 @@ async def test_evening_summary_after_midnight_without_events(client, sessions, l
     async with sessions() as s:
         text = await bot.evening_summary_text(s, linked["id"], date(2026, 12, 7), sent_at)
     assert text.splitlines()[-1] == "No events today."
+    # "Today" is the next day here; the summed-up day is named otherwise.
+    assert "Nothing left from the day." in text
+    assert "Nothing left for today." not in text
 
 
 async def test_digest_switches_off(client, sessions, linked):
