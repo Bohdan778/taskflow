@@ -21,7 +21,7 @@ export function habit(
     id,
     name: "Read",
     description: null,
-    created_at: "2026-11-01T10:00:00",
+    created_at: "2026-11-01T10:00:00Z",
     logs: days.map((log_date, index) => ({ id: id * 100 + index, log_date })),
     current_streak: 0,
     longest_streak: 0,
