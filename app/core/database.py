@@ -38,6 +38,8 @@ async def use_utc_session(connection: AsyncConnection) -> str:
     read times without a zone in the zone now() wrote them in (#189)."""
     zone = await connection.scalar(text("SHOW TimeZone"))
     await connection.execute(text("SET TimeZone TO 'UTC'"))
+    # Ends the transaction autobegin opened: Alembic takes one still open for
+    # an external transaction, never commits it, and the migrations roll back.
     await connection.commit()
     return str(zone)
 
