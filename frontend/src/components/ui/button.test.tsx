@@ -33,6 +33,20 @@ describe("Button", () => {
     )
   })
 
+  it("keeps the focus ring visible on a focusable disabled button", () => {
+    render(
+      <Button disabled focusableWhenDisabled>
+        Save
+      </Button>
+    )
+
+    // opacity-50 dims the ring too: a full-strength ring then shows like the
+    // ring-ring/50 of an enabled button, so keyboard focus stays visible.
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass(
+      "aria-disabled:focus-visible:ring-ring"
+    )
+  })
+
   it.each(variants)(
     "does not react to hover or a press while aria-disabled (%s)",
     (variant) => {
