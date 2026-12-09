@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     # "@": it makes the link t.me/<username>?start=<token>.
     TELEGRAM_BOT_TOKEN: str | None = None
     TELEGRAM_BOT_USERNAME: str | None = None
-    # How long a link from Settings works (it works once).
-    TELEGRAM_LINK_TOKEN_TTL_MINUTES: int = Field(default=10, gt=0)
+    # How long a link from Settings works (it works once). At most a day: the
+    # browser times the link with setTimeout, which overflows past ~24.8 days.
+    TELEGRAM_LINK_TOKEN_TTL_MINUTES: int = Field(default=10, gt=0, le=1440)
     # Resolve api.telegram.org as IPv4 only, for machines whose resolver
     # answers 127.0.0.2 otherwise (app/modules/telegram/network.py).
     TELEGRAM_FORCE_IPV4: bool = False

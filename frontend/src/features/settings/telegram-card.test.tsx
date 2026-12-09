@@ -33,8 +33,16 @@ const linked = (username: string | null): Status => ({
   linked_at: "2026-12-07T10:00:00Z",
 })
 
-/** The Telegram API over a status it keeps, as the server would. */
-function stubTelegram(initial: Status, extra: Record<string, Handler> = {}) {
+/**
+ * The Telegram API over a status it keeps, as the server would. `skew` is
+ * how far this computer's clock runs ahead of the server's (behind if
+ * negative): the server's expires_at is on its own clock.
+ */
+function stubTelegram(
+  initial: Status,
+  extra: Record<string, Handler> = {},
+  { skew = 0 }: { skew?: number } = {}
+) {
   let status = initial
   const calls: string[] = []
   const fetchMock = stubApi({
@@ -47,7 +55,8 @@ function stubTelegram(initial: Status, extra: Record<string, Handler> = {}) {
       calls.push("POST")
       return json(201, {
         url: LINK,
-        expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+        expires_at: new Date(Date.now() - skew + 10 * 60_000).toISOString(),
+        expires_in: 600,
       })
     },
     "DELETE /api/v1/telegram": () => {
@@ -73,6 +82,13 @@ async function renderSettings() {
   renderApp("/settings", { token: "tok" })
   await screen.findByRole("heading", { level: 1, name: "Settings" })
   return screen.findByRole("region", { name: "Telegram" })
+}
+
+/** The note under the link; the minutes in it are an element of their own. */
+function linkNote(region: HTMLElement) {
+  return within(region).getByText(
+    (_, el) => el?.tagName === "P" && /works once/.test(el.textContent ?? "")
+  )
 }
 
 afterEach(() => {
@@ -109,9 +125,7 @@ describe("Telegram card", () => {
     expect(open).toHaveAttribute("href", LINK)
     expect(open).toHaveAttribute("target", "_blank")
     expect(open).toHaveAttribute("rel", "noreferrer")
-    expect(
-      within(region).getByText(/works once, for 10 minutes/)
-    ).toBeInTheDocument()
+    expect(linkNote(region)).toHaveTextContent("works once, for 10 minutes.")
     expect(calls).toContain("POST")
   })
 
@@ -210,6 +224,116 @@ describe("Telegram card", () => {
     const asked = calls.filter((c) => c === "GET").length
     await act(() => vi.advanceTimersByTimeAsync(10_000))
     expect(calls.filter((c) => c === "GET").length).toBe(asked)
+  })
+
+  // #158: the link lives 10 minutes from the answer, whatever this computer's
+  // clock says about the server's expires_at.
+  it.each([
+    ["ahead of", 20 * 60_000],
+    ["behind", -20 * 60_000],
+  ])(
+    "keeps the link for its lifetime with a clock 20 minutes %s the server's",
+    async (_, skew) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      stubTelegram(notLinked, {}, { skew })
+      const region = await renderSettings()
+      await user.click(
+        await within(region).findByRole("button", { name: "Connect Telegram" })
+      )
+      await within(region).findByRole("link", { name: /Open Telegram/ })
+      expect(linkNote(region)).toHaveTextContent("works once, for 10 minutes.")
+
+      await act(() => vi.advanceTimersByTimeAsync(9 * 60_000))
+      expect(
+        within(region).getByRole("link", { name: /Open Telegram/ })
+      ).toBeInTheDocument()
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000 + 1000))
+      await waitFor(() =>
+        expect(
+          within(region).queryByRole("link", { name: /Open Telegram/ })
+        ).not.toBeInTheDocument()
+      )
+      expect(
+        within(region).getByText("The link expired. Connect again.")
+      ).toBeInTheDocument()
+    }
+  )
+
+  it("counts the lifetime from when the link was asked for", async () => {
+    // The server starts the token's 10 minutes before it answers: a slow
+    // answer must not make the card outlive the token.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubTelegram(notLinked, {
+      "POST /api/v1/telegram/link-token": async () => {
+        const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString()
+        await new Promise((r) => setTimeout(r, 30_000))
+        return json(201, { url: LINK, expires_at: expiresAt, expires_in: 600 })
+      },
+    })
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    // 10:01 after the request, 9:31 after the answer.
+    await act(() => vi.advanceTimersByTimeAsync(9 * 60_000 + 31_000))
+    await waitFor(() =>
+      expect(
+        within(region).queryByRole("link", { name: /Open Telegram/ })
+      ).not.toBeInTheDocument()
+    )
+  })
+
+  it("keeps counting when this computer's clock is set while the link is out", async () => {
+    // A clock that runs ahead is what NTP corrects: the wall clock jumps,
+    // the time the link has left does not.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    vi.setSystemTime(Date.now() - 20 * 60_000)
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))
+    expect(linkNote(region)).toHaveTextContent("works once, for 6 minutes.")
+  })
+
+  it("does not announce the countdown to screen readers", async () => {
+    // The card is a polite live region (for "Connected"): a countdown in it
+    // would be read out every minute.
+    const user = userEvent.setup()
+    stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    const minutes = await within(region).findByText("10 minutes")
+    expect(minutes.closest("[aria-live]")).toHaveAttribute("aria-live", "off")
+  })
+
+  it("counts the minutes down while the link is out", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))
+    expect(linkNote(region)).toHaveTextContent("works once, for 6 minutes.")
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 30_000))
+    expect(linkNote(region)).toHaveTextContent("works once, for 1 minute.")
   })
 
   it("shows an error with Try again when the status cannot load", async () => {
