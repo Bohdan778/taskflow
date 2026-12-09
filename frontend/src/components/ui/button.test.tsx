@@ -100,9 +100,15 @@ describe("Button", () => {
 
     // With pointer-events: none a click would land on the element behind the
     // button and move focus to <body>, which focusableWhenDisabled is there
-    // to prevent.
-    expect(screen.getByRole("button", { name: "Save" })).not.toHaveClass(
-      "aria-disabled:pointer-events-none"
-    )
+    // to prevent. Only the disabled attribute and the icons may take them
+    // away, whatever the spelling (aria-disabled:, data-disabled:, ...).
+    const pointerEventsNone = screen
+      .getByRole("button", { name: "Save" })
+      .className.split(" ")
+      .filter((c) => c.includes("pointer-events-none"))
+    expect(pointerEventsNone.sort()).toEqual([
+      "[&_svg]:pointer-events-none",
+      "disabled:pointer-events-none",
+    ])
   })
 })
