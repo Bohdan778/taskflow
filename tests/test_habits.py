@@ -241,3 +241,17 @@ async def test_habit_streaks_count_up_to_the_given_today(client, user, db_engine
         ("Read", 0, 3),
         ("Swim", 0, 0),
     ]
+
+
+async def test_habit_created_at_is_an_instant_with_its_offset(client, auth_headers):
+    """created_at carries its offset like every other time in the API, and
+    it is the moment the habit was made, not the database server's local
+    time read as if it had no zone (#183)."""
+    before = datetime.now(UTC)
+    habit = await _create_habit(client, auth_headers)
+    listed = (await client.get("/api/v1/habits", headers=auth_headers)).json()
+
+    for value in (habit["created_at"], listed[0]["created_at"]):
+        created = datetime.fromisoformat(value)
+        assert created.tzinfo is not None, f"{value} has no timezone"
+        assert abs(created - before) < timedelta(minutes=1)

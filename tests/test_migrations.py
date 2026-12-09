@@ -630,3 +630,72 @@ def test_work_hours_migration_downgrade_drops_the_columns(scratch_db):
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'user_settings'"
     )
     assert not [r["column_name"] for r in cols if r["column_name"].startswith("work")]
+
+
+BEFORE_CREATED_AT_TZ = "c3e7a9b1d5f4"  # habits and users created_at without a zone
+
+
+def _set_database_timezone(zone: str) -> None:
+    """The scratch database's TimeZone: what now() was cast with when it
+    filled a created_at without a zone."""
+
+    async def _set():
+        conn = await asyncpg.connect(ADMIN_DSN)
+        try:
+            await conn.execute(f"ALTER DATABASE \"{SCRATCH_NAME}\" SET TimeZone = '{zone}'")
+        finally:
+            await conn.close()
+
+    asyncio.run(_set())
+
+
+def _seed_naive_created_at():
+    # 02:53 on the database's Kyiv clock is 00:53 UTC (#183).
+    run_sql(
+        "INSERT INTO users (email, password_hash, created_at) "
+        "VALUES ('u@x.com', 'h', '2026-12-09 02:53:12')"
+    )
+    run_sql(
+        "INSERT INTO habits (user_id, name, created_at) VALUES (1, 'Run', '2026-12-09 02:53:12')"
+    )
+
+
+def _created_at_utc() -> list[str]:
+    rows = run_sql(
+        "SELECT (created_at AT TIME ZONE 'UTC')::text AS t FROM users "
+        "UNION ALL SELECT (created_at AT TIME ZONE 'UTC')::text FROM habits"
+    )
+    return [r["t"] for r in rows]
+
+
+def test_created_at_migration_reads_old_times_on_the_database_clock(scratch_db):
+    """now() filled the old columns in the database's TimeZone, so that is
+    the zone they are read in; reading them as UTC would move them (#183)."""
+    _set_database_timezone("Europe/Kyiv")
+    assert alembic("upgrade", BEFORE_CREATED_AT_TZ).returncode == 0
+    _seed_naive_created_at()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    assert _created_at_utc() == ["2026-12-09 00:53:12", "2026-12-09 00:53:12"]
+    cols = run_sql(
+        "SELECT table_name, data_type FROM information_schema.columns "
+        "WHERE column_name = 'created_at' AND table_name IN ('users', 'habits')"
+    )
+    assert {r["data_type"] for r in cols} == {"timestamp with time zone"}
+
+
+def test_created_at_migration_downgrade_restores_the_database_clock(scratch_db):
+    _set_database_timezone("Europe/Kyiv")
+    assert alembic("upgrade", BEFORE_CREATED_AT_TZ).returncode == 0
+    _seed_naive_created_at()
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_CREATED_AT_TZ)
+    assert down.returncode == 0, down.stderr
+
+    rows = run_sql(
+        "SELECT created_at::text AS t FROM users UNION ALL SELECT created_at::text FROM habits"
+    )
+    assert [r["t"] for r in rows] == ["2026-12-09 02:53:12", "2026-12-09 02:53:12"]
