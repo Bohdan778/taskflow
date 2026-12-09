@@ -11,8 +11,15 @@ Data transfer rules (no data is lost):
 * updated_at: backfilled with created_at.
 * completed_at: for tasks already in status 'done' it is backfilled with
   created_at (the real completion time was never recorded).
-* created_at and task_status_history.changed_at become timestamptz; existing
-  naive values were written by the server in UTC and are interpreted as UTC.
+* created_at and task_status_history.changed_at become timestamptz. Their
+  naive values came from now() cast to a timestamp without a zone, that is
+  the database session's TimeZone, not UTC (#186). So they are converted with
+  the plain cast, which reads them in that same TimeZone, and nothing moves;
+  a database running in UTC reads them as UTC. As in a8c2e4f6b0d1, this holds
+  while Alembic's connection has the TimeZone the app wrote with. Databases
+  that ran the first version of this migration (AT TIME ZONE 'UTC') with
+  another TimeZone keep those rows moved by its offset; #186 has the query
+  that finds them and moves them back.
 
 NOT NULL columns (position, updated_at) are added in three steps:
 nullable -> backfill -> NOT NULL.
@@ -55,25 +62,16 @@ def upgrade() -> None:
         "SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY id) AS rn "
         "FROM tasks) n WHERE t.id = n.id"
     )
-    op.execute("UPDATE tasks SET updated_at = created_at AT TIME ZONE 'UTC'")
-    op.execute(
-        "UPDATE tasks SET completed_at = created_at AT TIME ZONE 'UTC' "
-        "WHERE status = 'done'"
-    )
+    op.execute("UPDATE tasks SET updated_at = created_at")
+    op.execute("UPDATE tasks SET completed_at = created_at WHERE status = 'done'")
 
     # 3. constraints and type changes
     op.alter_column('tasks', 'position', nullable=False)
     op.alter_column(
         'tasks', 'updated_at', nullable=False, server_default=sa.text('now()')
     )
-    op.execute(
-        "ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamptz "
-        "USING created_at AT TIME ZONE 'UTC'"
-    )
-    op.execute(
-        "ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamptz "
-        "USING changed_at AT TIME ZONE 'UTC'"
-    )
+    op.execute("ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamptz")
+    op.execute("ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamptz")
 
     # New tasks no longer write due_date; it is dropped in the next migration.
     op.alter_column('tasks', 'due_date', nullable=True)
@@ -89,14 +87,8 @@ def downgrade() -> None:
     )
     op.alter_column('tasks', 'due_date', nullable=False)
 
-    op.execute(
-        "ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamp "
-        "USING changed_at AT TIME ZONE 'UTC'"
-    )
-    op.execute(
-        "ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamp "
-        "USING created_at AT TIME ZONE 'UTC'"
-    )
+    op.execute("ALTER TABLE task_status_history ALTER COLUMN changed_at TYPE timestamp")
+    op.execute("ALTER TABLE tasks ALTER COLUMN created_at TYPE timestamp")
 
     op.drop_column('tasks', 'completed_at')
     op.drop_column('tasks', 'updated_at')

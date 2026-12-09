@@ -250,6 +250,62 @@ def test_fields_migration_downgrade_restores_due_date(scratch_db):
     ]
 
 
+def _seed_done_task_on_the_kyiv_clock():
+    # now() wrote 01:02 on the database's Kyiv clock, 23:02 UTC the day before (#186).
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(
+        "INSERT INTO tasks (title, due_date, priority, status, user_id, created_at) "
+        "VALUES ('a', '2030-01-15', 3, 'done', 1, '2026-12-03 01:02:38')"
+    )
+    run_sql(
+        "INSERT INTO task_status_history (task_id, new_status, changed_at) "
+        "VALUES (1, 'done', '2026-12-03 01:02:38')"
+    )
+
+
+def test_fields_migration_reads_old_task_times_on_the_database_clock(scratch_db):
+    """created_at and changed_at came from now() in the database's TimeZone,
+    so that is the zone they are read in; reading them as UTC moved them (#186)."""
+    _set_database_timezone("Europe/Kyiv")
+    assert alembic("upgrade", BEFORE_FIELDS).returncode == 0
+    _seed_done_task_on_the_kyiv_clock()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    task = run_sql(
+        "SELECT (created_at AT TIME ZONE 'UTC')::text AS created, "
+        "(updated_at AT TIME ZONE 'UTC')::text AS updated, "
+        "(completed_at AT TIME ZONE 'UTC')::text AS completed FROM tasks"
+    )[0]
+    history = run_sql("SELECT (changed_at AT TIME ZONE 'UTC')::text AS t FROM task_status_history")
+    assert dict(task) == {
+        "created": "2026-12-02 23:02:38",
+        "updated": "2026-12-02 23:02:38",
+        "completed": "2026-12-02 23:02:38",
+    }
+    assert [r["t"] for r in history] == ["2026-12-02 23:02:38"]
+
+
+def test_fields_migration_downgrade_restores_the_database_clock(scratch_db):
+    _set_database_timezone("Europe/Kyiv")
+    assert alembic("upgrade", BEFORE_FIELDS).returncode == 0
+    _seed_done_task_on_the_kyiv_clock()
+    assert alembic("upgrade", "head").returncode == 0
+    # Pinned here too: reading them as UTC both ways would also round-trip.
+    upgraded = run_sql("SELECT (created_at AT TIME ZONE 'UTC')::text AS t FROM tasks")
+    assert [r["t"] for r in upgraded] == ["2026-12-02 23:02:38"]
+
+    down = alembic("downgrade", BEFORE_FIELDS)
+    assert down.returncode == 0, down.stderr
+
+    rows = run_sql(
+        "SELECT created_at::text AS t FROM tasks "
+        "UNION ALL SELECT changed_at::text FROM task_status_history"
+    )
+    assert [r["t"] for r in rows] == ["2026-12-03 01:02:38", "2026-12-03 01:02:38"]
+
+
 BEFORE_PROJECTS = "d5e9f2a1b3c4"  # no projects table, no tasks.project_id yet
 
 
