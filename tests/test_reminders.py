@@ -101,6 +101,7 @@ async def test_task_due_within_lead_creates_one(client, sessions, linked):
     assert n.payload["task_id"] == task_id
     due = datetime.fromisoformat(n.payload["due_at"])
     assert n.dedup_key == f"task_due:{task_id}:{int(due.timestamp())}"
+    assert datetime.fromisoformat(n.payload["expires_at"]) == due  # not sent once it passed
     text = n.payload["text"]
     assert "Write report" in text and f"#{task_id}" in text
     assert f"{due.astimezone(KYIV):%H:%M}" in text  # the user's local time
@@ -207,6 +208,7 @@ async def test_event_start_within_lead_creates_one(client, sessions, linked):
     start = datetime.fromisoformat(n.payload["start_time"])
     assert n.payload["event_id"] == event_id
     assert n.dedup_key == f"event_start:{event_id}:{int(start.timestamp())}"
+    assert datetime.fromisoformat(n.payload["expires_at"]) == start
     assert "Standup" in n.payload["text"]
     assert f"{start.astimezone(KYIV):%H:%M}" in n.payload["text"]
 
@@ -265,6 +267,7 @@ async def test_morning_plan_at_local_work_day_start(client, sessions, linked):
     [n] = await _stored(sessions, reminders.MORNING_PLAN)
     assert n.dedup_key == "morning_plan:2026-12-07"
     assert n.payload["text"].startswith("Good morning!")
+    assert "expires_at" not in n.payload  # a late plan is still worth reading
 
 
 async def test_morning_plan_skips_non_work_day(client, sessions, linked):

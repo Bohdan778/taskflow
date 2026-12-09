@@ -11,7 +11,9 @@ notification is sent at most once:
 - a queued row whose message the broker lost is queued again after
   QUEUED_TIMEOUT; the claim makes the extra message harmless;
 - a row left in sending by a worker that died mid-send fails after
-  SENDING_TIMEOUT: whether it went out is unknown, so it is not repeated.
+  SENDING_TIMEOUT: whether it went out is unknown, so it is not repeated;
+- a row whose payload["expires_at"] has passed fails instead of being sent:
+  a reminder retried past the deadline it warns of only misleads (#171).
 
 Times come from the database clock (#65)."""
 
@@ -22,7 +24,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import DateTime, and_, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,6 +62,15 @@ def retry_delay(attempts: int) -> timedelta:
     return RETRY_BASE * 2 ** (attempts - 1)
 
 
+def _check_expires_at(value: Any) -> None:
+    try:
+        aware = datetime.fromisoformat(value).tzinfo is not None
+    except (TypeError, ValueError):
+        aware = False
+    if not aware:
+        raise ValueError("payload expires_at must be an ISO 8601 time with an offset")
+
+
 async def create_notification(
     session: AsyncSession,
     *,
@@ -71,9 +82,12 @@ async def create_notification(
 ) -> Notification:
     """Store a notification due at scheduled_at, or return the user's
     existing one with the same dedup_key unchanged. Does not commit.
-    Raises ValueError for a naive scheduled_at."""
+    Raises ValueError for a naive scheduled_at, or a payload["expires_at"]
+    that is not an ISO 8601 time with an offset (deliver casts it in SQL)."""
     if scheduled_at.tzinfo is None:
         raise ValueError("scheduled_at must be timezone-aware")
+    if payload is not None and "expires_at" in payload:
+        _check_expires_at(payload["expires_at"])
     inserted = await session.scalar(
         insert(Notification)
         .values(
@@ -152,7 +166,29 @@ async def fail_interrupted(session: AsyncSession) -> int:
 async def deliver(session: AsyncSession, notification_id: int, send: Send) -> DeliveryOutcome:
     """Claim the queued notification, send it and record the result.
     Commits the claim before sending, so a concurrent deliver of the same
-    id skips it, and the result after."""
+    id skips it, and the result after. A notification past its
+    payload["expires_at"] fails unsent."""
+    expired = await session.scalar(
+        update(Notification)
+        .where(
+            Notification.id == notification_id,
+            Notification.status == NotificationStatus.QUEUED,
+            cast(Notification.payload["expires_at"].astext, DateTime(timezone=True)) <= func.now(),
+        )
+        .values(
+            status=NotificationStatus.FAILED,
+            updated_at=func.now(),
+            last_error="expired: its time passed before it could be sent",
+        )
+        .returning(Notification.id)
+        .execution_options(synchronize_session=False)
+    )
+    if expired is not None:
+        await session.commit()
+        # The id only: the payload is the user's content.
+        logger.info("notification %s expired before it could be sent", notification_id)
+        return DeliveryOutcome.FAILED
+
     claimed = await session.scalar(
         update(Notification)
         .where(
@@ -212,8 +248,11 @@ async def _record_failure(
         "last_error": f"{type(error).__name__}: {error}"[:_ERROR_MAX],
     }
     if retry:
+        delay = retry_delay(notification.attempts)
+        if isinstance(error, TransientDeliveryError) and error.retry_after is not None:
+            delay = max(delay, error.retry_after)
         values["status"] = NotificationStatus.PENDING
-        values["next_attempt_at"] = func.now() + retry_delay(notification.attempts)
+        values["next_attempt_at"] = func.now() + delay
     else:
         values["status"] = NotificationStatus.FAILED
     await session.execute(

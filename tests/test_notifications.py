@@ -41,10 +41,17 @@ class Recorder:
         self.sent.append(notification.id)
 
 
-async def _create(sessions, user_id: int, key: str = "k", when: datetime = PAST) -> int:
+async def _create(
+    sessions, user_id: int, key: str = "k", when: datetime = PAST, payload: dict | None = None
+) -> int:
     async with sessions() as s:
         n = await service.create_notification(
-            s, user_id=user_id, type="test", dedup_key=key, scheduled_at=when, payload={"n": 1}
+            s,
+            user_id=user_id,
+            type="test",
+            dedup_key=key,
+            scheduled_at=when,
+            payload=payload if payload is not None else {"n": 1},
         )
         await s.commit()
         return n.id
@@ -108,6 +115,23 @@ async def test_creating_with_a_naive_datetime_is_refused(sessions, user):
             await service.create_notification(
                 s, user_id=user["id"], type="test", dedup_key="k", scheduled_at=datetime(2020, 1, 1)
             )
+
+
+# deliver casts it to timestamptz: a bad one would fail every delivery of the
+# row, which would then stay queued forever.
+@pytest.mark.parametrize("expires_at", ["soon", 1700000000, "2026-12-09T10:00:00", None])
+async def test_creating_with_a_bad_expires_at_is_refused(sessions, user, expires_at):
+    async with sessions() as s:
+        with pytest.raises(ValueError, match="expires_at"):
+            await service.create_notification(
+                s,
+                user_id=user["id"],
+                type="test",
+                dedup_key="k",
+                scheduled_at=PAST,
+                payload={"expires_at": expires_at},
+            )
+        assert (await s.execute(text("SELECT count(*) FROM notifications"))).scalar_one() == 0
 
 
 async def test_dispatch_queues_due_notifications_once(sessions, user):
@@ -194,6 +218,85 @@ async def test_a_transient_failure_is_retried_later_with_backoff(sessions, user)
         assert await service.deliver(s, nid, Recorder()) == DeliveryOutcome.SENT
     row = await _row(sessions, nid)
     assert (row.status, row.attempts, row.last_error) == (NotificationStatus.SENT, 2, None)
+
+
+async def _next_attempt_in(sessions) -> timedelta:
+    return (await _sql(sessions, "SELECT next_attempt_at - now() FROM notifications")).scalar_one()
+
+
+async def test_a_transient_failure_waits_at_least_retry_after(sessions, user):
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+
+    error = TransientDeliveryError("429", retry_after=timedelta(minutes=10))
+    async with sessions() as s:
+        assert await service.deliver(s, nid, Recorder(error)) == DeliveryOutcome.RETRY
+    assert timedelta(minutes=9) < await _next_attempt_in(sessions) <= timedelta(minutes=10)
+
+
+async def test_a_short_retry_after_keeps_the_backoff(sessions, user):
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+
+    error = TransientDeliveryError("429", retry_after=timedelta(seconds=5))
+    async with sessions() as s:
+        assert await service.deliver(s, nid, Recorder(error)) == DeliveryOutcome.RETRY
+    delay = await _next_attempt_in(sessions)
+    assert timedelta(seconds=50) < delay <= service.retry_delay(1)
+
+
+async def test_an_expired_notification_fails_without_sending(sessions, user):
+    nid = await _create(sessions, user["id"], payload={"expires_at": PAST.isoformat()})
+    await _dispatch(sessions)
+
+    channel = Recorder()
+    async with sessions() as s:
+        assert await service.deliver(s, nid, channel) == DeliveryOutcome.FAILED
+    assert channel.sent == []
+    row = await _row(sessions, nid)
+    assert row.status == NotificationStatus.FAILED
+    assert row.last_error is not None and row.last_error.startswith("expired")
+
+
+async def test_an_expired_notification_is_logged_without_its_payload(sessions, user, caplog):
+    payload = {"expires_at": PAST.isoformat(), "text": "Secret plan"}
+    nid = await _create(sessions, user["id"], payload=payload)
+    await _dispatch(sessions)
+
+    with caplog.at_level(logging.INFO, logger="app.modules.notifications.service"):
+        async with sessions() as s:
+            await service.deliver(s, nid, Recorder())
+    assert f"notification {nid} expired" in caplog.text
+    assert "Secret plan" not in caplog.text
+
+
+async def test_a_retry_that_comes_after_expiry_is_not_sent(sessions, user):
+    expires = datetime.now(UTC) + timedelta(minutes=30)
+    nid = await _create(sessions, user["id"], payload={"expires_at": expires.isoformat()})
+    await _dispatch(sessions)
+    async with sessions() as s:
+        outcome = await service.deliver(s, nid, Recorder(TransientDeliveryError("429")))
+    assert outcome == DeliveryOutcome.RETRY
+
+    # The target passes while it waits for the next attempt.
+    await _sql(
+        sessions,
+        "UPDATE notifications SET payload = jsonb_set(payload, '{expires_at}', "
+        "to_jsonb(CAST(now() - interval '1 second' AS text))), next_attempt_at = now()",
+    )
+    assert await _dispatch(sessions) == [nid]
+    channel = Recorder()
+    async with sessions() as s:
+        assert await service.deliver(s, nid, channel) == DeliveryOutcome.FAILED
+    assert channel.sent == []
+    assert (await _row(sessions, nid)).status == NotificationStatus.FAILED
+
+
+async def test_a_notification_before_its_expiry_is_sent(sessions, user):
+    nid = await _create(sessions, user["id"], payload={"expires_at": FUTURE.isoformat()})
+    await _dispatch(sessions)
+    async with sessions() as s:
+        assert await service.deliver(s, nid, Recorder()) == DeliveryOutcome.SENT
 
 
 def test_retry_delay_doubles_from_one_minute():

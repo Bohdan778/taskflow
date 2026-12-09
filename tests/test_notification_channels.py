@@ -1,7 +1,7 @@
 """The Telegram channel (#32): a notification goes to the chat of the Telegram
 account linked to its user, at the time it is sent."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiogram import Bot
@@ -9,6 +9,7 @@ from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, Tel
 from aiogram.methods import SendMessage
 from aiohttp import ClientConnectorError, ServerDisconnectedError
 from aiohttp.client_reqrep import ConnectionKey
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.notifications import channels, service
@@ -103,6 +104,17 @@ async def test_retry_after_is_transient(sessions, user):
 
     assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.RETRY
     assert (await _row(sessions, nid)).status == NotificationStatus.PENDING
+
+
+async def test_retry_after_delays_the_next_attempt(sessions, user):
+    await _link(sessions, user["id"])
+    nid = await _queued(sessions, user["id"], {"text": "hello"})
+    telegram = FailingTelegram(lambda m: TelegramRetryAfter(m, "Too Many Requests", 600))
+
+    assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.RETRY
+    async with sessions() as s:
+        delay = await s.scalar(text("SELECT next_attempt_at - now() FROM notifications"))
+    assert timedelta(minutes=9) < delay <= timedelta(minutes=10)
 
 
 def _network_error(method, original: BaseException) -> TelegramNetworkError:

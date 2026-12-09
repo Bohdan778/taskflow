@@ -8,6 +8,7 @@ out, so the notification fails and is not repeated."""
 
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
@@ -21,7 +22,12 @@ logger = logging.getLogger(__name__)
 
 
 class TransientDeliveryError(Exception):
-    """Not delivered, and safe to try again later."""
+    """Not delivered, and safe to try again later: not before retry_after,
+    when the other side said how long to wait."""
+
+    def __init__(self, message: str, retry_after: timedelta | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class RecipientNotLinked(Exception):
@@ -58,7 +64,7 @@ def telegram_channel(
             await bot.send_message(account.chat_id, text)
         except TelegramRetryAfter as e:
             # Telegram refused it before sending: flood control.
-            raise TransientDeliveryError(str(e)) from e
+            raise TransientDeliveryError(str(e), timedelta(seconds=e.retry_after)) from e
         except TelegramNetworkError as e:
             # No connection was made (DNS, refused, TLS): the request never
             # left. A timeout or a dropped connection may come after it did.
