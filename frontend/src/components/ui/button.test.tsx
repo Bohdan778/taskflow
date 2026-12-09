@@ -58,6 +58,25 @@ describe("Button", () => {
     }
   )
 
+  it("keeps an open secondary trigger's background on hover", () => {
+    render(
+      <Button variant="secondary" aria-expanded>
+        Menu
+      </Button>
+    )
+
+    // The not-aria-disabled guard makes the hover tint outrank
+    // aria-expanded:bg-secondary, so the tint has to skip an open trigger.
+    const hoverBackgrounds = screen
+      .getByRole("button", { name: "Menu" })
+      .className.split(" ")
+      .filter((c) => /^hover:.*:bg-/.test(c))
+    expect(hoverBackgrounds.length).toBeGreaterThan(0)
+    for (const tint of hoverBackgrounds) {
+      expect(tint).toContain("not-aria-expanded:")
+    }
+  })
+
   it("keeps pointer events on a focusable disabled button", () => {
     render(
       <Button disabled focusableWhenDisabled>
