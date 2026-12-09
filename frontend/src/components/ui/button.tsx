@@ -2,6 +2,13 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+// With focusableWhenDisabled, Base UI marks a disabled button
+// aria-disabled="true" instead of disabled, and it keeps pointer events (so
+// a click does not land behind it). The aria-disabled: classes give it the
+// disabled look, and every hover and press effect skips it through
+// not-aria-disabled:. To restyle hover or press from className, use the same
+// prefix (hover:not-aria-disabled:bg-…): cn keeps a plain hover: class next
+// to the variant's, and the variant's, with its extra :not(), wins.
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:not-aria-disabled:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
