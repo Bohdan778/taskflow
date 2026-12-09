@@ -60,6 +60,19 @@ describe("Habits page", () => {
     expect(within(second).getByText("Current streak: 0 days")).toBeVisible()
   })
 
+  it("loads every habit's streaks with one request", async () => {
+    const { requests } = stubHabits([read, run], {
+      streaks: { 1: { current: 2, longest: 9 }, 2: { current: 0, longest: 1 } },
+    })
+    renderHabits()
+    await card("Run")
+
+    // A request per habit (/habits/{id}/stats) is what #178 removed.
+    expect(requests().filter((request) => request.includes("/habits"))).toEqual(
+      ["GET /api/v1/habits"]
+    )
+  })
+
   it("shows the seven days up to the user's today, marked ones pressed", async () => {
     stubHabits([read])
     renderHabits()

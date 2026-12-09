@@ -37,7 +37,8 @@ export type Streaks = { current: number; longest: number }
  * the page), read at call time so a test can change them before a write;
  * there is no /stats: the page needs no request per habit (#178). `override`
  * answers a request ("POST /api/v1/habits/1/logs") instead of the stub.
- * Writes are recorded as "METHOD path?query", with the body of a create.
+ * Writes are recorded as "METHOD path?query", with the body of a create;
+ * `requests()` lists every request, those with no handler too.
  */
 export function stubHabits(
   initial: Habit[],
@@ -114,8 +115,13 @@ export function stubHabits(
       return handler(request)
     }
   }
-  stubApi(handlers)
-  return { habits, writes, bodies }
+  const fetchMock = stubApi(handlers)
+  /** Every request sent so far, stubbed or not, as "METHOD path". */
+  const requests = () =>
+    fetchMock.mock.calls.map(([request]) => {
+      return `${request.method} ${new URL(request.url).pathname}`
+    })
+  return { habits, writes, bodies, requests }
 }
 
 export function renderHabits(search = "") {
