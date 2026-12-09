@@ -79,7 +79,9 @@ async def list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
 
 @dataclass(frozen=True)
 class HabitStreaks:
-    habit: Habit  # its marks loaded
+    """A habit, its marks loaded, with its current and longest streak."""
+
+    habit: Habit
     current: int
     longest: int
 
@@ -90,10 +92,11 @@ async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> lis
     streaks (#181); habit_stats counts a single habit with the same
     calculate_streaks. The caller gives `today`, so an answer that reads the
     clock once counts every figure from the same day."""
-    return [
-        HabitStreaks(habit, *calculate_streaks([log.log_date for log in habit.logs], today))
-        for habit in await list_user_habits(session, user_id)
-    ]
+    streaks = []
+    for habit in await list_user_habits(session, user_id):
+        current, longest = calculate_streaks([log.log_date for log in habit.logs], today)
+        streaks.append(HabitStreaks(habit=habit, current=current, longest=longest))
+    return streaks
 
 
 async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[HabitWithLogs]:
