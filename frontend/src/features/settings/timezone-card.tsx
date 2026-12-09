@@ -21,18 +21,21 @@ import { Spinner } from "@/components/ui/spinner"
 import { useSettings } from "@/features/calendar/api"
 import { useUpdateSettings } from "@/features/settings/settings-api"
 import { describeError } from "@/lib/api/errors"
-import { browserTimezone } from "@/lib/timezone"
+import { browserTimezone, sameZone } from "@/lib/timezone"
 
 /**
- * The zones to choose from: the browser's IANA list, plus UTC, which the
- * browser's list leaves out, and the given ones (the saved zone may be a
- * name the browser does not list, such as Europe/Kyiv next to Europe/Kiev).
- * The server checks the choice against its own list.
+ * The zones to choose from: the browser's IANA list and this device's zone,
+ * plus UTC, which the browser's list leaves out, and the `kept` names (the
+ * saved and the chosen zone), which may be names the browser does not list.
+ * A browser name for the same zone as a kept one (Europe/Kiev next to a
+ * saved Europe/Kyiv) is left out, so a zone is offered once. The server
+ * checks the choice against its own list.
  */
-function timezoneOptions(...always: string[]): string[] {
-  return [
-    ...new Set([...Intl.supportedValuesOf("timeZone"), "UTC", ...always]),
-  ].sort()
+function timezoneOptions(kept: string[], device: string): string[] {
+  const offered = [...Intl.supportedValuesOf("timeZone"), device].filter(
+    (zone) => !kept.some((name) => name !== zone && sameZone(name, zone))
+  )
+  return [...new Set([...offered, "UTC", ...kept])].sort()
 }
 
 /** "America/Argentina/Buenos_Aires" as a person writes it. */
@@ -80,7 +83,7 @@ function TimezoneForm({ saved }: { saved: string }) {
   const update = useUpdateSettings()
   const device = browserTimezone()
   const chosen = draft ?? saved
-  const options = timezoneOptions(saved, chosen, device)
+  const options = timezoneOptions([saved, chosen], device)
 
   const choose = (zone: string) => {
     setDraft(zone)
@@ -143,7 +146,8 @@ function TimezoneForm({ saved }: { saved: string }) {
           )}
           Save
         </Button>
-        {device !== chosen && (
+        {/* Another name for the chosen zone is the same zone (#185). */}
+        {!sameZone(device, chosen) && (
           <Button
             type="button"
             variant="outline"

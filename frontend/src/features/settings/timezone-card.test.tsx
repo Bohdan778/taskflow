@@ -55,7 +55,20 @@ async function renderTimezone() {
   return { ...rendered, region }
 }
 
+// This device's zone, as the browser names it; null for the real one.
+// Only browserTimezone is replaced: Intl itself stays real, so zone names
+// are still compared as the browser compares them.
+const device = vi.hoisted(() => ({ zone: null as string | null }))
+vi.mock("@/lib/timezone", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/timezone")>()
+  return {
+    ...actual,
+    browserTimezone: () => device.zone ?? actual.browserTimezone(),
+  }
+})
+
 afterEach(() => {
+  device.zone = null
   vi.restoreAllMocks()
 })
 
@@ -167,13 +180,7 @@ describe("Time zone card", () => {
 
   it("picks this device's time zone when it differs", async () => {
     const user = userEvent.setup()
-    const resolved = Intl.DateTimeFormat.prototype.resolvedOptions
-    vi.spyOn(
-      Intl.DateTimeFormat.prototype,
-      "resolvedOptions"
-    ).mockImplementation(function (this: Intl.DateTimeFormat) {
-      return { ...resolved.call(this), timeZone: "Asia/Tokyo" }
-    })
+    device.zone = "Asia/Tokyo"
     const { patched } = stubSettings("Europe/Kyiv")
     const { region } = await renderTimezone()
 
@@ -193,18 +200,30 @@ describe("Time zone card", () => {
   })
 
   it("does not offer the device's time zone when it is the saved one", async () => {
-    const resolved = Intl.DateTimeFormat.prototype.resolvedOptions
-    vi.spyOn(
-      Intl.DateTimeFormat.prototype,
-      "resolvedOptions"
-    ).mockImplementation(function (this: Intl.DateTimeFormat) {
-      return { ...resolved.call(this), timeZone: "Europe/Kyiv" }
-    })
+    device.zone = "Europe/Kyiv"
     stubSettings("Europe/Kyiv")
     const { region } = await renderTimezone()
 
     expect(
       within(region).queryByRole("button", { name: /device's time zone/ })
     ).not.toBeInTheDocument()
+  })
+
+  it("takes another name of the saved zone for the same zone", async () => {
+    // Chrome names Kyiv by its old name, Europe/Kiev; the API says
+    // Europe/Kyiv. They are one zone: no device button, one option.
+    device.zone = "Europe/Kiev"
+    stubSettings("Europe/Kyiv")
+    const { region } = await renderTimezone()
+
+    expect(
+      within(region).queryByRole("button", { name: /device's time zone/ })
+    ).not.toBeInTheDocument()
+    const kyiv = within(region)
+      .getAllByRole("option")
+      .filter((option) =>
+        ["Europe/Kiev", "Europe/Kyiv"].includes(option.textContent ?? "")
+      )
+    expect(kyiv.map((option) => option.textContent)).toEqual(["Europe/Kyiv"])
   })
 })
