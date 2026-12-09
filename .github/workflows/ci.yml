@@ -121,6 +121,11 @@ jobs:
             sleep 5
           done
           exit 1
+      - name: The database runs in UTC
+        run: |
+          zone=$(docker compose exec -T postgres psql -U taskflow -d taskflow -tAc "SHOW TimeZone")
+          echo "TimeZone: $zone"
+          [ "$zone" = UTC ]
       - name: A due notification is sent
         run: |
           psql() { docker compose exec -T postgres psql -U taskflow -d taskflow -v ON_ERROR_STOP=1 "$@"; }
