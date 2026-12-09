@@ -47,7 +47,7 @@ async def create_telegram_link(
     return TelegramLink(
         url=f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}",
         expires_at=expires_at,
-        expires_in=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES * 60,
+        expires_in=int(service.link_lifetime().total_seconds()),
     )
 
 

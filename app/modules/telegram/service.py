@@ -67,6 +67,11 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def link_lifetime() -> timedelta:
+    """How long a link token works, from when it is made."""
+    return timedelta(minutes=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES)
+
+
 async def create_link_token(session: AsyncSession, user_id: int) -> tuple[str, datetime]:
     """A new one-time token for the user and when it expires; the user's
     earlier tokens stop working. Does not commit."""
@@ -77,7 +82,7 @@ async def create_link_token(session: AsyncSession, user_id: int) -> tuple[str, d
         .values(
             token_hash=_hash(token),
             user_id=user_id,
-            expires_at=func.now() + timedelta(minutes=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES),
+            expires_at=func.now() + link_lifetime(),
         )
         .returning(TelegramLinkToken.expires_at)
     )
