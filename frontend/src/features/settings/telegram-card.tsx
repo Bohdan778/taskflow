@@ -31,9 +31,17 @@ import {
 } from "@/features/settings/telegram-api"
 import { describeError } from "@/lib/api/errors"
 
-/** Whole minutes from now until `iso`, at least 1. */
-function minutesUntil(iso: string): number {
-  return Math.max(1, Math.round((Date.parse(iso) - Date.now()) / 60_000))
+/**
+ * A link and when it stops working on this computer's clock: its lifetime
+ * counted from when the answer came, not the server's expires_at, which a
+ * clock that is off would read wrong (#158).
+ */
+type ActiveLink = TelegramLink & { deadline: number }
+
+/** "N minutes" left until `deadline`, at least 1. */
+function minutesLeft(deadline: number): string {
+  const minutes = Math.max(1, Math.ceil((deadline - Date.now()) / 60_000))
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`
 }
 
 /**
@@ -44,7 +52,7 @@ function minutesUntil(iso: string): number {
  */
 export function TelegramCard() {
   const titleId = useId()
-  const [link, setLink] = useState<TelegramLink | null>(null)
+  const [link, setLink] = useState<ActiveLink | null>(null)
   const [expired, setExpired] = useState(false)
   const status = useTelegramStatus({ waiting: link !== null })
   const create = useCreateTelegramLink()
@@ -62,14 +70,17 @@ export function TelegramCard() {
         setLink(null)
         setExpired(true)
       },
-      Math.max(0, Date.parse(link.expires_at) - Date.now())
+      Math.max(0, link.deadline - Date.now())
     )
     return () => clearTimeout(timer)
   }, [link])
 
   const connect = () => {
     setExpired(false)
-    create.mutate(undefined, { onSuccess: setLink })
+    create.mutate(undefined, {
+      onSuccess: (data) =>
+        setLink({ ...data, deadline: Date.now() + data.expires_in * 1000 }),
+    })
   }
 
   return (
@@ -119,7 +130,7 @@ function NotLinked({
   onConnect,
   focusConnectRef,
 }: {
-  link: TelegramLink | null
+  link: ActiveLink | null
   expired: boolean
   pending: boolean
   error: Error | null
@@ -149,7 +160,7 @@ function NotLinked({
         </a>
         <p className="text-muted-foreground">
           Press Start in the chat with the bot. The link works once, for{" "}
-          {minutesUntil(link.expires_at)} minutes.
+          <MinutesLeft deadline={link.deadline} />.
         </p>
       </div>
     )
@@ -177,6 +188,16 @@ function NotLinked({
       </Button>
     </div>
   )
+}
+
+/** The minutes left, counted down while the link is out. */
+function MinutesLeft({ deadline }: { deadline: number }) {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 10_000)
+    return () => clearInterval(timer)
+  }, [])
+  return minutesLeft(deadline)
 }
 
 function Linked({
