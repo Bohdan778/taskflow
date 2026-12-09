@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -422,6 +422,26 @@ describe("app layout", () => {
       expect(document.documentElement).toHaveClass("dark")
       expect(localStorage.getItem("theme")).toBe("dark")
     })
+
+    it.each(["Dark", "System"])(
+      "closes once a theme is chosen (%s, System being the one in use)",
+      async (theme) => {
+        // The choice is applied at once, so the menu has nothing left to do (#183).
+        renderLoggedIn("/")
+        const menu = await openAccountMenu()
+
+        await userEvent.click(
+          within(menu).getByRole("menuitemradio", { name: theme })
+        )
+
+        await waitFor(() =>
+          expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+        )
+        expect(
+          screen.getByRole("button", { name: /Account menu/ })
+        ).toHaveFocus()
+      }
+    )
 
     it("marks the theme in use", async () => {
       localStorage.setItem("theme", "light")
