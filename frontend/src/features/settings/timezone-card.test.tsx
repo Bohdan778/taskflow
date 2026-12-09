@@ -138,6 +138,33 @@ describe("Time zone card", () => {
     ).not.toHaveAttribute("aria-disabled", "true")
   })
 
+  it("keeps a zone chosen while the last one was being saved", async () => {
+    const user = userEvent.setup()
+    let answer!: () => void
+    const { patched } = stubSettings("Europe/Kyiv", {
+      "PATCH /api/v1/users/me/settings": async (request) => {
+        patched.push(await request.json())
+        await new Promise<void>((resolve) => (answer = resolve))
+        return json(200, { ...kyivSettings, timezone: "America/New_York" })
+      },
+    })
+    const { region } = await renderTimezone()
+    const select = within(region).getByLabelText("Time zone")
+
+    await user.selectOptions(select, "America/New_York")
+    await user.click(within(region).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(patched).toHaveLength(1))
+    await user.selectOptions(select, "Asia/Tokyo")
+    answer()
+
+    expect(await within(region).findByText("Time zone saved")).toBeVisible()
+    // The newer choice is still there, waiting to be saved.
+    expect(select).toHaveValue("Asia/Tokyo")
+    expect(
+      within(region).getByRole("button", { name: "Save" })
+    ).not.toHaveAttribute("aria-disabled", "true")
+  })
+
   it("picks this device's time zone when it differs", async () => {
     const user = userEvent.setup()
     const resolved = Intl.DateTimeFormat.prototype.resolvedOptions

@@ -94,11 +94,13 @@ function TimezoneForm({ saved }: { saved: string }) {
 
   const save = (event: React.FormEvent) => {
     event.preventDefault()
+    const submitted = chosen
     update.mutate(
-      { timezone: chosen },
+      { timezone: submitted },
       {
         onSuccess: () => {
-          setDraft(null)
+          // A zone chosen while this one was saving stays, to be saved next.
+          setDraft((current) => (current === submitted ? null : current))
           setJustSaved(true)
         },
       }
