@@ -66,7 +66,7 @@ async def _locked_habit(
     return habit
 
 
-async def list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
+async def _list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
     """The user's habits with their marks, oldest habit first."""
     result = await session.scalars(
         select(Habit)
@@ -93,7 +93,7 @@ async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> lis
     calculate_streaks. The caller gives `today`, so an answer that reads the
     clock once counts every figure from the same day."""
     streaks = []
-    for habit in await list_user_habits(session, user_id):
+    for habit in await _list_user_habits(session, user_id):
         current, longest = calculate_streaks([log.log_date for log in habit.logs], today)
         streaks.append(HabitStreaks(habit=habit, current=current, longest=longest))
     return streaks
