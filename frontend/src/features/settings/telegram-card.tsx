@@ -190,14 +190,17 @@ function NotLinked({
   )
 }
 
-/** The minutes left, counted down while the link is out. */
+/**
+ * The minutes left, counted down while the link is out. Not announced: the
+ * card is a polite live region, which would read it out every minute.
+ */
 function MinutesLeft({ deadline }: { deadline: number }) {
   const [, setTick] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), 10_000)
     return () => clearInterval(timer)
   }, [])
-  return minutesLeft(deadline)
+  return <span aria-live="off">{minutesLeft(deadline)}</span>
 }
 
 function Linked({

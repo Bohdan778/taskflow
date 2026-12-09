@@ -84,6 +84,13 @@ async function renderSettings() {
   return screen.findByRole("region", { name: "Telegram" })
 }
 
+/** The note under the link; the minutes in it are an element of their own. */
+function linkNote(region: HTMLElement) {
+  return within(region).getByText(
+    (_, el) => el?.tagName === "P" && /works once/.test(el.textContent ?? "")
+  )
+}
+
 afterEach(() => {
   vi.useRealTimers()
 })
@@ -118,9 +125,7 @@ describe("Telegram card", () => {
     expect(open).toHaveAttribute("href", LINK)
     expect(open).toHaveAttribute("target", "_blank")
     expect(open).toHaveAttribute("rel", "noreferrer")
-    expect(
-      within(region).getByText(/works once, for 10 minutes/)
-    ).toBeInTheDocument()
+    expect(linkNote(region)).toHaveTextContent("works once, for 10 minutes.")
     expect(calls).toContain("POST")
   })
 
@@ -237,9 +242,7 @@ describe("Telegram card", () => {
         await within(region).findByRole("button", { name: "Connect Telegram" })
       )
       await within(region).findByRole("link", { name: /Open Telegram/ })
-      expect(
-        within(region).getByText(/works once, for 10 minutes/)
-      ).toBeInTheDocument()
+      expect(linkNote(region)).toHaveTextContent("works once, for 10 minutes.")
 
       await act(() => vi.advanceTimersByTimeAsync(9 * 60_000))
       expect(
@@ -258,6 +261,19 @@ describe("Telegram card", () => {
     }
   )
 
+  it("does not announce the countdown to screen readers", async () => {
+    // The card is a polite live region (for "Connected"): a countdown in it
+    // would be read out every minute.
+    const user = userEvent.setup()
+    stubTelegram(notLinked)
+    const region = await renderSettings()
+    await user.click(
+      await within(region).findByRole("button", { name: "Connect Telegram" })
+    )
+    const minutes = await within(region).findByText("10 minutes")
+    expect(minutes.closest("[aria-live]")).toHaveAttribute("aria-live", "off")
+  })
+
   it("counts the minutes down while the link is out", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -269,14 +285,10 @@ describe("Telegram card", () => {
     await within(region).findByRole("link", { name: /Open Telegram/ })
 
     await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))
-    expect(
-      within(region).getByText(/works once, for 6 minutes/)
-    ).toBeInTheDocument()
+    expect(linkNote(region)).toHaveTextContent("works once, for 6 minutes.")
 
     await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 30_000))
-    expect(
-      within(region).getByText(/works once, for 1 minute\./)
-    ).toBeInTheDocument()
+    expect(linkNote(region)).toHaveTextContent("works once, for 1 minute.")
   })
 
   it("shows an error with Try again when the status cannot load", async () => {
