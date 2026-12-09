@@ -86,9 +86,10 @@ class HabitStreaks:
 
 async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> list[HabitStreaks]:
     """Each of the user's habits, its marks loaded, with its streaks up to
-    `today`, oldest habit first. The one place that turns habits into streaks
-    (#181): the caller gives `today`, so an answer that reads the clock once
-    counts every figure from the same day."""
+    `today`, oldest habit first. The one place that turns a user's habits into
+    streaks (#181); habit_stats counts a single habit with the same
+    calculate_streaks. The caller gives `today`, so an answer that reads the
+    clock once counts every figure from the same day."""
     return [
         HabitStreaks(habit, *calculate_streaks([log.log_date for log in habit.logs], today))
         for habit in await list_user_habits(session, user_id)
