@@ -580,7 +580,9 @@ describe("Analytics page", () => {
       renderAnalytics()
 
       const card = await findCard("Habits")
-      const items = within(card).getAllByRole("listitem")
+      // The list is named by the card, for moving between lists.
+      const list = within(card).getByRole("list", { name: "Habits" })
+      const items = within(list).getAllByRole("listitem")
       expect(items).toHaveLength(2)
       expect(items[0]).toHaveTextContent("Run")
       expect(items[0]).toHaveTextContent("12 marks")

@@ -1,3 +1,5 @@
+import { useId } from "react"
+
 import {
   Card,
   CardContent,
@@ -18,10 +20,11 @@ function count(n: number, one: string, many: string): string {
  * habits share no scale that a bar could compare them on.
  */
 export function HabitsCard({ habits }: { habits: AnalyticsPeriod["habits"] }) {
+  const titleId = useId()
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Habits</CardTitle>
+        <CardTitle id={titleId}>Habits</CardTitle>
         <CardDescription>
           Marks in the period, streaks up to today
         </CardDescription>
@@ -30,7 +33,7 @@ export function HabitsCard({ habits }: { habits: AnalyticsPeriod["habits"] }) {
         {habits.length === 0 ? (
           <p className="text-sm text-muted-foreground">No habits yet</p>
         ) : (
-          <ul className="flex flex-col gap-4">
+          <ul aria-labelledby={titleId} className="flex flex-col gap-4">
             {habits.map((habit) => (
               <li
                 key={habit.habit_id}
