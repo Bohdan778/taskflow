@@ -117,6 +117,23 @@ async def test_creating_with_a_naive_datetime_is_refused(sessions, user):
             )
 
 
+# deliver casts it to timestamptz: a bad one would fail every delivery of the
+# row, which would then stay queued forever.
+@pytest.mark.parametrize("expires_at", ["soon", 1700000000, "2026-12-09T10:00:00", None])
+async def test_creating_with_a_bad_expires_at_is_refused(sessions, user, expires_at):
+    async with sessions() as s:
+        with pytest.raises(ValueError, match="expires_at"):
+            await service.create_notification(
+                s,
+                user_id=user["id"],
+                type="test",
+                dedup_key="k",
+                scheduled_at=PAST,
+                payload={"expires_at": expires_at},
+            )
+        assert (await s.execute(text("SELECT count(*) FROM notifications"))).scalar_one() == 0
+
+
 async def test_dispatch_queues_due_notifications_once(sessions, user):
     due = await _create(sessions, user["id"], key="due")
     later = await _create(sessions, user["id"], key="later", when=FUTURE)

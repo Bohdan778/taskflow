@@ -62,6 +62,15 @@ def retry_delay(attempts: int) -> timedelta:
     return RETRY_BASE * 2 ** (attempts - 1)
 
 
+def _check_expires_at(value: Any) -> None:
+    try:
+        aware = datetime.fromisoformat(value).tzinfo is not None
+    except (TypeError, ValueError):
+        aware = False
+    if not aware:
+        raise ValueError("payload expires_at must be an ISO 8601 time with an offset")
+
+
 async def create_notification(
     session: AsyncSession,
     *,
@@ -73,9 +82,12 @@ async def create_notification(
 ) -> Notification:
     """Store a notification due at scheduled_at, or return the user's
     existing one with the same dedup_key unchanged. Does not commit.
-    Raises ValueError for a naive scheduled_at."""
+    Raises ValueError for a naive scheduled_at, or a payload["expires_at"]
+    that is not an ISO 8601 time with an offset (deliver casts it in SQL)."""
     if scheduled_at.tzinfo is None:
         raise ValueError("scheduled_at must be timezone-aware")
+    if payload is not None and "expires_at" in payload:
+        _check_expires_at(payload["expires_at"])
     inserted = await session.scalar(
         insert(Notification)
         .values(
