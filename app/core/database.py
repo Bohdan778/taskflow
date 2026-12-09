@@ -1,4 +1,12 @@
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
@@ -10,7 +18,31 @@ INT_MAX = 2**31 - 1
 # Primary keys are INTEGER, so larger ids can never exist: cap ids with ID_MAX.
 ID_MAX = INT_MAX
 
-engine = create_async_engine(settings.DATABASE_URL, echo=settings.ENV == "dev")
+# Every session runs in UTC, whatever the server's TimeZone (#189): SQL that
+# turns a timestamptz into a date or a time without a zone (::date,
+# date_trunc, a cast to timestamp) works in the session's zone, and the dev
+# database runs in Europe/Kiev, the Docker image in UTC, a hosted one in
+# anything. Stored moments do not depend on it: every time column has a zone.
+UTC_SESSION = {"server_settings": {"timezone": "UTC"}}
+
+
+def make_engine(**kwargs: Any) -> AsyncEngine:
+    """An engine for settings.DATABASE_URL whose sessions run in UTC: the
+    app's, the worker's and the bot's."""
+    return create_async_engine(settings.DATABASE_URL, connect_args=UTC_SESSION, **kwargs)
+
+
+async def use_utc_session(connection: AsyncConnection) -> str:
+    """Switch the connection to UTC and return the TimeZone it had, the
+    database's own; for Alembic (migrations/env.py), whose old migrations
+    read times without a zone in the zone now() wrote them in (#189)."""
+    zone = await connection.scalar(text("SHOW TimeZone"))
+    await connection.execute(text("SET TimeZone TO 'UTC'"))
+    await connection.commit()
+    return str(zone)
+
+
+engine = make_engine(echo=settings.ENV == "dev")
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 

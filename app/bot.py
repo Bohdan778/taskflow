@@ -16,9 +16,10 @@ import logging
 import sys
 
 from aiogram import Bot
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import settings
+from app.core.database import make_engine
 from app.modules.telegram.bot import create_dispatcher, publish_commands
 from app.modules.telegram.network import create_bot_session
 
@@ -30,7 +31,7 @@ async def main() -> None:
             "in .env (see .env.example)."
         )
     assert settings.TELEGRAM_BOT_TOKEN is not None
-    engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True)
+    engine = make_engine(pool_pre_ping=True)
     bot = Bot(
         token=settings.TELEGRAM_BOT_TOKEN,
         session=create_bot_session(force_ipv4=settings.TELEGRAM_FORCE_IPV4),

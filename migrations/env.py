@@ -21,7 +21,7 @@ if config.config_file_name is not None:
 # target_metadata = mymodel.Base.metadata
 import app.models  # noqa: F401
 from app.core.config import settings
-from app.core.database import Base
+from app.core.database import Base, use_utc_session
 
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
@@ -77,6 +77,10 @@ async def run_async_migrations() -> None:
     )
 
     async with connectable.connect() as connection:
+        # Migrations run in UTC, like the app (#189). The database's own
+        # TimeZone is kept for the old migrations: now() filled the columns
+        # they convert in that zone, before sessions were set to UTC.
+        config.attributes["database_timezone"] = await use_utc_session(connection)
         await connection.run_sync(do_run_migrations)
 
     await connectable.dispose()
