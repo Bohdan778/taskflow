@@ -1,3 +1,6 @@
+from datetime import UTC, datetime, timedelta
+
+
 async def test_register_returns_user_without_password(client):
     r = await client.post(
         "/api/v1/auth/register", json={"email": "a@example.com", "password": "password123"}
@@ -6,6 +9,22 @@ async def test_register_returns_user_without_password(client):
     body = r.json()
     assert body["email"] == "a@example.com"
     assert "password" not in body and "password_hash" not in body
+
+
+async def test_user_created_at_is_an_instant_with_its_offset(client):
+    """created_at carries its offset like every other time in the API, and
+    it is the moment of registration, not the database server's local time
+    read as if it had no zone (#183)."""
+    before = datetime.now(UTC)
+    credentials = {"email": "t@example.com", "password": "password123"}
+    registered = await client.post("/api/v1/auth/register", json=credentials)
+    token = (await client.post("/api/v1/auth/login", json=credentials)).json()["access_token"]
+    me = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
+
+    for value in (registered.json()["created_at"], me.json()["created_at"]):
+        created = datetime.fromisoformat(value)
+        assert created.tzinfo is not None, f"{value} has no timezone"
+        assert abs(created - before) < timedelta(minutes=1)
 
 
 async def test_register_duplicate_email_conflicts(client, user):

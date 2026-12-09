@@ -78,8 +78,10 @@ export function UserMenu() {
               if (isTheme(value)) setTheme(value)
             }}
           >
+            {/* The theme applies at once: nothing is left to do in the
+                menu, so it closes like its other items (#183). */}
             {THEMES.map(({ value, label, icon: Icon }) => (
-              <DropdownMenuRadioItem key={value} value={value}>
+              <DropdownMenuRadioItem key={value} value={value} closeOnClick>
                 <Icon aria-hidden="true" />
                 {label}
               </DropdownMenuRadioItem>

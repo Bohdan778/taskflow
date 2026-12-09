@@ -77,7 +77,22 @@ export function analyticsPeriod(
       { project_id: 1, name: "Website", minutes: 150 },
       { project_id: null, name: null, minutes: 45 },
     ],
-    habits: [],
+    habits: [
+      {
+        habit_id: 1,
+        name: "Run",
+        marks: 12,
+        current_streak: 3,
+        longest_streak: 9,
+      },
+      {
+        habit_id: 2,
+        name: "Read",
+        marks: 1,
+        current_streak: 0,
+        longest_streak: 1,
+      },
+    ],
     ...overrides,
   }
 }
