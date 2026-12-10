@@ -47,7 +47,7 @@ from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks.models import OPEN_STATUSES, Task
 from app.modules.telegram import bot
 from app.modules.telegram.models import TelegramAccount
-from app.modules.users.models import UserSettings
+from app.modules.users.models import MAX_LEAD_MINUTES, UserSettings
 from app.modules.users.service import MIDNIGHT
 
 logger = logging.getLogger(__name__)
@@ -98,6 +98,9 @@ def _due(
         .join(TelegramAccount, TelegramAccount.user_id == user_id)
         .where(
             target > now,
+            # Implied by the next line, as no lead is longer, but on the
+            # column itself: the index reads only the next day (#172).
+            target <= now + func.make_interval(0, 0, 0, 0, 0, MAX_LEAD_MINUTES),
             target - func.make_interval(0, 0, 0, 0, 0, lead_minutes) <= now,
             ~stored,
         )
@@ -166,9 +169,9 @@ async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict
     }
 
 
-async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
-    """Store the deadline reminders now due; returns how many. Does not commit."""
-    query = _due(
+def task_due_candidates(limit: int) -> Select:
+    """The open tasks whose deadline reminder is due and not yet stored."""
+    return _due(
         select(Task).where(Task.status.in_(OPEN_STATUSES), UserSettings.remind_task_due),
         TASK_DUE,
         Task.user_id,
@@ -177,6 +180,24 @@ async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
         UserSettings.task_due_lead_minutes,
         limit,
     )
+
+
+def event_start_candidates(limit: int) -> Select:
+    """The events whose start reminder is due and not yet stored."""
+    return _due(
+        select(ScheduleEvent).where(UserSettings.remind_event_start),
+        EVENT_START,
+        ScheduleEvent.user_id,
+        ScheduleEvent.id,
+        ScheduleEvent.start_time,
+        UserSettings.event_start_lead_minutes,
+        limit,
+    )
+
+
+async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
+    """Store the deadline reminders now due; returns how many. Does not commit."""
+    query = task_due_candidates(limit)
     stored = 0
     for task, zone, now in (await session.execute(query)).all():
         assert task.due_at is not None
@@ -193,15 +214,7 @@ async def schedule_task_due(session: AsyncSession, limit: int = BATCH) -> int:
 
 async def schedule_event_start(session: AsyncSession, limit: int = BATCH) -> int:
     """Store the event reminders now due; returns how many. Does not commit."""
-    query = _due(
-        select(ScheduleEvent).where(UserSettings.remind_event_start),
-        EVENT_START,
-        ScheduleEvent.user_id,
-        ScheduleEvent.id,
-        ScheduleEvent.start_time,
-        UserSettings.event_start_lead_minutes,
-        limit,
-    )
+    query = event_start_candidates(limit)
     stored = 0
     for event, zone, now in (await session.execute(query)).all():
         stored += await _store(

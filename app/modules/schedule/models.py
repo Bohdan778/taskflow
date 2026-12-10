@@ -33,7 +33,8 @@ class ScheduleEvent(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text, default=None)
-    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Indexed for the reminders, which look for the starts of the next day.
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # An event may exist without a task; deleting the task keeps the event.
     task_id: Mapped[int | None] = mapped_column(
