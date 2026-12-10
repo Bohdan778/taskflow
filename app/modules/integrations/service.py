@@ -14,7 +14,7 @@ import json
 import logging
 import secrets
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -78,9 +78,10 @@ async def connect_google(
         logger.warning("Google sign-in of user %s failed: %s", user_id, exc)
         raise
     if not grant.can_edit_events:
-        await _revoke(grant.refresh_token, user_id)
+        await _give_up(session, user_id, grant.account_id, grant.refresh_token)
         raise CalendarAccessNotGranted
     values = {
+        "account_id": grant.account_id,
         "account_email": grant.email,
         "encrypted_refresh_token": encrypt(grant.refresh_token),
         "status": IntegrationStatus.CONNECTED,
@@ -100,26 +101,42 @@ async def connect_google(
 
 
 async def disconnect_google(session: AsyncSession, user_id: int) -> None:
-    """Forget the user's Google account, if any, and then take TaskFlow's
-    access back at Google. Commits in between: the token is forgotten
+    """Forget the user's Google account, if any, and then give up TaskFlow's
+    access to it at Google. Commits in between: the token is forgotten
     whatever Google answers."""
-    token = await session.scalar(
+    result = await session.execute(
         delete(Integration)
         .where(Integration.user_id == user_id, Integration.provider == GOOGLE_CALENDAR)
-        .returning(Integration.encrypted_refresh_token)
+        .returning(Integration.account_id, Integration.encrypted_refresh_token)
     )
+    removed = result.one_or_none()
     await session.commit()
-    if token is None:
+    if removed is None:
         return
     try:
-        refresh_token = decrypt(token)
+        refresh_token = decrypt(removed.encrypted_refresh_token)
     except DecryptionError as exc:
         logger.warning("Google access of user %s not revoked: %s", user_id, exc)
         return
-    await _revoke(refresh_token, user_id)
+    await _give_up(session, user_id, removed.account_id, refresh_token)
 
 
-async def _revoke(refresh_token: str, user_id: int) -> None:
+async def _give_up(
+    session: AsyncSession, user_id: int, account_id: str, refresh_token: str
+) -> None:
+    """Revoke TaskFlow's access to a Google account, unless the account is
+    still connected, by this user or another: revoking cancels all of the
+    account's tokens, theirs too. Commits."""
+    still_connected = await session.scalar(
+        select(
+            exists().where(
+                Integration.provider == GOOGLE_CALENDAR, Integration.account_id == account_id
+            )
+        )
+    )
+    await session.commit()
+    if still_connected:
+        return
     try:
         await google.revoke(refresh_token)
     except google.GoogleError as exc:

@@ -28,6 +28,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("provider", sa.String(length=32), nullable=False),
+        sa.Column("account_id", sa.String(length=255), nullable=False),
         sa.Column("account_email", sa.String(length=320), nullable=True),
         sa.Column("encrypted_refresh_token", sa.Text(), nullable=False),
         sa.Column(

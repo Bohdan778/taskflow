@@ -31,6 +31,8 @@ class Integration(Base):
     # No index of its own: uq_integrations_user_id_provider starts with user_id.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     provider: Mapped[str] = mapped_column(String(32))
+    # The service's own stable id of the account: an email can change.
+    account_id: Mapped[str] = mapped_column(String(255))
     # Only shown in Settings; None if the service did not say.
     account_email: Mapped[str | None] = mapped_column(String(320), default=None)
     # app/core/encryption.py. Access tokens live an hour and are not stored:

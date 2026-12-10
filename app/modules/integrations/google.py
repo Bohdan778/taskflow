@@ -33,6 +33,7 @@ class CodeRefused(GoogleError):
 @dataclass(frozen=True)
 class GoogleGrant:
     refresh_token: str
+    account_id: str  # the same for this account every time
     email: str | None
     can_edit_events: bool  # False if the user unticked the calendar
 
@@ -73,16 +74,21 @@ async def exchange_code(code: str, verifier: str) -> GoogleGrant:
         raise CodeRefused("invalid_grant")
     if status != 200 or "refresh_token" not in answer:
         raise GoogleError(f"token request: HTTP {status}, {answer.get('error', 'no error code')}")
+    account = _claims(answer.get("id_token"))
+    if "sub" not in account:
+        raise GoogleError("token request: no account in the answer")
     return GoogleGrant(
         refresh_token=answer["refresh_token"],
-        email=_email(answer.get("id_token")),
+        account_id=account["sub"],
+        email=account.get("email"),
         can_edit_events=EVENTS_SCOPE in answer.get("scope", "").split(),
     )
 
 
 async def revoke(refresh_token: str) -> None:
-    """Take back TaskFlow's access to the account. A token that no longer
-    works is as good as revoked."""
+    """Take back all of TaskFlow's access to the token's account: Google
+    cancels every token it gave for the account, not only this one. A token
+    that no longer works is as good as revoked."""
     status, answer = await _post(REVOKE_URL, {"token": refresh_token})
     if status != 200 and answer.get("error") != "invalid_token":
         raise GoogleError(f"revoke request: HTTP {status}, {answer.get('error', 'no error code')}")
@@ -104,10 +110,9 @@ async def _post(url: str, form: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         raise GoogleError(f"no answer: {type(exc).__name__}") from exc
 
 
-def _email(id_token: str | None) -> str | None:
-    # Not verified: it came straight from Google over TLS, and only tells the
-    # user which account they connected.
+def _claims(id_token: str | None) -> dict[str, Any]:
+    """Who signed in. Not verified: it came straight from Google over TLS."""
     try:
-        return jwt.decode(id_token or "", options={"verify_signature": False}).get("email")
+        return jwt.decode(id_token or "", options={"verify_signature": False})
     except jwt.PyJWTError:
-        return None
+        return {}

@@ -18,14 +18,15 @@ REDIRECT_URI = "http://localhost:5173/settings/google-calendar/callback"
 
 @dataclass
 class FakeGoogle:
+    account: str = "1001"  # who signs in: Google's stable id of the account
     email: str | None = "ann@gmail.com"
     # The scopes the user leaves ticked; None: all that were asked for.
     granted: str | None = None
     # Answer every request with this status and a page that is not JSON.
     broken: int | None = None
     codes: dict[str, dict[str, str]] = field(default_factory=dict)
-    refresh_tokens: list[str] = field(default_factory=list)
-    revoked: list[str] = field(default_factory=list)
+    refresh_tokens: dict[str, str] = field(default_factory=dict)  # and whose they are
+    revoked: set[str] = field(default_factory=set)
 
     def consent(self, url: str) -> tuple[str, str]:
         """The user agrees on the page at `url`: the code and the state
@@ -55,7 +56,7 @@ class FakeGoogle:
             or challenge != asked["code_challenge"]
         ):
             return web.json_response({"error": "invalid_grant"}, status=400)
-        claims = {"sub": "1", **({"email": self.email} if self.email else {})}
+        claims = {"sub": self.account, **({"email": self.email} if self.email else {})}
         answer = {
             "access_token": f"ya29.{secrets.token_urlsafe(8)}",
             "expires_in": 3599,
@@ -67,16 +68,19 @@ class FakeGoogle:
         # only when the consent page is shown.
         if asked.get("access_type") == "offline" and "consent" in asked.get("prompt", ""):
             answer["refresh_token"] = f"1//{secrets.token_urlsafe(16)}"
-            self.refresh_tokens.append(answer["refresh_token"])
+            self.refresh_tokens[answer["refresh_token"]] = self.account
         return web.json_response(answer)
 
     async def revoke(self, request: web.Request) -> web.Response:
         if self.broken:
             return web.Response(status=self.broken, text="<html>Sorry</html>")
         token = str((await request.post())["token"])
-        if token in self.revoked:
+        if token in self.revoked or token not in self.refresh_tokens:
             return web.json_response({"error": "invalid_token"}, status=400)
-        self.revoked.append(token)
+        # Not just this token: revoking takes the whole project's access to
+        # the account back, whichever of its tokens is sent.
+        account = self.refresh_tokens[token]
+        self.revoked |= {t for t, whose in self.refresh_tokens.items() if whose == account}
         return web.json_response({})
 
     def app(self) -> web.Application:

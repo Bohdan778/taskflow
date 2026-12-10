@@ -185,7 +185,7 @@ async def test_connecting_again_replaces_the_token_and_clears_the_error(
 
     [row] = await _rows(db_engine)
     assert (row.status, row.account_email, row.last_error) == ("connected", "bob@gmail.com", None)
-    assert encryption.decrypt(row.encrypted_refresh_token) == fake.refresh_tokens[1]
+    assert encryption.decrypt(row.encrypted_refresh_token) == list(fake.refresh_tokens)[1]
     assert row.connected_at > old.connected_at
 
 
@@ -240,7 +240,23 @@ async def test_without_the_calendar_permission_nothing_is_connected(client, db_e
     assert "permission" in r.json()["error"]["message"]
     assert await _rows(db_engine) == []
     # TaskFlow keeps no access it does not use.
-    assert fake.revoked == fake.refresh_tokens
+    assert len(fake.refresh_tokens) == 1
+    assert fake.revoked == set(fake.refresh_tokens)
+
+
+async def test_refusing_the_calendar_later_leaves_the_connection_working(
+    client, db_engine, user, fake
+):
+    # A connected user goes through Google again (an old tab) and unticks the
+    # calendar. Revoking that access would take the connected one with it.
+    await _connect(client, user, fake)
+    fake.granted = "openid"
+
+    r = await _callback(client, user, *fake.consent(await _authorize(client, user)))
+
+    assert r.status_code == 400, r.text
+    assert (await _status(client, user))["status"] == "connected"
+    assert fake.revoked == set()
 
 
 async def test_an_account_without_an_email_still_connects(client, user, fake):
@@ -283,7 +299,8 @@ async def test_disconnect_forgets_the_token_and_revokes_it(client, db_engine, us
 
     assert r.status_code == 204, r.text
     assert await _rows(db_engine) == []
-    assert fake.revoked == fake.refresh_tokens
+    assert len(fake.refresh_tokens) == 1
+    assert fake.revoked == set(fake.refresh_tokens)
     assert (await _status(client, user))["status"] is None
     again = await client.delete(URL, headers=user["headers"])
     assert again.status_code == 204, again.text
@@ -297,7 +314,7 @@ async def test_disconnect_works_whatever_google_says(
     if failure == "google down":
         monkeypatch.setattr(google, "REVOKE_URL", "http://127.0.0.1:1/revoke")
     elif failure == "already revoked":  # in the Google account's own settings
-        fake.revoked.extend(fake.refresh_tokens)
+        fake.revoked.update(fake.refresh_tokens)
     else:
         key = None if failure == "no key" else Fernet.generate_key().decode()
         monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", key)
@@ -308,7 +325,24 @@ async def test_disconnect_works_whatever_google_says(
     assert await _rows(db_engine) == []
     # The log says so when Google still has the access, and only then.
     assert ("not revoked" in caplog.text) is (failure != "already revoked")
-    assert fake.refresh_tokens[0] not in caplog.text
+    assert next(iter(fake.refresh_tokens)) not in caplog.text
+
+
+async def test_disconnect_keeps_an_account_another_user_connected(
+    client, db_engine, user, other_user, fake
+):
+    # Google takes back all access to an account at once: the other user's
+    # connection would die with this one.
+    await _connect(client, user, fake)
+    await _connect(client, other_user, fake)
+
+    await client.delete(URL, headers=user["headers"])
+
+    assert [row.user_id for row in await _rows(db_engine)] == [other_user["id"]]
+    assert fake.revoked == set()
+    # The last one to leave gives the access up.
+    await client.delete(URL, headers=other_user["headers"])
+    assert fake.revoked == set(fake.refresh_tokens)
 
 
 async def test_users_do_not_see_or_remove_each_others_connection(
@@ -320,7 +354,7 @@ async def test_users_do_not_see_or_remove_each_others_connection(
     await client.delete(URL, headers=other_user["headers"])
 
     assert [row.user_id for row in await _rows(db_engine)] == [user["id"]]
-    assert fake.revoked == []
+    assert fake.revoked == set()
 
 
 async def test_connection_goes_with_the_user(client, db_engine, user, fake):
