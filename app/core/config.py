@@ -1,8 +1,9 @@
 import sys
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, ValidationError, ValidationInfo, field_validator
+from cryptography.fernet import Fernet
+from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +31,16 @@ class Settings(BaseSettings):
     # Resolve api.telegram.org as IPv4 only, for machines whose resolver
     # answers 127.0.0.2 otherwise (app/modules/telegram/network.py).
     TELEGRAM_FORCE_IPV4: bool = False
+    # Key for credentials stored in the database (app/core/encryption.py).
+    # With another key the stored ones cannot be read: users connect again.
+    CREDENTIALS_ENCRYPTION_KEY: str | None = None
+    # Google Calendar (#38): an OAuth client of type "Web application" from
+    # Google Cloud. Without it the API says connecting is unavailable.
+    GOOGLE_CLIENT_ID: str | None = None
+    GOOGLE_CLIENT_SECRET: str | None = None
+    # The frontend page Google sends the browser back to; the client in
+    # Google Cloud must list exactly this address.
+    GOOGLE_REDIRECT_URI: str = "http://localhost:5173/settings/google-calendar/callback"
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -45,7 +56,14 @@ class Settings(BaseSettings):
             raise ValueError("must start with 'redis://' or 'rediss://'")
         return v
 
-    @field_validator("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", mode="before")
+    @field_validator(
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_BOT_USERNAME",
+        "CREDENTIALS_ENCRYPTION_KEY",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, v: object, info: ValidationInfo) -> object:
         # TELEGRAM_BOT_TOKEN= in .env (the template's empty line) means unset;
@@ -56,6 +74,33 @@ class Settings(BaseSettings):
                 v = v.removeprefix("@")
             return v or None
         return v
+
+    @field_validator("CREDENTIALS_ENCRYPTION_KEY")
+    @classmethod
+    def _fernet_key(cls, v: str | None) -> str | None:
+        if v is not None:
+            try:
+                Fernet(v)
+            except ValueError as exc:
+                raise ValueError("must be a Fernet key, see .env.example") from exc
+        return v
+
+    @model_validator(mode="after")
+    def _google_is_complete(self) -> Self:
+        if self.GOOGLE_CLIENT_ID or self.GOOGLE_CLIENT_SECRET:
+            needed = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CREDENTIALS_ENCRYPTION_KEY")
+            missing = [name for name in needed if not getattr(self, name)]
+            if missing:
+                raise ValueError(
+                    f"Google Calendar is half configured, missing: {', '.join(missing)}"
+                )
+        return self
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(
+            self.GOOGLE_CLIENT_ID and self.GOOGLE_CLIENT_SECRET and self.CREDENTIALS_ENCRYPTION_KEY
+        )
 
     @property
     def telegram_enabled(self) -> bool:
@@ -71,7 +116,10 @@ def get_settings() -> Settings:
     try:
         return Settings()  # type: ignore[call-arg]  # values come from env/.env
     except ValidationError as exc:
-        lines = [f"  - {'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
+        lines = [
+            f"  - {'.'.join(str(p) for p in e['loc']) or 'settings'}: {e['msg']}"
+            for e in exc.errors()
+        ]
         sys.exit("Invalid configuration. Fix your .env (see .env.example):\n" + "\n".join(lines))
 
 
