@@ -87,6 +87,17 @@ COMMANDS = [
     BotCommand(command="help", description="What the bot can do"),
 ]
 
+# What Telegram shows in an empty chat with the bot (at most 512 characters)
+# and in its profile (at most 120). Set from here at start, so the real bot
+# and a test one say the same; BotFather keeps the name, username and photo.
+DESCRIPTION = (
+    "TaskFlow in Telegram: today's tasks and events, adding and finishing "
+    "tasks, and reminders before deadlines and events.\n\n"
+    "To connect your account, open TaskFlow, go to Settings → Telegram and "
+    "press Connect Telegram. The link brings you back here."
+)
+SHORT_DESCRIPTION = "Your TaskFlow tasks, schedule and reminders in Telegram."
+
 MAX_TASKS = 20  # at most this many task lines (and Done buttons) in /today and /tasks
 # Telegram refuses a message over 4096 UTF-16 code units (see _tg_len): lists
 # stop short of this length, the rest counted in "…and N more in TaskFlow.".
@@ -401,6 +412,19 @@ async def publish_commands(bot: Bot) -> None:
         await bot.set_my_commands(COMMANDS, scope=BotCommandScopeAllPrivateChats())
     except TelegramAPIError:
         logger.exception("Could not set the bot's command menu")
+
+
+async def publish_description(bot: Bot) -> None:
+    """Set DESCRIPTION and SHORT_DESCRIPTION. A failure is logged, not
+    raised, and does not stop the other: the bot works without them."""
+    try:
+        await bot.set_my_description(DESCRIPTION)
+    except TelegramAPIError:
+        logger.exception("Could not set the bot's description")
+    try:
+        await bot.set_my_short_description(SHORT_DESCRIPTION)
+    except TelegramAPIError:
+        logger.exception("Could not set the bot's short description")
 
 
 def _chat_of(update: Update) -> tuple[int, str] | None:

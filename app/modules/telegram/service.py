@@ -26,9 +26,9 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import settings
 from app.modules.schedule import service as schedule_service
@@ -44,6 +44,9 @@ from app.modules.users.models import User
 # Advisory lock class id of a Telegram account being linked:
 # pg_advisory_xact_lock(TELEGRAM_LINK_LOCK, hashtext(<telegram user id>)).
 TELEGRAM_LINK_LOCK = 30
+# Advisory lock class id of the process polling a bot (#175), held for the
+# process's life: pg_try_advisory_lock(BOT_POLLING_LOCK, hashtext(<bot id>)).
+BOT_POLLING_LOCK = 175
 # 32 random bytes: 43 characters of A-Z a-z 0-9 _ -, within the 64 that
 # Telegram passes on as a /start parameter.
 _TOKEN_BYTES = 32
@@ -137,6 +140,35 @@ async def link_account(
     )
     email = await session.scalar(select(User.email).where(User.id == user_id))
     return LinkOutcome(LinkResult.MOVED if moved_from is not None else LinkResult.LINKED, email)
+
+
+async def try_lock_polling(connection: AsyncConnection, bot_id: int) -> bool:
+    """Take the lock of polling bot `bot_id` for as long as `connection` is
+    open; False if another process holds it. Only processes on this
+    database see the lock: a bot of another environment needs its own token.
+    Commits, so the connection does not sit in an open transaction. The lock
+    belongs to the database session, so a running bot checks that it still
+    holds it (holds_polling_lock), and it needs a session of its own: not
+    through PgBouncer in transaction mode (#40)."""
+    locked = await connection.scalar(
+        select(func.pg_try_advisory_lock(BOT_POLLING_LOCK, func.hashtext(str(bot_id))))
+    )
+    await connection.commit()
+    return bool(locked)
+
+
+async def holds_polling_lock(connection: AsyncConnection) -> bool:
+    """Whether `connection` still holds a polling lock. Raises if the
+    connection is gone (a Postgres restart): its lock went with it."""
+    held = await connection.scalar(
+        text(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+            "AND classid = :lock AND pid = pg_backend_pid()"
+        ),
+        {"lock": BOT_POLLING_LOCK},
+    )
+    await connection.commit()
+    return bool(held)
 
 
 async def get_account(session: AsyncSession, user_id: int) -> TelegramAccount | None:

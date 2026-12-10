@@ -9,7 +9,13 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
-from aiogram.methods import AnswerCallbackQuery, SendMessage, SetMyCommands
+from aiogram.methods import (
+    AnswerCallbackQuery,
+    SendMessage,
+    SetMyCommands,
+    SetMyDescription,
+    SetMyShortDescription,
+)
 from aiogram.types import BotCommandScopeAllPrivateChats, InlineKeyboardMarkup, Update
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -862,4 +868,39 @@ async def test_publish_commands_failure_does_not_stop_the_bot(caplog):
     await bot.publish_commands(Bot(token="42:test-token", session=telegram))
 
     assert len(telegram.calls) == 1
+    assert any(r.exc_info for r in caplog.records)
+
+
+async def test_publish_description():
+    """The texts Telegram shows before Start and in the bot's profile come
+    from the code, so the real bot and a test one say the same."""
+    telegram = FakeTelegram()
+
+    await bot.publish_description(Bot(token="42:test-token", session=telegram))
+
+    [long, short] = telegram.calls
+    assert isinstance(long, SetMyDescription) and long.description == bot.DESCRIPTION
+    assert isinstance(short, SetMyShortDescription)
+    assert short.short_description == bot.SHORT_DESCRIPTION
+    # Telegram's limits.
+    assert len(bot.DESCRIPTION) <= 512 and len(bot.SHORT_DESCRIPTION) <= 120
+    # Where to start: the bot can only link an account from a Settings link.
+    assert "Settings" in bot.DESCRIPTION
+
+
+class _DescriptionDown(FakeTelegram):
+    async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
+        if isinstance(method, SetMyDescription):
+            self.calls.append(method)
+            raise TelegramNetworkError(method=method, message="unreachable")
+        return await super().make_request(bot, method, timeout)
+
+
+async def test_publish_description_failure_does_not_stop_the_bot(caplog):
+    telegram = _DescriptionDown()
+
+    await bot.publish_description(Bot(token="42:test-token", session=telegram))
+
+    # The short description is still set, and the failure is logged.
+    assert [type(c) for c in telegram.calls] == [SetMyDescription, SetMyShortDescription]
     assert any(r.exc_info for r in caplog.records)

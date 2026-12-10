@@ -5,7 +5,15 @@ from datetime import UTC, datetime
 
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import AnswerCallbackQuery, GetMe, SendMessage, SetMyCommands, TelegramMethod
+from aiogram.methods import (
+    AnswerCallbackQuery,
+    GetMe,
+    SendMessage,
+    SetMyCommands,
+    SetMyDescription,
+    SetMyShortDescription,
+    TelegramMethod,
+)
 from aiogram.types import CallbackQuery, Chat, Update
 from aiogram.types import Message as TgMessage
 from aiogram.types import User as TgUser
@@ -28,7 +36,9 @@ class FakeTelegram(BaseSession):
         self.calls.append(method)
         if isinstance(method, GetMe):
             return BOT_USER
-        if isinstance(method, AnswerCallbackQuery | SetMyCommands):
+        if isinstance(
+            method, AnswerCallbackQuery | SetMyCommands | SetMyDescription | SetMyShortDescription
+        ):
             return True
         return TgMessage(
             message_id=2,
