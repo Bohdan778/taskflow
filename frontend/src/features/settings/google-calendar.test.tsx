@@ -169,8 +169,10 @@ describe("Google Calendar card", () => {
 describe("Google Calendar callback page", () => {
   it("passes the code on once and shows the account in Settings", async () => {
     const { sent } = stubGoogle(notConnected)
+    // strict: the page mounts twice, and the code works only once.
     const { router } = renderApp(`${CALLBACK}?state=s%2F1&code=4%2Fabc`, {
       token: "tok",
+      strict: true,
     })
 
     expect(
@@ -183,6 +185,34 @@ describe("Google Calendar callback page", () => {
       search: "",
     })
     expect(router.state.historyAction).toBe("REPLACE")
+  })
+
+  it("finishes after a login when the session ended meanwhile", async () => {
+    const user = userEvent.setup()
+    const sent: (string | null)[] = []
+    stubGoogle(notConnected, {
+      "GET /api/v1/users/me": () => json(200, testUser),
+      "POST /api/v1/auth/login": () =>
+        json(200, { access_token: "new", token_type: "bearer" }),
+      [`POST ${API}/callback`]: async (request) => {
+        const { code } = (await request.json()) as { code: string }
+        const login = request.headers.get("Authorization")
+        sent.push(`${login} ${code}`)
+        return login === "Bearer new"
+          ? json(200, connected)
+          : apiError(401, "unauthorized", "Invalid or expired token")
+      },
+    })
+    renderApp(`${CALLBACK}?state=s&code=c`, { token: "old" })
+
+    await user.type(await screen.findByLabelText("Email"), testUser.email)
+    await user.type(screen.getByLabelText("Password"), "password123")
+    await user.click(screen.getByRole("button", { name: "Log in" }))
+
+    await waitFor(() => expect(sent).toEqual(["Bearer old c", "Bearer new c"]))
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Settings" })
+    ).toBeInTheDocument()
   })
 
   it("shows why connecting failed and lets the user start again", async () => {
