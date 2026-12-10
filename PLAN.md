@@ -75,7 +75,7 @@ Worker: Celery на Redis (рішення власника). #29: модель `
 Managed AI відкладено до появи usage tracking.
 
 ### Крок 6. Google Calendar (Phase 6) — ~1 тиждень
-#38 OAuth → #39 одностороння синхронізація. Двостороння — поза першим релізом.
+#38 OAuth (README, «Google Calendar») → #39 одностороння синхронізація (з нею оновлення access token і стан `reconnect_required`). Двостороння — поза першим релізом.
 
 ### Крок 7. Production (Phase 7) — ~1–2 тижні
 #40 Docker → #41 Proxy/HTTPS/health → #42 Бекапи (з перевіркою відновлення) → #43 Security hardening → #44 CI/CD.

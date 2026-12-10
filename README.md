@@ -1,6 +1,6 @@
 # TaskFlow
 
-Персональна система управління завданнями, часом і звичками. Зараз це backend на FastAPI і каркас frontend на React (`frontend/`, див. [Frontend](#frontend)); є Telegram-бот: прив'язка акаунта, команди для завдань та розкладу і нагадування (див. [Telegram-бот](#telegram-бот)); AI-асистент та інтеграції заплановані (див. [PLAN.md](PLAN.md)).
+Персональна система управління завданнями, часом і звичками. Зараз це backend на FastAPI і каркас frontend на React (`frontend/`, див. [Frontend](#frontend)); є Telegram-бот: прив'язка акаунта, команди для завдань та розкладу і нагадування (див. [Telegram-бот](#telegram-бот)); можна підключити Google-акаунт (див. [Google Calendar](#google-calendar)); AI-асистент і синхронізація з Google заплановані (див. [PLAN.md](PLAN.md)).
 
 Що вже є в API: реєстрація та вхід (JWT), завдання, звички з відмітками й серіями (streaks), події розкладу з перевіркою перетинів, аналітика (поточні підсумки й показники за період).
 
@@ -74,7 +74,7 @@ createdb -U postgres taskflow
 cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 ```
 
-Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`).
+Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` і `CREDENTIALS_ENCRYPTION_KEY` (див. [Google Calendar](#google-calendar)).
 
 Усі налаштування читаються лише через `app/core/config.py`; решта коду не звертається до `os.environ`.
 
@@ -261,6 +261,31 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 
 Керування: `PATCH /api/v1/users/me/settings` з полями `remind_task_due`, `task_due_lead_minutes` (1–1440), `remind_event_start`, `event_start_lead_minutes` (1–1440), `morning_plan`, `evening_summary`. У вебзастосунку це картка **Settings → Reminders**: чотири перемикачі й «за скільки хвилин» для задач і подій. Поки Telegram не прив'язаний, вона неактивна з поясненням.
 
+## Google Calendar
+
+Користувач підключає свій Google-акаунт у **Settings → Google Calendar** (#38). Поки що це лише підключення: події TaskFlow у Google ще не потрапляють, це задача #39. Без налаштувань нижче все інше працює як звичайно, а картка каже, що Google Calendar на цьому сервері не налаштований.
+
+**Налаштування** (один раз для сервера):
+
+1. У [Google Cloud Console](https://console.cloud.google.com/) створи проєкт і ввімкни **Google Calendar API**.
+2. Налаштуй екран згоди OAuth (**Google Auth Platform**): тип **External**, дозволи `openid`, `email` і `https://www.googleapis.com/auth/calendar.events.owned` (події лише у власних календарях користувача). Поки застосунок у стані **Testing**, додай себе в **Test users**: інших акаунтів Google не пустить.
+3. Створи **OAuth client ID** типу **Web application**. В **Authorized redirect URIs** додай точно `http://localhost:5173/settings/google-calendar/callback`: це сторінка frontend, а не API.
+4. У `.env`:
+
+   ```bash
+   GOOGLE_CLIENT_ID=<Client ID>
+   GOOGLE_CLIENT_SECRET=<Client secret>
+   CREDENTIALS_ENCRYPTION_KEY=<ключ>   # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+
+   Якщо задано лише частину з трьох, застосунок не стартує і називає відсутні. Інша адреса frontend: `GOOGLE_REDIRECT_URI`, та сама, що в Google Cloud.
+
+У стані **Testing** Google робить refresh token недійсним через 7 днів, тож акаунт доведеться підключати знову. Для постійної роботи застосунок треба опублікувати (**In production**).
+
+**Як це працює.** `POST /api/v1/integrations/google-calendar/authorize` дає адресу сторінки згоди Google (authorization code flow з PKCE). Google повертає браузер на сторінку frontend, а та передає `code` і `state` в `POST .../callback` разом з токеном самого користувача. `state` зашифрований, діє 10 хвилин і називає того, хто почав: завершити підключення може лише він, тому чуже посилання на Google нічого не підключить. Якщо на сторінці згоди зняти галочку календаря, нічого не підключається. `GET /api/v1/integrations/google-calendar` показує стан, `DELETE` відключає: токен видаляється з бази одразу, а потім TaskFlow відкликає свій доступ у Google. Якщо Google у цю мить недоступний, у лозі буде `not revoked`, і доступ можна забрати вручну на [myaccount.google.com/connections](https://myaccount.google.com/connections).
+
+**Зберігання.** Таблиця `integrations`: по одному рядку на користувача і сервіс, зі станом (`connected` або `reconnect_required`) і даними синхронізації (`last_synced_at`, `last_error`; їх заповнюватиме #39). Зберігається лише refresh token, зашифрований ключем `CREDENTIALS_ENCRYPTION_KEY` (Fernet), якого в базі немає. Ключ не губи і не міняй без потреби: з іншим ключем збережені токени не прочитати, і користувачам доведеться підключитися знову.
+
 ## Типові проблеми
 
 | Помилка | Причина і рішення |
@@ -442,12 +467,13 @@ app/
     config.py      # типізовані налаштування (pydantic-settings)
     database.py    # engine, сесія, Base, INT_MAX, ID_MAX
     security.py    # Argon2, створення і перевірка JWT
+    encryption.py  # шифрування збережених токенів інтеграцій
     dependencies.py  # FastAPI-залежності (get_current_user)
     errors.py      # єдиний формат помилок і обробники винятків
   modules/         # по модулю на частину API (#13)
     <name>/        # router.py (HTTP), service.py (логіка і SQL), schemas.py, models.py
                    # auth (реєстрація, логін), users (/users/me, налаштування), tasks, projects,
-                   # schedule, habits, analytics
+                   # schedule, habits, analytics, integrations (Google Calendar)
   models/          # реєстр усіх моделей для Alembic
   schemas/         # спільні Pydantic-типи (common.py)
 tests/             # pytest: інтеграційні тести API
