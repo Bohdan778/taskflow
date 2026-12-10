@@ -276,8 +276,9 @@ async def test_candidates_read_only_the_next_day_through_an_index(
 
     conds = _index_conds(plan[0]["Plan"], index)
     assert conds, f"{index} is not used"
-    # Both bounds in the index condition: after now, and within a day.
-    assert any(f"{column} > now()" in c and f"{column} <= (now() +" in c for c in conds), conds
+    # Both bounds in the index condition: after now, and within a day. Not
+    # the exact text, which a Postgres release may print differently.
+    assert any(column in c and "now()" in c and ">" in c and "<=" in c for c in conds), conds
 
 
 # --- morning plan and evening summary ----------------------------------------
