@@ -1,9 +1,10 @@
+import { RemindersCard } from "@/features/settings/reminders-card"
 import { TelegramCard } from "@/features/settings/telegram-card"
 import { TimezoneCard } from "@/features/settings/timezone-card"
 
 /**
- * Settings: the time zone (#183) and the Telegram link (#30); profile, AI
- * and notifications come later.
+ * Settings: the time zone (#183), the Telegram link (#30) and the reminders
+ * it brings (#169); profile and AI come later.
  */
 export function SettingsPage() {
   return (
@@ -11,6 +12,7 @@ export function SettingsPage() {
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
       <TimezoneCard />
       <TelegramCard />
+      <RemindersCard />
     </main>
   )
 }
