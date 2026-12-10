@@ -214,29 +214,49 @@ describe("Reminders card", () => {
     expect(await within(region).findByRole("alert")).toBeInTheDocument()
   })
 
+  it("is on once Telegram is linked", async () => {
+    stubReminders()
+    const region = await renderReminders()
+
+    await waitFor(() =>
+      expect(taskSwitch(region)).not.toHaveAttribute("aria-disabled")
+    )
+    expect(taskMinutes(region)).toBeEnabled()
+  })
+
   it.each([
     [{ available: true, linked: false }, "Connect Telegram above"],
     [{ available: false, linked: false }, "The Telegram bot is not set up"],
+    [null, "Could not check your Telegram link"],
   ])("is off until Telegram is linked (%j)", async (telegram, explanation) => {
-    stubReminders(telegram)
+    stubReminders(
+      telegram ?? undefined,
+      telegram
+        ? {}
+        : {
+            "GET /api/v1/telegram": () =>
+              apiError(500, "internal_error", "Internal server error"),
+          }
+    )
     const region = await renderReminders()
 
+    // The reason first: until the status is in, the form is off anyway.
+    await within(region).findByText(new RegExp(explanation))
+    const reason = new RegExp(explanation)
     // A switch is a <span role="switch">: off is aria-disabled.
-    await waitFor(() =>
-      expect(taskSwitch(region)).toHaveAttribute("aria-disabled", "true")
-    )
     for (const control of [
+      taskSwitch(region),
       eventSwitch(region),
       morningSwitch(region),
       eveningSwitch(region),
     ]) {
       expect(control).toHaveAttribute("aria-disabled", "true")
+      expect(control).toHaveAccessibleDescription(reason)
     }
-    expect(taskMinutes(region)).toBeDisabled()
-    expect(eventMinutes(region)).toBeDisabled()
-    expect(
-      within(region).getByText(new RegExp(explanation))
-    ).toBeInTheDocument()
+    for (const field of [taskMinutes(region), eventMinutes(region)]) {
+      expect(field).toBeDisabled()
+      expect(field).toHaveAccessibleDescription(reason)
+    }
     expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
   })
 })

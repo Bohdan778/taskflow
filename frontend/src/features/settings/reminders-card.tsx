@@ -82,9 +82,18 @@ function serverFieldErrors(error: unknown): Partial<Record<Lead, string>> {
  */
 export function RemindersCard() {
   const titleId = useId()
+  const reasonId = useId()
   const settings = useSettings()
   const telegram = useTelegramStatus({ waiting: false })
   const status = telegram.data
+  // Why the form is off; null while it is on or the status is still loading.
+  const reason = telegram.isError
+    ? "Could not check your Telegram link, so reminders can't be changed now."
+    : status && !status.linked
+      ? status.available
+        ? "Connect Telegram above to get reminders."
+        : "The Telegram bot is not set up on this server, so reminders are off."
+      : null
 
   return (
     <Card role="region" aria-labelledby={titleId} className="max-w-2xl">
@@ -98,16 +107,19 @@ export function RemindersCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {status && !status.linked && (
-          <p className="text-muted-foreground">
-            {status.available
-              ? "Connect Telegram above to get reminders."
-              : "The Telegram bot is not set up on this server, so reminders are off."}
+        {reason && (
+          <p id={reasonId} className="text-muted-foreground">
+            {reason}
           </p>
         )}
         <QueryState query={settings} errorTitle="Could not load reminders">
           {(data) => (
-            <RemindersForm saved={data} enabled={status?.linked === true} />
+            <RemindersForm
+              saved={data}
+              enabled={status?.linked === true}
+              // Read out with each control that is off because of it.
+              reasonId={reason ? reasonId : undefined}
+            />
           )}
         </QueryState>
       </CardContent>
@@ -118,9 +130,12 @@ export function RemindersCard() {
 function RemindersForm({
   saved,
   enabled,
+  reasonId,
 }: {
   saved: Reminders
   enabled: boolean
+  /** The id of the text saying why the form is off, if it is. */
+  reasonId: string | undefined
 }) {
   const [draft, setDraft] = useState<Draft>({})
   const [errors, setErrors] = useState<Partial<Record<Lead, string>>>({})
@@ -202,6 +217,7 @@ function RemindersForm({
     <form onSubmit={save} noValidate className="flex flex-col gap-4">
       <FieldGroup className="gap-4">
         <ReminderSwitch
+          reasonId={reasonId}
           label="Before a task's deadline"
           description="For tasks in To do or In progress."
           checked={isOn("remind_task_due")}
@@ -209,6 +225,7 @@ function RemindersForm({
           onChange={(on) => edit({ remind_task_due: on })}
         >
           <LeadField
+            reasonId={reasonId}
             label="Minutes before the deadline"
             value={leadText("task_due_lead_minutes")}
             error={errors.task_due_lead_minutes}
@@ -219,6 +236,7 @@ function RemindersForm({
         </ReminderSwitch>
         <FieldSeparator />
         <ReminderSwitch
+          reasonId={reasonId}
           label="Before an event starts"
           description="For the events in your calendar."
           checked={isOn("remind_event_start")}
@@ -226,6 +244,7 @@ function RemindersForm({
           onChange={(on) => edit({ remind_event_start: on })}
         >
           <LeadField
+            reasonId={reasonId}
             label="Minutes before the event"
             value={leadText("event_start_lead_minutes")}
             error={errors.event_start_lead_minutes}
@@ -236,6 +255,7 @@ function RemindersForm({
         </ReminderSwitch>
         <FieldSeparator />
         <ReminderSwitch
+          reasonId={reasonId}
           label="Morning plan"
           description="Today's tasks and events when your working day starts, on working days."
           checked={isOn("morning_plan")}
@@ -244,6 +264,7 @@ function RemindersForm({
         />
         <FieldSeparator />
         <ReminderSwitch
+          reasonId={reasonId}
           label="Evening summary"
           description="What you did and what is left when your working day ends, on working days."
           checked={isOn("evening_summary")}
@@ -280,6 +301,7 @@ function ReminderSwitch({
   description,
   checked,
   disabled,
+  reasonId,
   onChange,
   children,
 }: {
@@ -287,11 +309,13 @@ function ReminderSwitch({
   description: string
   checked: boolean
   disabled: boolean
+  reasonId: string | undefined
   onChange(on: boolean): void
   children?: React.ReactNode
 }) {
   const id = useId()
   const descriptionId = useId()
+  const describedBy = [descriptionId, reasonId].filter(Boolean).join(" ")
   return (
     <div className="flex flex-col gap-3">
       <Field orientation="horizontal" data-disabled={disabled || undefined}>
@@ -299,7 +323,7 @@ function ReminderSwitch({
           id={id}
           checked={checked}
           disabled={disabled}
-          aria-describedby={descriptionId}
+          aria-describedby={describedBy}
           onCheckedChange={onChange}
         />
         <FieldContent>
@@ -317,6 +341,7 @@ function LeadField({
   value,
   error,
   disabled,
+  reasonId,
   inputRef,
   onChange,
 }: {
@@ -324,11 +349,14 @@ function LeadField({
   value: string
   error: string | undefined
   disabled: boolean
+  reasonId: string | undefined
   inputRef(el: HTMLInputElement | null): void
   onChange(text: string): void
 }) {
   const id = useId()
   const errorId = useId()
+  const describedBy =
+    [error ? errorId : null, reasonId].filter(Boolean).join(" ") || undefined
   return (
     <Field
       className="ps-12"
@@ -348,7 +376,7 @@ function LeadField({
         value={value}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}
       />
       {error && <FieldError id={errorId}>{error}</FieldError>}
