@@ -1,0 +1,221 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vitest"
+
+import { kyivSettings } from "@/test/calendar"
+import {
+  apiError,
+  json,
+  renderApp,
+  stubApi,
+  testUser,
+  type Handler,
+} from "@/test/render-app"
+
+const savedSettings = {
+  ...kyivSettings,
+  remind_task_due: true,
+  task_due_lead_minutes: 60,
+  remind_event_start: true,
+  event_start_lead_minutes: 15,
+  morning_plan: true,
+  evening_summary: false,
+}
+
+type Telegram = { available: boolean; linked: boolean }
+
+/** The settings API over settings it keeps, as the server would. */
+function stubReminders(
+  telegram: Telegram = { available: true, linked: true },
+  extra: Record<string, Handler> = {}
+) {
+  let saved = { ...savedSettings }
+  const patched: Record<string, unknown>[] = []
+  stubApi({
+    "GET /api/v1/users/me": () => json(200, testUser),
+    "GET /api/v1/telegram": () =>
+      json(200, {
+        ...telegram,
+        username: telegram.linked ? "artem" : null,
+        linked_at: telegram.linked ? "2026-12-07T10:00:00Z" : null,
+      }),
+    "GET /api/v1/users/me/settings": () => json(200, saved),
+    "PATCH /api/v1/users/me/settings": async (request) => {
+      const body = (await request.json()) as Record<string, unknown>
+      patched.push(body)
+      saved = { ...saved, ...body }
+      return json(200, saved)
+    },
+    ...extra,
+  })
+  return { patched }
+}
+
+async function renderReminders() {
+  renderApp("/settings", { token: "tok" })
+  const region = await screen.findByRole("region", { name: "Reminders" })
+  // The saved values are shown once the settings are in.
+  await within(region).findByRole("switch", {
+    name: "Before a task's deadline",
+  })
+  return region
+}
+
+const taskSwitch = (r: HTMLElement) =>
+  within(r).getByRole("switch", { name: "Before a task's deadline" })
+const eventSwitch = (r: HTMLElement) =>
+  within(r).getByRole("switch", { name: "Before an event starts" })
+const morningSwitch = (r: HTMLElement) =>
+  within(r).getByRole("switch", { name: "Morning plan" })
+const eveningSwitch = (r: HTMLElement) =>
+  within(r).getByRole("switch", { name: "Evening summary" })
+const taskMinutes = (r: HTMLElement) =>
+  within(r).getByRole("spinbutton", { name: "Minutes before the deadline" })
+const eventMinutes = (r: HTMLElement) =>
+  within(r).getByRole("spinbutton", { name: "Minutes before the event" })
+const saveButton = (r: HTMLElement) =>
+  within(r).getByRole("button", { name: "Save" })
+
+describe("Reminders card", () => {
+  it("shows the saved reminders, with nothing to save yet", async () => {
+    stubReminders()
+    const region = await renderReminders()
+
+    expect(taskSwitch(region)).toBeChecked()
+    expect(taskMinutes(region)).toHaveValue(60)
+    expect(eventSwitch(region)).toBeChecked()
+    expect(eventMinutes(region)).toHaveValue(15)
+    expect(morningSwitch(region)).toBeChecked()
+    expect(eveningSwitch(region)).not.toBeChecked()
+    expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("saves only what changed", async () => {
+    const user = userEvent.setup()
+    const { patched } = stubReminders()
+    const region = await renderReminders()
+
+    await user.click(morningSwitch(region))
+    await user.click(eveningSwitch(region))
+    await user.clear(taskMinutes(region))
+    await user.type(taskMinutes(region), "30")
+    await user.click(saveButton(region))
+
+    await waitFor(() => expect(patched).toHaveLength(1))
+    expect(patched[0]).toEqual({
+      task_due_lead_minutes: 30,
+      morning_plan: false,
+      evening_summary: true,
+    })
+    expect(
+      await within(region).findByText("Reminders saved")
+    ).toBeInTheDocument()
+    expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("turns the minutes off with their reminder", async () => {
+    const user = userEvent.setup()
+    stubReminders()
+    const region = await renderReminders()
+
+    await user.click(eventSwitch(region))
+
+    expect(eventSwitch(region)).not.toBeChecked()
+    expect(eventMinutes(region)).toBeDisabled()
+    expect(taskMinutes(region)).toBeEnabled()
+  })
+
+  it.each(["0", "1441", "2.5", ""])(
+    "refuses %j minutes next to the field, without saving",
+    async (minutes) => {
+      const user = userEvent.setup()
+      const { patched } = stubReminders()
+      const region = await renderReminders()
+
+      await user.clear(taskMinutes(region))
+      if (minutes) await user.type(taskMinutes(region), minutes)
+      await user.click(saveButton(region))
+
+      const field = taskMinutes(region)
+      expect(field).toHaveAttribute("aria-invalid", "true")
+      expect(field).toHaveAccessibleDescription(
+        "Enter a whole number of minutes from 1 to 1440."
+      )
+      expect(field).toHaveFocus()
+      expect(patched).toEqual([])
+    }
+  )
+
+  it("shows the server's error next to its field", async () => {
+    const user = userEvent.setup()
+    stubReminders(undefined, {
+      "PATCH /api/v1/users/me/settings": () =>
+        json(422, {
+          error: {
+            code: "validation_error",
+            message: "Request validation failed",
+            details: [
+              {
+                loc: ["body", "event_start_lead_minutes"],
+                msg: "Input should be less than or equal to 1440",
+                type: "less_than_equal",
+              },
+            ],
+          },
+        }),
+    })
+    const region = await renderReminders()
+
+    await user.clear(eventMinutes(region))
+    await user.type(eventMinutes(region), "20")
+    await user.click(saveButton(region))
+
+    await waitFor(() =>
+      expect(eventMinutes(region)).toHaveAttribute("aria-invalid", "true")
+    )
+    expect(eventMinutes(region)).toHaveAccessibleDescription(
+      "Input should be less than or equal to 1440"
+    )
+    expect(taskMinutes(region)).not.toHaveAttribute("aria-invalid")
+  })
+
+  it("says why saving failed when it is not about one field", async () => {
+    const user = userEvent.setup()
+    stubReminders(undefined, {
+      "PATCH /api/v1/users/me/settings": () =>
+        apiError(500, "internal_error", "Internal server error"),
+    })
+    const region = await renderReminders()
+
+    await user.click(eveningSwitch(region))
+    await user.click(saveButton(region))
+
+    expect(await within(region).findByRole("alert")).toBeInTheDocument()
+  })
+
+  it.each([
+    [{ available: true, linked: false }, "Connect Telegram above"],
+    [{ available: false, linked: false }, "The Telegram bot is not set up"],
+  ])("is off until Telegram is linked (%j)", async (telegram, explanation) => {
+    stubReminders(telegram)
+    const region = await renderReminders()
+
+    // A switch is a <span role="switch">: off is aria-disabled.
+    await waitFor(() =>
+      expect(taskSwitch(region)).toHaveAttribute("aria-disabled", "true")
+    )
+    for (const control of [
+      eventSwitch(region),
+      morningSwitch(region),
+      eveningSwitch(region),
+    ]) {
+      expect(control).toHaveAttribute("aria-disabled", "true")
+    }
+    expect(taskMinutes(region)).toBeDisabled()
+    expect(eventMinutes(region)).toBeDisabled()
+    expect(
+      within(region).getByText(new RegExp(explanation))
+    ).toBeInTheDocument()
+    expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
+  })
+})
