@@ -33,6 +33,7 @@ describe("tab title", () => {
     ["/analytics", "Analytics"],
     ["/assistant", "AI Assistant"],
     ["/settings", "Settings"],
+    ["/settings/google-calendar/callback", "Google Calendar"],
   ])("names the page on %s", async (path, title) => {
     renderAt(path, { loggedIn: true })
 

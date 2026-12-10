@@ -3,16 +3,6 @@ import { type RefObject, useEffect, useId, useRef, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
 import { Alert, AlertTitle } from "@/components/ui/alert"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Card,
@@ -22,6 +12,10 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
+import {
+  DisconnectButton,
+  useFocusAfterDisconnect,
+} from "@/features/settings/disconnect-button"
 import {
   type TelegramLink,
   type TelegramStatus,
@@ -144,12 +138,7 @@ function NotLinked({
   onConnect(): void
   focusConnectRef: RefObject<boolean>
 }) {
-  const connectButton = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!focusConnectRef.current) return
-    focusConnectRef.current = false
-    connectButton.current?.focus()
-  }, [focusConnectRef])
+  const connectButton = useFocusAfterDisconnect(focusConnectRef)
 
   if (link) {
     return (
@@ -215,59 +204,20 @@ function Linked({
   focusConnectRef,
 }: {
   status: TelegramStatus
-  /** Set while a confirmed Disconnect runs; cleared if it fails. */
   focusConnectRef: RefObject<boolean>
 }) {
-  const [asking, setAsking] = useState(false)
   const unlink = useUnlinkTelegram()
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p>
         {status.username ? `Connected as @${status.username}` : "Connected"}
       </p>
-      <Button variant="outline" onClick={() => setAsking(true)}>
-        Disconnect
-      </Button>
-      <AlertDialog
-        open={asking}
-        onOpenChange={(open) => {
-          if (!open && !unlink.isPending) setAsking(false)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect Telegram?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The TaskFlow bot will no longer know you. You can connect again at
-              any time.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {unlink.error && (
-            <Alert variant="destructive">
-              <AlertTitle>{describeError(unlink.error)}</AlertTitle>
-            </Alert>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep connected</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={unlink.isPending}
-              onClick={() => {
-                focusConnectRef.current = true
-                unlink.mutate(undefined, {
-                  onSuccess: () => setAsking(false),
-                  onError: () => (focusConnectRef.current = false),
-                })
-              }}
-            >
-              {unlink.isPending && (
-                <Spinner data-icon="inline-start" aria-hidden="true" />
-              )}
-              Disconnect
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DisconnectButton
+        service="Telegram"
+        description="The TaskFlow bot will no longer know you. You can connect again at any time."
+        disconnect={unlink}
+        focusConnectRef={focusConnectRef}
+      />
     </div>
   )
 }

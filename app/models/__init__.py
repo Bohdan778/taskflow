@@ -3,6 +3,7 @@ with it Alembic) sees all tables. Models of modules already moved to
 app/modules/<name>/models.py are imported from there."""
 
 from app.modules.habits.models import Habit, HabitLog
+from app.modules.integrations.models import Integration, IntegrationStatus
 from app.modules.notifications.models import Notification, NotificationStatus
 from app.modules.projects.models import Project, ProjectStatus
 from app.modules.schedule.models import ScheduleEvent
@@ -14,6 +15,8 @@ __all__ = [
     "DEFAULT_TIMEZONE",
     "Habit",
     "HabitLog",
+    "Integration",
+    "IntegrationStatus",
     "Notification",
     "NotificationStatus",
     "Project",

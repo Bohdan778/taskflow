@@ -1879,6 +1879,137 @@
         ]
       }
     },
+    "/api/v1/integrations/google-calendar": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Read Google Calendar",
+        "description": "Whether the user's Google account is connected, and whether this\nserver can connect one (available).",
+        "operationId": "read_google_calendar_api_v1_integrations_google_calendar_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleCalendarStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Disconnect Google Calendar",
+        "description": "Forget the user's Google account and take TaskFlow's access to it\nback; nothing to do when none is connected.",
+        "operationId": "disconnect_google_calendar_api_v1_integrations_google_calendar_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/google-calendar/authorize": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Authorize Google Calendar",
+        "description": "The address of Google's consent page. From there Google sends the\nbrowser to the frontend's callback page, within 10 minutes.",
+        "operationId": "authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleAuthorization"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no Google client configured"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/integrations/google-calendar/callback": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Finish Google Calendar",
+        "description": "Finish connecting with the code and the state Google sent the browser\nback with. Only the user who started can, and once.",
+        "operationId": "finish_google_calendar_api_v1_integrations_google_calendar_callback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleCalendarStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expired, started by another user, or no calendar permission"
+          },
+          "502": {
+            "description": "Google did not answer as expected"
+          },
+          "503": {
+            "description": "This server has no Google client configured"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/": {
       "get": {
         "summary": "Root",
@@ -2169,6 +2300,91 @@
         ],
         "title": "FreeSlot"
       },
+      "GoogleAuthorization": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "GoogleAuthorization"
+      },
+      "GoogleCalendarStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrationStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "connected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "status",
+          "email",
+          "connected_at"
+        ],
+        "title": "GoogleCalendarStatus"
+      },
+      "GoogleCallback": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "GoogleCallback",
+        "description": "What Google added to the address it sent the browser back to."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2383,6 +2599,15 @@
           "longest_streak"
         ],
         "title": "HabitWithLogs"
+      },
+      "IntegrationStatus": {
+        "type": "string",
+        "enum": [
+          "connected",
+          "reconnect_required"
+        ],
+        "title": "IntegrationStatus",
+        "description": "connected, or reconnect_required: the service no longer accepts the\nstored token (the user took the access back), so they must connect\nagain. The sync (#39) sets the latter."
       },
       "ProjectCreate": {
         "properties": {

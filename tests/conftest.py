@@ -109,6 +109,16 @@ def no_real_telegram(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_google(monkeypatch):
+    """Tests never reach the real Google, whatever .env says. A test that
+    needs it configured uses google_configured (tests/google_fake.py)."""
+    from app.core.config import settings
+
+    for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CREDENTIALS_ENCRYPTION_KEY"):
+        monkeypatch.setattr(settings, name, None)
+
+
+@pytest.fixture(autouse=True)
 def fast_password_hashing(monkeypatch):
     """Cheap Argon2 parameters: hashing dominates test time otherwise."""
     from argon2 import PasswordHasher

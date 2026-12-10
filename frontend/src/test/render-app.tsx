@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render } from "@testing-library/react"
+import { Fragment, StrictMode } from "react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { vi } from "vitest"
 
@@ -48,10 +49,11 @@ export function stubApi(handlers: Record<string, Handler>) {
  * Renders the app's routes at a path (or a location with state), optionally
  * logged in. A location with a key stands for a restored history entry, as
  * after a reload; without one the router gives the first entry "default".
+ * `strict` mounts everything twice, as the app itself does in development.
  */
 export function renderApp(
   entry: string | { pathname: string; state?: unknown; key?: string },
-  options: { token?: string } = {}
+  options: { token?: string; strict?: boolean } = {}
 ) {
   if (options.token) tokenStore.setToken(options.token)
   const queryClient = new QueryClient({
@@ -59,13 +61,16 @@ export function renderApp(
   })
   const router = createMemoryRouter(routes, { initialEntries: [entry] })
   // The same providers as AppProviders, with a fresh query client and router.
+  const Mode = options.strict ? StrictMode : Fragment
   render(
-    <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <SessionCacheReset />
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </ThemeProvider>
+    <Mode>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionCacheReset />
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ThemeProvider>
+    </Mode>
   )
   return { router, queryClient }
 }
