@@ -35,6 +35,9 @@ class Task(Base):
     description: Mapped[str | None] = mapped_column(Text, default=None)
     start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # Indexed for the reminders, which look for the deadlines of the next day.
+    # Not only the open tasks': the dashboard, analytics and the task list
+    # filter all tasks by a due_at range too. The done ones add at most a
+    # day of rows to the reminders' range, and their status filter drops them.
     due_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None, index=True
     )
