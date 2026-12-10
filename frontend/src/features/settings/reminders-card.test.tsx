@@ -32,7 +32,7 @@ function stubReminders(
 ) {
   let saved = { ...savedSettings }
   const patched: Record<string, unknown>[] = []
-  stubApi({
+  const fetchMock = stubApi({
     "GET /api/v1/users/me": () => json(200, testUser),
     "GET /api/v1/telegram": () =>
       json(200, {
@@ -49,7 +49,7 @@ function stubReminders(
     },
     ...extra,
   })
-  return { patched }
+  return { patched, fetchMock }
 }
 
 async function renderReminders() {
@@ -169,6 +169,26 @@ describe("Reminders card", () => {
     // The edit made while saving is still there, to be saved next.
     expect(eveningSwitch(region)).toBeChecked()
     focusManager.setFocused(undefined)
+  })
+
+  it("does not ask the rest of the app again after saving", async () => {
+    // Unlike the time zone, reminders do not move the user's day.
+    const user = userEvent.setup()
+    const { patched, fetchMock } = stubReminders()
+    const region = await renderReminders()
+    const telegramAsked = () =>
+      fetchMock.mock.calls.filter(
+        ([request]) => new URL(request.url).pathname === "/api/v1/telegram"
+      ).length
+    await waitFor(() => expect(telegramAsked()).toBeGreaterThan(0))
+    const before = telegramAsked()
+
+    await user.click(eveningSwitch(region))
+    await user.click(saveButton(region))
+    await within(region).findByText("Reminders saved")
+
+    expect(patched).toHaveLength(1)
+    expect(telegramAsked()).toBe(before)
   })
 
   it("drops a minutes error once its reminder is off and saved", async () => {
