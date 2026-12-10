@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import { focusManager } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -123,6 +124,44 @@ describe("Reminders card", () => {
     expect(eventSwitch(region)).not.toBeChecked()
     expect(eventMinutes(region)).toBeDisabled()
     expect(taskMinutes(region)).toBeEnabled()
+  })
+
+  it("keeps only the edits made while saving, not what was saved", async () => {
+    const user = userEvent.setup()
+    let release = () => {}
+    let saved = { ...savedSettings }
+    const patched: Record<string, unknown>[] = []
+    stubReminders(undefined, {
+      "PATCH /api/v1/users/me/settings": async (request) => {
+        const body = (await request.json()) as Record<string, unknown>
+        patched.push(body)
+        await new Promise<void>((resolve) => (release = resolve))
+        saved = { ...saved, ...body }
+        return json(200, saved)
+      },
+      "GET /api/v1/users/me/settings": () => json(200, saved),
+    })
+    const region = await renderReminders()
+
+    await user.click(morningSwitch(region))
+    await user.click(saveButton(region))
+    await waitFor(() => expect(patched).toHaveLength(1))
+    // Changed while the first save is out.
+    await user.click(eveningSwitch(region))
+    release()
+    await within(region).findByText("Reminders saved")
+
+    // Saved elsewhere since (another tab), then read again when this window
+    // gets the focus back: the plan shows what the server has now.
+    saved = { ...saved, morning_plan: true }
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(morningSwitch(region)).toBeChecked())
+    // The edit made while saving is still there, to be saved next.
+    expect(eveningSwitch(region)).toBeChecked()
+    focusManager.setFocused(undefined)
   })
 
   it("drops a minutes error once its reminder is off and saved", async () => {

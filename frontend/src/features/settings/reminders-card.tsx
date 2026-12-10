@@ -193,8 +193,16 @@ function RemindersForm({
     const submitted = draft
     update.mutate(changes(), {
       onSuccess: () => {
-        // Edits made while this was saving stay, to be saved next.
-        setDraft((current) => (current === submitted ? {} : current))
+        // What was there when saving leaves the draft (saved, or minutes of
+        // a reminder that is off), so a later change made elsewhere shows;
+        // edits made while this was saving stay, to be saved next.
+        setDraft((current) => {
+          const next = { ...current }
+          for (const key of Object.keys(next) as (keyof Draft)[]) {
+            if (next[key] === submitted[key]) delete next[key]
+          }
+          return next
+        })
         setErrors({})
         setJustSaved(true)
       },
