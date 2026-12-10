@@ -6,6 +6,14 @@ asks Telegram anything."""
 import asyncio
 
 import pytest
+from aiogram.methods import (
+    GetMe,
+    GetUpdates,
+    SetMyCommands,
+    SetMyDescription,
+    SetMyShortDescription,
+)
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 import app.bot as bot_process
@@ -60,3 +68,46 @@ async def test_a_second_bot_process_stops_before_asking_telegram(db_engine, monk
 
     assert "already running" in str(stopped.value.code)
     assert telegram.calls == []
+
+
+async def test_a_running_bot_publishes_its_profile_and_stops_when_its_lock_is_gone(
+    db_engine, monkeypatch
+):
+    """A bot that took the lock sets its menu and description and polls. If
+    the database connection holding the lock goes (a Postgres restart), the
+    lock went with it and a second process could start: the bot stops, and
+    its restart policy brings it back to take the lock again."""
+    telegram = FakeTelegram()
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", f"{BOT_ID}:test-token")
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    monkeypatch.setattr(bot_process, "create_bot_session", lambda **_: telegram)
+    monkeypatch.setattr(
+        bot_process, "make_engine", lambda **_: create_async_engine(TEST_DATABASE_URL)
+    )
+    monkeypatch.setattr(bot_process, "LOCK_CHECK_SECONDS", 0.1)
+
+    async def end_the_lock_session() -> None:
+        async with db_engine.connect() as admin:
+            pid = None
+            while pid is None:
+                await asyncio.sleep(0.05)
+                pid = await admin.scalar(
+                    text(
+                        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' "
+                        f"AND classid = {service.BOT_POLLING_LOCK}"
+                    )
+                )
+                await admin.commit()
+            await admin.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+
+    ending = asyncio.create_task(end_the_lock_session())
+    with pytest.raises(SystemExit) as stopped:
+        async with asyncio.timeout(15):
+            await bot_process.main()
+    await ending
+
+    assert "lost" in str(stopped.value.code)
+    # Polling asks GetMe, then GetUpdates; before it, the profile is set.
+    published = [type(c) for c in telegram.calls if not isinstance(c, GetMe | GetUpdates)]
+    assert published == [SetMyCommands, SetMyDescription, SetMyShortDescription]
+    assert any(isinstance(c, GetUpdates) for c in telegram.calls)
