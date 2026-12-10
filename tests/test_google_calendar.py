@@ -5,6 +5,7 @@ import time
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 
+import jwt
 import pytest
 import pytest_asyncio
 from aiohttp.test_utils import TestServer
@@ -259,8 +260,32 @@ async def test_refusing_the_calendar_later_leaves_the_connection_working(
     assert fake.revoked == set()
 
 
-async def test_an_account_without_an_email_still_connects(client, user, fake):
-    fake.email = None
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"refresh_token": None},
+        {"refresh_token": ""},
+        {"scope": None},
+        {"id_token": None},
+        {"id_token": ["x"]},
+        {"id_token": jwt.encode({"email": "ann@gmail.com"}, "k" * 32)},  # no account
+    ],
+    ids=str,
+)
+async def test_an_odd_answer_from_google_is_a_502(client, db_engine, user, fake, odd):
+    fake.odd = odd
+
+    r = await _callback(client, user, *fake.consent(await _authorize(client, user)))
+
+    assert r.status_code == 502, r.text
+    assert await _rows(db_engine) == []
+
+
+@pytest.mark.parametrize(
+    "email", [None, ["ann@gmail.com"], "a" * 321], ids=["none", "list", "long"]
+)
+async def test_an_account_without_a_usable_email_still_connects(client, user, fake, email):
+    fake.email = email
     await _connect(client, user, fake)
 
     status = await _status(client, user)

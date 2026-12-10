@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 GOOGLE_CALENDAR = "google_calendar"
+EMAIL_MAX = 320
 
 
 class IntegrationStatus(enum.StrEnum):
@@ -34,7 +35,7 @@ class Integration(Base):
     # The service's own stable id of the account: an email can change.
     account_id: Mapped[str] = mapped_column(String(255))
     # Only shown in Settings; None if the service did not say.
-    account_email: Mapped[str | None] = mapped_column(String(320), default=None)
+    account_email: Mapped[str | None] = mapped_column(String(EMAIL_MAX), default=None)
     # app/core/encryption.py. Access tokens live an hour and are not stored:
     # the refresh token gives new ones.
     encrypted_refresh_token: Mapped[str] = mapped_column(Text)

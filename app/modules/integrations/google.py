@@ -12,6 +12,7 @@ import aiohttp
 import jwt
 
 from app.core.config import settings
+from app.modules.integrations.models import EMAIL_MAX
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -72,16 +73,15 @@ async def exchange_code(code: str, verifier: str) -> GoogleGrant:
     )
     if answer.get("error") == "invalid_grant":
         raise CodeRefused("invalid_grant")
-    if status != 200 or "refresh_token" not in answer:
+    if status != 200:
         raise GoogleError(f"token request: HTTP {status}, {answer.get('error', 'no error code')}")
     account = _claims(answer.get("id_token"))
-    if "sub" not in account:
-        raise GoogleError("token request: no account in the answer")
+    email = account.get("email")
     return GoogleGrant(
-        refresh_token=answer["refresh_token"],
-        account_id=account["sub"],
-        email=account.get("email"),
-        can_edit_events=EVENTS_SCOPE in answer.get("scope", "").split(),
+        refresh_token=_text(answer, "refresh_token"),
+        account_id=_text(account, "sub"),
+        email=email if isinstance(email, str) and len(email) <= EMAIL_MAX else None,
+        can_edit_events=EVENTS_SCOPE in _text(answer, "scope").split(),
     )
 
 
@@ -110,9 +110,17 @@ async def _post(url: str, form: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         raise GoogleError(f"no answer: {type(exc).__name__}") from exc
 
 
-def _claims(id_token: str | None) -> dict[str, Any]:
+def _text(answer: dict[str, Any], name: str) -> str:
+    """The field, if it is there and is text. The error names the field only."""
+    value = answer.get(name)
+    if not isinstance(value, str) or not value:
+        raise GoogleError(f"token request: no {name} in the answer")
+    return value
+
+
+def _claims(id_token: Any) -> dict[str, Any]:
     """Who signed in. Not verified: it came straight from Google over TLS."""
     try:
-        return jwt.decode(id_token or "", options={"verify_signature": False})
+        return jwt.decode(id_token, options={"verify_signature": False})
     except jwt.PyJWTError:
         return {}

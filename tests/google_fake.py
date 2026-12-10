@@ -19,11 +19,13 @@ REDIRECT_URI = "http://localhost:5173/settings/google-calendar/callback"
 @dataclass
 class FakeGoogle:
     account: str = "1001"  # who signs in: Google's stable id of the account
-    email: str | None = "ann@gmail.com"
+    email: object = "ann@gmail.com"
     # The scopes the user leaves ticked; None: all that were asked for.
     granted: str | None = None
     # Answer every request with this status and a page that is not JSON.
     broken: int | None = None
+    # Fields to answer with instead of the right ones.
+    odd: dict[str, object] = field(default_factory=dict)
     codes: dict[str, dict[str, str]] = field(default_factory=dict)
     refresh_tokens: dict[str, str] = field(default_factory=dict)  # and whose they are
     revoked: set[str] = field(default_factory=set)
@@ -69,7 +71,7 @@ class FakeGoogle:
         if asked.get("access_type") == "offline" and "consent" in asked.get("prompt", ""):
             answer["refresh_token"] = f"1//{secrets.token_urlsafe(16)}"
             self.refresh_tokens[answer["refresh_token"]] = self.account
-        return web.json_response(answer)
+        return web.json_response(answer | self.odd)
 
     async def revoke(self, request: web.Request) -> web.Response:
         if self.broken:
