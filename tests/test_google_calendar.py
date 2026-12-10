@@ -63,6 +63,18 @@ def test_the_encryption_key_alone_is_fine():
     assert _settings(CREDENTIALS_ENCRYPTION_KEY=KEY).google_enabled is False
 
 
+def test_a_blank_redirect_address_is_the_default():
+    default = _settings().GOOGLE_REDIRECT_URI
+
+    assert default.startswith("http://localhost:5173/")
+    assert _settings(GOOGLE_REDIRECT_URI=" ").GOOGLE_REDIRECT_URI == default
+
+
+def test_a_redirect_address_that_is_no_url_is_refused():
+    with pytest.raises(ValidationError, match="GOOGLE_REDIRECT_URI"):
+        _settings(GOOGLE_REDIRECT_URI="taskflow.example.com/settings/google-calendar/callback")
+
+
 def test_a_malformed_encryption_key_is_refused_without_showing_it():
     with pytest.raises(ValidationError, match="Fernet") as error:
         _settings(CREDENTIALS_ENCRYPTION_KEY="my-own-passphrase")

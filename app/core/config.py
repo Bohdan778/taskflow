@@ -6,6 +6,8 @@ from cryptography.fernet import Fernet
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173/settings/google-calendar/callback"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -40,7 +42,7 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str | None = None
     # The frontend page Google sends the browser back to; the client in
     # Google Cloud must list exactly this address.
-    GOOGLE_REDIRECT_URI: str = "http://localhost:5173/settings/google-calendar/callback"
+    GOOGLE_REDIRECT_URI: str = GOOGLE_REDIRECT_DEFAULT
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -73,6 +75,14 @@ class Settings(BaseSettings):
             if info.field_name == "TELEGRAM_BOT_USERNAME":
                 v = v.removeprefix("@")
             return v or None
+        return v
+
+    @field_validator("GOOGLE_REDIRECT_URI")
+    @classmethod
+    def _redirect_address(cls, v: str) -> str:
+        v = v.strip() or GOOGLE_REDIRECT_DEFAULT  # GOOGLE_REDIRECT_URI= means unset
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("must start with 'http://' or 'https://'")
         return v
 
     @field_validator("CREDENTIALS_ENCRYPTION_KEY")
