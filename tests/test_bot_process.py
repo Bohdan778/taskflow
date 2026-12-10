@@ -51,9 +51,12 @@ async def test_a_second_bot_process_stops_before_asking_telegram(db_engine, monk
 
     async with db_engine.connect() as running:
         assert await service.try_lock_polling(running, BOT_ID) is True
+        # A bot that does start polls forever: the timeout fails the test.
+        # asyncio.timeout, not wait_for: on Python 3.11 wait_for runs main()
+        # in a task of its own, and a SystemExit there skips pytest.raises.
         with pytest.raises(SystemExit) as stopped:
-            # A bot that does start polls forever: the timeout fails the test.
-            await asyncio.wait_for(bot_process.main(), timeout=10)
+            async with asyncio.timeout(10):
+                await bot_process.main()
 
     assert "already running" in str(stopped.value.code)
     assert telegram.calls == []
