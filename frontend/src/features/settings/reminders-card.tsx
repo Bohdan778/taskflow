@@ -152,7 +152,10 @@ function RemindersForm({
     setJustSaved(false)
     setErrors((current) => {
       const next = { ...current }
-      for (const key of Object.keys(patch)) delete next[key as Lead]
+      for (const key of LEADS) {
+        // Edited, or its reminder switched: the error was about another state.
+        if (key in patch || LEAD_OF[key] in patch) delete next[key]
+      }
       return next
     })
     if (update.isError) update.reset()
@@ -177,6 +180,7 @@ function RemindersForm({
       onSuccess: () => {
         // Edits made while this was saving stay, to be saved next.
         setDraft((current) => (current === submitted ? {} : current))
+        setErrors({})
         setJustSaved(true)
       },
       onError: (error) => {

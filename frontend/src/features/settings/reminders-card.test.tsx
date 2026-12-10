@@ -125,6 +125,27 @@ describe("Reminders card", () => {
     expect(taskMinutes(region)).toBeEnabled()
   })
 
+  it("drops a minutes error once its reminder is off and saved", async () => {
+    const user = userEvent.setup()
+    const { patched } = stubReminders()
+    const region = await renderReminders()
+    await user.clear(taskMinutes(region))
+    await user.click(saveButton(region))
+    expect(taskMinutes(region)).toHaveAttribute("aria-invalid", "true")
+
+    // Off, its minutes are not used: the bad value is not sent either.
+    await user.click(taskSwitch(region))
+    expect(taskMinutes(region)).not.toHaveAttribute("aria-invalid")
+    await user.click(saveButton(region))
+
+    await within(region).findByText("Reminders saved")
+    expect(patched).toEqual([{ remind_task_due: false }])
+    expect(taskMinutes(region)).toHaveValue(60)
+    expect(taskMinutes(region)).not.toHaveAttribute("aria-invalid")
+    await user.click(taskSwitch(region))
+    expect(taskMinutes(region)).not.toHaveAttribute("aria-invalid")
+  })
+
   it.each(["0", "1441", "2.5", ""])(
     "refuses %j minutes next to the field, without saving",
     async (minutes) => {
