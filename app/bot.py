@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import settings
 from app.core.database import make_engine
 from app.modules.telegram import service as telegram_service
-from app.modules.telegram.bot import create_dispatcher, publish_commands
+from app.modules.telegram.bot import create_dispatcher, publish_commands, publish_description
 from app.modules.telegram.network import create_bot_session
 
 
@@ -48,7 +48,9 @@ async def main() -> None:
                     "on this database. Run one process per bot token."
                 )
             dispatcher = create_dispatcher(async_sessionmaker(engine, expire_on_commit=False))
-            await publish_commands(bot)  # the / menu; a failure is logged, not fatal
+            # The / menu and the texts about the bot; a failure is logged, not fatal.
+            await publish_commands(bot)
+            await publish_description(bot)
             await dispatcher.start_polling(bot)
     finally:
         await bot.session.close()
