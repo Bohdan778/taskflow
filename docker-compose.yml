@@ -108,6 +108,7 @@ services:
       <<: *backend-env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_FORCE_IPV4: ${TELEGRAM_FORCE_IPV4:-false}
     depends_on:
       postgres:
         condition: service_healthy
