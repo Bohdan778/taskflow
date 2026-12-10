@@ -64,10 +64,9 @@ async def connect_google(
     session: AsyncSession, user_id: int, *, code: str, state: str
 ) -> Integration:
     """Connect the Google account the code is for, in place of the one
-    connected before. Raises InvalidState, CalendarAccessNotGranted,
-    google.CodeRefused or google.GoogleError. Commits first, so that no
-    transaction (and its connection) waits for Google; the caller commits
-    the result."""
+    connected before, whose access is given up. Raises InvalidState,
+    CalendarAccessNotGranted, google.CodeRefused or google.GoogleError.
+    Commits, so that no transaction (and its connection) waits for Google."""
     verifier = _verifier(state, user_id)
     await session.commit()
     try:
@@ -78,8 +77,10 @@ async def connect_google(
         logger.warning("Google sign-in of user %s failed: %s", user_id, exc)
         raise
     if not grant.can_edit_events:
-        await _give_up(session, user_id, grant.account_id, grant.refresh_token)
+        await _give_up(session, user_id, grant.account_id, encrypt(grant.refresh_token))
         raise CalendarAccessNotGranted
+    before = await get_google(session, user_id)
+    replaced = (before.account_id, before.encrypted_refresh_token) if before else None
     values = {
         "account_id": grant.account_id,
         "account_email": grant.email,
@@ -97,6 +98,10 @@ async def connect_google(
         execution_options={"populate_existing": True},
     )
     assert integration is not None
+    await session.commit()
+    if replaced:
+        # Does nothing if it is the same account: that one is connected.
+        await _give_up(session, user_id, *replaced)
     return integration
 
 
@@ -113,16 +118,11 @@ async def disconnect_google(session: AsyncSession, user_id: int) -> None:
     await session.commit()
     if removed is None:
         return
-    try:
-        refresh_token = decrypt(removed.encrypted_refresh_token)
-    except DecryptionError as exc:
-        logger.warning("Google access of user %s not revoked: %s", user_id, exc)
-        return
-    await _give_up(session, user_id, removed.account_id, refresh_token)
+    await _give_up(session, user_id, removed.account_id, removed.encrypted_refresh_token)
 
 
 async def _give_up(
-    session: AsyncSession, user_id: int, account_id: str, refresh_token: str
+    session: AsyncSession, user_id: int, account_id: str, encrypted_refresh_token: str
 ) -> None:
     """Revoke TaskFlow's access to a Google account, unless the account is
     still connected, by this user or another: revoking cancels all of the
@@ -138,6 +138,6 @@ async def _give_up(
     if still_connected:
         return
     try:
-        await google.revoke(refresh_token)
-    except google.GoogleError as exc:
+        await google.revoke(decrypt(encrypted_refresh_token))
+    except (DecryptionError, google.GoogleError) as exc:
         logger.warning("Google access of user %s not revoked: %s", user_id, exc)

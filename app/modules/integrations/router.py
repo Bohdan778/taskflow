@@ -94,7 +94,6 @@ async def finish_google_calendar(
         raise HTTPException(
             status_code=502, detail="Google did not answer as expected. Connect again."
         ) from exc
-    await session.commit()
     return _status(integration)
 
 

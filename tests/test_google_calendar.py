@@ -190,6 +190,24 @@ async def test_connecting_again_replaces_the_token_and_clears_the_error(
     assert row.connected_at > old.connected_at
 
 
+@pytest.mark.parametrize("same_account", [True, False])
+async def test_connecting_another_account_gives_the_first_one_up(
+    client, db_engine, user, fake, same_account
+):
+    await _connect(client, user, fake)
+    [first] = fake.refresh_tokens
+    if not same_account:
+        fake.account = "1002"
+
+    await _connect(client, user, fake)
+
+    # Revoking the same account would cancel its new token too.
+    assert fake.revoked == (set() if same_account else {first})
+    [row] = await _rows(db_engine)
+    assert row.account_id == fake.account
+    assert encryption.decrypt(row.encrypted_refresh_token) not in fake.revoked
+
+
 async def test_another_user_cannot_finish_the_flow(client, db_engine, user, other_user, fake):
     # Someone sends a victim the Google link of their own flow: the victim's
     # calendar must not end up in the sender's account, nor the other way.
