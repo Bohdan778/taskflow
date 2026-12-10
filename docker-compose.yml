@@ -98,7 +98,8 @@ services:
   # The Telegram bot (#30), only with its profile and a token from @BotFather:
   #   TELEGRAM_BOT_TOKEN=... TELEGRAM_BOT_USERNAME=... docker compose --profile telegram up -d
   # Without them the bot exits and says so in its log. One bot process per
-  # token: Telegram refuses a second poller.
+  # token: a second one on the same database exits at start (#175), and
+  # another environment needs a bot of its own (README, "Офіційний бот").
   bot:
     build: .
     command: ["python", "-m", "app.bot"]
