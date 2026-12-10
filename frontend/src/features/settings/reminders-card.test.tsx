@@ -89,6 +89,13 @@ describe("Reminders card", () => {
     expect(morningSwitch(region)).toBeChecked()
     expect(eveningSwitch(region)).not.toBeChecked()
     expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
+    // The range is said before anything is typed wrong.
+    expect(taskMinutes(region)).toHaveAccessibleDescription(
+      "1 to 1440 (a day)."
+    )
+    expect(eventMinutes(region)).toHaveAccessibleDescription(
+      "1 to 1440 (a day)."
+    )
   })
 
   it("saves only what changed", async () => {

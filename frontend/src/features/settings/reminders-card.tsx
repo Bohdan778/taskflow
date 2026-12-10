@@ -363,8 +363,11 @@ function LeadField({
 }) {
   const id = useId()
   const errorId = useId()
-  const describedBy =
-    [error ? errorId : null, reasonId].filter(Boolean).join(" ") || undefined
+  const rangeId = useId()
+  // The error takes the range's place: it says the range too.
+  const describedBy = [error ? errorId : rangeId, reasonId]
+    .filter(Boolean)
+    .join(" ")
   return (
     <Field
       className="ps-12"
@@ -387,7 +390,13 @@ function LeadField({
         aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}
       />
-      {error && <FieldError id={errorId}>{error}</FieldError>}
+      {error ? (
+        <FieldError id={errorId}>{error}</FieldError>
+      ) : (
+        <FieldDescription id={rangeId}>
+          1 to {MAX_LEAD} (a day).
+        </FieldDescription>
+      )}
     </Field>
   )
 }
