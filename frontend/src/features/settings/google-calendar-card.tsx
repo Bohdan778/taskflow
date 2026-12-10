@@ -1,0 +1,133 @@
+import { type Ref, type RefObject, useId, useRef } from "react"
+
+import { QueryState } from "@/components/query-state"
+import { Alert, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  DisconnectButton,
+  useFocusAfterDisconnect,
+} from "@/features/settings/disconnect-button"
+import {
+  type GoogleCalendarStatus,
+  useConnectGoogleCalendar,
+  useDisconnectGoogleCalendar,
+  useGoogleCalendar,
+} from "@/features/settings/google-calendar-api"
+import { describeError } from "@/lib/api/errors"
+
+/** Connecting the user's Google account (#38). Copying the events to the
+ * Google Calendar comes with #39. */
+export function GoogleCalendarCard() {
+  const titleId = useId()
+  const status = useGoogleCalendar()
+  const focusConnectRef = useRef(false)
+
+  return (
+    <Card role="region" aria-labelledby={titleId} className="max-w-2xl">
+      <CardHeader>
+        <CardTitle id={titleId} role="heading" aria-level={2}>
+          Google Calendar
+        </CardTitle>
+        <CardDescription>
+          Connect your Google account so that TaskFlow can add your events to
+          your Google Calendar. Adding them comes in a later update.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <QueryState query={status} errorTitle="Could not load Google Calendar">
+          {(data) =>
+            data.status ? (
+              <Connected status={data} focusConnectRef={focusConnectRef} />
+            ) : data.available ? (
+              <NotConnected focusConnectRef={focusConnectRef} />
+            ) : (
+              <p className="text-muted-foreground">
+                Google Calendar is not set up on this server.
+              </p>
+            )
+          }
+        </QueryState>
+      </CardContent>
+    </Card>
+  )
+}
+
+function NotConnected({
+  focusConnectRef,
+}: {
+  focusConnectRef: RefObject<boolean>
+}) {
+  return (
+    <ConnectGoogleCalendar ref={useFocusAfterDisconnect(focusConnectRef)} />
+  )
+}
+
+/** The button that leaves for Google's consent page, and why it could not. */
+export function ConnectGoogleCalendar({
+  label = "Connect Google Calendar",
+  ref,
+}: {
+  label?: string
+  ref?: Ref<HTMLButtonElement>
+}) {
+  const connect = useConnectGoogleCalendar()
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {connect.error && (
+        <Alert variant="destructive">
+          <AlertTitle>{describeError(connect.error)}</AlertTitle>
+        </Alert>
+      )}
+      <Button
+        ref={ref}
+        onClick={() => connect.mutate()}
+        disabled={connect.isPending}
+        focusableWhenDisabled
+      >
+        {connect.isPending && (
+          <Spinner data-icon="inline-start" aria-hidden="true" />
+        )}
+        {label}
+      </Button>
+    </div>
+  )
+}
+
+function Connected({
+  status,
+  focusConnectRef,
+}: {
+  status: GoogleCalendarStatus
+  focusConnectRef: RefObject<boolean>
+}) {
+  const disconnect = useDisconnectGoogleCalendar()
+  const broken = status.status === "reconnect_required"
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="min-w-0 break-words">
+        {broken
+          ? `TaskFlow no longer has access to ${status.email ?? "your Google account"}. Reconnect to give it back.`
+          : status.email
+            ? `Connected as ${status.email}`
+            : "Connected"}
+      </p>
+      <div className="flex flex-wrap items-start gap-2">
+        {broken && <ConnectGoogleCalendar label="Reconnect" />}
+        <DisconnectButton
+          service="Google Calendar"
+          description="TaskFlow will forget your Google account and give up its access to your calendar. You can connect again at any time."
+          disconnect={disconnect}
+          focusConnectRef={focusConnectRef}
+        />
+      </div>
+    </div>
+  )
+}

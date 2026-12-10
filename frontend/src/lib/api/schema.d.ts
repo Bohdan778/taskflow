@@ -457,6 +457,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/google-calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Google Calendar
+         * @description Whether the user's Google account is connected, and whether this
+         *     server can connect one (available).
+         */
+        get: operations["read_google_calendar_api_v1_integrations_google_calendar_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Google Calendar
+         * @description Forget the user's Google account and take TaskFlow's access to it
+         *     back; nothing to do when none is connected.
+         */
+        delete: operations["disconnect_google_calendar_api_v1_integrations_google_calendar_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/google-calendar/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize Google Calendar
+         * @description The address of Google's consent page. From there Google sends the
+         *     browser to the frontend's callback page, within 10 minutes.
+         */
+        post: operations["authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/google-calendar/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Google Calendar
+         * @description Finish connecting with the code and the state Google sent the browser
+         *     back with. Only the user who started can, and once.
+         */
+        post: operations["finish_google_calendar_api_v1_integrations_google_calendar_callback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -599,6 +667,31 @@ export interface components {
              */
             end_time: string;
         };
+        /** GoogleAuthorization */
+        GoogleAuthorization: {
+            /** Url */
+            url: string;
+        };
+        /** GoogleCalendarStatus */
+        GoogleCalendarStatus: {
+            /** Available */
+            available: boolean;
+            status: components["schemas"]["IntegrationStatus"] | null;
+            /** Email */
+            email: string | null;
+            /** Connected At */
+            connected_at: string | null;
+        };
+        /**
+         * GoogleCallback
+         * @description What Google added to the address it sent the browser back to.
+         */
+        GoogleCallback: {
+            /** Code */
+            code: string;
+            /** State */
+            state: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -684,6 +777,14 @@ export interface components {
             /** Longest Streak */
             longest_streak: number;
         };
+        /**
+         * IntegrationStatus
+         * @description connected, or reconnect_required: the service no longer accepts the
+         *     stored token (the user took the access back), so they must connect
+         *     again. The sync (#39) sets the latter.
+         * @enum {string}
+         */
+        IntegrationStatus: "connected" | "reconnect_required";
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -2195,6 +2296,125 @@ export interface operations {
                 };
             };
             /** @description This server has no Telegram bot configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_google_calendar_api_v1_integrations_google_calendar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleCalendarStatus"];
+                };
+            };
+        };
+    };
+    disconnect_google_calendar_api_v1_integrations_google_calendar_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleAuthorization"];
+                };
+            };
+            /** @description This server has no Google client configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_google_calendar_api_v1_integrations_google_calendar_callback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleCallback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleCalendarStatus"];
+                };
+            };
+            /** @description Expired, started by another user, or no calendar permission */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Google did not answer as expected */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no Google client configured */
             503: {
                 headers: {
                     [name: string]: unknown;

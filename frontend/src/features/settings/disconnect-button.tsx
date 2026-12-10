@@ -1,0 +1,94 @@
+import type { UseMutationResult } from "@tanstack/react-query"
+import { type RefObject, useEffect, useRef, useState } from "react"
+
+import { Alert, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { describeError } from "@/lib/api/errors"
+
+/**
+ * Disconnect of a connected service, after asking. The Connect button that
+ * replaces it takes focus (useFocusAfterDisconnect), which would otherwise
+ * fall to <body>.
+ */
+export function DisconnectButton({
+  service,
+  description,
+  disconnect,
+  focusConnectRef,
+}: {
+  service: string
+  /** What disconnecting means, shown in the question. */
+  description: string
+  disconnect: UseMutationResult<void, Error, void>
+  /** Set while a confirmed Disconnect runs; cleared if it fails. */
+  focusConnectRef: RefObject<boolean>
+}) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <Button variant="outline" onClick={() => setAsking(true)}>
+        Disconnect
+      </Button>
+      <AlertDialog
+        open={asking}
+        onOpenChange={(open) => {
+          if (!open && !disconnect.isPending) setAsking(false)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disconnect {service}?</AlertDialogTitle>
+            <AlertDialogDescription>{description}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {disconnect.error && (
+            <Alert variant="destructive">
+              <AlertTitle>{describeError(disconnect.error)}</AlertTitle>
+            </Alert>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep connected</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={disconnect.isPending}
+              onClick={() => {
+                focusConnectRef.current = true
+                disconnect.mutate(undefined, {
+                  onSuccess: () => setAsking(false),
+                  onError: () => (focusConnectRef.current = false),
+                })
+              }}
+            >
+              {disconnect.isPending && (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              )}
+              Disconnect
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
+/** The ref of the Connect button, which takes focus if it appears because
+ * the user disconnected. */
+export function useFocusAfterDisconnect(focusConnectRef: RefObject<boolean>) {
+  const connectButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!focusConnectRef.current) return
+    focusConnectRef.current = false
+    connectButton.current?.focus()
+  }, [focusConnectRef])
+  return connectButton
+}

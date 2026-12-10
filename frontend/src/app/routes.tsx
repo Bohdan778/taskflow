@@ -15,6 +15,7 @@ import { DashboardPage } from "@/features/dashboard/dashboard-page"
 import { HabitsPage } from "@/features/habits/habits-page"
 import { ProjectDetailsPage } from "@/features/projects/project-details-page"
 import { ProjectsPage } from "@/features/projects/projects-page"
+import { GoogleCalendarCallbackPage } from "@/features/settings/google-calendar-callback-page"
 import { SettingsPage } from "@/features/settings/settings-page"
 import { TasksPage } from "@/features/tasks/tasks-page"
 
@@ -115,6 +116,12 @@ export const routes: RouteObject[] = [
                     path: "/settings",
                     element: <SettingsPage />,
                     handle: { title: "Settings" } satisfies RouteHandle,
+                  },
+                  {
+                    // Google sends the browser back here (GOOGLE_REDIRECT_URI).
+                    path: "/settings/google-calendar/callback",
+                    element: <GoogleCalendarCallbackPage />,
+                    handle: { title: "Google Calendar" } satisfies RouteHandle,
                   },
                 ],
               },
