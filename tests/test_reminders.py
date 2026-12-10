@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -240,6 +241,43 @@ async def test_event_start_switch_off(client, sessions, linked):
 async def test_started_event_not_reminded(client, sessions, linked):
     await _event(client, linked, timedelta(minutes=-5))
     assert await _run(sessions, reminders.schedule_event_start) == 0
+
+
+# --- the per-minute candidate queries (#172) ---------------------------------
+
+
+def _index_conds(plan: dict, index: str) -> list[str]:
+    """The Index Cond of every node of `plan` that reads `index`."""
+    found = [plan.get("Index Cond", "")] if plan.get("Index Name") == index else []
+    for child in plan.get("Plans", []):
+        found += _index_conds(child, index)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("candidates", "index", "column"),
+    [
+        (reminders.task_due_candidates, "ix_tasks_due_at", "due_at"),
+        (reminders.event_start_candidates, "ix_schedule_events_start_time", "start_time"),
+    ],
+)
+async def test_candidates_read_only_the_next_day_through_an_index(
+    sessions, candidates, index, column
+):
+    """Every minute: not all the future tasks or events, only those of the
+    next MAX_LEAD_MINUTES, found through the index on their time. Seq scans
+    are off, as a table this small would otherwise be read whole."""
+    query = candidates(reminders.BATCH).compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+    )
+    async with sessions() as session, session.begin():
+        await session.execute(text("SET LOCAL enable_seqscan = off"))
+        plan = (await session.execute(text(f"EXPLAIN (FORMAT JSON) {query}"))).scalar_one()
+
+    conds = _index_conds(plan[0]["Plan"], index)
+    assert conds, f"{index} is not used"
+    # Both bounds in the index condition: after now, and within a day.
+    assert any(f"{column} > now()" in c and f"{column} <= (now() +" in c for c in conds), conds
 
 
 # --- morning plan and evening summary ----------------------------------------

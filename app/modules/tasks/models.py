@@ -34,7 +34,10 @@ class Task(Base):
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text, default=None)
     start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
-    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Indexed for the reminders, which look for the deadlines of the next day.
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None, index=True
+    )
     estimated_duration: Mapped[int | None] = mapped_column(default=None)  # minutes
     position: Mapped[Decimal] = mapped_column(Numeric(20, 10))
     priority: Mapped[int] = mapped_column(default=3)
