@@ -1885,7 +1885,7 @@
           "integrations"
         ],
         "summary": "Read Google Calendar",
-        "description": "Whether the user's Google account is connected, and whether this\nserver can connect one (available).",
+        "description": "Whether the user's Google account is connected, whether this server\ncan connect one (available), and how copying the events to it goes.",
         "operationId": "read_google_calendar_api_v1_integrations_google_calendar_get",
         "responses": {
           "200": {
@@ -2351,6 +2351,29 @@
               }
             ],
             "title": "Connected At"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
           }
         },
         "type": "object",
@@ -2358,7 +2381,9 @@
           "available",
           "status",
           "email",
-          "connected_at"
+          "connected_at",
+          "last_synced_at",
+          "last_error"
         ],
         "title": "GoogleCalendarStatus"
       },
@@ -2607,7 +2632,7 @@
           "reconnect_required"
         ],
         "title": "IntegrationStatus",
-        "description": "connected, or reconnect_required: the service no longer accepts the\nstored token (the user took the access back), so they must connect\nagain. The sync (#39) sets the latter."
+        "description": "connected, or reconnect_required: the service no longer accepts the\nstored token (the user took the access back, or the calendar permission),\nso they must connect again. The sync (#39) sets the latter."
       },
       "ProjectCreate": {
         "properties": {

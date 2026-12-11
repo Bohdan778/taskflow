@@ -8,7 +8,10 @@ refresh token, stored encrypted.
 The state is encrypted (app/core/encryption.py) and names the user who
 started: only they can finish, within STATE_LIFETIME. So a Google link
 someone else sent connects nothing. It also carries the PKCE verifier, which
-nobody but this server can read. A code works once, so the state need not."""
+nobody but this server can read. A code works once, so the state need not.
+
+Connecting queues the user's upcoming events for the sync (#39, sync.py);
+disconnecting drops what is still queued. The copies already in Google stay."""
 
 import json
 import logging
@@ -19,7 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.encryption import DecryptionError, decrypt, encrypt
-from app.modules.integrations import google
+from app.modules.integrations import google, sync
 from app.modules.integrations.models import GOOGLE_CALENDAR, Integration, IntegrationStatus
 
 logger = logging.getLogger(__name__)
@@ -98,6 +101,7 @@ async def connect_google(
         execution_options={"populate_existing": True},
     )
     assert integration is not None
+    await sync.enqueue_upcoming(session, user_id)
     await session.commit()
     if replaced:
         # Does nothing if it is the same account: that one is connected.
@@ -115,6 +119,7 @@ async def disconnect_google(session: AsyncSession, user_id: int) -> None:
         .returning(Integration.account_id, Integration.encrypted_refresh_token)
     )
     removed = result.one_or_none()
+    await sync.forget_jobs(session, user_id)
     await session.commit()
     if removed is None:
         return
