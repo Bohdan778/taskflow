@@ -25,8 +25,11 @@ Whatever Google answers, the events in TaskFlow stay as they are.
   longer takes (revoked, expired, permission removed) or one that does not
   decrypt marks the integration reconnect_required: its jobs wait, and
   connecting again (enqueue_upcoming) makes them due.
-- Several workers. Claiming moves a job's next_attempt_at LEASE ahead in a
-  committed transaction, so others skip it until then.
+- Several workers. Claiming sets a job's claimed_until LEASE ahead in a
+  committed transaction, so others skip it until the sync that took it lets
+  it go. A change does not let it go (it only makes it due): a second sync
+  writing the newer event could otherwise finish first and be overwritten
+  by the first one's older write.
 
 Times come from the database clock."""
 
@@ -37,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import String, and_, delete, exists, func, literal, select, update
+from sqlalchemy import String, and_, delete, exists, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -143,6 +146,7 @@ class _Job:
     version: int
     attempts: int
     external_event_id: str | None
+    claimed_until: datetime | None  # this sync's claim, to let go of only that
 
 
 @dataclass(frozen=True)
@@ -178,8 +182,8 @@ async def sync_due(session: AsyncSession, limit: int = SYNC_BATCH) -> int:
 
 
 async def _claim(session: AsyncSession, limit: int) -> list[_Job]:
-    """Due jobs of connected users, each held for LEASE. Jobs another sync
-    is claiming right now are skipped."""
+    """Due jobs of connected users that no other sync holds, each held for
+    LEASE. Jobs another sync is claiming right now are skipped."""
     picked = (
         select(CalendarSyncJob.id)
         .join(
@@ -192,6 +196,10 @@ async def _claim(session: AsyncSession, limit: int) -> list[_Job]:
         .where(
             Integration.status == IntegrationStatus.CONNECTED,
             CalendarSyncJob.next_attempt_at <= func.now(),
+            or_(
+                CalendarSyncJob.claimed_until.is_(None),
+                CalendarSyncJob.claimed_until <= func.now(),
+            ),
         )
         .order_by(CalendarSyncJob.next_attempt_at, CalendarSyncJob.id)
         .limit(limit)
@@ -201,7 +209,7 @@ async def _claim(session: AsyncSession, limit: int) -> list[_Job]:
     rows = await session.execute(
         update(CalendarSyncJob)
         .where(CalendarSyncJob.id.in_(select(picked.c.id)))
-        .values(next_attempt_at=func.now() + LEASE)
+        .values(claimed_until=func.now() + LEASE)
         .returning(
             CalendarSyncJob.id,
             CalendarSyncJob.user_id,
@@ -209,6 +217,7 @@ async def _claim(session: AsyncSession, limit: int) -> list[_Job]:
             CalendarSyncJob.version,
             CalendarSyncJob.attempts,
             CalendarSyncJob.external_event_id,
+            CalendarSyncJob.claimed_until,
         )
     )
     jobs = [_Job(*row) for row in rows]
@@ -227,6 +236,7 @@ async def _sync_user(session: AsyncSession, user_id: int, jobs: list[_Job]) -> i
     ).one_or_none()
     await session.commit()
     if integration is None:  # disconnected or broken since the claim
+        await _let_go(session, jobs)
         return 0
     # Every write to the integration names the token this round used: one
     # that a reconnect replaced meanwhile is left alone.
@@ -236,17 +246,19 @@ async def _sync_user(session: AsyncSession, user_id: int, jobs: list[_Job]) -> i
         access_token = await google.refresh_access_token(decrypt(token_used))
     except (DecryptionError, google.AccessRevoked) as exc:
         await _reconnect_required(session, user_id, integration.id, token_used, exc)
+        await _let_go(session, jobs)
         return 0
     except google.GoogleError as exc:
         for job in jobs:
             await _failed(session, job, exc, outcome)
         await _record(session, integration.id, token_used, outcome)
         return 0
-    for job in jobs:
+    for index, job in enumerate(jobs):
         try:
             await _sync_job(session, user_id, job, access_token)
         except google.AccessRevoked as exc:
             await _reconnect_required(session, user_id, integration.id, token_used, exc)
+            await _let_go(session, jobs[index:])
             break
         except google.GoogleError as exc:
             await _failed(session, job, exc, outcome)
@@ -337,9 +349,27 @@ def _same_version(job: _Job):
     return and_(CalendarSyncJob.id == job.id, CalendarSyncJob.version == job.version)
 
 
+async def _let_go(session: AsyncSession, jobs: list[_Job]) -> None:
+    """End this sync's claim on the jobs, if it still holds them: one whose
+    event changed meanwhile is due, and the next sync takes it. Commits."""
+    for job in jobs:
+        await session.execute(
+            update(CalendarSyncJob)
+            .where(
+                CalendarSyncJob.id == job.id,
+                CalendarSyncJob.claimed_until == job.claimed_until,
+            )
+            .values(claimed_until=None)
+        )
+    await session.commit()
+
+
 async def _done(session: AsyncSession, job: _Job) -> None:
-    """Remove the job, unless the event changed since it was read."""
-    await session.execute(delete(CalendarSyncJob).where(_same_version(job)))
+    """Remove the job, unless the event changed since it was read: then the
+    job is let go, for the next sync to send the change."""
+    removed = await session.execute(delete(CalendarSyncJob).where(_same_version(job)))
+    if removed.rowcount == 0:  # type: ignore[attr-defined]
+        await _let_go(session, [job])
 
 
 async def _failed(
@@ -358,7 +388,7 @@ async def _failed(
             attempts,
             error,
         )
-        await session.execute(delete(CalendarSyncJob).where(_same_version(job)))
+        result = await session.execute(delete(CalendarSyncJob).where(_same_version(job)))
     else:
         logger.info(
             "Google Calendar: event %s of user %s not synced, retrying: %s",
@@ -366,15 +396,18 @@ async def _failed(
             job.user_id,
             error,
         )
-        await session.execute(
+        result = await session.execute(
             update(CalendarSyncJob)
             .where(_same_version(job))
             .values(
                 attempts=attempts,
                 next_attempt_at=func.now() + retry_delay(attempts),
                 last_error=error,
+                claimed_until=None,
             )
         )
+    if result.rowcount == 0:  # type: ignore[attr-defined]
+        await _let_go(session, [job])
     await session.commit()
 
 

@@ -477,6 +477,32 @@ async def test_a_change_made_during_the_sync_is_sent_next_time(client, db_engine
     assert [e["summary"] for e in fake.events().values()] == ["After"]
 
 
+async def test_a_change_during_the_sync_does_not_hand_the_event_to_another_worker(
+    client, db_engine, user, fake
+):
+    # Were the change to free the job, a second worker would send "After"
+    # and finish it, and the first one's "Before" would land last for good.
+    await _connect(client, user, fake)
+    event = await _create(client, user, title="Before")
+
+    second_worker: list[int] = []
+
+    async def edit_then_second_worker() -> None:
+        # No asserts in here: the fake would answer an AssertionError with a 500.
+        fake.during_request = None
+        await client.patch(
+            f"{SCHEDULE}/{event['id']}", headers=user["headers"], json={"title": "After"}
+        )
+        second_worker.append(await _sync(db_engine))
+
+    fake.during_request = edit_then_second_worker
+    await _sync(db_engine)
+
+    assert second_worker == [0]  # the first worker still held it
+    assert await _sync(db_engine) == 1  # the change goes out at once, not after the lease
+    assert [e["summary"] for e in fake.events().values()] == ["After"]
+
+
 async def test_a_delete_during_the_first_sync_removes_the_google_copy(
     client, db_engine, user, fake
 ):
@@ -501,12 +527,15 @@ async def test_a_claimed_job_is_not_taken_twice(client, db_engine, user, fake):
     await _connect(client, user, fake)
     await _create(client, user)
 
+    second: list[int] = []
+
     async def second_worker() -> None:
         fake.during_request = None
-        assert await _sync(db_engine) == 0
+        second.append(await _sync(db_engine))
 
     fake.during_request = second_worker
     assert await _sync(db_engine) == 1
+    assert second == [0]
     assert len(fake.calls) == 2  # the first worker's update and insert only
 
 
