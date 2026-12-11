@@ -83,6 +83,8 @@ export function useDisconnectGoogleCalendar() {
           status: null,
           email: null,
           connected_at: null,
+          last_synced_at: null,
+          last_error: null,
         })
       }
       void queryClient.invalidateQueries({ queryKey: statusKey })
