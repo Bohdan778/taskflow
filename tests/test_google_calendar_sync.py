@@ -129,6 +129,22 @@ async def test_a_change_updates_the_same_google_event(client, db_engine, user, f
     )
 
 
+async def test_linking_a_task_sends_nothing(client, db_engine, user, fake):
+    # The task is not part of the Google event.
+    await _connect(client, user, fake)
+    event = await _create(client, user)
+    await _sync(db_engine)
+    r = await client.post("/api/v1/tasks", headers=user["headers"], json={"title": "t"})
+    assert r.status_code == 200, r.text
+
+    r = await client.patch(
+        f"{SCHEDULE}/{event['id']}", headers=user["headers"], json={"task_id": r.json()["id"]}
+    )
+
+    assert r.status_code == 200, r.text
+    assert await _jobs(db_engine) == []
+
+
 async def test_a_deleted_event_is_deleted_in_google(client, db_engine, user, fake):
     await _connect(client, user, fake)
     event = await _create(client, user)

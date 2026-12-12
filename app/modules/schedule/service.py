@@ -29,6 +29,9 @@ SCHEDULE_LOCK = 23
 # At most this many conflicting events are reported in an EventOverlap.
 CONFLICTS_SHOWN = 10
 _EXCLUSION_VIOLATION = "23P01"  # SQLSTATE
+# What the Google Calendar copy of an event shows: a change of anything else
+# (the linked task) is not sent there.
+_SYNCED_FIELDS = frozenset({"title", "description", "start_time", "end_time"})
 
 
 class EventNotFound(LookupError):
@@ -261,7 +264,8 @@ async def update_event(
     async with _written_in_savepoint(session, user_id, start_time, end_time, exclude_id=event_id):
         for name, value in fields.items():
             setattr(event, name, value)
-    await calendar_sync.mark_changed(session, user_id, event_id)
+    if _SYNCED_FIELDS & fields.keys():
+        await calendar_sync.mark_changed(session, user_id, event_id)
     return event
 
 
