@@ -714,6 +714,10 @@ describe("TasksPage quick add", () => {
 
 describe("TasksPage keyboard drag", () => {
   afterEach(() => {
+    // A test that fails mid-drag leaves the drag on: dnd-kit then takes the
+    // next test's Space as a drop, and "Buy milk" was typed as "Buymilk".
+    // Escape cancels the drag, as in the mouse drag tests below.
+    fireEvent.keyDown(document, { code: "Escape" })
     vi.restoreAllMocks()
   })
 
@@ -898,6 +902,12 @@ describe("TasksPage keyboard drag", () => {
     await userEvent.keyboard("[ArrowRight]")
     await userEvent.keyboard("[Space]")
     await waitFor(() => expect(cards("In progress")).toContain("First"))
+    // dnd-kit gives the dropped card's handle focus back a frame later. On a
+    // busy runner that frame came after "Second" was focused, so Space picked
+    // "First" up again and "Second" never moved.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: 'Drag "First"' })).toHaveFocus()
+    )
 
     // While it saves, pick "Second" up and take it to In progress too.
     await pickUp("Second")
