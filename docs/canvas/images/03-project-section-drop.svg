@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" font-family="Geist, 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif">
+<defs>
+<pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#d4d4d4"/></pattern>
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity="0.10"/></filter>
+<filter id="lift" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.18"/></filter>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#171717"/></marker>
+<marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#737373"/></marker>
+</defs>
+<rect width="1280" height="560" fill="#ffffff"/>
+<rect x="20" y="56" width="610" height="484" rx="14" fill="#fafafa" stroke="#e5e5e5"/>
+<rect x="20" y="56" width="610" height="484" rx="14" fill="url(#dots)"/>
+<rect x="650" y="56" width="610" height="484" rx="14" fill="#fafafa" stroke="#e5e5e5"/>
+<rect x="650" y="56" width="610" height="484" rx="14" fill="url(#dots)"/>
+<text x="20" y="36" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >1. Dragging a card over a project section</text>
+<text x="650" y="36" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >2. After the drop</text>
+<rect x="44" y="88" width="250" height="380" rx="14" fill="#f5f5f5" fill-opacity="0.6" stroke="#a3a3a3" stroke-dasharray="6 5" stroke-width="1.5"/>
+<text x="62" y="113" font-size="14" font-weight="650" fill="#171717" text-anchor="start" >Inbox</text>
+<text x="278" y="113" font-size="12" font-weight="400" fill="#737373" text-anchor="end" >2 items</text>
+<g opacity="1.0">
+<rect x="59" y="144" width="220" height="92" rx="10" fill="#ffffff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M69 144 h-0 a10 10 0 0 0 -10 10 v72 a10 10 0 0 0 10 10 h-6 v-92 z" fill="none"/>
+<rect x="59" y="154" width="4" height="72" rx="2" fill="None"/>
+<circle cx="79" cy="166" r="6" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="93" y="171" font-size="13.5" font-weight="600" fill="#171717" text-anchor="start" >Pick a font for docs</text>
+<text x="75" y="196" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >To do</text>
+<rect x="122" y="184" width="26" height="17" rx="4" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="135" y="196.5" font-size="11" font-weight="600" fill="#171717" text-anchor="middle" >P3</text>
+<circle cx="79" cy="217" r="4" fill="#d4d4d4"/>
+<text x="89" y="221" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >No project</text>
+</g>
+<rect x="59" y="256" width="220" height="92" rx="10" fill="none" stroke="#a3a3a3" stroke-dasharray="5 4"/>
+<rect x="320" y="88" width="286" height="380" rx="14" fill="#3b82f6" fill-opacity="0.10" stroke="#3b82f6" stroke-opacity="1" stroke-width="2.5"/>
+<rect x="320" y="88" width="286" height="40" rx="14" fill="#3b82f6" fill-opacity="0.12"/>
+<rect x="320" y="114" width="286" height="14" fill="#3b82f6" fill-opacity="0.0"/>
+<path d="M336 103 h5 l2 2 h7 v10 h-14 z" fill="#3b82f6"/>
+<text x="358" y="113" font-size="14" font-weight="650" fill="#171717" text-anchor="start" >Backend</text>
+<rect x="423.4" y="99" width="98" height="20" rx="10" fill="#fff" stroke="#3b82f6" stroke-opacity="0.5"/>
+<text x="472.4" y="113" font-size="11" font-weight="500" fill="#171717" text-anchor="middle" >Project section</text>
+<text x="590" y="113" font-size="12" font-weight="400" fill="#737373" text-anchor="end" >3 tasks</text>
+<g opacity="1.0">
+<rect x="353" y="144" width="220" height="92" rx="10" fill="#ffffff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M363 144 h-0 a10 10 0 0 0 -10 10 v72 a10 10 0 0 0 10 10 h-6 v-92 z" fill="none"/>
+<rect x="353" y="154" width="4" height="72" rx="2" fill="#3b82f6"/>
+<circle cx="373" cy="166" r="6" fill="none" stroke="#d97706" stroke-width="1.5"/><path d="M373 160 A6 6 0 0 1 373 172 Z" fill="#d97706"/>
+<text x="387" y="171" font-size="13.5" font-weight="600" fill="#171717" text-anchor="start" >API authentication</text>
+<text x="369" y="196" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >In progress</text>
+<rect x="458" y="184" width="26" height="17" rx="4" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="471" y="196.5" font-size="11" font-weight="600" fill="#171717" text-anchor="middle" >P1</text>
+<rect x="494" y="186.5" width="10" height="10" rx="2" fill="none" stroke="#737373" stroke-width="1.3"/>
+<line x1="494" y1="190" x2="504" y2="190" stroke="#737373" stroke-width="1.3"/>
+<text x="509" y="196" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >Dec 10</text>
+<circle cx="373" cy="217" r="4" fill="#3b82f6"/>
+<text x="383" y="221" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >Backend</text>
+</g>
+<rect x="388" y="252" width="150" height="28" rx="14" fill="#3b82f6"/>
+<text x="463" y="271" font-size="12.5" font-weight="600" fill="#fff" text-anchor="middle" >Move to Backend</text>
+<g opacity="1.0" transform="rotate(-3 430.0 346.0)">
+<rect x="320" y="300" width="220" height="92" rx="10" fill="#ffffff" stroke="#e5e5e5" filter="url(#lift)"/>
+<path d="M330 300 h-0 a10 10 0 0 0 -10 10 v72 a10 10 0 0 0 10 10 h-6 v-92 z" fill="none"/>
+<rect x="320" y="310" width="4" height="72" rx="2" fill="None"/>
+<circle cx="340" cy="322" r="6" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="354" y="327" font-size="13.5" font-weight="600" fill="#171717" text-anchor="start" >Rate limiting</text>
+<text x="336" y="352" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >To do</text>
+<rect x="383" y="340" width="26" height="17" rx="4" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="396" y="352.5" font-size="11" font-weight="600" fill="#171717" text-anchor="middle" >P2</text>
+<circle cx="424" cy="348" r="5.5" fill="none" stroke="#dc2626" stroke-width="1.4"/>
+<line x1="424" y1="345" x2="424" y2="348.5" stroke="#dc2626" stroke-width="1.4"/>
+<circle cx="424" cy="351" r="0.9" fill="#dc2626"/>
+<text x="434" y="352" font-size="12" font-weight="500" fill="#dc2626" text-anchor="start" >Dec 7</text>
+<circle cx="340" cy="373" r="4" fill="#d4d4d4"/>
+<text x="350" y="377" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >No project</text>
+</g>
+<path d="M490 372 l0 18 l5 -4 l4 8 l3 -1.5 l-4 -8 l6 0 z" fill="#171717" stroke="#fff" stroke-width="1.2"/>
+<text x="44" y="500" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >The section lights up and says what the drop will change,</text>
+<text x="44" y="520" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >before the button is released.</text>
+<rect x="674" y="88" width="250" height="380" rx="14" fill="#f5f5f5" fill-opacity="0.6" stroke="#a3a3a3" stroke-dasharray="6 5" stroke-width="1.5"/>
+<text x="692" y="113" font-size="14" font-weight="650" fill="#171717" text-anchor="start" >Inbox</text>
+<text x="908" y="113" font-size="12" font-weight="400" fill="#737373" text-anchor="end" >1 item</text>
+<g opacity="1.0">
+<rect x="689" y="144" width="220" height="92" rx="10" fill="#ffffff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M699 144 h-0 a10 10 0 0 0 -10 10 v72 a10 10 0 0 0 10 10 h-6 v-92 z" fill="none"/>
+<rect x="689" y="154" width="4" height="72" rx="2" fill="None"/>
+<circle cx="709" cy="166" r="6" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="723" y="171" font-size="13.5" font-weight="600" fill="#171717" text-anchor="start" >Pick a font for docs</text>
+<text x="705" y="196" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >To do</text>
+<rect x="752" y="184" width="26" height="17" rx="4" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="765" y="196.5" font-size="11" font-weight="600" fill="#171717" text-anchor="middle" >P3</text>
+<circle cx="709" cy="217" r="4" fill="#d4d4d4"/>
+<text x="719" y="221" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >No project</text>
+</g>
+<rect x="950" y="88" width="286" height="380" rx="14" fill="#3b82f6" fill-opacity="0.05" stroke="#3b82f6" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="950" y="88" width="286" height="40" rx="14" fill="#3b82f6" fill-opacity="0.12"/>
+<rect x="950" y="114" width="286" height="14" fill="#3b82f6" fill-opacity="0.0"/>
+<path d="M966 103 h5 l2 2 h7 v10 h-14 z" fill="#3b82f6"/>
+<text x="988" y="113" font-size="14" font-weight="650" fill="#171717" text-anchor="start" >Backend</text>
+<rect x="1053.4" y="99" width="98" height="20" rx="10" fill="#fff" stroke="#3b82f6" stroke-opacity="0.5"/>
+<text x="1102.4" y="113" font-size="11" font-weight="500" fill="#171717" text-anchor="middle" >Project section</text>
+<text x="1220" y="113" font-size="12" font-weight="400" fill="#737373" text-anchor="end" >4 tasks</text>
+<g opacity="1.0">
+<rect x="983" y="144" width="220" height="92" rx="10" fill="#ffffff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M993 144 h-0 a10 10 0 0 0 -10 10 v72 a10 10 0 0 0 10 10 h-6 v-92 z" fill="none"/>
+<rect x="983" y="154" width="4" height="72" rx="2" fill="#3b82f6"/>
+<circle cx="1003" cy="166" r="6" fill="none" stroke="#d97706" stroke-width="1.5"/><path d="M1003 160 A6 6 0 0 1 1003 172 Z" fill="#d97706"/>
+<text x="1017" y="171" font-size="13.5" font-weight="600" fill="#171717" text-anchor="start" >API authentication</text>
+<text x="999" y="196" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >In progress</text>
+<rect x="1088" y="184" width="26" height="17" rx="4" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="1101" y="196.5" font-size="11" font-weight="600" fill="#171717" text-anchor="middle" >P1</text>
+<rect x="1124" y="186.5" width="10" height="10" rx="2" fill="none" stroke="#737373" stroke-width="1.3"/>
+<line x1="1124" y1="190" x2="1134" y2="190" stroke="#737373" stroke-width="1.3"/>
+<text x="1139" y="196" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >Dec 10</text>
+<circle cx="1003" cy="217" r="4" fill="#3b82f6"/>
+<text x="1013" y="221" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >Backend</text>
+</g>
+<g opacity="1.0">
+<rect x="983" y="256" width="220" height="92" rx="10" fill="#ffffff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M993 256 h-0 a10 10 0 0 0 -10 10 v72 a10 10 0 0 0 10 10 h-6 v-92 z" fill="none"/>
+<rect x="983" y="266" width="4" height="72" rx="2" fill="#3b82f6"/>
+<circle cx="1003" cy="278" r="6" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="1017" y="283" font-size="13.5" font-weight="600" fill="#171717" text-anchor="start" >Rate limiting</text>
+<text x="999" y="308" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >To do</text>
+<rect x="1046" y="296" width="26" height="17" rx="4" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="1059" y="308.5" font-size="11" font-weight="600" fill="#171717" text-anchor="middle" >P2</text>
+<circle cx="1087" cy="304" r="5.5" fill="none" stroke="#dc2626" stroke-width="1.4"/>
+<line x1="1087" y1="301" x2="1087" y2="304.5" stroke="#dc2626" stroke-width="1.4"/>
+<circle cx="1087" cy="307" r="0.9" fill="#dc2626"/>
+<text x="1097" y="308" font-size="12" font-weight="500" fill="#dc2626" text-anchor="start" >Dec 7</text>
+<circle cx="1003" cy="329" r="4" fill="#3b82f6"/>
+<text x="1013" y="333" font-size="12" font-weight="400" fill="#737373" text-anchor="start" >Backend</text>
+</g>
+<rect x="720" y="474" width="470" height="48" rx="10" fill="#171717" filter="url(#lift)"/>
+<circle cx="744" cy="498" r="8" fill="#16a34a"/>
+<polyline points="740,498 743,501 748,495" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+<text x="762" y="503" font-size="14" font-weight="500" fill="#fff" text-anchor="start" >Moved “Rate limiting” to Backend</text>
+<rect x="1104" y="484" width="70" height="28" rx="7" fill="#fff"/>
+<text x="1139" y="503" font-size="13" font-weight="600" fill="#171717" text-anchor="middle" >Undo</text>
+</svg>
