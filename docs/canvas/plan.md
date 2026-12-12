@@ -48,7 +48,7 @@
 
 ### A1. Backend: полотна й елементи-картки (#215)
 
-- Модуль `app/modules/canvases/` (models, schemas, service, router), міграція трьох таблиць (`canvases`, `canvas_items`, `canvas_connectors`). Enum `kind` поки лише `task`, з'єднання поки не використовуються, але таблиця вже є, щоб не мігрувати двічі.
+- Модуль `app/modules/canvases/` (models, schemas, service, router), міграція трьох таблиць (`canvases`, `canvas_items`, `canvas_connectors`). Enum `kind` одразу з усіма шістьма значеннями (розд. 8.3 спеки), але API поки приймає лише `task`; з'єднання поки не використовуються, але таблиця вже є, щоб не мігрувати двічі.
 - Endpoint-и: `GET/POST /canvases`, `GET/PATCH/DELETE /canvases/{id}`, `POST /canvases/{id}/duplicate`, `POST /canvases/{id}/changes` (create/update/delete для елементів).
 - `GET /canvases/{id}` повертає `tasks` для карток.
 - Ліміти з розд. 8.2 спеки, перевірки власності, `task_already_on_canvas` (409).
@@ -85,7 +85,7 @@
 
 ### B1. Секції (backend + frontend) (#218)
 
-- Вид `section` (міграція розширює enum), `parent_id`, перевірка глибини ≤ 2 у service.
+- API починає приймати вид `section`, `parent_id`, перевірка глибини ≤ 2 у service.
 - Інструмент Section, вкладення при перетягуванні, рух секції з вмістом, згортання, видалення з вибором «section only / with contents», «Move to section…» у меню.
 
 ### B2. Секції проєктів (#219)
