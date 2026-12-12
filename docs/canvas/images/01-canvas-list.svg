@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" font-family="Geist, 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif">
+<defs>
+<pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#d4d4d4"/></pattern>
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity="0.10"/></filter>
+<filter id="lift" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.18"/></filter>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#171717"/></marker>
+<marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#737373"/></marker>
+</defs>
+<rect width="1280" height="800" fill="#ffffff"/>
+<rect x="0" y="0" width="240" height="800" fill="#fafafa"/>
+<line x1="240" y1="0" x2="240" y2="800" stroke="#e5e5e5"/>
+<rect x="20" y="22" width="28" height="28" rx="7" fill="#171717"/>
+<text x="34" y="41" font-size="15" font-weight="700" fill="#fff" text-anchor="middle" >T</text>
+<text x="58" y="41" font-size="16" font-weight="700" fill="#171717" text-anchor="start" >TaskFlow</text>
+<rect x="26" y="89" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="102" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Dashboard</text>
+<rect x="26" y="129" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="142" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Tasks</text>
+<rect x="26" y="169" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="182" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Projects</text>
+<rect x="12" y="200" width="216" height="34" rx="8" fill="#ececec"/>
+<rect x="26" y="209" width="16" height="16" rx="4" fill="none" stroke="#171717" stroke-width="1.5"/>
+<text x="54" y="222" font-size="14" font-weight="600" fill="#171717" text-anchor="start" >Canvas</text>
+<rect x="26" y="249" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="262" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Calendar</text>
+<rect x="26" y="289" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="302" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Habits</text>
+<rect x="26" y="329" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="342" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Analytics</text>
+<rect x="26" y="369" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="382" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >AI Assistant</text>
+<rect x="26" y="749" width="16" height="16" rx="4" fill="none" stroke="#737373" stroke-width="1.5"/>
+<text x="54" y="762" font-size="14" font-weight="400" fill="#404040" text-anchor="start" >Settings</text>
+<text x="280" y="66" font-size="26" font-weight="700" fill="#171717" text-anchor="start" >Canvas</text>
+<text x="280" y="92" font-size="14" font-weight="400" fill="#737373" text-anchor="start" >Lay out tasks, notes and drawings on a free-form board.</text>
+<rect x="1100" y="46" width="148" height="38" rx="8" fill="#171717"/>
+<text x="1174" y="70" font-size="14" font-weight="600" fill="#fff" text-anchor="middle" >+  New canvas</text>
+<rect x="280" y="128" width="304" height="240" rx="12" fill="#fff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M292 128 h280 a12 12 0 0 1 12 12 v138 h-304 v-138 a12 12 0 0 1 12 -12 z" fill="#fafafa"/>
+<rect x="280" y="140" width="304" height="138" fill="url(#dots)"/>
+<line x1="280" y1="278" x2="584" y2="278" stroke="#e5e5e5"/>
+<rect x="304" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="304" y="159" width="3" height="16" rx="1.5" fill="#3b82f6"/>
+<rect x="370" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="370" y="159" width="3" height="16" rx="1.5" fill="#3b82f6"/>
+<rect x="436" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="436" y="159" width="3" height="16" rx="1.5" fill="#3b82f6"/>
+<rect x="502" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="502" y="159" width="3" height="16" rx="1.5" fill="#8b5cf6"/>
+<rect x="304" y="192" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="304" y="197" width="3" height="16" rx="1.5" fill="#8b5cf6"/>
+<rect x="370" y="192" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="436" y="192" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<text x="298" y="312" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >TaskFlow launch</text>
+<text x="298" y="336" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >24 items · Edited 2 hours ago</text>
+<circle cx="550" cy="307" r="1.8" fill="#737373"/>
+<circle cx="557" cy="307" r="1.8" fill="#737373"/>
+<circle cx="564" cy="307" r="1.8" fill="#737373"/>
+<rect x="608" y="128" width="304" height="240" rx="12" fill="#fff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M620 128 h280 a12 12 0 0 1 12 12 v138 h-304 v-138 a12 12 0 0 1 12 -12 z" fill="#fafafa"/>
+<rect x="608" y="140" width="304" height="138" fill="url(#dots)"/>
+<line x1="608" y1="278" x2="912" y2="278" stroke="#e5e5e5"/>
+<rect x="632" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="632" y="159" width="3" height="16" rx="1.5" fill="#22c55e"/>
+<rect x="698" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="698" y="159" width="3" height="16" rx="1.5" fill="#22c55e"/>
+<rect x="764" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="764" y="159" width="3" height="16" rx="1.5" fill="#22c55e"/>
+<rect x="830" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="830" y="159" width="3" height="16" rx="1.5" fill="#22c55e"/>
+<rect x="632" y="192" width="48" height="28" rx="3" fill="#f9a8d4" fill-opacity="0.7"/>
+<text x="626" y="312" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >Learning plan</text>
+<text x="626" y="336" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >12 items · Edited yesterday</text>
+<circle cx="878" cy="307" r="1.8" fill="#737373"/>
+<circle cx="885" cy="307" r="1.8" fill="#737373"/>
+<circle cx="892" cy="307" r="1.8" fill="#737373"/>
+<rect x="936" y="128" width="304" height="240" rx="12" fill="#fff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M948 128 h280 a12 12 0 0 1 12 12 v138 h-304 v-138 a12 12 0 0 1 12 -12 z" fill="#fafafa"/>
+<rect x="936" y="140" width="304" height="138" fill="url(#dots)"/>
+<line x1="936" y1="278" x2="1240" y2="278" stroke="#e5e5e5"/>
+<rect x="960" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="960" y="159" width="3" height="16" rx="1.5" fill="#3b82f6"/>
+<rect x="1026" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="1026" y="159" width="3" height="16" rx="1.5" fill="#3b82f6"/>
+<rect x="1092" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="1092" y="159" width="3" height="16" rx="1.5" fill="#22c55e"/>
+<rect x="1158" y="154" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="1158" y="159" width="3" height="16" rx="1.5" fill="#22c55e"/>
+<rect x="960" y="192" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="960" y="197" width="3" height="16" rx="1.5" fill="#d97706"/>
+<rect x="1026" y="192" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="1026" y="197" width="3" height="16" rx="1.5" fill="#d97706"/>
+<rect x="1092" y="192" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="1092" y="197" width="3" height="16" rx="1.5" fill="#d97706"/>
+<rect x="1158" y="192" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="960" y="230" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="1026" y="230" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<text x="954" y="312" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >December week</text>
+<text x="954" y="336" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >31 items · Edited Dec 5</text>
+<circle cx="1206" cy="307" r="1.8" fill="#737373"/>
+<circle cx="1213" cy="307" r="1.8" fill="#737373"/>
+<circle cx="1220" cy="307" r="1.8" fill="#737373"/>
+<rect x="280" y="392" width="304" height="240" rx="12" fill="#fff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M292 392 h280 a12 12 0 0 1 12 12 v138 h-304 v-138 a12 12 0 0 1 12 -12 z" fill="#fafafa"/>
+<rect x="280" y="404" width="304" height="138" fill="url(#dots)"/>
+<line x1="280" y1="542" x2="584" y2="542" stroke="#e5e5e5"/>
+<rect x="304" y="418" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="304" y="423" width="3" height="16" rx="1.5" fill="#14b8a6"/>
+<rect x="370" y="418" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="370" y="423" width="3" height="16" rx="1.5" fill="#14b8a6"/>
+<rect x="436" y="418" width="56" height="26" rx="4" fill="#fff" stroke="#e5e5e5"/>
+<rect x="436" y="423" width="3" height="16" rx="1.5" fill="#14b8a6"/>
+<rect x="502" y="418" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="304" y="456" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<text x="298" y="576" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >Thesis research</text>
+<text x="298" y="600" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >8 items · Edited Dec 2</text>
+<circle cx="550" cy="571" r="1.8" fill="#737373"/>
+<circle cx="557" cy="571" r="1.8" fill="#737373"/>
+<circle cx="564" cy="571" r="1.8" fill="#737373"/>
+<rect x="608" y="392" width="304" height="240" rx="12" fill="#fff" stroke="#e5e5e5" filter="url(#shadow)"/>
+<path d="M620 392 h280 a12 12 0 0 1 12 12 v138 h-304 v-138 a12 12 0 0 1 12 -12 z" fill="#fafafa"/>
+<rect x="608" y="404" width="304" height="138" fill="url(#dots)"/>
+<line x1="608" y1="542" x2="912" y2="542" stroke="#e5e5e5"/>
+<rect x="632" y="418" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="698" y="418" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="764" y="418" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="830" y="418" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="632" y="456" width="48" height="28" rx="3" fill="#fcd34d" fill-opacity="0.7"/>
+<rect x="698" y="456" width="48" height="28" rx="3" fill="#f9a8d4" fill-opacity="0.7"/>
+<rect x="764" y="456" width="48" height="28" rx="3" fill="#f9a8d4" fill-opacity="0.7"/>
+<rect x="830" y="456" width="48" height="28" rx="3" fill="#f9a8d4" fill-opacity="0.7"/>
+<text x="626" y="576" font-size="16" font-weight="650" fill="#171717" text-anchor="start" >Ideas inbox</text>
+<text x="626" y="600" font-size="13" font-weight="400" fill="#737373" text-anchor="start" >17 items · Edited Nov 28</text>
+<circle cx="878" cy="571" r="1.8" fill="#737373"/>
+<circle cx="885" cy="571" r="1.8" fill="#737373"/>
+<circle cx="892" cy="571" r="1.8" fill="#737373"/>
+<rect x="936" y="392" width="304" height="240" rx="12" fill="none" stroke="#a3a3a3" stroke-dasharray="6 5" stroke-width="1.5"/>
+<circle cx="1088.0" cy="492" r="20" fill="#f5f5f5" stroke="#e5e5e5"/>
+<text x="1088.0" y="499" font-size="22" font-weight="400" fill="#171717" text-anchor="middle" >+</text>
+<text x="1088.0" y="540" font-size="15" font-weight="600" fill="#171717" text-anchor="middle" >New canvas</text>
+<text x="1088.0" y="562" font-size="13" font-weight="400" fill="#737373" text-anchor="middle" >Start from an empty board</text>
+</svg>
