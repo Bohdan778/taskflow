@@ -651,6 +651,18 @@ async def test_no_secret_reaches_the_log(client, db_engine, user, fake, caplog):
         assert secret not in caplog.text
 
 
+async def test_one_run_takes_several_batches(client, db_engine, user, fake):
+    await _connect(client, user, fake)
+    for day in range(1, 4):
+        await _create(client, user, days=day)
+
+    async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
+        assert await sync.sync_due(session, limit=1, max_batches=2) == 2
+        assert await sync.sync_due(session, limit=1, max_batches=5) == 1
+
+    assert len(fake.events()) == 3
+
+
 # --- the worker ------------------------------------------------------------
 
 

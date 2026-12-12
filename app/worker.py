@@ -55,6 +55,9 @@ SCHEDULE_INTERVAL = timedelta(seconds=60)
 # How often changed events are copied to Google Calendar: a change shows up
 # there about this much later.
 CALENDAR_SYNC_INTERVAL = timedelta(seconds=30)
+# Batches of calendar_sync.SYNC_BATCH one run sends at most: a user who just
+# connected with many upcoming events holds the others up less.
+CALENDAR_SYNC_MAX_BATCHES = 4
 
 celery_app = Celery("taskflow", broker=settings.REDIS_URL)
 celery_app.conf.update(
@@ -154,7 +157,11 @@ def sync_google_calendar() -> int:
     went through. The rest wait for the next run."""
     if not settings.google_enabled:
         return 0
-    return asyncio.run(with_session(calendar_sync.sync_due))
+    return asyncio.run(
+        with_session(
+            lambda session: calendar_sync.sync_due(session, max_batches=CALENDAR_SYNC_MAX_BATCHES)
+        )
+    )
 
 
 def make_bot() -> Bot:

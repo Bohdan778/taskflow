@@ -171,9 +171,21 @@ class _Outcome:
         self.revoked = False
 
 
-async def sync_due(session: AsyncSession, limit: int = SYNC_BATCH) -> int:
-    """Send up to `limit` due jobs to Google; returns how many went through.
-    Commits as it goes, and holds no transaction while Google answers."""
+async def sync_due(session: AsyncSession, limit: int = SYNC_BATCH, max_batches: int = 1) -> int:
+    """Send due jobs to Google, in batches of `limit`, until one is not full
+    or after max_batches; returns how many went through. Commits as it
+    goes, and holds no transaction while Google answers."""
+    synced = 0
+    for _ in range(max_batches):
+        claimed, batch_synced = await _sync_batch(session, limit)
+        synced += batch_synced
+        if claimed < limit:
+            break
+    return synced
+
+
+async def _sync_batch(session: AsyncSession, limit: int) -> tuple[int, int]:
+    """One batch: how many jobs it claimed, and how many went through."""
     jobs = await _claim(session, limit)
     await session.commit()
     by_user: dict[int, list[_Job]] = {}
@@ -182,7 +194,7 @@ async def sync_due(session: AsyncSession, limit: int = SYNC_BATCH) -> int:
     synced = 0
     for user_id, user_jobs in by_user.items():
         synced += await _sync_user(session, user_id, user_jobs)
-    return synced
+    return len(jobs), synced
 
 
 async def _claim(session: AsyncSession, limit: int) -> list[_Job]:
