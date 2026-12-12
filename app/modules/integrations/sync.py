@@ -167,6 +167,8 @@ class _Outcome:
     def __init__(self) -> None:
         self.synced = 0
         self.error: str | None = None
+        # The access is gone: last_error says so, and nothing else may touch it.
+        self.revoked = False
 
 
 async def sync_due(session: AsyncSession, limit: int = SYNC_BATCH) -> int:
@@ -261,6 +263,7 @@ async def _sync_user(session: AsyncSession, user_id: int, jobs: list[_Job]) -> i
         except google.AccessRevoked as exc:
             await _reconnect_required(session, user_id, integration.id, token_used, exc)
             await _let_go(session, jobs[index:])
+            outcome.revoked = True
             break
         except google.GoogleError as exc:
             await _failed(session, job, exc, outcome)
@@ -438,7 +441,9 @@ async def _record(
     values: dict[str, Any] = {}
     if outcome.synced:
         values["last_synced_at"] = func.now()
-    if outcome.error is not None:
+    if outcome.revoked:
+        pass
+    elif outcome.error is not None:
         values["last_error"] = outcome.error
     elif outcome.synced:
         retrying = exists().where(

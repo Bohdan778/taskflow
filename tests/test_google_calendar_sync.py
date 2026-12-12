@@ -396,6 +396,22 @@ async def test_a_missing_calendar_permission_asks_to_reconnect(client, db_engine
     assert job.attempts == 0
 
 
+async def test_losing_access_midway_keeps_the_reason(client, db_engine, user, fake):
+    # The first event goes through, the second finds the permission gone:
+    # what went through must not wipe out why the user has to reconnect.
+    await _connect(client, user, fake)
+    await _create(client, user, days=1)
+    await _create(client, user, days=2)
+    # The first event's update (not there yet) and insert, then the second's update.
+    fake.failures = [(404, "notFound"), (200, "ok"), (403, "insufficientPermissions")]
+
+    assert await _sync(db_engine) == 1
+
+    integration = await _integration(db_engine)
+    assert integration.status == "reconnect_required"
+    assert integration.last_error
+
+
 async def test_an_encryption_key_change_asks_to_reconnect(
     client, db_engine, user, fake, monkeypatch
 ):
