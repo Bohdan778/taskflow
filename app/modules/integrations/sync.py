@@ -18,10 +18,12 @@ Whatever Google answers, the events in TaskFlow stay as they are.
 - Deletes. The job keeps the Google id of a deleted event. delete_event in
   the schedule reads it under the event's row lock, which also waits for a
   sync assigning an id, so a delete never misses the id.
-- Failures. One that may pass (no answer, 5xx, rate limits) is retried after
-  retry_delay, up to MAX_ATTEMPTS; one Google refuses outright (a 4xx) is
-  not. Either way the job is then dropped and integrations.last_error says
-  why; the event's next change sends it again. A refresh token Google no
+- Failures. One that may pass (no answer, 5xx, rate limits, the Calendar API
+  switched off) is retried after retry_delay, as long as it takes: an
+  outage of Google or of the server's network loses no change. One Google
+  refuses outright (any other 4xx) drops the job; the event's next change
+  sends it again. integrations.last_error says what went wrong, and stays
+  until a round sends something while no job waits for a retry. A refresh token Google no
   longer takes (revoked, expired, permission removed) or one that does not
   decrypt marks the integration reconnect_required: its jobs wait, and
   connecting again (enqueue_upcoming) makes them due.
@@ -40,7 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import String, and_, delete, exists, func, literal, or_, select, update
+from sqlalchemy import String, and_, case, delete, exists, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,14 +62,14 @@ SYNC_BATCH = 50  # jobs one sync_due takes at most
 # How long a claimed job is left to the sync that took it. Longer than a
 # batch takes: each event is a request or three of at most 10 s.
 LEASE = timedelta(minutes=10)
-MAX_ATTEMPTS = 8
-RETRY_BASE = timedelta(minutes=1)  # then 2, 4, ... 64 minutes: about 4 hours in all
+RETRY_BASE = timedelta(minutes=1)  # then 2, 4, ... minutes
+MAX_RETRY_DELAY = timedelta(hours=1)  # from the 8th failure on, once an hour
 _ERROR_MAX = 1000
 
 
 def retry_delay(attempts: int) -> timedelta:
     """The wait before the next attempt after `attempts` failed ones."""
-    return RETRY_BASE * 2 ** (attempts - 1)
+    return min(RETRY_BASE * 2 ** min(attempts - 1, 16), MAX_RETRY_DELAY)
 
 
 def new_event_id() -> str:
@@ -380,12 +382,11 @@ async def _failed(
     error = str(exc)[:_ERROR_MAX]
     outcome.error = error
     attempts = job.attempts + 1
-    if isinstance(exc, google.Refused) or attempts >= MAX_ATTEMPTS:
+    if isinstance(exc, google.Refused):
         logger.warning(
-            "Google Calendar: event %s of user %s not synced, giving up after %s attempt(s): %s",
+            "Google Calendar: event %s of user %s refused, not retried: %s",
             job.event_id,
             job.user_id,
-            attempts,
             error,
         )
         result = await session.execute(delete(CalendarSyncJob).where(_same_version(job)))
@@ -431,14 +432,20 @@ async def _reconnect_required(
 async def _record(
     session: AsyncSession, integration_id: int, token_used: str, outcome: _Outcome
 ) -> None:
-    """When the round sent something, and what failed, if anything. Commits."""
+    """When the round sent something, and what failed, if anything. The
+    error is cleared only by a round that sent something while none of the
+    user's jobs waits for a retry. Commits."""
     values: dict[str, Any] = {}
     if outcome.synced:
         values["last_synced_at"] = func.now()
     if outcome.error is not None:
         values["last_error"] = outcome.error
     elif outcome.synced:
-        values["last_error"] = None
+        retrying = exists().where(
+            CalendarSyncJob.user_id == Integration.user_id,
+            CalendarSyncJob.last_error.is_not(None),
+        )
+        values["last_error"] = case((retrying, Integration.last_error), else_=None)
     if values:
         await session.execute(
             update(Integration)

@@ -96,7 +96,7 @@ class CalendarSyncJob(Base):
     # (its own row has it) or was never sent.
     external_event_id: Mapped[str | None] = mapped_column(String(EXTERNAL_ID_MAX), default=None)
     version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
-    # Failed attempts since the last change; the sync gives up at MAX_ATTEMPTS.
+    # Failed attempts since the last change: they set the wait (retry_delay).
     attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # Due from then: now, or later after a failure.
     next_attempt_at: Mapped[datetime] = mapped_column(
@@ -106,4 +106,6 @@ class CalendarSyncJob(Base):
     # a change makes due at once: the change must not hand the job to a
     # second sync while the first one is still writing the event to Google.
     claimed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Why the last attempt failed, while the job waits for a retry: the
+    # integration's last_error stays while any job has one.
     last_error: Mapped[str | None] = mapped_column(Text, default=None)

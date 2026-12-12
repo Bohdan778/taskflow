@@ -50,9 +50,16 @@ class IdUnusable(GoogleError):
     neither updates nor gives the id away again: write under a new id."""
 
 
-# 403 reasons that only mean "not so fast".
-_RATE_LIMITS = frozenset(
-    {"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded"}
+# 403 reasons that pass: "not so fast", or the Calendar API is switched off
+# in Google Cloud, which the server's admin can switch on.
+_PASSING_403 = frozenset(
+    {
+        "rateLimitExceeded",
+        "userRateLimitExceeded",
+        "quotaExceeded",
+        "dailyLimitExceeded",
+        "accessNotConfigured",
+    }
 )
 # 403 reasons that mean the token no longer carries the calendar permission.
 _NO_PERMISSION = frozenset({"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"})
@@ -174,7 +181,7 @@ def _check(status: int, answer: dict[str, Any], what: str) -> None:
         raise AccessRevoked(message)
     # 401: the token died after it was refreshed; the next refresh tells
     # whether the access is gone (AccessRevoked) or it was a hiccup.
-    if status in (401, 408, 429) or status >= 500 or (status == 403 and reason in _RATE_LIMITS):
+    if status in (401, 408, 429) or status >= 500 or (status == 403 and reason in _PASSING_403):
         raise GoogleError(message)
     raise Refused(message)
 

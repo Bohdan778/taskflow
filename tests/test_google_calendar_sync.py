@@ -277,6 +277,8 @@ async def test_google_down_does_not_touch_the_event_and_is_retried(client, db_en
         (429, "rateLimitExceeded"),
         (403, "userRateLimitExceeded"),
         (401, "authError"),
+        # The Calendar API is off in Google Cloud: retried until it is on.
+        (403, "accessNotConfigured"),
     ],
     ids=str,
 )
@@ -305,26 +307,43 @@ async def test_google_unreachable_is_retried(client, db_engine, user, fake, monk
     assert job.attempts == 1
 
 
-async def test_retries_stop_after_max_attempts(client, db_engine, user, fake, caplog):
+async def test_passing_failures_are_retried_until_google_answers(client, db_engine, user, fake):
+    # A long outage of Google, or of the server's network, loses nothing:
+    # the waits grow to an hour and stay there.
     await _connect(client, user, fake)
-    fake.failures = [(503, "backendError")] * sync.MAX_ATTEMPTS
-    event = await _create(client, user)
+    failures = 12
+    fake.failures = [(503, "backendError")] * failures
+    await _create(client, user)
 
-    for _ in range(sync.MAX_ATTEMPTS - 1):
+    for _ in range(failures):
         await _sync(db_engine)
         await _due_now(db_engine)
-    assert [job.attempts for job in await _jobs(db_engine)] == [sync.MAX_ATTEMPTS - 1]
+    [job] = await _jobs(db_engine)
+    assert job.attempts == failures
+    assert sync.retry_delay(failures) == sync.MAX_RETRY_DELAY == timedelta(hours=1)
+    assert sync.retry_delay(3) == timedelta(minutes=4)
 
-    with caplog.at_level(logging.WARNING, logger="app"):
-        await _sync(db_engine)
-
-    assert await _jobs(db_engine) == []
-    assert "503" in (await _integration(db_engine)).last_error
-    assert f"event {event['id']}" in caplog.text
-    # The event itself is fine, and its next change is sent.
-    await client.patch(f"{SCHEDULE}/{event['id']}", headers=user["headers"], json={"title": "x"})
     assert await _sync(db_engine) == 1
-    assert [e["summary"] for e in fake.events().values()] == ["x"]
+    assert len(fake.events()) == 1
+    assert (await _integration(db_engine)).last_error is None
+
+
+async def test_the_warning_stays_while_an_event_waits_for_a_retry(client, db_engine, user, fake):
+    await _connect(client, user, fake)
+    fake.failures = [(503, "backendError")]
+    await _create(client, user, days=1, title="Failing")
+    await _create(client, user, days=2, title="Fine")
+    await _sync(db_engine)
+
+    # Another event goes through, but the first one still waits.
+    await _create(client, user, days=3, title="Later")
+    assert await _sync(db_engine) == 1
+    assert "503" in (await _integration(db_engine)).last_error
+
+    await _due_now(db_engine)
+    assert await _sync(db_engine) == 1
+    assert (await _integration(db_engine)).last_error is None
+    assert len(fake.events()) == 3
 
 
 async def test_a_refused_event_is_not_retried(client, db_engine, user, fake):

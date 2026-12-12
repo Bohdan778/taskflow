@@ -138,8 +138,8 @@ function Connected({
             Some events could not be copied to Google Calendar
           </AlertTitle>
           <AlertDescription>
-            TaskFlow keeps trying for a few hours. An event that still fails is
-            copied again the next time you change it.
+            TaskFlow keeps trying while Google is unavailable. An event Google
+            refuses is copied again the next time you change it.
           </AlertDescription>
         </Alert>
       )}
