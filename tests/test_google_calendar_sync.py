@@ -188,6 +188,39 @@ async def test_connecting_sends_the_events_still_to_come(client, db_engine, user
     assert await _external_id(db_engine, upcoming["id"]) is not None
 
 
+async def test_an_event_written_while_connecting_is_not_missed(client, db_engine, user, fake):
+    # The event's transaction queues nothing (no integration yet) and the
+    # connection's does not see the uncommitted event: unless connecting
+    # waits for the user's schedule lock, which every event write holds.
+    from app.modules.schedule.service import SCHEDULE_LOCK
+    from tests.locks import run_after_commit_of
+
+    r = await client.post(f"{URL}/authorize", headers=user["headers"])
+    code, state = fake.consent(r.json()["url"])
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("SELECT pg_advisory_xact_lock(:lock, :user)"),
+            {"lock": SCHEDULE_LOCK, "user": user["id"]},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO schedule_events (user_id, title, start_time, end_time) VALUES "
+                "(:user, 'Racing', now() + interval '1 day', now() + interval '25 hours')"
+            ),
+            {"user": user["id"]},
+        )
+        r = await run_after_commit_of(
+            conn,
+            client.post(
+                f"{URL}/callback", headers=user["headers"], json={"code": code, "state": state}
+            ),
+        )
+    assert r.status_code == 200, r.text
+
+    assert await _sync(db_engine) == 1
+    assert [e["summary"] for e in fake.events().values()] == ["Racing"]
+
+
 async def test_a_past_event_that_changes_is_sent_too(client, db_engine, user, fake):
     past = await _create(client, user, days=-2, title="Past")
     await _connect(client, user, fake)
