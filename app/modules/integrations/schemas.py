@@ -10,6 +10,10 @@ class GoogleCalendarStatus(BaseModel):
     status: IntegrationStatus | None  # None: not connected
     email: str | None  # the connected Google account, if Google named it
     connected_at: datetime | None
+    # When an event last went to Google (#39), and what went wrong since,
+    # if anything.
+    last_synced_at: datetime | None
+    last_error: str | None
 
 
 class GoogleAuthorization(BaseModel):

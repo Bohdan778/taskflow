@@ -466,8 +466,8 @@ export interface paths {
         };
         /**
          * Read Google Calendar
-         * @description Whether the user's Google account is connected, and whether this
-         *     server can connect one (available).
+         * @description Whether the user's Google account is connected, whether this server
+         *     can connect one (available), and how copying the events to it goes.
          */
         get: operations["read_google_calendar_api_v1_integrations_google_calendar_get"];
         put?: never;
@@ -681,6 +681,10 @@ export interface components {
             email: string | null;
             /** Connected At */
             connected_at: string | null;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Last Error */
+            last_error: string | null;
         };
         /**
          * GoogleCallback
@@ -780,8 +784,8 @@ export interface components {
         /**
          * IntegrationStatus
          * @description connected, or reconnect_required: the service no longer accepts the
-         *     stored token (the user took the access back), so they must connect
-         *     again. The sync (#39) sets the latter.
+         *     stored token (the user took the access back, or the calendar permission),
+         *     so they must connect again. The sync (#39) sets the latter.
          * @enum {string}
          */
         IntegrationStatus: "connected" | "reconnect_required";

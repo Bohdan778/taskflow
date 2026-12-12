@@ -40,5 +40,5 @@ class ScheduleEvent(Base):
     task_id: Mapped[int | None] = mapped_column(
         ForeignKey("tasks.id", ondelete="SET NULL"), index=True, default=None
     )
-    # Set by calendar sync (#38); not part of the API yet.
+    # Its id in the Google Calendar it is copied to (#39); not part of the API.
     external_event_id: Mapped[str | None] = mapped_column(String(EXTERNAL_ID_MAX), default=None)

@@ -33,6 +33,8 @@ def _status(integration: Integration | None) -> GoogleCalendarStatus:
         status=integration.status if integration else None,
         email=integration.account_email if integration else None,
         connected_at=integration.connected_at if integration else None,
+        last_synced_at=integration.last_synced_at if integration else None,
+        last_error=integration.last_error if integration else None,
     )
 
 
@@ -41,8 +43,8 @@ async def read_google_calendar(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Whether the user's Google account is connected, and whether this
-    server can connect one (available)."""
+    """Whether the user's Google account is connected, whether this server
+    can connect one (available), and how copying the events to it goes."""
     return _status(await service.get_google(session, current_user.id))
 
 

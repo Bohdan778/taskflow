@@ -1,7 +1,7 @@
 import { type Ref, type RefObject, useId, useRef } from "react"
 
 import { QueryState } from "@/components/query-state"
-import { Alert, AlertTitle } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -23,8 +23,8 @@ import {
 } from "@/features/settings/google-calendar-api"
 import { describeError } from "@/lib/api/errors"
 
-/** Connecting the user's Google account (#38). Copying the events to the
- * Google Calendar comes with #39. */
+/** Connecting the user's Google account (#38), to which the server copies
+ * the user's events (#39). */
 export function GoogleCalendarCard() {
   const titleId = useId()
   const status = useGoogleCalendar()
@@ -37,8 +37,10 @@ export function GoogleCalendarCard() {
           Google Calendar
         </CardTitle>
         <CardDescription>
-          Connect your Google account so that TaskFlow can add your events to
-          your Google Calendar. Adding them comes in a later update.
+          Connect your Google account and TaskFlow will copy your events to your
+          Google Calendar, and keep the copies up to date when you change or
+          delete an event here. Changes made in Google Calendar do not come back
+          to TaskFlow.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -111,23 +113,36 @@ function Connected({
   const disconnect = useDisconnectGoogleCalendar()
   const broken = status.status === "reconnect_required"
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="min-w-0 break-words">
-        {broken
-          ? `TaskFlow no longer has access to ${status.email ?? "your Google account"}. Reconnect to give it back.`
-          : status.email
-            ? `Connected as ${status.email}`
-            : "Connected"}
-      </p>
-      <div className="flex flex-wrap items-start gap-2">
-        {broken && <ConnectGoogleCalendar label="Reconnect" />}
-        <DisconnectButton
-          service="Google Calendar"
-          description="TaskFlow will forget your Google account and give up its access to your calendar. You can connect again at any time."
-          disconnect={disconnect}
-          focusConnectRef={focusConnectRef}
-        />
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 break-words">
+          {broken
+            ? `TaskFlow no longer has access to ${status.email ?? "your Google account"}. Reconnect to give it back.`
+            : status.email
+              ? `Connected as ${status.email}`
+              : "Connected"}
+        </p>
+        <div className="flex flex-wrap items-start gap-2">
+          {broken && <ConnectGoogleCalendar label="Reconnect" />}
+          <DisconnectButton
+            service="Google Calendar"
+            description="TaskFlow will forget your Google account and give up its access to your calendar. Events already copied stay in Google Calendar. You can connect again at any time."
+            disconnect={disconnect}
+            focusConnectRef={focusConnectRef}
+          />
+        </div>
       </div>
-    </div>
+      {!broken && status.last_error && (
+        <Alert>
+          <AlertTitle>
+            Some events could not be copied to Google Calendar
+          </AlertTitle>
+          <AlertDescription>
+            TaskFlow keeps trying while Google is unavailable. An event Google
+            refuses is copied again the next time you change it.
+          </AlertDescription>
+        </Alert>
+      )}
+    </>
   )
 }

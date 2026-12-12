@@ -6,8 +6,10 @@
 that came due (#32, app/modules/reminders), every DISPATCH_INTERVAL it
 queues the due notifications, and a deliver task sends each: to the user's linked Telegram
 chat when the bot is configured (TELEGRAM_BOT_TOKEN and _USERNAME), else to
-the log. Several workers with -B are safe (dispatch skips rows another one
-has locked), only wasteful.
+the log. Every CALENDAR_SYNC_INTERVAL it copies changed events to the users'
+Google Calendars (#39, app/modules/integrations/sync.py), when Google is
+configured. Several workers with -B are safe (dispatch skips rows another one
+has locked, the sync jobs another one holds), only wasteful.
 
 The tasks are thin: the notifications service decides, in the database,
 what is sent and when (see its docstring). Each task runs its coroutine in
@@ -34,6 +36,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.database import make_engine
+from app.modules.integrations import sync as calendar_sync
 from app.modules.notifications import channels, service
 from app.modules.reminders import service as reminders
 from app.modules.telegram.network import create_bot_session
@@ -49,6 +52,12 @@ MAX_BATCHES_PER_TICK = 10
 # How often reminders that came due are stored (#32): one goes out at most
 # this much plus DISPATCH_INTERVAL after its time.
 SCHEDULE_INTERVAL = timedelta(seconds=60)
+# How often changed events are copied to Google Calendar: a change shows up
+# there about this much later.
+CALENDAR_SYNC_INTERVAL = timedelta(seconds=30)
+# Batches of calendar_sync.SYNC_BATCH one run sends at most: a user who just
+# connected with many upcoming events holds the others up less.
+CALENDAR_SYNC_MAX_BATCHES = 4
 
 celery_app = Celery("taskflow", broker=settings.REDIS_URL)
 celery_app.conf.update(
@@ -71,6 +80,11 @@ celery_app.conf.update(
             "task": "reminders.schedule",
             "schedule": SCHEDULE_INTERVAL.total_seconds(),
             "options": {"expires": SCHEDULE_INTERVAL.total_seconds()},
+        },
+        "sync-google-calendar": {
+            "task": "calendar.sync",
+            "schedule": CALENDAR_SYNC_INTERVAL.total_seconds(),
+            "options": {"expires": CALENDAR_SYNC_INTERVAL.total_seconds()},
         },
     },
 )
@@ -135,6 +149,19 @@ def schedule_reminders() -> int:
     """Store the reminders that came due; the dispatcher sends them.
     Two runs at once store each reminder once (its dedup_key)."""
     return asyncio.run(with_session(_schedule))
+
+
+@celery_app.task(name="calendar.sync")
+def sync_google_calendar() -> int:
+    """Copy a batch of changed events to Google Calendar; returns how many
+    went through. The rest wait for the next run."""
+    if not settings.google_enabled:
+        return 0
+    return asyncio.run(
+        with_session(
+            lambda session: calendar_sync.sync_due(session, max_batches=CALENDAR_SYNC_MAX_BATCHES)
+        )
+    )
 
 
 def make_bot() -> Bot:

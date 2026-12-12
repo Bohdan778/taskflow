@@ -7,8 +7,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
-import pytest_asyncio
-from aiohttp.test_utils import TestServer
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -16,10 +14,7 @@ from sqlalchemy import text
 from app.core import encryption
 from app.core.config import Settings, settings
 from app.modules.integrations import google
-from tests.google_fake import CLIENT_ID, CLIENT_SECRET, REDIRECT_URI, FakeGoogle
-
-KEY = Fernet.generate_key().decode()
-
+from tests.google_fake import CLIENT_SECRET, KEY
 
 # --- settings --------------------------------------------------------------
 
@@ -88,23 +83,6 @@ URL = "/api/v1/integrations/google-calendar"
 EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 
 
-@pytest.fixture
-def google_configured(monkeypatch):
-    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", CLIENT_ID)
-    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", CLIENT_SECRET)
-    monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", REDIRECT_URI)
-    monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", KEY)
-
-
-@pytest_asyncio.fixture
-async def fake(google_configured, monkeypatch):
-    fake = FakeGoogle()
-    async with TestServer(fake.app()) as server:
-        monkeypatch.setattr(google, "TOKEN_URL", str(server.make_url("/token")))
-        monkeypatch.setattr(google, "REVOKE_URL", str(server.make_url("/revoke")))
-        yield fake
-
-
 async def _authorize(client, user) -> str:
     r = await client.post(f"{URL}/authorize", headers=user["headers"])
     assert r.status_code == 200, r.text
@@ -150,7 +128,13 @@ async def test_connecting_stores_the_account_and_an_encrypted_token(client, db_e
     assert r.status_code == 200, r.text
     body = r.json()
     assert datetime.fromisoformat(body.pop("connected_at")).tzinfo is not None
-    assert body == {"available": True, "status": "connected", "email": "ann@gmail.com"}
+    assert body == {
+        "available": True,
+        "status": "connected",
+        "email": "ann@gmail.com",
+        "last_synced_at": None,
+        "last_error": None,
+    }
     assert (await _status(client, user))["status"] == "connected"
     [row] = await _rows(db_engine)
     assert (row.user_id, row.provider, row.status) == (user["id"], "google_calendar", "connected")
@@ -166,6 +150,8 @@ async def test_status_before_connecting(client, user, fake):
         "status": None,
         "email": None,
         "connected_at": None,
+        "last_synced_at": None,
+        "last_error": None,
     }
 
 

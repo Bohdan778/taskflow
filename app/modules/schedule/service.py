@@ -3,7 +3,11 @@
 Two events of one user never overlap: the database refuses it (exclusion
 constraint ex_schedule_events_no_overlap, #23). Every write that sets an
 event's time takes the user's schedule lock first (lock_user_schedule), so
-its own check sees every committed event and reports what is in the way."""
+its own check sees every committed event and reports what is in the way.
+
+Every write also queues the event for the user's Google Calendar, in the
+same transaction (app/modules/integrations/sync.py, #39): the write never
+waits for Google, and a job is saved exactly when the change is."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -14,6 +18,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.integrations import sync as calendar_sync
 from app.modules.schedule.free_slots import Interval, free_intervals, working_windows
 from app.modules.schedule.models import NO_OVERLAP, ScheduleEvent
 from app.modules.tasks import service as task_service
@@ -24,6 +29,9 @@ SCHEDULE_LOCK = 23
 # At most this many conflicting events are reported in an EventOverlap.
 CONFLICTS_SHOWN = 10
 _EXCLUSION_VIOLATION = "23P01"  # SQLSTATE
+# What the Google Calendar copy of an event shows: a change of anything else
+# (the linked task) is not sent there.
+_SYNCED_FIELDS = frozenset({"title", "description", "start_time", "end_time"})
 
 
 class EventNotFound(LookupError):
@@ -229,6 +237,7 @@ async def create_event(session: AsyncSession, user_id: int, **fields) -> Schedul
     event = ScheduleEvent(user_id=user_id, **fields)
     async with _written_in_savepoint(session, user_id, fields["start_time"], fields["end_time"]):
         session.add(event)
+    await calendar_sync.mark_changed(session, user_id, event.id)
     return event
 
 
@@ -255,6 +264,8 @@ async def update_event(
     async with _written_in_savepoint(session, user_id, start_time, end_time, exclude_id=event_id):
         for name, value in fields.items():
             setattr(event, name, value)
+    if _SYNCED_FIELDS & fields.keys():
+        await calendar_sync.mark_changed(session, user_id, event_id)
     return event
 
 
@@ -305,6 +316,9 @@ async def delete_event(session: AsyncSession, user_id: int, event_id: int) -> No
     """Raises EventNotFound, also when a concurrent DELETE removes the event
     first: the row is locked before it is read (see _locked_event). Does not
     commit. Needs no schedule lock: removing an event cannot create an
-    overlap."""
+    overlap. Its Google id is read under the row lock, which a sync giving
+    the event an id holds too: a delete never misses one."""
     event = await _locked_event(session, user_id, event_id)
+    external_event_id = event.external_event_id
     await session.delete(event)
+    await calendar_sync.mark_changed(session, user_id, event_id, external_event_id)

@@ -118,6 +118,33 @@ def no_real_google(monkeypatch):
         monkeypatch.setattr(settings, name, None)
 
 
+@pytest.fixture
+def google_configured(monkeypatch):
+    from app.core.config import settings
+    from tests.google_fake import CLIENT_ID, CLIENT_SECRET, KEY, REDIRECT_URI
+
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", CLIENT_SECRET)
+    monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", REDIRECT_URI)
+    monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", KEY)
+
+
+@pytest_asyncio.fixture
+async def fake(google_configured, monkeypatch):
+    """Google configured, and answered by tests/google_fake.py."""
+    from aiohttp.test_utils import TestServer
+
+    from app.modules.integrations import google
+    from tests.google_fake import FakeGoogle
+
+    fake = FakeGoogle()
+    async with TestServer(fake.app()) as server:
+        monkeypatch.setattr(google, "TOKEN_URL", str(server.make_url("/token")))
+        monkeypatch.setattr(google, "REVOKE_URL", str(server.make_url("/revoke")))
+        monkeypatch.setattr(google, "EVENTS_URL", str(server.make_url("/calendar/events")))
+        yield fake
+
+
 @pytest.fixture(autouse=True)
 def fast_password_hashing(monkeypatch):
     """Cheap Argon2 parameters: hashing dominates test time otherwise."""

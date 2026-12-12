@@ -23,12 +23,16 @@ const notConnected = {
   status: null,
   email: null,
   connected_at: null,
+  last_synced_at: null,
+  last_error: null,
 }
 const connected = {
   available: true,
   status: "connected",
   email: "ann@gmail.com",
   connected_at: "2026-12-11T10:00:00Z",
+  last_synced_at: "2026-12-11T10:01:00Z",
+  last_error: null,
 }
 
 /** The API over a status it keeps, as the server would. */
@@ -163,6 +167,28 @@ describe("Google Calendar card", () => {
     await user.click(within(card).getByRole("button", { name: "Reconnect" }))
 
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(CONSENT))
+  })
+
+  it("says when copying events to Google ran into a problem", async () => {
+    stubGoogle({ ...connected, last_error: "event write: HTTP 503" })
+    const card = await renderCard()
+
+    expect(
+      await within(card).findByText(/Some events could not be copied/)
+    ).toBeInTheDocument()
+    expect(within(card).queryByText(/HTTP 503/)).not.toBeInTheDocument()
+  })
+
+  it("says nothing of problems while copying goes well", async () => {
+    stubGoogle(connected)
+    const card = await renderCard()
+
+    expect(
+      await within(card).findByText("Connected as ann@gmail.com")
+    ).toBeInTheDocument()
+    expect(
+      within(card).queryByText(/could not be copied/)
+    ).not.toBeInTheDocument()
   })
 })
 
