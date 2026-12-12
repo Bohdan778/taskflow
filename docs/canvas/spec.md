@@ -248,6 +248,7 @@ Canvas — окремий розділ TaskFlow: нескінченне поло
 | kind | enum: `task`, `section`, `note`, `text`, `shape`, `drawing` | |
 | task_id | FK tasks, CASCADE, null | лише для `task` |
 | project_id | FK projects, SET NULL, null | лише для `section`: секція проєкту |
+| client_id | uuid | id від клієнта, `UNIQUE (canvas_id, client_id)` |
 | parent_id | FK canvas_items, SET NULL, null | секція, у якій лежить елемент |
 | x, y | double | координати полотна |
 | width, height | double | |
@@ -267,6 +268,7 @@ Canvas — окремий розділ TaskFlow: нескінченне поло
 |---|---|---|
 | id | int PK | |
 | canvas_id | FK canvases, CASCADE | |
+| client_id | uuid | id від клієнта, `UNIQUE (canvas_id, client_id)` |
 | source_id, target_id | FK canvas_items, CASCADE | `CHECK source_id <> target_id` |
 | data | jsonb | стрілки, стиль лінії, колір, підпис, сторони кріплення |
 
@@ -300,11 +302,13 @@ Canvas — окремий розділ TaskFlow: нескінченне поло
 | `PATCH /canvases/{id}` | Назва, опис. |
 | `DELETE /canvases/{id}` | 204. |
 | `POST /canvases/{id}/duplicate` | Копія полотна з усіма елементами. 201. |
-| `POST /canvases/{id}/changes` | Пакет змін, атомарно: `create` (елементи й з'єднання з тимчасовими id клієнта), `update` (часткові поля за id), `delete` (id). Повертає створені елементи з постійними id і мапу `client_id → id`. |
+| `POST /canvases/{id}/changes` | Пакет змін, атомарно: `create` (елементи й з'єднання з тимчасовими id клієнта), `update` (часткові поля за id), `delete` (id). Повертає створені елементи з постійними id і мапу `client_id → id`. Повтор того самого пакета безпечний. |
 
 Чому один пакетний endpoint замість окремого CRUD для кожного елемента: переміщення 30 виділених карток, вставка секції з вмістом, undo видалення разом із з'єднаннями мають застосовуватися повністю або ніяк. Окремі запити залишали б полотно напівзміненим.
 
 Дані задач (створення, зміна проєкту, Done) йдуть через **наявні** endpoint-и `/tasks`, без нових. Наприклад, Quick Create — це `POST /tasks`, потім `changes` з карткою.
+
+Повторна доставка: якщо `create` приходить з `client_id`, який на полотні вже є, service не створює нового, а повертає наявний елемент чи з'єднання. Тому три автоматичні повтори після втраченої відповіді не дають дублів.
 
 Перевірки в service:
 - `task_id` належить користувачу (`ensure_linkable` з модуля tasks блокує задачу від видалення до кінця транзакції, як для подій розкладу);
