@@ -267,6 +267,15 @@ async def _sync_user(session: AsyncSession, user_id: int, jobs: list[_Job]) -> i
             break
         except google.GoogleError as exc:
             await _failed(session, job, exc, outcome)
+        except Exception as exc:
+            # A bug or a surprise: it holds up this event only, retried like
+            # a passing failure, instead of the whole batch until the lease ends.
+            await session.rollback()
+            logger.exception(
+                "Google Calendar: event %s of user %s failed unexpectedly", job.event_id, user_id
+            )
+            unexpected = google.GoogleError(f"unexpected error: {type(exc).__name__}")
+            await _failed(session, job, unexpected, outcome)
         else:
             await _done(session, job)
             outcome.synced += 1

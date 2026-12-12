@@ -346,6 +346,36 @@ async def test_the_warning_stays_while_an_event_waits_for_a_retry(client, db_eng
     assert len(fake.events()) == 3
 
 
+async def test_an_unexpected_error_holds_up_only_its_event(
+    client, db_engine, user, fake, monkeypatch, caplog
+):
+    from app.modules.integrations import google
+
+    await _connect(client, user, fake)
+    await _create(client, user, days=1, title="Unlucky")
+    await _create(client, user, days=2, title="Fine")
+    put_event = google.put_event
+    calls = 0
+
+    async def fails_once(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("a bug")
+        await put_event(*args, **kwargs)
+
+    monkeypatch.setattr(google, "put_event", fails_once)
+    with caplog.at_level(logging.ERROR, logger="app"):
+        assert await _sync(db_engine) == 1
+
+    assert "RuntimeError" in caplog.text
+    [job] = await _jobs(db_engine)
+    assert (job.attempts, job.claimed_until) == (1, None)
+    await _due_now(db_engine)
+    assert await _sync(db_engine) == 1
+    assert len(fake.events()) == 2
+
+
 async def test_a_refused_event_is_not_retried(client, db_engine, user, fake):
     await _connect(client, user, fake)
     fake.failures = [(400, "badRequest")]
