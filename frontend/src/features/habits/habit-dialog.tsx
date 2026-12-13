@@ -1,10 +1,12 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
   type RefObject,
 } from "react"
+import { cn } from "cn"
 
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import {
@@ -31,17 +33,31 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formErrorFrom } from "@/features/auth/validation"
 import {
   useCreateHabit,
   useDeleteHabit,
+  useUpdateHabit,
   type Habit,
   type HabitCreate,
 } from "@/features/habits/api"
+import {
+  COLORS,
+  HabitBadge,
+  ICONS,
+  type HabitColor,
+  type HabitIcon,
+} from "@/features/habits/habit-look"
+import { MONDAY_TO_FRIDAY, WEEKDAYS } from "@/features/habits/schedule"
+import type { components } from "@/lib/api"
 
 // The same limit as HabitCreate in app/modules/habits/schemas.py.
 const NAME_MAX = 100
@@ -138,41 +154,167 @@ export function DeleteHabitDialog({
   )
 }
 
-type HabitDialogProps = {
-  onClose(): void
-  onCreated(name: string): void
+type Frequency = components["schemas"]["HabitFrequency"]
+type TimeOfDay = components["schemas"]["HabitTimeOfDay"]
+
+// The same limit as WEEKLY_COUNT_MAX in app/modules/habits/models.py.
+const WEEKLY_COUNT_MAX = 6
+
+/** The mask's bits as "0".."6" for the day toggles, and back. */
+const daysOf = (mask: number) =>
+  WEEKDAYS.map((_, bit) => String(bit)).filter((bit) => (mask >> +bit) & 1)
+const maskOf = (days: string[]) =>
+  days.reduce((mask, bit) => mask | (1 << +bit), 0)
+
+/**
+ * A choice of swatches or icons as radio buttons: one tab stop, arrows move
+ * between them, and the name of each is read.
+ */
+function LookChoice<T extends string>({
+  legend,
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  legend: string
+  name: string
+  value: T | null
+  options: { value: T; label: string; look: React.ReactNode }[]
+  onChange(value: T | null): void
+}) {
+  const all: { value: T | null; label: string; look: React.ReactNode }[] = [
+    {
+      value: null,
+      label: "None",
+      look: <HabitBadge color={null} icon={null} className="size-8" />,
+    },
+    ...options,
+  ]
+  return (
+    <FieldSet className="gap-2">
+      <FieldLegend variant="label">{legend}</FieldLegend>
+      <div className="flex flex-wrap gap-1.5">
+        {all.map((option) => (
+          <label
+            key={option.value ?? "none"}
+            title={option.label}
+            className="relative flex size-11 cursor-pointer items-center justify-center rounded-full"
+          >
+            <input
+              type="radio"
+              name={name}
+              className="peer sr-only"
+              aria-label={option.label}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+            />
+            <span
+              className={cn(
+                "flex rounded-full ring-offset-2 ring-offset-background",
+                "peer-checked:ring-2 peer-checked:ring-foreground",
+                "peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50"
+              )}
+            >
+              {option.look}
+            </span>
+          </label>
+        ))}
+      </div>
+    </FieldSet>
+  )
 }
 
-/** A new habit: its name and, if wanted, a description. */
-export function HabitDialog({ onClose, onCreated }: HabitDialogProps) {
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
+type HabitDialogProps = {
+  /** The habit to edit; a new habit if not given. */
+  habit?: Habit
+  onClose(): void
+  onSaved(name: string): void
+}
+
+/**
+ * A habit's name, description, how often and when it is done, and its
+ * colour and icon (#263): a new habit, or the given one to edit.
+ */
+export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
+  const id = useId()
+  const [name, setName] = useState(habit?.name ?? "")
+  const [description, setDescription] = useState(habit?.description ?? "")
+  const [frequency, setFrequency] = useState<Frequency>(
+    habit?.frequency_type ?? "daily"
+  )
+  const [timesAWeek, setTimesAWeek] = useState(
+    habit?.frequency_type === "weekly_count" ? habit.frequency_value! : 3
+  )
+  const [days, setDays] = useState<string[]>(
+    daysOf(
+      habit?.frequency_type === "weekdays"
+        ? habit.frequency_value!
+        : MONDAY_TO_FRIDAY
+    )
+  )
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(
+    habit?.time_of_day ?? "anytime"
+  )
+  const [color, setColor] = useState<HabitColor | null>(habit?.color ?? null)
+  const [icon, setIcon] = useState<HabitIcon | null>(habit?.icon ?? null)
   const [nameError, setNameError] = useState<string>()
+  const [daysError, setDaysError] = useState<string>()
   const [formError, setFormError] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
+  const daysRef = useRef<HTMLDivElement>(null)
   const create = useCreateHabit()
-  const pending = create.isPending
+  const update = useUpdateHabit()
+  const pending = create.isPending || update.isPending
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     setFormError(null)
     const error = nameErrorOf(name.trim())
+    const noDays =
+      frequency === "weekdays" && days.length === 0
+        ? "Pick at least one day."
+        : undefined
     setNameError(error)
+    setDaysError(noDays)
     if (error) {
       nameRef.current?.focus()
       return
     }
-    // The dialog has no schedule yet: every new habit is daily (#263).
-    const body: HabitCreate = {
-      name: name.trim(),
-      frequency_type: "daily",
-      time_of_day: "anytime",
+    if (noDays) {
+      daysRef.current?.querySelector("button")?.focus()
+      return
     }
-    if (description.trim()) body.description = description.trim()
-    create.mutate(body, {
-      onSuccess: (habit) => onCreated(habit.name),
-      onError: (failed) => setFormError(formErrorFrom(failed)),
-    })
+    const fields = {
+      name: name.trim(),
+      frequency_type: frequency,
+      frequency_value:
+        frequency === "weekly_count"
+          ? timesAWeek
+          : frequency === "weekdays"
+            ? maskOf(days)
+            : null,
+      time_of_day: timeOfDay,
+      color,
+      icon,
+    }
+    const done = {
+      onSuccess: (saved: { name: string }) => onSaved(saved.name),
+      onError: (failed: unknown) => setFormError(formErrorFrom(failed)),
+    }
+    if (habit) {
+      update.mutate(
+        {
+          id: habit.id,
+          body: { ...fields, description: description.trim() || null },
+        },
+        done
+      )
+    } else {
+      const body: HabitCreate = { ...fields }
+      if (description.trim()) body.description = description.trim()
+      create.mutate(body, done)
+    }
   }
 
   return (
@@ -182,9 +324,12 @@ export function HabitDialog({ onClose, onCreated }: HabitDialogProps) {
       // habit could be sent again.
       onOpenChange={(open) => !open && !pending && onClose()}
     >
-      <DialogContent initialFocus={nameRef} className="sm:max-w-lg">
+      <DialogContent
+        initialFocus={nameRef}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
-          <DialogTitle>New habit</DialogTitle>
+          <DialogTitle>{habit ? "Edit habit" : "New habit"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           <FieldGroup>
@@ -214,6 +359,121 @@ export function HabitDialog({ onClose, onCreated }: HabitDialogProps) {
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
+            <div className="flex flex-wrap gap-4">
+              <Field className="w-auto">
+                <FieldLabel htmlFor={`${id}-frequency`}>How often</FieldLabel>
+                <NativeSelect
+                  id={`${id}-frequency`}
+                  value={frequency}
+                  onChange={(e) => setFrequency(e.target.value as Frequency)}
+                >
+                  <NativeSelectOption value="daily">
+                    Every day
+                  </NativeSelectOption>
+                  <NativeSelectOption value="weekly_count">
+                    Times a week
+                  </NativeSelectOption>
+                  <NativeSelectOption value="weekdays">
+                    On set days
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              {frequency === "weekly_count" && (
+                <Field className="w-auto">
+                  <FieldLabel htmlFor={`${id}-times`}>Times a week</FieldLabel>
+                  <NativeSelect
+                    id={`${id}-times`}
+                    value={String(timesAWeek)}
+                    onChange={(e) => setTimesAWeek(Number(e.target.value))}
+                  >
+                    {Array.from({ length: WEEKLY_COUNT_MAX }, (_, i) => (
+                      <NativeSelectOption key={i} value={String(i + 1)}>
+                        {i + 1}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              )}
+              <Field className="w-auto">
+                <FieldLabel htmlFor={`${id}-time`}>Time of day</FieldLabel>
+                <NativeSelect
+                  id={`${id}-time`}
+                  value={timeOfDay}
+                  onChange={(e) => setTimeOfDay(e.target.value as TimeOfDay)}
+                >
+                  <NativeSelectOption value="morning">
+                    Morning
+                  </NativeSelectOption>
+                  <NativeSelectOption value="evening">
+                    Evening
+                  </NativeSelectOption>
+                  <NativeSelectOption value="anytime">
+                    Anytime
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            </div>
+            {frequency === "weekdays" && (
+              <Field data-invalid={!!daysError || undefined}>
+                <FieldLabel id={`${id}-days`}>Days</FieldLabel>
+                <ToggleGroup
+                  ref={daysRef}
+                  aria-labelledby={`${id}-days`}
+                  aria-describedby={daysError ? `${id}-days-error` : undefined}
+                  multiple
+                  variant="outline"
+                  size="sm"
+                  value={days}
+                  onValueChange={(values: string[]) => setDays(values)}
+                  className="flex-wrap"
+                >
+                  {WEEKDAYS.map((day, bit) => (
+                    <ToggleGroupItem
+                      key={day.short}
+                      value={String(bit)}
+                      aria-label={day.long}
+                    >
+                      {day.short}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <FieldError id={`${id}-days-error`}>{daysError}</FieldError>
+              </Field>
+            )}
+            <LookChoice<HabitColor>
+              legend="Colour"
+              name={`${id}-color`}
+              value={color}
+              onChange={setColor}
+              options={COLORS.map((option) => ({
+                value: option.value,
+                label: option.label,
+                look: (
+                  <HabitBadge
+                    color={option.value}
+                    icon={icon}
+                    className="size-8"
+                  />
+                ),
+              }))}
+            />
+            <LookChoice<HabitIcon>
+              legend="Icon"
+              name={`${id}-icon`}
+              value={icon}
+              onChange={setIcon}
+              options={ICONS.map((option) => ({
+                value: option.value,
+                label: option.label,
+                look: (
+                  <HabitBadge
+                    color={color}
+                    icon={option.value}
+                    className="size-8"
+                  />
+                ),
+              }))}
+            />
           </FieldGroup>
           <DialogFooter>
             <DialogClose
@@ -227,7 +487,7 @@ export function HabitDialog({ onClose, onCreated }: HabitDialogProps) {
               {pending && (
                 <Spinner data-icon="inline-start" aria-hidden="true" />
               )}
-              Create habit
+              {habit ? "Save habit" : "Create habit"}
             </Button>
           </DialogFooter>
         </form>

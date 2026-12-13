@@ -54,7 +54,8 @@ export type Streaks = { current: number; longest: number }
  * the page), read at call time so a test can change them before a write;
  * there is no /stats: the page needs no request per habit (#178). `override`
  * answers a request ("POST /api/v1/habits/1/logs") instead of the stub.
- * Writes are recorded as "METHOD path?query", with the body of a create;
+ * Writes are recorded as "METHOD path?query", with the body of a create or
+ * an edit;
  * `requests()` lists every request, those with no handler too.
  */
 export function stubHabits(
@@ -114,6 +115,14 @@ export function stubHabits(
       if (!found) return gone()
       found.logs = found.logs.filter((log) => log.log_date !== day(request))
       return new Response(null, { status: 204 })
+    }
+    handlers[`PATCH ${base}`] = async (request) => {
+      const found = find()
+      if (!found) return gone()
+      const body = (await request.json()) as Partial<Habit>
+      bodies.push(body)
+      Object.assign(found, body)
+      return json(200, found)
     }
     handlers[`DELETE ${base}`] = () => {
       const index = habits.findIndex((item) => item.id === id)

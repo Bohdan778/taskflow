@@ -1,6 +1,8 @@
 import {
+  CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ListChecksIcon,
   PlusIcon,
   RepeatIcon,
   XIcon,
@@ -19,6 +21,7 @@ import {
 } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { formErrorFrom } from "@/features/auth/validation"
 import { useSettings } from "@/features/calendar/api"
 import {
@@ -37,11 +40,16 @@ import {
   type Habit,
 } from "@/features/habits/api"
 import { HabitCard } from "@/features/habits/habit-card"
+import { TodayTab } from "@/features/habits/today-tab"
+import { UndoToast, type Undoable } from "@/features/habits/undo-toast"
 import { DeleteHabitDialog, HabitDialog } from "@/features/habits/habit-dialog"
 import { ApiError } from "@/lib/api"
 import { describeError } from "@/lib/api/errors"
 
 type Failure = { title: string; message: string }
+
+/** The tabs of /habits (#263): `?tab=week`, Today by default. */
+type Tab = "today" | "week"
 
 function markErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -99,12 +107,16 @@ function useToday(tz: string): string {
  */
 function Habits({
   tz,
+  tab,
   heading,
   announce,
+  onEdit,
 }: {
   tz: string
+  tab: Tab
   heading: RefObject<HTMLElement | null>
   announce(text: string): void
+  onEdit(habit: Habit): void
 }) {
   const habits = useHabits()
   const queryClient = useQueryClient()
@@ -112,6 +124,7 @@ function Habits({
   const setMark = useSetMark()
   const pending = usePendingMarks()
   const [failure, setFailure] = useState<Failure | null>(null)
+  const [undoable, setUndoable] = useState<Undoable | null>(null)
   const [params, setParams] = useSearchParams()
   const today = useToday(tz)
   const asked = parseDay(params.get("to"), tz)
@@ -120,7 +133,24 @@ function Habits({
 
   function show(to: string) {
     // Today is left out of the URL, so a bookmark keeps up with the days.
-    setParams(to < today ? { to } : {})
+    setParams(to < today ? { tab: "week", to } : { tab: "week" })
+  }
+
+  /**
+   * Today's mark of the habit, set or cancelled at once, with an Undo
+   * instead of a confirmation; Undo does the opposite the same way.
+   */
+  function toggleToday(habit: Habit, done: boolean) {
+    toggle(habit, today, done)
+    const text = done ? `"${habit.name}" done` : `"${habit.name}" not done`
+    announce(text)
+    setUndoable({
+      text,
+      undo: () => {
+        toggle(habit, today, !done)
+        announce(`Undone: ${text}`)
+      },
+    })
   }
 
   function toggle(habit: Habit, day: string, done: boolean) {
@@ -189,53 +219,67 @@ function Habits({
         />
       }
     >
-      {(list) => (
-        <div className="flex max-w-2xl flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Previous week"
-              onClick={() => show(addDaysTo(end, -7))}
-            >
-              <ChevronLeftIcon aria-hidden="true" />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Next week"
-              disabled={end === today}
-              focusableWhenDisabled
-              onClick={() => show(addDaysTo(end, 7))}
-            >
-              <ChevronRightIcon aria-hidden="true" />
-            </Button>
-            <Button variant="outline" onClick={() => show(today)}>
-              Today
-            </Button>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {rangeTitle(week[0], end)}
-            </p>
+      {(list) =>
+        tab === "today" ? (
+          <TodayTab
+            habits={list}
+            today={today}
+            saving={(habit) => savingDays(habit.id).has(today)}
+            onToggle={toggleToday}
+            onEdit={onEdit}
+            onDelete={(habit) => {
+              announce("")
+              setDeleting(habit)
+            }}
+          />
+        ) : (
+          <div className="flex max-w-2xl flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Previous week"
+                onClick={() => show(addDaysTo(end, -7))}
+              >
+                <ChevronLeftIcon aria-hidden="true" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Next week"
+                disabled={end === today}
+                focusableWhenDisabled
+                onClick={() => show(addDaysTo(end, 7))}
+              >
+                <ChevronRightIcon aria-hidden="true" />
+              </Button>
+              <Button variant="outline" onClick={() => show(today)}>
+                Today
+              </Button>
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {rangeTitle(week[0], end)}
+              </p>
+            </div>
+            <ul aria-label="Habits" className="flex flex-col gap-4">
+              {list.map((habit) => (
+                <li key={habit.id} data-habit={habit.id}>
+                  <HabitCard
+                    habit={habit}
+                    week={week}
+                    today={today}
+                    saving={savingDays(habit.id)}
+                    onToggle={(day, done) => toggle(habit, day, done)}
+                    onDelete={() => {
+                      announce("")
+                      setDeleting(habit)
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul aria-label="Habits" className="flex flex-col gap-4">
-            {list.map((habit) => (
-              <li key={habit.id} data-habit={habit.id}>
-                <HabitCard
-                  habit={habit}
-                  week={week}
-                  today={today}
-                  saving={savingDays(habit.id)}
-                  onToggle={(day, done) => toggle(habit, day, done)}
-                  onDelete={() => {
-                    announce("")
-                    setDeleting(habit)
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+        )
+      }
     </QueryState>
   )
 
@@ -243,6 +287,7 @@ function Habits({
     <>
       {alert}
       {view}
+      <UndoToast action={undoable} onDismiss={() => setUndoable(null)} />
       <DeleteHabitDialog
         habit={deleting}
         heading={heading}
@@ -254,13 +299,17 @@ function Habits({
 }
 
 /**
- * /habits: each habit with its streaks and a week of days to mark. Days are
+ * /habits: Today, the habits due today to mark, and Week, each habit with
+ * its streaks and a week of days to mark (#263). Days are
  * those of the timezone in the user's settings, as the server counts them.
  */
 export function HabitsPage() {
   const settings = useSettings()
   const heading = useRef<HTMLHeadingElement>(null)
+  const [params, setParams] = useSearchParams()
+  const tab: Tab = params.get("tab") === "week" ? "week" : "today"
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<Habit | null>(null)
   const [announcement, setAnnouncement] = useState("")
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
@@ -272,7 +321,28 @@ export function HabitsPage() {
         >
           Habits
         </h1>
+        <ToggleGroup
+          aria-label="View"
+          variant="outline"
+          size="sm"
+          value={[tab]}
+          onValueChange={(values: string[]) => {
+            // A click on the pressed item would leave nothing selected.
+            const next = values[0] as Tab | undefined
+            if (next) setParams(next === "week" ? { tab: "week" } : {})
+          }}
+        >
+          <ToggleGroupItem value="today">
+            <ListChecksIcon data-icon="inline-start" aria-hidden="true" />
+            Today
+          </ToggleGroupItem>
+          <ToggleGroupItem value="week">
+            <CalendarDaysIcon data-icon="inline-start" aria-hidden="true" />
+            Week
+          </ToggleGroupItem>
+        </ToggleGroup>
         <Button
+          className="ml-auto"
           onClick={() => {
             setAnnouncement("")
             setCreating(true)
@@ -288,15 +358,34 @@ export function HabitsPage() {
         loading={<HabitsSkeleton />}
       >
         {({ timezone }) => (
-          <Habits tz={timezone} heading={heading} announce={setAnnouncement} />
+          <Habits
+            tz={timezone}
+            tab={tab}
+            heading={heading}
+            announce={setAnnouncement}
+            onEdit={(habit) => {
+              setAnnouncement("")
+              setEditing(habit)
+            }}
+          />
         )}
       </QueryState>
       {creating && (
         <HabitDialog
           onClose={() => setCreating(false)}
-          onCreated={(name) => {
+          onSaved={(name) => {
             setCreating(false)
             setAnnouncement(`Created "${name}"`)
+          }}
+        />
+      )}
+      {editing && (
+        <HabitDialog
+          habit={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(name) => {
+            setEditing(null)
+            setAnnouncement(`Saved "${name}"`)
           }}
         />
       )}

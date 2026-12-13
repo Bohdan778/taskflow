@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from "react"
+
+import { Button } from "@/components/ui/button"
+
+/** How long the Undo stays, unless the pointer or focus is on it. */
+export const UNDO_MS = 5000
+
+export type Undoable = {
+  /** What was done, e.g. `"Read" done`. */
+  text: string
+  undo(): void
+}
+
+/**
+ * The last thing done, with a way to take it back, at the foot of the
+ * screen (#263): marks need no confirmation. It goes after UNDO_MS, or
+ * waits while the pointer or focus is on it.
+ *
+ * The page keeps the live region and says the text there: a region added
+ * with its text would not be read.
+ */
+export function UndoToast({
+  action,
+  onDismiss,
+}: {
+  action: Undoable | null
+  onDismiss(): void
+}) {
+  const [held, setHeld] = useState(false)
+  const dismiss = useRef(onDismiss)
+  useEffect(() => {
+    dismiss.current = onDismiss
+  })
+
+  useEffect(() => {
+    if (!action || held) return
+    const timer = setTimeout(() => dismiss.current(), UNDO_MS)
+    return () => clearTimeout(timer)
+  }, [action, held])
+
+  if (!action) return null
+  return (
+    <div
+      data-slot="undo-toast"
+      className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+    >
+      <div className="flex min-h-12 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm text-popover-foreground shadow-lg">
+        <span>{action.text}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-h-11"
+          onClick={() => {
+            action.undo()
+            onDismiss()
+          }}
+        >
+          Undo
+        </Button>
+      </div>
+    </div>
+  )
+}
