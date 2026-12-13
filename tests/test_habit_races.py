@@ -115,3 +115,25 @@ async def test_edit_does_not_wait_for_a_mark_in_progress(client, auth_headers, d
         await conn.rollback()
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "Read more"
+
+
+async def test_habits_created_at_once_get_their_own_places(client, user, db_engine):
+    """A new habit goes last: max(sort_order) + 1. Creating one locks the
+    user's habit list, so a create waits for another in progress and goes
+    after it instead of taking the same place (#263)."""
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]}
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO habits (user_id, name, sort_order, frequency_type, time_of_day) "
+                "VALUES (:id, 'First', 1, 'daily', 'anytime')"
+            ),
+            {"id": user["id"]},
+        )
+        r = await run_after_commit_of(
+            conn, client.post(URL, json={"name": "Second"}, headers=user["headers"])
+        )
+    assert r.status_code == 201, r.text
+    assert r.json()["sort_order"] == 2

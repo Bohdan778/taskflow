@@ -22,6 +22,7 @@ from app.modules.habits.schemas import (
 )
 from app.modules.habits.streaks import calculate_streaks
 from app.modules.users import service as user_service
+from app.modules.users.models import User
 
 _UNIQUE_VIOLATION = "23505"  # SQLSTATE
 
@@ -120,9 +121,18 @@ async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[
     ]
 
 
+async def _lock_habit_list(session: AsyncSession, user_id: int) -> None:
+    """Serialize changes of the order of the user's habits until the
+    transaction ends: a create reads max(sort_order) after it, so two
+    habits created at once do not take the same place. The users row FOR
+    NO KEY UPDATE, as tasks' lock_board: it does not hold up the inserts of
+    the user's child rows (FOR KEY SHARE)."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
 async def create_habit(session: AsyncSession, user_id: int, data: HabitCreate) -> Habit:
-    """A new habit, last in the user's list. Two habits created at once may
-    share a place; the list then puts the older first."""
+    """A new habit, last in the user's list."""
+    await _lock_habit_list(session, user_id)
     last = await session.scalar(select(func.max(Habit.sort_order)).where(Habit.user_id == user_id))
     habit = Habit(user_id=user_id, sort_order=(last or 0) + 1, **data.model_dump())
     session.add(habit)
