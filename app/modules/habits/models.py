@@ -1,19 +1,118 @@
+import enum
 from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
 
+class HabitFrequency(enum.StrEnum):
+    """How often a habit is due (#263). frequency_value is None for DAILY,
+    the marks a week needs (1 to 6) for WEEKLY_COUNT, and a mask of the days
+    for WEEKDAYS: bit 0 is Monday … bit 6 Sunday, as date.weekday()."""
+
+    DAILY = "daily"
+    WEEKLY_COUNT = "weekly_count"
+    WEEKDAYS = "weekdays"
+
+
+class HabitTimeOfDay(enum.StrEnum):
+    MORNING = "morning"
+    EVENING = "evening"
+    ANYTIME = "anytime"
+
+
+class HabitColor(enum.StrEnum):
+    """The palette: the frontend has a light and a dark shade of each."""
+
+    RED = "red"
+    ORANGE = "orange"
+    AMBER = "amber"
+    GREEN = "green"
+    TEAL = "teal"
+    BLUE = "blue"
+    VIOLET = "violet"
+    PINK = "pink"
+
+
+class HabitIcon(enum.StrEnum):
+    """Icon names (lucide): the frontend draws each of them."""
+
+    BOOK_OPEN = "book-open"
+    DUMBBELL = "dumbbell"
+    DROPLET = "droplet"
+    FOOTPRINTS = "footprints"
+    BIKE = "bike"
+    BED = "bed"
+    MOON = "moon"
+    SUN = "sun"
+    BRAIN = "brain"
+    HEART = "heart"
+    APPLE = "apple"
+    LEAF = "leaf"
+    PENCIL = "pencil"
+    MUSIC = "music"
+    CODE = "code"
+    LANGUAGES = "languages"
+
+
+WEEKLY_COUNT_MAX = 6  # seven a week is DAILY
+WEEKDAYS_MASK_MAX = 0b1111111  # every day of the week
+
+COLOR_LENGTH = 16
+ICON_LENGTH = 32
+
+
+def _enum(cls: type[enum.StrEnum], name: str) -> Enum:
+    return Enum(cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
 class Habit(Base):
     __tablename__ = "habits"
+    __table_args__ = (
+        CheckConstraint(
+            "(frequency_type = 'daily' AND frequency_value IS NULL)"
+            # IS NOT NULL: a NULL BETWEEN makes the check NULL, which passes.
+            " OR (frequency_type = 'weekly_count' AND frequency_value IS NOT NULL"
+            f" AND frequency_value BETWEEN 1 AND {WEEKLY_COUNT_MAX})"
+            " OR (frequency_type = 'weekdays' AND frequency_value IS NOT NULL"
+            f" AND frequency_value BETWEEN 1 AND {WEEKDAYS_MASK_MAX})",
+            name="ck_habits_frequency",
+        ),
+        Index("ix_habits_user_id_sort_order", "user_id", "sort_order"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # A HabitColor / HabitIcon value, None for the default look. Plain
+    # strings, so the lists can grow without a migration.
+    color: Mapped[str | None] = mapped_column(String(COLOR_LENGTH), default=None)
+    icon: Mapped[str | None] = mapped_column(String(ICON_LENGTH), default=None)
+    frequency_type: Mapped[HabitFrequency] = mapped_column(
+        _enum(HabitFrequency, "habit_frequency"), default=HabitFrequency.DAILY
+    )
+    frequency_value: Mapped[int | None] = mapped_column(SmallInteger, default=None)
+    time_of_day: Mapped[HabitTimeOfDay] = mapped_column(
+        _enum(HabitTimeOfDay, "habit_time_of_day"), default=HabitTimeOfDay.ANYTIME
+    )
+    # The place in the user's list, ascending; equal places go by id.
+    sort_order: Mapped[int]
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     # By day: clients read the marks in order (#183).
     logs: Mapped[list["HabitLog"]] = relationship(

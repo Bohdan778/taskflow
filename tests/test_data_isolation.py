@@ -163,6 +163,7 @@ FOREIGN_REQUESTS = [
     ("GET", "/schedule/{id}", "event", None),
     ("PATCH", "/schedule/{id}", "event", {"title": "hacked"}),
     ("DELETE", "/schedule/{id}", "event", None),
+    ("PATCH", "/habits/{id}", "habit", {"name": "hacked"}),
     ("GET", "/habits/{id}/stats", "habit", None),
     ("POST", "/habits/{id}/logs", "habit", None),
     ("DELETE", "/habits/{id}/logs", "habit", None),

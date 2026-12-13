@@ -101,7 +101,7 @@
 - [ ] **T1.** [#200](https://github.com/Bohdan778/taskflow/issues/200) Оформлення повідомлень (HTML, групи, кнопки з назвами, оновлення на місці). Першим: на ньому стоять [#201](https://github.com/Bohdan778/taskflow/issues/201)–[#204](https://github.com/Bohdan778/taskflow/issues/204). До старту Богдан обирає варіант A чи B і мову відповідей (відкрите питання 6)
 - [ ] **T2.** [#202](https://github.com/Bohdan778/taskflow/issues/202) Кнопки «Done» і «відкласти» на нагадуваннях. Після [#200](https://github.com/Bohdan778/taskflow/issues/200)
 - [ ] **T3.** [#203](https://github.com/Bohdan778/taskflow/issues/203) Швидке додавання звичайним чи пересланим повідомленням. Після [#200](https://github.com/Bohdan778/taskflow/issues/200) і [#253](https://github.com/Bohdan778/taskflow/issues/253): бот створює задачу через `task_service.create_task` напряму, оминаючи схеми API, тож опис з пересланого повідомлення обрізати до того самого ліміту
-- [ ] **T4.** [#201](https://github.com/Bohdan778/taskflow/issues/201) Звички в боті. **Заблоковано:** чекає переробки трекера звичок, issue для неї ще немає (відкрите питання 7). Після [#200](https://github.com/Bohdan778/taskflow/issues/200)
+- [ ] **T4.** [#201](https://github.com/Bohdan778/taskflow/issues/201) Звички в боті. Після [#200](https://github.com/Bohdan778/taskflow/issues/200) і етапу 1 переробки трекера звичок [#263](https://github.com/Bohdan778/taskflow/issues/263) (частота, серії за частотою, дані «на сьогодні»): бот бере ті самі функції сервісу, що й вкладка Today
 - [ ] **T5.** [#204](https://github.com/Bohdan778/taskflow/issues/204) Mini App. Після [#200](https://github.com/Bohdan778/taskflow/issues/200) і HTTPS на сервері ([#244](https://github.com/Bohdan778/taskflow/issues/244))
 - [ ] **T6.** [#175](https://github.com/Bohdan778/taskflow/issues/175) Офіційний бот. Код зроблено (PR [#196](https://github.com/Bohdan778/taskflow/issues/196)). Лишилось: бот у `@BotFather` і токени (ручні кроки), постійна робота — сервіс `bot` у [#234](https://github.com/Bohdan778/taskflow/issues/234), перевірка і закриття після [#243](https://github.com/Bohdan778/taskflow/issues/243) і [#244](https://github.com/Bohdan778/taskflow/issues/244)
 - [#199](https://github.com/Bohdan778/taskflow/issues/199) закривається, коли закриті [#200](https://github.com/Bohdan778/taskflow/issues/200)–[#204](https://github.com/Bohdan778/taskflow/issues/204)
@@ -140,6 +140,7 @@
 #241 ─► #247
 #244 ─► #175, #204, #211
 #200 ─► #202, #203, #201, #204   (Telegram)
+#263 (етап 1) ─► #201
 ```
 
 ## Основні ризики та що з ними робити
@@ -166,7 +167,7 @@
 4. ~~Worker: ARQ чи Celery ([#29](https://github.com/Bohdan778/taskflow/issues/29)).~~ Вирішено: Celery.
 5. Скільки часу на тиждень доступно — від цього залежать оцінки (вони орієнтовні).
 6. Оформлення бота в [#200](https://github.com/Bohdan778/taskflow/issues/200): варіант A чи B і мова відповідей (англійська, українська чи за `language_code`). Без цього Артем не може почати свою чергу.
-7. Переробка трекера звичок: створити для неї issue і поставити в чергу. На неї чекає [#201](https://github.com/Bohdan778/taskflow/issues/201).
+7. ~~Переробка трекера звичок: створити для неї issue і поставити в чергу.~~ Вирішено: [#263](https://github.com/Bohdan778/taskflow/issues/263), план у [docs/superpowers/plans/2026-12-13-habits-rework.md](docs/superpowers/plans/2026-12-13-habits-rework.md). На етап 1 чекає [#201](https://github.com/Bohdan778/taskflow/issues/201).
 8. Canvas (Етап 3) раніше за AI (Етап 4)? У плані так, бо Canvas не чекає на AI; якщо AI важливіший, етапи міняються місцями.
 
 ## Зроблені кроки 0–6

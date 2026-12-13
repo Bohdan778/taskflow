@@ -97,6 +97,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/habits/{habit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Habit */
+        delete: operations["delete_habit_api_v1_habits__habit_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Habit */
+        patch: operations["update_habit_api_v1_habits__habit_id__patch"];
+        trace?: never;
+    };
     "/api/v1/habits/{habit_id}/logs": {
         parameters: {
             query?: never;
@@ -113,23 +131,6 @@ export interface paths {
          * @description Cancel the mark for log_date, by default the user's today.
          */
         delete: operations["unlog_habit_api_v1_habits__habit_id__logs_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/habits/{habit_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Habit */
-        delete: operations["delete_habit_api_v1_habits__habit_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -790,12 +791,26 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HabitColor
+         * @description The palette: the frontend has a light and a dark shade of each.
+         * @enum {string}
+         */
+        HabitColor: "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "pink";
         /** HabitCreate */
         HabitCreate: {
             /** Name */
             name: string;
             /** Description */
             description?: string | null;
+            color?: components["schemas"]["HabitColor"] | null;
+            icon?: components["schemas"]["HabitIcon"] | null;
+            /** @default daily */
+            frequency_type: components["schemas"]["HabitFrequency"];
+            /** Frequency Value */
+            frequency_value?: number | null;
+            /** @default anytime */
+            time_of_day: components["schemas"]["HabitTimeOfDay"];
         };
         /**
          * HabitFigures
@@ -813,6 +828,20 @@ export interface components {
             /** Longest Streak */
             longest_streak: number;
         };
+        /**
+         * HabitFrequency
+         * @description How often a habit is due (#263). frequency_value is None for DAILY,
+         *     the marks a week needs (1 to 6) for WEEKLY_COUNT, and a mask of the days
+         *     for WEEKDAYS: bit 0 is Monday … bit 6 Sunday, as date.weekday().
+         * @enum {string}
+         */
+        HabitFrequency: "daily" | "weekly_count" | "weekdays";
+        /**
+         * HabitIcon
+         * @description Icon names (lucide): the frontend draws each of them.
+         * @enum {string}
+         */
+        HabitIcon: "book-open" | "dumbbell" | "droplet" | "footprints" | "bike" | "bed" | "moon" | "sun" | "brain" | "heart" | "apple" | "leaf" | "pencil" | "music" | "code" | "languages";
         /** HabitLogRead */
         HabitLogRead: {
             /** Id */
@@ -831,6 +860,16 @@ export interface components {
             name: string;
             /** Description */
             description: string | null;
+            color: components["schemas"]["HabitColor"] | null;
+            icon: components["schemas"]["HabitIcon"] | null;
+            frequency_type: components["schemas"]["HabitFrequency"];
+            /** Frequency Value */
+            frequency_value: number | null;
+            time_of_day: components["schemas"]["HabitTimeOfDay"];
+            /** Sort Order */
+            sort_order: number;
+            /** Archived At */
+            archived_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -850,6 +889,30 @@ export interface components {
             /** Done Today */
             done_today: boolean;
         };
+        /**
+         * HabitTimeOfDay
+         * @enum {string}
+         */
+        HabitTimeOfDay: "morning" | "evening" | "anytime";
+        /**
+         * HabitUpdate
+         * @description PATCH /habits/{id}: only the fields sent change. The frequency is sent
+         *     as a pair, frequency_type with frequency_value (null for daily).
+         */
+        HabitUpdate: {
+            /** Name */
+            name?: string;
+            /** Description */
+            description?: string | null;
+            color?: components["schemas"]["HabitColor"] | null;
+            icon?: components["schemas"]["HabitIcon"] | null;
+            /** Frequency Type */
+            frequency_type?: components["schemas"]["HabitFrequency"];
+            /** Frequency Value */
+            frequency_value?: number | null;
+            /** Time Of Day */
+            time_of_day?: components["schemas"]["HabitTimeOfDay"];
+        };
         /** HabitWithLogs */
         HabitWithLogs: {
             /** Id */
@@ -858,6 +921,16 @@ export interface components {
             name: string;
             /** Description */
             description: string | null;
+            color: components["schemas"]["HabitColor"] | null;
+            icon: components["schemas"]["HabitIcon"] | null;
+            frequency_type: components["schemas"]["HabitFrequency"];
+            /** Frequency Value */
+            frequency_value: number | null;
+            time_of_day: components["schemas"]["HabitTimeOfDay"];
+            /** Sort Order */
+            sort_order: number;
+            /** Archived At */
+            archived_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -1538,6 +1611,70 @@ export interface operations {
             };
         };
     };
+    delete_habit_api_v1_habits__habit_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_habit_api_v1_habits__habit_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HabitUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     log_habit_api_v1_habits__habit_id__logs_post: {
         parameters: {
             query?: {
@@ -1576,35 +1713,6 @@ export interface operations {
             query?: {
                 log_date?: string | null;
             };
-            header?: never;
-            path: {
-                habit_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_habit_api_v1_habits__habit_id__delete: {
-        parameters: {
-            query?: never;
             header?: never;
             path: {
                 habit_id: number;
