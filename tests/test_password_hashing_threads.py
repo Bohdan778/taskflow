@@ -138,6 +138,29 @@ async def test_no_more_hashes_at_once_than_the_limit(monkeypatch):
     assert 1 <= most <= security.HASH_WORKERS
 
 
+@pytest.mark.parametrize(
+    ("usable", "parallelism", "workers"),
+    [({0, 1}, 4, 1), (set(range(8)), 4, 2), (set(range(12)), 4, 3), (set(range(4)), 1, 4)],
+)
+def test_hash_workers_count_the_cores_the_process_may_use(
+    monkeypatch, usable, parallelism, workers
+):
+    """A container pinned to 2 cores of a 32-core host gets 1 worker, not 8:
+    os.cpu_count() counts the host, the affinity mask counts this process."""
+    monkeypatch.setattr(security.os, "cpu_count", lambda: 32)
+    monkeypatch.setattr(security.os, "sched_getaffinity", lambda pid: usable, raising=False)
+
+    assert security._hash_workers(parallelism) == workers
+
+
+def test_hash_workers_without_an_affinity_mask_count_all_cores(monkeypatch):
+    """Windows and macOS have no sched_getaffinity: all cores, as before."""
+    monkeypatch.setattr(security.os, "cpu_count", lambda: 12)
+    monkeypatch.delattr(security.os, "sched_getaffinity", raising=False)
+
+    assert security._hash_workers(4) == 3
+
+
 async def test_hashing_functions_run_outside_the_event_loop_thread(monkeypatch):
     loop_thread = threading.get_ident()
     threads: list[int] = []

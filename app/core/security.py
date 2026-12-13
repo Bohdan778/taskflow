@@ -27,7 +27,18 @@ _SUB_PATTERN = re.compile(rf"[1-9][0-9]{{0,{len(str(ID_MAX)) - 1}}}")
 # cores / parallelism hashes run at once: more would not finish a burst of
 # logins sooner, only take more memory and starve the event loop of CPU. The
 # rest wait their turn in the pool's queue.
-HASH_WORKERS = max(1, (os.cpu_count() or 1) // ph.parallelism)
+#
+# Cores are those this process may run on (its affinity mask, so a container
+# pinned to 2 cores of a big host counts 2), where the platform has such a mask
+# (Linux); elsewhere all of them. A CPU quota (`docker --cpus`) is not visible
+# here. The limit holds per process: `uvicorn --workers N` runs N pools.
+def _hash_workers(parallelism: int) -> int:
+    affinity = getattr(os, "sched_getaffinity", None)
+    cores = len(affinity(0)) if affinity else (os.cpu_count() or 1)
+    return max(1, cores // parallelism)
+
+
+HASH_WORKERS = _hash_workers(ph.parallelism)
 _hash_pool = ThreadPoolExecutor(max_workers=HASH_WORKERS, thread_name_prefix="argon2")
 
 
