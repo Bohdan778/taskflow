@@ -8,9 +8,11 @@ other commands would show one person's tasks to the whole group.
 
 Every command acts for the TaskFlow user linked to the sender's Telegram
 id (an unlinked sender gets NOT_LINKED), and shows days and times in that
-user's timezone. Replies are plain text, within Telegram's 4096 UTF-16 units:
-lists are capped and long titles shortened."""
+user's timezone. Replies are HTML (#200; user text escaped), within
+Telegram's 4096 UTF-16 units of visible text: lists are capped or paged and
+long titles shortened. A Done button under a list edits that list in place."""
 
+import html
 import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
@@ -20,7 +22,7 @@ from datetime import date, datetime, tzinfo
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BotCommand,
@@ -29,6 +31,7 @@ from aiogram.types import (
     ErrorEvent,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    MaybeInaccessibleMessageUnion,
     Message,
     Update,
 )
@@ -65,15 +68,19 @@ LIST_FULL = (
     "Move or delete some tasks in TaskFlow and try again."
 )
 UNKNOWN = "I don't know that command. Send /help to see what I can do."
-DONE_USAGE = "Usage: /done <task id>, e.g. /done 42. Task ids are shown in /today and /tasks."
+# HTML, as every reply: < and > written as &lt; and &gt;.
+DONE_USAGE = (
+    "Usage: /done &lt;task id&gt;, e.g. <code>/done 42</code>. "
+    "Task ids are shown in /today and /tasks."
+)
 HELP = "\n".join(
     [
-        "What I can do:",
+        "<b>What I can do</b>",
         "/today - tasks due today or overdue, and today's events",
         "/tasks - your open tasks, the most important first",
-        "/add <title> [!1-!5] [today|tomorrow|DD.MM|YYYY-MM-DD] [HH:MM] - add a task, "
-        "e.g. /add Write report !1 tomorrow 18:00",
-        "/done <task id> - mark a task done; or press ✓ #<id> under a list",
+        "/add &lt;title&gt; [!1-!5] [today|tomorrow|DD.MM|YYYY-MM-DD] [HH:MM] - add a task, "
+        "e.g. <code>/add Write report !1 tomorrow 18:00</code>",
+        "/done &lt;task id&gt; - mark a task done; or press ✓ under a list",
         "/schedule - your events in the next 7 days",
         "/help - this list",
     ]
@@ -98,16 +105,25 @@ DESCRIPTION = (
 )
 SHORT_DESCRIPTION = "Your TaskFlow tasks, schedule and reminders in Telegram."
 
-MAX_TASKS = 20  # at most this many task lines (and Done buttons) in /today and /tasks
-# Telegram refuses a message over 4096 UTF-16 code units (see _tg_len): lists
-# stop short of this length, the rest counted in "…and N more in TaskFlow.".
+MAX_TASKS = 20  # at most this many tasks (and Done buttons) in /today
+TASKS_PAGE = 8  # tasks on one page of /tasks
+# Telegram refuses a message over 4096 UTF-16 code units of visible text (see
+# _visible_len): lists stop short of this length, the rest counted in
+# "…and N more in TaskFlow.".
 MAX_REPLY = 4000
-MAX_TITLE = 100  # characters of a title in a list line
-BUTTONS_PER_ROW = 4
+MAX_TITLE = 100  # characters of a title in a list
+MAX_BUTTON_TITLE = 24  # characters of a title on a Done button
+BUTTONS_PER_ROW = 2
 # tasks.id is a 4-byte integer: a larger id is no task, and would fail in SQL.
 _MAX_TASK_ID = 2**31 - 1
 _DONE_ARG = re.compile(r"#?([0-9]+)")
-_DONE_DATA = re.compile(r"done:([1-9][0-9]*)")
+# done:<id> under lists sent before #200: the result is a new message. Since
+# #200 done:<id>:t:<page> (a /tasks page) and done:<id>:d (/today): the list
+# is edited in place. A page beyond 6 digits is no page anyone was shown.
+_DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)))?")
+_PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
+NOOP = "noop"  # the page counter between ‹ and ›
+HTML = "HTML"  # every message the bot builds is HTML: user text is escaped
 
 
 @dataclass(frozen=True)
@@ -135,11 +151,24 @@ def _weekday(day: date) -> str:
     return f"{day:%a} {day.day} {day:%b}"
 
 
+def _esc(text: str) -> str:
+    """User text made safe for an HTML message: shown as typed."""
+    return html.escape(text, quote=False)
+
+
+def _one_line(title: str) -> str:
+    """Runs of whitespace, newlines too, become one space."""
+    return " ".join(title.split())
+
+
+def _cut(title: str, limit: int) -> str:
+    title = _one_line(title)
+    return title if len(title) <= limit else title[: limit - 1] + "…"
+
+
 def _short(title: str) -> str:
-    """The title on one line (runs of whitespace, newlines too, become one
-    space), cut to MAX_TITLE characters."""
-    title = " ".join(title.split())
-    return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
+    """The title on one line, cut to MAX_TITLE characters; not escaped."""
+    return _cut(title, MAX_TITLE)
 
 
 def _tg_len(text: str) -> int:
@@ -148,58 +177,115 @@ def _tg_len(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+_TAG = re.compile(r"<[^>]*>")
+
+
+def _visible_len(text: str) -> int:
+    """The length Telegram limits in an HTML message: of the text it shows,
+    without tags and with &amp; and the like decoded, in UTF-16 units. User
+    text is escaped, so every < in `text` opens a tag of ours."""
+    return _tg_len(html.unescape(_TAG.sub("", text)))
+
+
 def _more(hidden: int) -> str:
     return f"…and {hidden} more in TaskFlow."
 
 
 def _fit(entries: Sequence[str], budget: int, total: int | None = None) -> tuple[list[str], int]:
-    """The first entries that fit in `budget` UTF-16 units when joined with
-    newlines, then "…and N more" if any are left out (of `total`, when there
-    are more than `entries`); and how many entries were kept."""
+    """The first entries that fit in `budget` visible UTF-16 units when joined
+    with newlines, then "…and N more" if any are left out (of `total`, when
+    there are more than `entries`); and how many entries were kept."""
     total = len(entries) if total is None else total
-    if total == len(entries) and _tg_len("\n".join(entries)) <= budget:
+    if total == len(entries) and _visible_len("\n".join(entries)) <= budget:
         return list(entries), len(entries)
     room = budget - _tg_len(_more(total)) - 1  # the widest "…and N more" line
     kept, used = 0, -1  # no newline before the first entry
     for entry in entries:
-        if used + 1 + _tg_len(entry) > room:
+        if used + 1 + _visible_len(entry) > room:
             break
-        used += 1 + _tg_len(entry)
+        used += 1 + _visible_len(entry)
         kept += 1
     return [*entries[:kept], _more(total - kept)], kept
 
 
-def task_line(task: Task, now: datetime) -> str:
-    """#12 P1 Title · due 18:00 (today) / · due 9 Dec / · overdue since 7 Dec;
-    `now` is in the user's zone."""
-    line = f"#{task.id} P{task.priority} {_short(task.title)}"
+def _when_due(task: Task, now: datetime) -> str | None:
+    """'was due 8 Dec', '18:00' (today) or '14 Dec'; `now` in the user's zone."""
     if task.due_at is None:
-        return line
+        return None
     due = task.due_at.astimezone(now.tzinfo)
+    if due.date() < now.date():
+        return f"was due {_day_month(due.date())}"
     if due.date() == now.date():
-        return f"{line} · due {due:%H:%M}"
-    if due.date() > now.date():
-        return f"{line} · due {_day_month(due.date())}"
-    return f"{line} · overdue since {_day_month(due.date())}"
+        return f"{due:%H:%M}"
+    return _day_month(due.date())
+
+
+def task_block(task: Task, now: datetime, project: str | None) -> str:
+    """Two lines: <b>Title</b>  ·  P1, then <i>Home · 18:00 · #12</i>."""
+    details = [_esc(project) if project else None, _when_due(task, now), f"#{task.id}"]
+    return (
+        f"<b>{_esc(_short(task.title))}</b>  ·  P{task.priority}\n"
+        f"<i>{' · '.join(d for d in details if d)}</i>"
+    )
+
+
+_GROUPS = ("<b>🔴 Overdue</b>", "<b>📅 Today</b>", "<b>🗓 Later</b>", "<b>📌 No date</b>")
+
+
+def _group_of(task: Task, now: datetime) -> int:
+    if task.due_at is None:
+        return 3
+    due = task.due_at.astimezone(now.tzinfo).date()
+    return 0 if due < now.date() else 1 if due == now.date() else 2
+
+
+def _grouped(tasks: Sequence[Task], now: datetime) -> list[tuple[str, list[Task]]]:
+    """The tasks by group (Overdue, Today, Later, No date), each group in the
+    order given; empty groups left out."""
+    groups: list[list[Task]] = [[] for _ in _GROUPS]
+    for task in tasks:
+        groups[_group_of(task, now)].append(task)
+    return [(header, group) for header, group in zip(_GROUPS, groups, strict=True) if group]
+
+
+def task_groups(tasks: Sequence[Task], now: datetime, projects: dict[int, str]) -> str:
+    """The tasks under group headers, a blank line between groups."""
+    return "\n\n".join(
+        "\n".join([header] + [task_block(t, now, projects.get(t.project_id or 0)) for t in group])
+        for header, group in _grouped(tasks, now)
+    )
+
+
+def _in_shown_order(tasks: Sequence[Task], now: datetime) -> list[Task]:
+    return [task for _, group in _grouped(tasks, now) for task in group]
 
 
 def event_line(event: ScheduleEvent, zone: tzinfo | None) -> str:
-    """09:00–10:00 Title, in the user's zone (an event past midnight keeps its
-    own times: 23:00–01:00)."""
+    """09:00–10:00  <b>Title</b>, in the user's zone (an event past midnight
+    keeps its own times: 23:00–01:00)."""
     start, end = event.start_time.astimezone(zone), event.end_time.astimezone(zone)
-    return f"{start:%H:%M}–{end:%H:%M} {_short(event.title)}"
+    return f"{start:%H:%M}–{end:%H:%M}  <b>{_esc(_short(event.title))}</b>"
 
 
-def done_buttons(tasks: Sequence[Task]) -> InlineKeyboardMarkup | None:
-    """A ✓ #<id> button for each task (at most MAX_TASKS), BUTTONS_PER_ROW a row."""
+def done_buttons(tasks: Sequence[Task], view: str) -> list[list[InlineKeyboardButton]]:
+    """A "✓ <title>" button for each task, BUTTONS_PER_ROW a row; pressed, it
+    sends done:<id>:<view> (view: t:<page> or d). Button text is not HTML."""
     buttons = [
-        InlineKeyboardButton(text=f"✓ #{task.id}", callback_data=f"done:{task.id}")
-        for task in tasks[:MAX_TASKS]
+        InlineKeyboardButton(
+            text=f"✓ {_cut(task.title, MAX_BUTTON_TITLE)}", callback_data=f"done:{task.id}:{view}"
+        )
+        for task in tasks
     ]
-    if not buttons:
-        return None
-    rows = [buttons[i : i + BUTTONS_PER_ROW] for i in range(0, len(buttons), BUTTONS_PER_ROW)]
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return [buttons[i : i + BUTTONS_PER_ROW] for i in range(0, len(buttons), BUTTONS_PER_ROW)]
+
+
+def _markup(rows: list[list[InlineKeyboardButton]]) -> InlineKeyboardMarkup | None:
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+async def _projects(session: AsyncSession, user_id: int, tasks: Sequence[Task]) -> dict[int, str]:
+    ids = {t.project_id for t in tasks if t.project_id is not None}
+    return await service.project_names(session, user_id, ids)
 
 
 # --- replies -----------------------------------------------------------------
@@ -225,44 +311,60 @@ async def start_reply(
     if outcome.result is LinkResult.INVALID or outcome.email is None:
         return INVALID
     template = MOVED if outcome.result is LinkResult.MOVED else LINKED
-    return template.format(account=mask_email(outcome.email))
+    return template.format(account=_esc(mask_email(outcome.email)))
 
 
 async def today_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
     now = await service.user_now(session, user_id)
     today = await service.today(session, user_id, limit=MAX_TASKS, day=day)
+    projects = await _projects(session, user_id, today.tasks)
     event_lines = [event_line(e, now.tzinfo) for e in today.events]
     # Room is kept for the events, up to half the message: tasks get the rest,
-    # then events whatever the tasks left.
-    events_room = min(_tg_len("\n".join(event_lines)), MAX_REPLY // 2)
-    tasks, shown = _fit(
-        [task_line(t, now) for t in today.tasks],
-        MAX_REPLY - 100 - events_room,  # 100: the headers and "No events today."
+    # then events whatever the tasks left. Tasks are cut in the order the
+    # service gives (due today first), so a long overdue list does not push
+    # out today's; the kept ones are then shown by group.
+    events_room = min(_visible_len("\n".join(event_lines)), MAX_REPLY // 2)
+    blocks = [task_block(t, now, projects.get(t.project_id or 0)) for t in today.tasks]
+    _, shown = _fit(
+        blocks,
+        MAX_REPLY - 150 - events_room,  # 150: the title and group and event headers
         total=today.total_tasks,
     )
-    head = "\n".join(
-        [
-            f"Today, {_weekday(today.day)}",
-            "",
-            "Tasks",
-            *(tasks or ["Nothing due today."]),
-            "",
-            "Events",
-            "",  # the events follow this newline
-        ]
-    )
-    events, _ = _fit(event_lines, MAX_REPLY - _tg_len(head))
+    kept = today.tasks[:shown]
+    tasks = task_groups(kept, now, projects) or "No tasks due today."
+    if shown < today.total_tasks:
+        tasks += "\n\n" + _more(today.total_tasks - shown)
+    head = f"<b>Today, {_weekday(today.day)}</b>\n\n{tasks}\n\n<b>🗓 Events</b>\n"
+    events, _ = _fit(event_lines, MAX_REPLY - _visible_len(head))
     text = head + "\n".join(events or ["No events today."])
-    return Reply(text, done_buttons(today.tasks[:shown]))
+    return Reply(text, _markup(done_buttons(_in_shown_order(kept, now), "d")))
 
 
-async def tasks_reply(session: AsyncSession, user_id: int) -> Reply:
+async def tasks_reply(session: AsyncSession, user_id: int, page: int = 0) -> Reply:
+    """A page of TASKS_PAGE open tasks, the most important first, grouped;
+    a page past the last (its tasks done since) shows the last."""
     now = await service.user_now(session, user_id)
-    tasks, total = await service.open_tasks(session, user_id, limit=MAX_TASKS)
+    tasks, total = await service.open_tasks(
+        session, user_id, limit=TASKS_PAGE, offset=page * TASKS_PAGE
+    )
+    pages = max(1, -(-total // TASKS_PAGE))
+    if page >= pages:
+        page = pages - 1
+        tasks, total = await service.open_tasks(
+            session, user_id, limit=TASKS_PAGE, offset=page * TASKS_PAGE
+        )
     if not tasks:
         return Reply("No open tasks.")
-    lines, shown = _fit([task_line(t, now) for t in tasks], MAX_REPLY, total=total)
-    return Reply("\n".join(lines), done_buttons(tasks[:shown]))
+    projects = await _projects(session, user_id, tasks)
+    rows = done_buttons(_in_shown_order(tasks, now), f"t:{page}")
+    if pages > 1:
+        nav = [InlineKeyboardButton(text=f"{page + 1}/{pages}", callback_data=NOOP)]
+        if page > 0:
+            nav.insert(0, InlineKeyboardButton(text="‹", callback_data=f"tasks:{page - 1}"))
+        if page < pages - 1:
+            nav.append(InlineKeyboardButton(text="›", callback_data=f"tasks:{page + 1}"))
+        rows.append(nav)
+    return Reply(task_groups(tasks, now, projects), _markup(rows))
 
 
 async def schedule_reply(session: AsyncSession, user_id: int) -> Reply:
@@ -278,11 +380,11 @@ async def schedule_reply(session: AsyncSession, user_id: int) -> Reply:
         line = event_line(event, zone)
         start = event.start_time.astimezone(zone).date()
         if start != day:
-            header = _weekday(start) if day is None else f"\n{_weekday(start)}"
-            line = f"{header}\n{line}"
+            header = f"<b>{_weekday(start)}</b>"
+            line = f"{header if day is None else chr(10) + header}\n{line}"
             day = start
         entries.append(line)
-    # "…and N more" right under the last line, as in /today and /tasks.
+    # "…and N more" right under the last line, as in /today.
     return Reply("\n".join(_fit(entries, MAX_REPLY)[0]))
 
 
@@ -291,20 +393,22 @@ async def add_reply(session: AsyncSession, user_id: int, args: str | None) -> Re
     try:
         new = parse_add(args or "", await service.user_now(session, user_id))
     except AddCommandError as error:
-        return Reply(str(error))
+        return Reply(_esc(str(error)))
     try:
         task = await service.add_task(session, user_id, new)
     except task_service.NoRoomAtEnd:
         return Reply(LIST_FULL)
-    text = f"Added #{task.id}: {task.title} · P{task.priority}"
+    details = [f"P{task.priority}"]
     if new.due_at is not None:
-        text += f" · due {_weekday(new.due_at.date())} {new.due_at:%H:%M}"
-    return Reply(text)
+        details.append(f"due {_weekday(new.due_at.date())} {new.due_at:%H:%M}")
+    details.append(f"#{task.id}")
+    return Reply(f"✅ Added <b>{_esc(task.title)}</b>\n<i>{' · '.join(details)}</i>")
 
 
 async def complete(session: AsyncSession, user_id: int, task_id: int) -> tuple[str, str]:
-    """Mark the task done: the reply and the short answer for a button press.
-    Does not commit."""
+    """Mark the task done: the reply (HTML) and the short answer for a button
+    press (plain text, within the 200 characters Telegram allows). Does not
+    commit."""
     not_found = (f"Task #{task_id} not found.", "Not found")
     if task_id > _MAX_TASK_ID:
         return not_found
@@ -313,8 +417,8 @@ async def complete(session: AsyncSession, user_id: int, task_id: int) -> tuple[s
     except TaskNotFound:
         return not_found
     if was_not_done:
-        return f"Done: {task.title}", "Done"
-    return f"Already done: {task.title}", "Already done"
+        return f"✅ Done: <b>{_esc(task.title)}</b>", f"✅ Done: {_short(task.title)}"
+    return f"Already done: <b>{_esc(task.title)}</b>", f"Already done: {_short(task.title)}"
 
 
 async def done_reply(session: AsyncSession, user_id: int, args: str | None) -> Reply:
@@ -348,21 +452,29 @@ def _when(moment: datetime, now: datetime) -> str:
 
 
 def task_due_text(task: Task, now: datetime) -> str:
-    """Reminder: #12 Write report is due at 18:00; `now` in the user's zone."""
+    """⏰ <b>Write report</b>, then <i>Due at 18:00 · #12</i>; `now` in the
+    user's zone. HTML."""
     assert task.due_at is not None
-    return f"Reminder: #{task.id} {_short(task.title)} is due at {_when(task.due_at, now)}"
+    return (
+        f"⏰ <b>{_esc(_short(task.title))}</b>\n"
+        f"<i>Due at {_when(task.due_at, now)} · #{task.id}</i>"
+    )
 
 
 def event_start_text(event: ScheduleEvent, now: datetime) -> str:
-    """Starting at 09:00: Standup, until 09:30; `now` in the user's zone."""
+    """📅 <b>Standup</b>, then <i>Starts at 09:00, until 09:30</i>; `now` in
+    the user's zone. HTML."""
     end = event.end_time.astimezone(now.tzinfo)
-    return f"Starting at {_when(event.start_time, now)}: {_short(event.title)}, until {end:%H:%M}"
+    return (
+        f"📅 <b>{_esc(_short(event.title))}</b>\n"
+        f"<i>Starts at {_when(event.start_time, now)}, until {end:%H:%M}</i>"
+    )
 
 
 async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
     """The /today list of `day`, greeted: the morning plan. Of its own day even
-    when it comes after midnight (#173)."""
-    return "Good morning!\n\n" + (await today_reply(session, user_id, day)).text
+    when it comes after midnight (#173). HTML."""
+    return "<b>☀️ Good morning!</b>\n\n" + (await today_reply(session, user_id, day)).text
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -372,8 +484,9 @@ def _count(n: int, one: str, many: str) -> str:
 async def evening_summary_text(
     session: AsyncSession, user_id: int, day: date, now: datetime
 ) -> str:
-    """What was done on `day` and what is left; `now` in the user's zone."""
+    """What was done on `day` and what is left; `now` in the user's zone. HTML."""
     summary = await service.day_summary(session, user_id, day, limit=MAX_TASKS)
+    projects = await _projects(session, user_id, summary.open)
     # Sent once the next day has begun (an end at 00:00, or a late summary),
     # "today" is that next day, and the summed-up day is not called so (#173).
     after = now.date() > day
@@ -386,20 +499,24 @@ async def evening_summary_text(
     # Two lists, each with half of the room the headers leave.
     room = (MAX_REPLY - 200) // 2
     done, _ = _fit(
-        [f"#{t.id} {_short(t.title)}" for t in summary.done], room, total=summary.done_total
+        [f"✓ {_esc(_short(t.title))}" for t in summary.done], room, total=summary.done_total
     )
-    left, _ = _fit([task_line(t, now) for t in summary.open], room, total=summary.open_total)
+    left, _ = _fit(
+        [task_block(t, now, projects.get(t.project_id or 0)) for t in summary.open],
+        room,
+        total=summary.open_total,
+    )
     return "\n".join(
         [
-            f"Evening summary, {_weekday(day)}",
+            f"<b>🌙 Evening summary, {_weekday(day)}</b>",
             "",
-            f"Done ({summary.done_total})",
+            f"<b>✅ Done ({summary.done_total})</b>",
             *(done or ["Nothing marked done."]),
             "",
-            f"Still open ({summary.open_total})",
+            f"<b>⏳ Still open ({summary.open_total})</b>",
             *(left or ["Nothing left from the day." if after else "Nothing left for today."]),
             "",
-            tomorrow,
+            f"<i>{tomorrow}</i>",
         ]
     )
 
@@ -437,6 +554,27 @@ def _chat_of(update: Update) -> tuple[int, str] | None:
     return None
 
 
+async def _edit(bot: Bot, message: MaybeInaccessibleMessageUnion, reply: Reply) -> None:
+    """Show `reply` in place of the message a button was under. A refusal is
+    logged, not raised: the press already did what it was for, and "message is
+    not modified" (the list looks the same) or a message too old to edit is
+    nothing the user can act on."""
+    try:
+        await bot.edit_message_text(
+            text=reply.text,
+            chat_id=message.chat.id,
+            message_id=message.message_id,
+            parse_mode=HTML,
+            reply_markup=reply.markup,
+        )
+    except TelegramBadRequest as error:
+        if "message is not modified" in str(error):
+            return
+        logger.warning("Could not update the list in message %s", message.message_id, exc_info=True)
+    except TelegramAPIError:
+        logger.warning("Could not update the list in message %s", message.message_id, exc_info=True)
+
+
 # --- dispatcher --------------------------------------------------------------
 
 
@@ -460,7 +598,7 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             else:
                 reply = await build(session, user_id)
                 await session.commit()
-        await message.answer(reply.text, reply_markup=reply.markup)
+        await message.answer(reply.text, parse_mode=HTML, reply_markup=reply.markup)
 
     @router.message(CommandStart(), private)
     async def on_start(message: Message, command: CommandObject) -> None:
@@ -475,7 +613,7 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                 chat_id=message.chat.id,
                 username=user.username,
             )
-        await message.answer(reply)
+        await message.answer(reply, parse_mode=HTML)
 
     @router.message(Command("help"), private)
     async def on_help(message: Message) -> None:
@@ -507,23 +645,37 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
 
     @router.callback_query(F.message.chat.type == ChatType.PRIVATE)
     async def on_button(callback: CallbackQuery, bot: Bot) -> None:
-        match = _DONE_DATA.fullmatch(callback.data or "")
-        if match is None or callback.message is None:
-            await callback.answer()
+        data = callback.data or ""
+        done = _DONE_DATA.fullmatch(data)
+        page = _PAGE_DATA.fullmatch(data)
+        if (done is None and page is None) or callback.message is None:
+            await callback.answer()  # NOOP, or data from no button of ours
             return
+        text, short, view = None, None, None
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
             if user_id is None:
-                text, short = NOT_LINKED, None
-            else:
-                text, short = await complete(session, user_id, int(match[1]))
+                text = NOT_LINKED
+            elif page is not None:
+                view = await tasks_reply(session, user_id, int(page[1]))
                 await session.commit()
+            else:
+                assert done is not None
+                text, short = await complete(session, user_id, int(done[1]))
+                await session.commit()
+                if done[2] is not None:
+                    view = await tasks_reply(session, user_id, int(done[2]))
+                elif done[3] is not None:
+                    view = await today_reply(session, user_id)
         # The change is committed: a refused answer (the query is too old) must
         # not turn the result below into "Something went wrong".
         with suppress(TelegramAPIError):
             await callback.answer(short)
-        # A new message, not an edit of the list: the list stays as it was.
-        await bot.send_message(callback.message.chat.id, text)
+        if view is not None:
+            await _edit(bot, callback.message, view)
+        elif text is not None:
+            # A list sent before #200 (done:<id>): a new message, the list stays.
+            await bot.send_message(callback.message.chat.id, text, parse_mode=HTML)
 
     @router.errors()
     async def on_error(event: ErrorEvent, bot: Bot) -> bool:

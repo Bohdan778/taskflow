@@ -153,6 +153,7 @@ async def _task_payload(task: Task, zone: str, now: datetime) -> dict[str, Any]:
     assert task.due_at is not None
     return {
         "text": bot.task_due_text(task, now.astimezone(ZoneInfo(zone))),
+        "parse_mode": bot.HTML,
         "task_id": task.id,
         "due_at": task.due_at.isoformat(),
         # Not sent once the deadline passed (a retry can run late, #171).
@@ -163,6 +164,7 @@ async def _task_payload(task: Task, zone: str, now: datetime) -> dict[str, Any]:
 async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict[str, Any]:
     return {
         "text": bot.event_start_text(event, now.astimezone(ZoneInfo(zone))),
+        "parse_mode": bot.HTML,
         "event_id": event.id,
         "start_time": event.start_time.isoformat(),
         "expires_at": event.start_time.isoformat(),
@@ -256,7 +258,7 @@ async def _digest(
         return 0
 
     async def payload() -> dict[str, Any]:
-        return {"text": await text(), "day": day.isoformat()}
+        return {"text": await text(), "parse_mode": bot.HTML, "day": day.isoformat()}
 
     return await _store(session, type_, user_id, key, now, payload)
 
