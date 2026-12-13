@@ -166,9 +166,9 @@ function Habits({
   function archiveHabit(habit: Habit) {
     setFailure(null)
     setUndoable(null)
-    const before = queryClient
+    const place = queryClient
       .getQueryData<Habit[]>(habitListKey)
-      ?.map((item) => item.id)
+      ?.findIndex((item) => item.id === habit.id)
     archive
       .mutateAsync({ id: habit.id, archived: true })
       .then(() => {
@@ -180,7 +180,7 @@ function Habits({
           id: undoCount.current,
           text,
           undo: (refocus) => {
-            void restore(habit, before).then((restored) => {
+            void restore(habit, place).then((restored) => {
               if (restored) announce(`Undone: ${text}`)
             })
             if (refocus) heading.current?.focus()
@@ -196,17 +196,24 @@ function Habits({
   }
 
   /**
-   * Back in the list, last, or where it was (`place`: the ids before it was
-   * archived) if the list is still the same.
+   * Back in the list, last, or at `place` (its index before it was
+   * archived) among the habits as they are now: a move made since stays.
    */
-  function restore(habit: Habit, place?: number[]) {
+  function restore(habit: Habit, place?: number) {
     setFailure(null)
     return archive
       .mutateAsync({ id: habit.id, archived: false })
       .then(() => {
-        // Another order sent since would make this one stale: the 409
-        // leaves the habit last, which is no failure.
-        if (place) order.mutateAsync(place).catch(() => {})
+        const now = queryClient
+          .getQueryData<Habit[]>(habitListKey)
+          ?.map((item) => item.id)
+          .filter((id) => id !== habit.id)
+        if (now && place !== undefined && place >= 0 && place < now.length) {
+          now.splice(place, 0, habit.id)
+          // A habit added or archived elsewhere meanwhile makes the order
+          // stale: the 409 leaves this one last, which is no failure.
+          order.mutateAsync(now).catch(() => {})
+        }
         return true
       })
       .catch((error: unknown) => {

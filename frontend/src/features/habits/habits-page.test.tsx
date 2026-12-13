@@ -448,6 +448,22 @@ describe("archiving habits", () => {
     expect(announced()).toHaveTextContent('Undone: Archived "Read"')
   })
 
+  it("keeps a move made before Undo", async () => {
+    const swim = habit({ id: 3, name: "Swim" })
+    const { bodies } = stubHabits([read, run, swim])
+    renderWeek()
+    await card("Swim")
+
+    await choose("Read", "Archive")
+    await waitFor(() => expect(rowNames()).toEqual(["Run", "Swim"]))
+    await choose("Swim", "Move up")
+    await waitFor(() => expect(rowNames()).toEqual(["Swim", "Run"]))
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }))
+
+    await waitFor(() => expect(rowNames()).toEqual(["Read", "Swim", "Run"]))
+    expect(bodies.at(-1)).toEqual({ ids: [1, 3, 2] })
+  })
+
   it("archives from Today too", async () => {
     stubHabits([read, run])
     renderHabits()
