@@ -2,7 +2,9 @@
 
     celery -A app.worker:celery_app worker -B --loglevel=INFO   (Windows: add --pool=solo)
 
--B runs beat in the worker: every SCHEDULE_INTERVAL it stores the reminders
+-B runs beat in the worker: every ARCHIVE_INTERVAL it archives the tasks
+finished on an earlier day and the open ones whose deadline day is over
+(app/modules/tasks/service.py), every SCHEDULE_INTERVAL it stores the reminders
 that came due (#32, app/modules/reminders), every DISPATCH_INTERVAL it
 queues the due notifications, and a deliver task sends each: to the user's linked Telegram
 chat when the bot is configured (TELEGRAM_BOT_TOKEN and _USERNAME), else to
@@ -39,6 +41,7 @@ from app.core.database import make_engine
 from app.modules.integrations import sync as calendar_sync
 from app.modules.notifications import channels, service
 from app.modules.reminders import service as reminders
+from app.modules.tasks import service as task_service
 from app.modules.telegram.network import create_bot_session
 
 logger = logging.getLogger(__name__)
@@ -58,6 +61,10 @@ CALENDAR_SYNC_INTERVAL = timedelta(seconds=30)
 # Batches of calendar_sync.SYNC_BATCH one run sends at most: a user who just
 # connected with many upcoming events holds the others up less.
 CALENDAR_SYNC_MAX_BATCHES = 4
+
+# How often finished and overdue tasks are archived: a user's tasks are put
+# away at most this much after their midnight.
+ARCHIVE_INTERVAL = timedelta(minutes=5)
 
 celery_app = Celery("taskflow", broker=settings.REDIS_URL)
 celery_app.conf.update(
@@ -80,6 +87,11 @@ celery_app.conf.update(
             "task": "reminders.schedule",
             "schedule": SCHEDULE_INTERVAL.total_seconds(),
             "options": {"expires": SCHEDULE_INTERVAL.total_seconds()},
+        },
+        "archive-tasks": {
+            "task": "tasks.archive",
+            "schedule": ARCHIVE_INTERVAL.total_seconds(),
+            "options": {"expires": ARCHIVE_INTERVAL.total_seconds()},
         },
         "sync-google-calendar": {
             "task": "calendar.sync",
@@ -149,6 +161,22 @@ def schedule_reminders() -> int:
     """Store the reminders that came due; the dispatcher sends them.
     Two runs at once store each reminder once (its dedup_key)."""
     return asyncio.run(with_session(_schedule))
+
+
+async def _archive(session: AsyncSession) -> int:
+    total = 0
+    for user_id in await task_service.users_to_archive(session):
+        # One transaction per user: a board lock is held only for its tasks.
+        total += await task_service.archive_user_tasks(session, user_id)
+        await session.commit()
+    return total
+
+
+@celery_app.task(name="tasks.archive")
+def archive_tasks() -> int:
+    """Archive the tasks finished on an earlier day and the open ones whose
+    deadline day is over, in each user's timezone; returns how many."""
+    return asyncio.run(with_session(_archive))
 
 
 @celery_app.task(name="calendar.sync")

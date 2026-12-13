@@ -12,15 +12,21 @@ collision."""
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import Select, func, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.modules.projects import service as project_service
 from app.modules.tasks import files
-from app.modules.tasks.models import Task, TaskAttachment, TaskStatus, TaskStatusHistory
+from app.modules.tasks.models import (
+    OPEN_STATUSES,
+    Task,
+    TaskAttachment,
+    TaskStatus,
+    TaskStatusHistory,
+)
 from app.modules.tasks.schemas import TaskListQuery
-from app.modules.users.models import User
+from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
 POSITION_STEP = Decimal(1)
 # tasks.position is Numeric(20, 10): at most 10 digits before the point.
@@ -369,6 +375,70 @@ def _renumber(ordered: list[Task]) -> None:
     given order. A column has far fewer than 10**10 tasks, so this always fits."""
     for i, task in enumerate(ordered, start=1):
         task.position = POSITION_STEP * i
+
+
+# Owners the archive job handles in one run, at most; the rest wait for the next.
+ARCHIVE_USERS_BATCH = 100
+
+
+def _local_day_start() -> ColumnElement:
+    """The start of the task owner's current day (user_settings.timezone) as
+    a UTC instant, from the database clock: the local date of now(), at 00:00
+    there, so a day with a change to or from summer time is right too.
+    Needs user_settings in the query (_with_zone); without a row, the default
+    timezone, as users.service.get_settings would create it."""
+    zone = func.coalesce(UserSettings.timezone, DEFAULT_TIMEZONE)
+    return func.timezone(zone, func.date_trunc("day", func.timezone(zone, func.now())))
+
+
+def _with_zone(query: Select) -> Select:
+    # Outer: a user without a settings row is still archived (default zone).
+    return query.outerjoin(UserSettings, UserSettings.user_id == Task.user_id)
+
+
+def _archivable() -> ColumnElement[bool]:
+    """Tasks the archive job puts away, in the owner's day: finished (done)
+    before today, and open ones whose deadline was before today. Only tasks
+    nobody changed today: a task taken out of the archive today (its
+    updated_at moves) stays out until the next day ends, even with its
+    deadline still in the past."""
+    day_start = _local_day_start()
+    return and_(
+        Task.updated_at < day_start,
+        or_(
+            Task.status == TaskStatus.DONE,
+            and_(Task.status.in_(OPEN_STATUSES), Task.due_at < day_start),
+        ),
+    )
+
+
+async def users_to_archive(session: AsyncSession, limit: int = ARCHIVE_USERS_BATCH) -> list[int]:
+    """Owners with tasks the archive job would put away, lowest id first."""
+    return list(
+        await session.scalars(
+            _with_zone(select(Task.user_id))
+            .where(_archivable())
+            .group_by(Task.user_id)
+            .order_by(Task.user_id)
+            .limit(limit)
+        )
+    )
+
+
+async def archive_user_tasks(session: AsyncSession, user_id: int) -> int:
+    """Archive the user's tasks finished before today, and the open ones whose
+    deadline day has ended, under the board lock like any status change
+    (history rows, completed_at kept). Returns how many. Does not commit."""
+    await lock_board(session, user_id)
+    tasks = await session.scalars(
+        _with_zone(select(Task)).where(Task.user_id == user_id, _archivable()).order_by(Task.id)
+    )
+    count = 0
+    for task in tasks:
+        change_status(session, task, TaskStatus.ARCHIVED)
+        count += 1
+    await session.flush()
+    return count
 
 
 class AttachmentNotFound(LookupError):

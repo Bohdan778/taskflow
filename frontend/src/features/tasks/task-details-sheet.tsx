@@ -64,9 +64,9 @@ import { ApiError } from "@/lib/api"
 import { describeError } from "@/lib/api/errors"
 import { parseRouteId } from "@/lib/route-id"
 
-// The panel slides in from the right and fades its backdrop; leaving is a
-// little quicker than arriving. MotionConfig turns both off for a user who
-// asked the system for reduced motion.
+// The window grows in from the middle of the screen and fades its backdrop;
+// leaving is a little quicker than arriving. MotionConfig turns both off for
+// a user who asked the system for reduced motion.
 const ENTER = {
   type: "tween",
   ease: [0.32, 0.72, 0, 1],
@@ -82,9 +82,10 @@ type TaskDetailsSheetProps = {
 }
 
 /**
- * A task's details and editing (spec 4.3.2), in a panel over the Tasks page
- * at /tasks/:taskId. Closing goes back to the board it came from (its view
- * and filters are in the URL's search), asking first if edits are unsaved.
+ * A task's details and editing (spec 4.3.2), in a window in the middle of
+ * the screen over the Tasks page at /tasks/:taskId (full screen on a phone).
+ * Closing goes back to the board it came from (its view and filters are in
+ * the URL's search), asking first if edits are unsaved.
  */
 export function TaskDetailsSheet({
   taskId,
@@ -141,12 +142,14 @@ export function TaskDetailsSheet({
               />
               <Dialog.Popup
                 finalFocus={() => focusAfterClose(id, openRef)}
-                className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:max-w-lg"
+                // Centred with inset-0 and m-auto, not a translate: motion
+                // owns the transform for the scale.
+                className="fixed inset-0 z-50 m-auto flex h-full w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10"
                 render={
                   <motion.div
-                    initial={{ x: "100%" }}
-                    animate={{ x: 0, transition: ENTER }}
-                    exit={{ x: "100%", transition: EXIT }}
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1, transition: ENTER }}
+                    exit={{ opacity: 0, scale: 0.96, transition: EXIT }}
                   />
                 }
               >
@@ -548,7 +551,7 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
         id="task-details-form"
         onSubmit={onSubmit}
         noValidate
-        className="flex-1 overflow-y-auto p-4"
+        className="min-h-0 flex-1 overflow-y-auto p-4"
       >
         <FieldGroup>
           {formError && (
