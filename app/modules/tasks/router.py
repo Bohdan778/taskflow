@@ -1,13 +1,16 @@
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.modules.projects import service as project_service
+from app.modules.tasks import files
 from app.modules.tasks import service as task_service
 from app.modules.tasks.schemas import (
+    AttachmentRead,
     TaskCreate,
     TaskListQuery,
     TaskRead,
@@ -177,4 +180,141 @@ async def delete_task(
         await task_service.delete_task(session, current_user.id, task_id)
     except task_service.TaskNotFound as e:
         raise HTTPException(status_code=404, detail="Task not found") from e
+    await session.commit()
+
+
+_TASK_NOT_FOUND = HTTPException(status_code=404, detail="Task not found")
+_ATTACHMENT_NOT_FOUND = HTTPException(status_code=404, detail="Attachment not found")
+_TOO_LARGE = HTTPException(
+    status_code=413, detail=f"The file is bigger than {files.MAX_SIZE // (1024 * 1024)} MB"
+)
+
+
+async def _read_body(request: Request, limit: int) -> bytes:
+    """The request body, refused with 413 as soon as it is known to be over
+    limit bytes: from Content-Length before reading, else while reading."""
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > limit:
+        raise _TOO_LARGE
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise _TOO_LARGE
+    return bytes(data)
+
+
+@router.get("/{task_id}/attachments", response_model=list[AttachmentRead])
+async def list_attachments(
+    task_id: PathId,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The task's files, oldest first."""
+    try:
+        return await task_service.list_attachments(session, current_user.id, task_id)
+    except task_service.TaskNotFound as e:
+        raise _TASK_NOT_FOUND from e
+
+
+@router.post(
+    "/{task_id}/attachments",
+    response_model=AttachmentRead,
+    status_code=201,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def upload_attachment(
+    task_id: PathId,
+    request: Request,
+    filename: Annotated[str, Query(min_length=1, max_length=1024)],
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Attach a file: the body is the file's bytes, ?filename= its name.
+    Office documents (Word, Excel, PowerPoint, OpenDocument), PDF, RTF,
+    text (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at
+    most 20 per task. The server checks the content against the extension
+    (422 if it is not a valid file of that type, or has macros); 413 if too
+    big, 409 if the task has 20 files already."""
+    body = await _read_body(request, files.MAX_SIZE)
+    try:
+        attachment = await task_service.add_attachment(
+            session, current_user.id, task_id, filename, body
+        )
+    except task_service.TaskNotFound as e:
+        raise _TASK_NOT_FOUND from e
+    except files.InvalidFile as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except task_service.TooManyAttachments as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    await session.commit()
+    return attachment
+
+
+def _content_disposition(filename: str) -> str:
+    """attachment, with an ASCII fallback name and the real one (RFC 6266)."""
+    ascii_name = filename.encode("ascii", "replace").decode().replace('"', "_").replace("?", "_")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+@router.get(
+    "/{task_id}/attachments/{attachment_id}/download",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+async def download_attachment(
+    task_id: PathId,
+    attachment_id: PathId,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The file's bytes, always as a download (Content-Disposition:
+    attachment), never shown in the API's own origin: nosniff and a
+    sandboxing Content-Security-Policy as well."""
+    try:
+        attachment = await task_service.get_attachment(
+            session, current_user.id, task_id, attachment_id, content=True
+        )
+    except task_service.TaskNotFound as e:
+        raise _TASK_NOT_FOUND from e
+    except task_service.AttachmentNotFound as e:
+        raise _ATTACHMENT_NOT_FOUND from e
+    return Response(
+        content=attachment.content,
+        media_type=attachment.content_type,
+        headers={
+            "Content-Disposition": _content_disposition(attachment.filename),
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.delete("/{task_id}/attachments/{attachment_id}", status_code=204)
+async def delete_attachment(
+    task_id: PathId,
+    attachment_id: PathId,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        await task_service.delete_attachment(session, current_user.id, task_id, attachment_id)
+    except task_service.TaskNotFound as e:
+        raise _TASK_NOT_FOUND from e
+    except task_service.AttachmentNotFound as e:
+        raise _ATTACHMENT_NOT_FOUND from e
     await session.commit()

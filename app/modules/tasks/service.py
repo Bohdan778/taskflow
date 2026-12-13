@@ -14,9 +14,17 @@ from typing import Literal
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.modules.projects import service as project_service
-from app.modules.tasks.models import OPEN_STATUSES, Task, TaskStatus, TaskStatusHistory
+from app.modules.tasks import files
+from app.modules.tasks.models import (
+    OPEN_STATUSES,
+    Task,
+    TaskAttachment,
+    TaskStatus,
+    TaskStatusHistory,
+)
 from app.modules.tasks.schemas import TaskListQuery
 from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
@@ -431,3 +439,76 @@ async def archive_user_tasks(session: AsyncSession, user_id: int) -> int:
         count += 1
     await session.flush()
     return count
+
+
+class AttachmentNotFound(LookupError):
+    """The attachment does not exist or is not on this task."""
+
+
+class TooManyAttachments(ValueError):
+    """The task already has files.MAX_PER_TASK attachments."""
+
+
+async def list_attachments(
+    session: AsyncSession, user_id: int, task_id: int
+) -> list[TaskAttachment]:
+    """The task's attachments, oldest first, without their bytes.
+    Raises TaskNotFound."""
+    await _user_task(session, user_id, task_id)
+    return list(
+        await session.scalars(
+            select(TaskAttachment)
+            .where(TaskAttachment.task_id == task_id)
+            .order_by(TaskAttachment.id)
+        )
+    )
+
+
+async def add_attachment(
+    session: AsyncSession, user_id: int, task_id: int, filename: str, data: bytes
+) -> TaskAttachment:
+    """Attach a file to the user's task after files.check_file. The task's
+    row is locked, so two uploads at once cannot both pass the count check.
+    Raises TaskNotFound, files.InvalidFile, TooManyAttachments. Does not
+    commit; returns the attachment without its bytes loaded."""
+    # Ownership first: someone else's task is a 404 whatever the file is.
+    await _user_task(session, user_id, task_id, lock=True)
+    name = files.clean_filename(filename)
+    content_type = files.check_file(name, data)
+    count = await session.scalar(
+        select(func.count()).select_from(TaskAttachment).where(TaskAttachment.task_id == task_id)
+    )
+    if (count or 0) >= files.MAX_PER_TASK:
+        raise TooManyAttachments(f"A task can have at most {files.MAX_PER_TASK} files")
+    attachment = TaskAttachment(
+        task_id=task_id, filename=name, content_type=content_type, size=len(data), content=data
+    )
+    session.add(attachment)
+    await session.flush()
+    await session.refresh(attachment, ["created_at"])
+    return attachment
+
+
+async def get_attachment(
+    session: AsyncSession, user_id: int, task_id: int, attachment_id: int, *, content: bool = False
+) -> TaskAttachment:
+    """One attachment of the user's task; with content, its bytes too.
+    Raises TaskNotFound, AttachmentNotFound."""
+    await _user_task(session, user_id, task_id)
+    query = select(TaskAttachment).where(
+        TaskAttachment.id == attachment_id, TaskAttachment.task_id == task_id
+    )
+    if content:
+        query = query.options(undefer(TaskAttachment.content))
+    attachment = await session.scalar(query)
+    if attachment is None:
+        raise AttachmentNotFound(attachment_id)
+    return attachment
+
+
+async def delete_attachment(
+    session: AsyncSession, user_id: int, task_id: int, attachment_id: int
+) -> None:
+    """Raises TaskNotFound, AttachmentNotFound. Does not commit."""
+    attachment = await get_attachment(session, user_id, task_id, attachment_id)
+    await session.delete(attachment)

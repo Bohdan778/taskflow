@@ -163,3 +163,16 @@ class TaskListQuery(BaseModel):
         if self.due_from is not None and self.due_to is not None and self.due_from > self.due_to:
             raise ValueError("due_from must not be after due_to")
         return self
+
+
+class AttachmentRead(BaseModel):
+    """A file attached to a task; its bytes come from .../download."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    task_id: int
+    filename: str
+    content_type: str
+    size: int
+    created_at: datetime

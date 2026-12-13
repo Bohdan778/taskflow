@@ -1,0 +1,197 @@
+"""Files attached to tasks (#258): what is accepted, who can reach them,
+and how they are sent back."""
+
+import io
+import zipfile
+
+import pytest
+
+from app.modules.tasks import files
+
+PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+
+
+def ooxml(folder: str, *, macros: bool = False) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr(f"{folder}document.xml", "<doc/>")
+        if macros:
+            archive.writestr(f"{folder}vbaProject.bin", b"\x00" * 10)
+    return buffer.getvalue()
+
+
+def opendocument(mimetype: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("mimetype", mimetype, compress_type=zipfile.ZIP_STORED)
+        archive.writestr("content.xml", "<office/>")
+    return buffer.getvalue()
+
+
+async def _task(client, headers) -> int:
+    r = await client.post("/api/v1/tasks", json={"title": "Report"}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def _url(task_id: int) -> str:
+    return f"/api/v1/tasks/{task_id}/attachments"
+
+
+async def _upload(client, headers, task_id: int, filename: str, data: bytes):
+    return await client.post(
+        _url(task_id),
+        params={"filename": filename},
+        content=data,
+        headers={**headers, "Content-Type": "application/octet-stream"},
+    )
+
+
+async def test_upload_list_download_and_delete(client, auth_headers):
+    task_id = await _task(client, auth_headers)
+
+    r = await _upload(client, auth_headers, task_id, "Звіт за грудень.pdf", PDF)
+    assert r.status_code == 201, r.text
+    created = r.json()
+    assert created["filename"] == "Звіт за грудень.pdf"
+    assert created["content_type"] == "application/pdf"
+    assert created["size"] == len(PDF)
+    assert created["task_id"] == task_id
+
+    r = await client.get(_url(task_id), headers=auth_headers)
+    assert r.status_code == 200
+    assert [a["id"] for a in r.json()] == [created["id"]]
+    assert "content" not in r.json()[0]
+
+    r = await client.get(f"{_url(task_id)}/{created['id']}/download", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.content == PDF
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.headers["content-disposition"].startswith("attachment;")
+    assert "filename*=UTF-8''%D0%97%D0%B2%D1%96%D1%82" in r.headers["content-disposition"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in r.headers["content-security-policy"]
+
+    r = await client.delete(f"{_url(task_id)}/{created['id']}", headers=auth_headers)
+    assert r.status_code == 204
+    r = await client.get(_url(task_id), headers=auth_headers)
+    assert r.json() == []
+
+
+@pytest.mark.parametrize(
+    ("filename", "data", "content_type"),
+    [
+        ("plan.docx", ooxml("word/"), files.KINDS["docx"].content_type),
+        ("budget.xlsx", ooxml("xl/"), files.KINDS["xlsx"].content_type),
+        ("deck.pptx", ooxml("ppt/"), files.KINDS["pptx"].content_type),
+        ("old.doc", files.OLE2 + b"\x00" * 100, "application/msword"),
+        (
+            "notes.odt",
+            opendocument(files.KINDS["odt"].content_type),
+            files.KINDS["odt"].content_type,
+        ),
+        ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
+        ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
+        ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
+    ],
+)
+async def test_accepted_types(client, auth_headers, filename, data, content_type):
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, filename, data)
+    assert r.status_code == 201, r.text
+    assert r.json()["content_type"] == content_type
+
+
+@pytest.mark.parametrize(
+    ("filename", "data", "message"),
+    [
+        ("page.html", b"<html><script>alert(1)</script></html>", "cannot be attached"),
+        ("logo.svg", b"<svg onload=alert(1)/>", "cannot be attached"),
+        ("setup.exe", b"MZ\x90\x00", "cannot be attached"),
+        ("macro.docm", ooxml("word/", macros=True), "cannot be attached"),
+        ("macro.docx", ooxml("word/", macros=True), "macros"),
+        ("fake.pdf", b"MZ\x90\x00 not a pdf", "not a valid .pdf"),
+        ("fake.docx", b"PK\x03\x04 broken zip", "not a valid .docx"),
+        ("sheet.docx", ooxml("xl/"), "not a valid .docx"),
+        ("binary.txt", b"abc\x00def", "not a valid .txt"),
+        ("noext", PDF, "extension"),
+        ("empty.pdf", b"", "empty"),
+    ],
+)
+async def test_refused_files(client, auth_headers, filename, data, message):
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, filename, data)
+    assert r.status_code == 422, r.text
+    assert message in r.json()["error"]["message"]
+    r = await client.get(_url(task_id), headers=auth_headers)
+    assert r.json() == []
+
+
+async def test_too_big_is_refused(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(files, "MAX_SIZE", 100)
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "big.pdf", PDF + b" " * 200)
+    assert r.status_code == 413, r.text
+    r = await _upload(client, auth_headers, task_id, "small.pdf", PDF)
+    assert r.status_code == 201, r.text
+
+
+async def test_at_most_max_per_task(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(files, "MAX_PER_TASK", 2)
+    task_id = await _task(client, auth_headers)
+    for name in ("a.pdf", "b.pdf"):
+        assert (await _upload(client, auth_headers, task_id, name, PDF)).status_code == 201
+    r = await _upload(client, auth_headers, task_id, "c.pdf", PDF)
+    assert r.status_code == 409
+    assert "at most 2" in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "stored"),
+    [
+        ("../../etc/passwd.txt", "passwd.txt"),
+        ("C:\\Users\\me\\report.pdf", "report.pdf"),
+        ("evil\u202egpj.pdf", "evilgpj.pdf"),
+        ("  spaced.pdf  ", "spaced.pdf"),
+        ("a" * 300 + ".pdf", "a" * 251 + ".pdf"),
+    ],
+)
+def test_filenames_are_cleaned(raw, stored):
+    assert files.clean_filename(raw) == stored
+
+
+async def test_other_users_cannot_reach_attachments(client, auth_headers, other_auth_headers):
+    task_id = await _task(client, auth_headers)
+    created = (await _upload(client, auth_headers, task_id, "a.pdf", PDF)).json()
+    other_task = await _task(client, other_auth_headers)
+    item = f"{_url(task_id)}/{created['id']}"
+
+    assert (await client.get(_url(task_id), headers=other_auth_headers)).status_code == 404
+    assert (await client.get(f"{item}/download", headers=other_auth_headers)).status_code == 404
+    assert (await client.delete(item, headers=other_auth_headers)).status_code == 404
+    upload = await _upload(client, other_auth_headers, task_id, "b.pdf", PDF)
+    assert upload.status_code == 404
+    # Through the other user's own task id: the attachment is not on it.
+    r = await client.get(f"{_url(other_task)}/{created['id']}/download", headers=other_auth_headers)
+    assert r.status_code == 404
+    # The owner still has it.
+    r = await client.get(f"{item}/download", headers=auth_headers)
+    assert r.status_code == 200
+
+
+async def test_deleting_the_task_deletes_its_files(client, auth_headers, db_engine):
+    from sqlalchemy import text
+
+    task_id = await _task(client, auth_headers)
+    await _upload(client, auth_headers, task_id, "a.pdf", PDF)
+    r = await client.delete(f"/api/v1/tasks/{task_id}", headers=auth_headers)
+    assert r.status_code == 204
+    async with db_engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM task_attachments")) == 0
+
+
+async def test_needs_a_login(client, auth_headers):
+    task_id = await _task(client, auth_headers)
+    r = await client.get(_url(task_id))
+    assert r.status_code == 401
