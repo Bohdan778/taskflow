@@ -6,6 +6,10 @@ every habit and streak stays as it was. NOT NULL in three steps (nullable,
 backfill, NOT NULL), as for every table with data; the default of 1 then
 stays for rows inserted without the column.
 
+Downgrade: before #263 any mark was a day done, so a day still short of its
+target is deleted first; it would otherwise come back as done. Days that
+reached the target stay as one mark each.
+
 Revision ID: d4f6a8c0e2b4
 Revises: c7e1a3f5b9d2
 Create Date: 2026-12-13 23:00:00.000000
@@ -37,6 +41,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(
+        "DELETE FROM habit_logs l USING habits h "
+        "WHERE l.habit_id = h.id AND l.count < h.target"
+    )
     op.drop_constraint("ck_habit_logs_count", "habit_logs", type_="check")
     op.drop_constraint("ck_habits_target", "habits", type_="check")
     op.drop_column("habit_logs", "count")

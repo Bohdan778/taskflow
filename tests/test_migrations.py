@@ -890,15 +890,24 @@ def test_habit_targets_migration_keeps_habits_and_marks_as_they_were(scratch_db)
             run_sql(query)
 
 
-def test_habit_targets_migration_downgrade_keeps_the_marks(scratch_db):
+def test_habit_targets_migration_downgrade_keeps_only_the_days_done(scratch_db):
+    """Before the targets any mark was a day done: a day short of its target
+    must not come back as one."""
     assert alembic("upgrade", BEFORE_HABIT_SCHEDULE).returncode == 0
     _seed_habits()
     assert alembic("upgrade", "head").returncode == 0
+    # Swim (id 4) needs 3 a day: done on the 1st, one short on the 2nd.
+    run_sql("UPDATE habits SET target = 3 WHERE id = 4")
+    run_sql(
+        "INSERT INTO habit_logs (habit_id, log_date, count) VALUES "
+        "(4, '2026-12-01', 3), (4, '2026-12-02', 2)"
+    )
 
     down = alembic("downgrade", BEFORE_HABIT_TARGETS)
     assert down.returncode == 0, down.stderr
 
-    assert run_sql("SELECT count(*) AS n FROM habit_logs")[0]["n"] == 1
+    rows = run_sql("SELECT habit_id, log_date::text AS d FROM habit_logs ORDER BY id")
+    assert [tuple(r.values()) for r in rows] == [(1, "2026-12-01"), (4, "2026-12-01")]
     columns = {
         (r["table_name"], r["column_name"])
         for r in run_sql(
