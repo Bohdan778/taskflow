@@ -45,16 +45,20 @@ export function UndoToast({
 
   if (!action) return null
   return (
+    // The full-width strip lets the pointer through to the rows under it;
+    // only the toast itself takes it, and holds the timer.
     <div
-      ref={box}
       data-slot="undo-toast"
-      className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
-      onPointerEnter={() => setHeld(true)}
-      onPointerLeave={() => setHeld(false)}
-      onFocus={() => setHeld(true)}
-      onBlur={() => setHeld(false)}
+      className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
     >
-      <div className="flex min-h-12 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm text-popover-foreground shadow-lg">
+      <div
+        ref={box}
+        className="pointer-events-auto flex min-h-12 items-center gap-3 rounded-lg border bg-popover py-2 pr-2 pl-4 text-sm text-popover-foreground shadow-lg"
+        onPointerEnter={() => setHeld(true)}
+        onPointerLeave={() => setHeld(false)}
+        onFocus={() => setHeld(true)}
+        onBlur={() => setHeld(false)}
+      >
         <span>{action.text}</span>
         <Button
           variant="ghost"
