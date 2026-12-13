@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -159,6 +160,19 @@ type TimeOfDay = components["schemas"]["HabitTimeOfDay"]
 
 // The same limit as WEEKLY_COUNT_MAX in app/modules/habits/models.py.
 const WEEKLY_COUNT_MAX = 6
+// The marks a day may need (TARGET_MAX in app/modules/habits/models.py).
+const TARGET_MAX = 100
+
+/** Why the marks a day are not a whole number from 1 to TARGET_MAX. */
+function targetErrorOf(value: string): string | undefined {
+  const target = Number(value)
+  return value.trim() !== "" &&
+    Number.isInteger(target) &&
+    target >= 1 &&
+    target <= TARGET_MAX
+    ? undefined
+    : `Enter a whole number from 1 to ${TARGET_MAX}.`
+}
 
 /** The mask's bits as "0".."6" for the day toggles, and back. */
 const daysOf = (mask: number) =>
@@ -256,13 +270,16 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(
     habit?.time_of_day ?? "anytime"
   )
+  const [target, setTarget] = useState(String(habit?.target ?? 1))
   const [color, setColor] = useState<HabitColor | null>(habit?.color ?? null)
   const [icon, setIcon] = useState<HabitIcon | null>(habit?.icon ?? null)
   const [nameError, setNameError] = useState<string>()
   const [daysError, setDaysError] = useState<string>()
+  const [targetError, setTargetError] = useState<string>()
   const [formError, setFormError] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const daysRef = useRef<HTMLDivElement>(null)
+  const targetRef = useRef<HTMLInputElement>(null)
   const create = useCreateHabit()
   const update = useUpdateHabit()
   const pending = create.isPending || update.isPending
@@ -275,14 +292,20 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
       frequency === "weekdays" && days.length === 0
         ? "Pick at least one day."
         : undefined
+    const badTarget = targetErrorOf(target)
     setNameError(error)
     setDaysError(noDays)
+    setTargetError(badTarget)
     if (error) {
       nameRef.current?.focus()
       return
     }
     if (noDays) {
       daysRef.current?.querySelector("button")?.focus()
+      return
+    }
+    if (badTarget) {
+      targetRef.current?.focus()
       return
     }
     const fields = {
@@ -295,6 +318,7 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
             ? maskOf(days)
             : null,
       time_of_day: timeOfDay,
+      target: Number(target),
       color,
       icon,
     }
@@ -440,6 +464,32 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
                 <FieldError id={`${id}-days-error`}>{daysError}</FieldError>
               </Field>
             )}
+            <Field data-invalid={!!targetError || undefined} className="w-auto">
+              <FieldLabel htmlFor={`${id}-target`}>Times a day</FieldLabel>
+              <Input
+                ref={targetRef}
+                id={`${id}-target`}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={TARGET_MAX}
+                step={1}
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                aria-invalid={!!targetError || undefined}
+                aria-describedby={
+                  targetError
+                    ? `${id}-target-hint ${id}-target-error`
+                    : `${id}-target-hint`
+                }
+                className="w-24"
+              />
+              <FieldDescription id={`${id}-target-hint`}>
+                More than 1 makes a counter you mark one at a time, like 8
+                glasses of water.
+              </FieldDescription>
+              <FieldError id={`${id}-target-error`}>{targetError}</FieldError>
+            </Field>
             <LookChoice<HabitColor>
               legend="Colour"
               name={`${id}-color`}

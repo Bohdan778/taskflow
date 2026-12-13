@@ -25,8 +25,10 @@ import {
   CheckIcon,
   FlameIcon,
   GripVerticalIcon,
+  MinusIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PlusIcon,
   Trash2Icon,
   TrophyIcon,
 } from "lucide-react"
@@ -45,7 +47,9 @@ import { dayLabel, today as todayIn } from "@/features/calendar/dates"
 import type { Habit } from "@/features/habits/api"
 import { HabitBadge } from "@/features/habits/habit-look"
 import {
+  countOn,
   frequencyText,
+  isDone,
   isScheduled,
   weekDone,
   weekTarget,
@@ -53,14 +57,73 @@ import {
 import { streakLength } from "@/features/habits/streak"
 import { HANDLE_CLASS } from "@/components/drag-handle"
 
-const isDone = (habit: Habit, day: string) =>
-  habit.logs.some((log) => log.log_date === day)
-
 /** "Mon, 7 December", with the year where it is not today's. */
 function dayName(day: string, today: string) {
   return dayLabel(
     day,
     day.slice(0, 4) === today.slice(0, 4) ? "EEE, d MMMM" : "EEE, d MMMM yyyy"
+  )
+}
+
+/**
+ * A quantity habit's day (#263): its count, with a menu to add a mark or
+ * take one back. One more stops at the target, as the server does.
+ */
+function CountCell({
+  count,
+  target,
+  label,
+  today,
+  saving,
+  className,
+  onToggle,
+}: {
+  count: number
+  target: number
+  label: string
+  today: boolean
+  saving: boolean
+  className: string
+  onToggle(add: boolean): void
+}) {
+  const done = count >= target
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant={done ? "default" : "outline"}
+            size="icon"
+            aria-current={today ? "date" : undefined}
+            aria-label={`${label}, ${count} of ${target}`}
+            disabled={saving}
+            focusableWhenDisabled
+            className={cn(className, "text-xs tabular-nums")}
+          />
+        }
+      >
+        {saving ? (
+          <Spinner role={undefined} aria-hidden="true" />
+        ) : done ? (
+          <CheckIcon aria-hidden="true" />
+        ) : (
+          count > 0 && <span aria-hidden="true">{count}</span>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="center" className="min-w-36">
+        <DropdownMenuItem disabled={done} onClick={() => onToggle(true)}>
+          <PlusIcon aria-hidden="true" />
+          One more
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={count === 0}
+          onClick={() => onToggle(false)}
+        >
+          <MinusIcon aria-hidden="true" />
+          One less
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -71,6 +134,7 @@ type RowProps = {
   first: boolean
   last: boolean
   saving(day: string): boolean
+  /** Adds a mark to the day (true) or takes one back (false). */
   onToggle(day: string, done: boolean): void
   onMove(by: -1 | 1): void
   onEdit(): void
@@ -167,6 +231,26 @@ function HabitRow({
         }
         const marked = isDone(habit, day)
         const due = isScheduled(habit, day)
+        const label = due ? name : `${name}, day off`
+        const look = cn(
+          "size-9",
+          !due && !marked && "border-dashed text-muted-foreground"
+        )
+        if (habit.target > 1) {
+          return (
+            <td key={day} className="p-0.5 text-center">
+              <CountCell
+                count={countOn(habit, day)}
+                target={habit.target}
+                label={label}
+                today={day === today}
+                saving={saving(day)}
+                className={look}
+                onToggle={(add) => onToggle(day, add)}
+              />
+            </td>
+          )
+        }
         return (
           <td key={day} className="p-0.5 text-center">
             <Button
@@ -174,15 +258,12 @@ function HabitRow({
               size="icon"
               aria-pressed={marked}
               aria-current={day === today ? "date" : undefined}
-              aria-label={due ? name : `${name}, day off`}
+              aria-label={label}
               // focusableWhenDisabled: focus stays while the day is saved.
               disabled={saving(day)}
               focusableWhenDisabled
               onClick={() => onToggle(day, !marked)}
-              className={cn(
-                "size-9",
-                !due && !marked && "border-dashed text-muted-foreground"
-              )}
+              className={look}
             >
               {saving(day) ? (
                 <Spinner role={undefined} aria-hidden="true" />

@@ -42,7 +42,7 @@ import {
   type Habit,
 } from "@/features/habits/api"
 import { ArchivedHabits } from "@/features/habits/archived-habits"
-import { weekOf } from "@/features/habits/schedule"
+import { countOn, weekOf } from "@/features/habits/schedule"
 import { TodayTab } from "@/features/habits/today-tab"
 import { WeekTab } from "@/features/habits/week-tab"
 import { UndoToast, type Undoable } from "@/features/habits/undo-toast"
@@ -256,7 +256,13 @@ function Habits({
    * instead of a confirmation; Undo does the opposite the same way.
    */
   function toggleToday(habit: Habit, done: boolean) {
-    const text = done ? `"${habit.name}" done` : `"${habit.name}" not done`
+    const count = countOn(habit, today) + (done ? 1 : -1)
+    const text =
+      habit.target > 1
+        ? `"${habit.name}": ${count} of ${habit.target} today`
+        : done
+          ? `"${habit.name}" done`
+          : `"${habit.name}" not done`
     // Said, and Undo offered, once the mark is saved: a failed one has its
     // alert, and an Undo sent while the mark is still on its way could
     // reach the server first and be undone by it.
@@ -272,11 +278,13 @@ function Habits({
           void toggle(habit, today, !done).then((undone) => {
             if (undone) announce(`Undone: ${text}`)
           })
-          // Back to the habit's mark, or the heading if the habit is gone:
-          // focus on the removed toast would fall to <body>.
+          // Back to the button that made the mark, or the heading if the
+          // habit is gone: focus on the removed toast would fall to <body>.
           if (refocus) {
+            const button =
+              habit.target > 1 ? (done ? "more" : "less") : "toggle"
             const mark = document.querySelector<HTMLElement>(
-              `[data-habit="${habit.id}"] [aria-pressed]`
+              `[data-habit="${habit.id}"] [data-mark="${button}"]`
             )
             ;(mark ?? heading.current)?.focus()
           }

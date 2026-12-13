@@ -56,13 +56,25 @@ export function isScheduled(habit: Frequency, day: string): boolean {
   return Boolean(((habit.frequency_value ?? 0) >> weekdayOf(day)) & 1)
 }
 
-/** The marks on due days of the day's week, as the server's week_done. */
-export function weekDone(
-  habit: Frequency & { logs: { log_date: string }[] },
-  day: string
-): number {
-  const marked = new Set(habit.logs.map((log) => log.log_date))
-  return weekOf(day).filter((d) => marked.has(d) && isScheduled(habit, d))
+/** A habit's marks: each day's count, and the count a day needs (#263). */
+type Marks = {
+  target: number
+  logs: { log_date: string; count: number }[]
+}
+
+/** The marks of the day (YYYY-MM-DD), 0 if none. */
+export function countOn(habit: Marks, day: string): number {
+  return habit.logs.find((log) => log.log_date === day)?.count ?? 0
+}
+
+/** Whether the day's marks reach the habit's target, as the server's done. */
+export function isDone(habit: Marks, day: string): boolean {
+  return countOn(habit, day) >= habit.target
+}
+
+/** The days done among the due days of the day's week, as week_done. */
+export function weekDone(habit: Frequency & Marks, day: string): number {
+  return weekOf(day).filter((d) => isDone(habit, d) && isScheduled(habit, d))
     .length
 }
 
