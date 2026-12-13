@@ -1,5 +1,7 @@
 from datetime import date
+from typing import Annotated
 
+from annotated_types import Interval
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +20,9 @@ from app.modules.habits.schemas import (
 )
 from app.modules.users.models import User
 from app.schemas.common import PathId
+
+# A day GET /habits can be asked about.
+AskedDay = Annotated[date, Interval(ge=FIRST_DAY, le=LAST_DAY)]
 
 router = APIRouter(prefix="/habits", tags=["habits"])
 
@@ -72,13 +77,13 @@ async def update_habit(
 
 @router.get("", response_model=list[HabitWithLogs])
 async def get_habits(
-    day: date | None = Query(
-        None,
-        alias="date",
-        ge=FIRST_DAY,
-        le=LAST_DAY,
-        description="The day each habit's `day` is for; the user's today if not given.",
-    ),
+    day: Annotated[
+        AskedDay | None,
+        Query(
+            alias="date",
+            description="The day each habit's `day` is for; the user's today if not given.",
+        ),
+    ] = None,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
