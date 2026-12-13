@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 
+import { isScheduled, weekTarget } from "@/features/habits/schedule"
 import { api, ApiError, type components } from "@/lib/api"
 
 /** A habit with its marks and its streaks, which the server counts. */
@@ -28,37 +29,6 @@ export function useHabits() {
 }
 
 export type HabitCreate = components["schemas"]["HabitCreate"]
-
-/**
- * How many marks a week the habit needs, as the server counts it: every
- * day, each day of the mask (bit 0 Monday) or N.
- */
-export function weekTarget(
-  habit: Pick<Habit, "frequency_type" | "frequency_value">
-): number {
-  const value = habit.frequency_value ?? 0
-  switch (habit.frequency_type) {
-    case "weekly_count":
-      return value
-    case "weekdays":
-      return [0, 1, 2, 3, 4, 5, 6].filter((bit) => (value >> bit) & 1).length
-    default:
-      return 7
-  }
-}
-
-/**
- * Whether the habit is due on the day (YYYY-MM-DD), as the server counts
- * it: a habit on set days only on those (bit 0 Monday), any other every day.
- */
-export function isScheduled(
-  habit: Pick<Habit, "frequency_type" | "frequency_value">,
-  day: string
-): boolean {
-  if (habit.frequency_type !== "weekdays") return true
-  const weekday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7
-  return Boolean(((habit.frequency_value ?? 0) >> weekday) & 1)
-}
 
 /** The browser's date, YYYY-MM-DD: a stand-in until the list reloads. */
 function localDate(): string {
@@ -100,6 +70,34 @@ export function useCreateHabit() {
             ]
           : list
       })
+      void queryClient.invalidateQueries({ queryKey: habitListKey })
+    },
+  })
+}
+
+export type HabitUpdate = components["schemas"]["HabitUpdate"]
+
+/**
+ * Changes a habit's fields (PATCH /habits/{id}): the list shows them at once
+ * and then reloads, as a new frequency recounts its streaks.
+ */
+export function useUpdateHabit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, body }: { id: number; body: HabitUpdate }) => {
+      const { data } = await api.PATCH("/api/v1/habits/{habit_id}", {
+        params: { path: { habit_id: id } },
+        body,
+      })
+      return data!
+    },
+    onSuccess: async (updated) => {
+      await queryClient.cancelQueries({ queryKey: habitListKey })
+      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+        list?.map((habit) =>
+          habit.id === updated.id ? { ...habit, ...updated } : habit
+        )
+      )
       void queryClient.invalidateQueries({ queryKey: habitListKey })
     },
   })

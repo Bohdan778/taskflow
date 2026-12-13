@@ -26,6 +26,11 @@ const read = habit({
 })
 const run = habit({ id: 2, name: "Run" })
 
+/** The Week tab (`?tab=week`), with `search` such as "?to=2026-12-02". */
+function renderWeek(search = "") {
+  return renderHabits(`?tab=week${search.replace("?", "&")}`)
+}
+
 async function card(name: string) {
   const heading = await screen.findByRole("heading", { level: 2, name })
   return heading.closest("li")!
@@ -42,12 +47,12 @@ function day(item: HTMLElement, label: string) {
   return within(item).getByRole("button", { name: label })
 }
 
-describe("Habits page", () => {
+describe("Habits page, Week tab", () => {
   it("lists the habits with their current and longest streaks", async () => {
     stubHabits([read, run], {
       streaks: { 1: { current: 2, longest: 9 }, 2: { current: 0, longest: 1 } },
     })
-    renderHabits()
+    renderWeek()
 
     // The list brings the streaks: they show with the habit, no request
     // per habit (#178).
@@ -73,7 +78,7 @@ describe("Habits page", () => {
       ],
       { streaks: { 3: { current: 3, longest: 1 } } }
     )
-    renderHabits()
+    renderWeek()
 
     const item = await card("Swim")
     expect(within(item).getByText("Current streak: 3 weeks")).toBeVisible()
@@ -84,7 +89,7 @@ describe("Habits page", () => {
     const { requests } = stubHabits([read, run], {
       streaks: { 1: { current: 2, longest: 9 }, 2: { current: 0, longest: 1 } },
     })
-    renderHabits()
+    renderWeek()
     await card("Run")
 
     // A request per habit (/habits/{id}/stats) is what #178 removed.
@@ -95,7 +100,7 @@ describe("Habits page", () => {
 
   it("shows the seven days up to the user's today, marked ones pressed", async () => {
     stubHabits([read])
-    renderHabits()
+    renderWeek()
 
     const item = await card("Read")
     expect(dayNames(item)).toEqual([
@@ -121,18 +126,18 @@ describe("Habits page", () => {
 
   it("steps a week back and returns to today", async () => {
     stubHabits([read])
-    const { router } = renderHabits()
+    const { router } = renderWeek()
     const item = await card("Read")
     const next = screen.getByRole("button", { name: "Next week" })
     expect(next).toHaveAttribute("aria-disabled", "true")
 
     await userEvent.click(screen.getByRole("button", { name: "Previous week" }))
-    expect(router.state.location.search).toBe("?to=2026-12-02")
+    expect(router.state.location.search).toBe("?tab=week&to=2026-12-02")
     expect(dayNames(item)[0]).toBe("Read, Thu, 26 November")
     expect(next).not.toHaveAttribute("aria-disabled", "true")
 
     await userEvent.click(next)
-    expect(router.state.location.search).toBe("")
+    expect(router.state.location.search).toBe("?tab=week")
     expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
   })
 
@@ -145,7 +150,7 @@ describe("Habits page", () => {
     })
     const streaks = { 1: { current: 2, longest: 2 } }
     stubHabits([read], { streaks })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
     await within(item).findByText("Current streak: 2 days")
     expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
@@ -164,7 +169,7 @@ describe("Habits page", () => {
 
   it("names both years of a week across New Year", async () => {
     stubHabits([read])
-    renderHabits("?to=2026-01-03")
+    renderWeek("?to=2026-01-03")
 
     await card("Read")
     expect(screen.getByText("28 Dec 2025 – 3 Jan 2026")).toBeVisible()
@@ -172,7 +177,7 @@ describe("Habits page", () => {
 
   it("names the year of a day from another year", async () => {
     stubHabits([read])
-    renderHabits("?to=2026-01-03")
+    renderWeek("?to=2026-01-03")
 
     const item = await card("Read")
     expect(dayNames(item)[3]).toBe("Read, Wed, 31 December 2025")
@@ -183,7 +188,7 @@ describe("Habits page", () => {
     "shows the week up to today for %s",
     async (search) => {
       stubHabits([read])
-      renderHabits(search)
+      renderWeek(search)
 
       const item = await card("Read")
       expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
@@ -192,7 +197,7 @@ describe("Habits page", () => {
 
   it("says so when there are no habits yet", async () => {
     stubHabits([])
-    renderHabits()
+    renderWeek()
 
     expect(
       await screen.findByRole("heading", { name: "No habits yet" })
@@ -203,7 +208,7 @@ describe("Habits page", () => {
 describe("adding and deleting habits", () => {
   it("creates a habit with a trimmed name", async () => {
     const { bodies } = stubHabits([])
-    renderHabits()
+    renderWeek()
     await screen.findByRole("heading", { name: "No habits yet" })
 
     await userEvent.click(screen.getByRole("button", { name: "New habit" }))
@@ -215,7 +220,14 @@ describe("adding and deleting habits", () => {
 
     expect(await card("Stretch")).toBeVisible()
     expect(bodies).toEqual([
-      { name: "Stretch", frequency_type: "daily", time_of_day: "anytime" },
+      {
+        name: "Stretch",
+        frequency_type: "daily",
+        frequency_value: null,
+        time_of_day: "anytime",
+        color: null,
+        icon: null,
+      },
     ])
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -225,7 +237,7 @@ describe("adding and deleting habits", () => {
 
   it("asks for a name and sends nothing without one", async () => {
     const { writes } = stubHabits([])
-    renderHabits()
+    renderWeek()
     await screen.findByRole("heading", { name: "No habits yet" })
 
     await userEvent.click(screen.getByRole("button", { name: "New habit" }))
@@ -247,7 +259,7 @@ describe("adding and deleting habits", () => {
           apiError(500, "internal_error", "Server error"),
       },
     })
-    renderHabits()
+    renderWeek()
     await screen.findByRole("heading", { name: "No habits yet" })
 
     await userEvent.click(screen.getByRole("button", { name: "New habit" }))
@@ -265,7 +277,7 @@ describe("adding and deleting habits", () => {
 
   it("deletes a habit once confirmed and moves focus to the heading", async () => {
     const { writes } = stubHabits([read, run])
-    renderHabits()
+    renderWeek()
     await card("Read")
 
     await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
@@ -308,7 +320,7 @@ describe("deleting habits that fail or are gone", () => {
           apiError(500, "internal_error", "Server error"),
       },
     })
-    renderHabits()
+    renderWeek()
     await card("Read")
 
     await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
@@ -333,7 +345,7 @@ describe("deleting habits that fail or are gone", () => {
           apiError(404, "habit_not_found", "Habit not found"),
       },
     })
-    renderHabits()
+    renderWeek()
     await card("Read")
 
     await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
@@ -367,7 +379,7 @@ describe("marking days", () => {
         },
       },
     })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
     const friday = day(item, "Read, Fri, 4 December")
     const saturday = day(item, "Read, Sat, 5 December")
@@ -392,7 +404,7 @@ describe("marking days", () => {
   it("marks a day and reloads the streaks", async () => {
     const streaks = { 1: { current: 2, longest: 2 } }
     const { writes } = stubHabits([read], { streaks })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
     await within(item).findByText("Current streak: 2 days")
 
@@ -411,7 +423,7 @@ describe("marking days", () => {
 
   it("cancels the mark of a past day", async () => {
     const { writes } = stubHabits([read])
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
     const monday = day(item, "Read, Mon, 7 December")
 
@@ -429,7 +441,7 @@ describe("marking days", () => {
           new Promise<Response>((resolve) => (answer = resolve)),
       },
     })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
     const wednesday = day(item, "Read, Wed, 9 December")
 
@@ -474,7 +486,7 @@ describe("marking days", () => {
             loads++ === 0 ? json(200, [read]) : new Promise(() => {}),
         },
       })
-      renderHabits()
+      renderWeek()
       const item = await card("Read")
 
       await userEvent.click(day(item, label))
@@ -493,7 +505,7 @@ describe("marking days", () => {
           apiError(500, "internal_error", "Server error"),
       },
     })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
 
     await userEvent.click(day(item, "Read, Wed, 9 December"))
@@ -519,7 +531,7 @@ describe("marking days", () => {
           new Promise<Response>((resolve) => (answer = resolve)),
       },
     })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
 
     await userEvent.click(day(item, "Read, Wed, 9 December"))
@@ -550,7 +562,7 @@ describe("marking days", () => {
           apiError(400, "bad_request", "Cannot log a future date"),
       },
     })
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
 
     await userEvent.click(day(item, "Read, Wed, 9 December"))
@@ -562,7 +574,7 @@ describe("marking days", () => {
 
   it("drops a habit deleted elsewhere once cancelling a mark fails", async () => {
     const { habits } = stubHabits([read, run])
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
 
     habits.shift()
@@ -580,7 +592,7 @@ describe("marking days", () => {
 
   it("drops a habit deleted elsewhere once marking it fails", async () => {
     const { habits } = stubHabits([read, run])
-    renderHabits()
+    renderWeek()
     const item = await card("Read")
 
     habits.shift()
