@@ -673,6 +673,30 @@ async def test_done_on_the_last_open_task_says_none_are_left(sessions, linked):
     assert edit.reply_markup is None
 
 
+async def test_done_on_a_task_closed_on_the_site_refreshes_the_list(sessions, linked):
+    """Review focus 3: the list was sent before the task was closed elsewhere."""
+    uid = linked["id"]
+    closed = await _task(sessions, uid, "Closed on the site")
+    other = await _task(sessions, uid, "Still open")
+    gone = await _task(sessions, uid, "Deleted on the site")
+    async with sessions() as s:
+        await service.complete_task(s, uid, closed)
+        await task_service.delete_task(s, uid, gone)
+        await s.commit()
+
+    already = await feed(sessions, _press(f"done:{closed}:t:0"))
+    missing = await feed(sessions, _press(f"done:{gone}:d"))
+
+    assert _answers(already) == ["Already done: Closed on the site"]
+    assert already.sent() == []
+    [edit] = _edits(already)
+    assert _edit_buttons(edit) == [[("✓ Still open", f"done:{other}:t:0")]]
+    assert _answers(missing) == ["Not found"]
+    assert missing.sent() == []
+    [edit] = _edits(missing)
+    assert edit.text is not None and edit.text.startswith("<b>Today, ")
+
+
 async def test_page_buttons_edit_the_message(sessions, linked):
     uid = linked["id"]
     ids = [await _task(sessions, uid, f"Task {n}") for n in range(10)]
