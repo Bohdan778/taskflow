@@ -263,8 +263,9 @@ describe("Habits page, Today tab", () => {
     await userEvent.click(within(view).getByRole("button", { name: "Week" }))
     expect(router.state.location.search).toBe("?tab=week")
     expect(
-      await screen.findByRole("heading", { level: 2, name: "Read" })
+      await screen.findByRole("table", { name: "Habits by day" })
     ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Move Read" })).toBeVisible()
 
     await userEvent.click(within(view).getByRole("button", { name: "Today" }))
     expect(router.state.location.search).toBe("")

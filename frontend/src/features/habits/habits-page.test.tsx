@@ -31,20 +31,46 @@ function renderWeek(search = "") {
   return renderHabits(`?tab=week${search.replace("?", "&")}`)
 }
 
+/** A habit's row of the week's table, found by its drag handle. */
 async function card(name: string) {
-  const heading = await screen.findByRole("heading", { level: 2, name })
-  return heading.closest("li")!
+  const table = await screen.findByRole("table", { name: "Habits by day" })
+  const handle = await within(table).findByRole("button", {
+    name: `Move ${name}`,
+  })
+  return handle.closest("tr")!
 }
 
-/** The toggles of a habit's days, oldest first, by their accessible names. */
+/** The habits of the table, top first. */
+function rowNames() {
+  const table = screen.getByRole("table", { name: "Habits by day" })
+  return within(table)
+    .getAllByRole("button", { name: /^Move / })
+    .map((handle) => handle.getAttribute("aria-label")!.slice("Move ".length))
+}
+
+/** The toggles of a habit's days, Monday first, by their accessible names. */
 function dayNames(item: HTMLElement) {
-  return within(within(item).getByRole("group"))
-    .getAllByRole("button")
+  return within(item)
+    .getAllByRole("button", { pressed: undefined })
+    .filter((button) => button.hasAttribute("aria-pressed"))
     .map((button) => button.getAttribute("aria-label"))
 }
 
 function day(item: HTMLElement, label: string) {
   return within(item).getByRole("button", { name: label })
+}
+
+/** The page's live region: dnd-kit has one of its own. */
+function announced() {
+  return screen.getAllByRole("status").find((region) => region.tagName === "P")!
+}
+
+/** Chooses `item` in the menu of the habit's row. */
+async function choose(name: string, item: string) {
+  await userEvent.click(
+    screen.getByRole("button", { name: `Actions for ${name}` })
+  )
+  await userEvent.click(await screen.findByRole("menuitem", { name: item }))
 }
 
 describe("Habits page, Week tab", () => {
@@ -58,11 +84,12 @@ describe("Habits page, Week tab", () => {
     // per habit (#178).
     const first = await card("Read")
     expect(first).toHaveTextContent("Ten pages")
-    expect(within(first).getByText("Current streak: 2 days")).toBeVisible()
-    expect(within(first).getByText("Longest streak: 9 days")).toBeVisible()
+    expect(first).toHaveTextContent("Current streak:2 days")
+    expect(first).toHaveTextContent("Longest streak:9 days")
     const second = await card("Run")
-    expect(within(second).getByText("Longest streak: 1 day")).toBeVisible()
-    expect(within(second).getByText("Current streak: 0 days")).toBeVisible()
+    expect(second).toHaveTextContent("Current streak:0 days")
+    expect(second).toHaveTextContent("Longest streak:1 day")
+    expect(rowNames()).toEqual(["Read", "Run"])
   })
 
   it("shows a weekly habit's streaks in weeks", async () => {
@@ -74,6 +101,7 @@ describe("Habits page, Week tab", () => {
           frequency_type: "weekly_count",
           frequency_value: 2,
           streak_unit: "week",
+          days: ["2026-12-07"],
         }),
       ],
       { streaks: { 3: { current: 3, longest: 1 } } }
@@ -81,8 +109,9 @@ describe("Habits page, Week tab", () => {
     renderWeek()
 
     const item = await card("Swim")
-    expect(within(item).getByText("Current streak: 3 weeks")).toBeVisible()
-    expect(within(item).getByText("Longest streak: 1 week")).toBeVisible()
+    expect(item).toHaveTextContent("Current streak:3 weeks")
+    expect(item).toHaveTextContent("Longest streak:1 week")
+    expect(within(item).getByText("1 of 2 this week")).toBeInTheDocument()
   })
 
   it("loads every habit's streaks with one request", async () => {
@@ -98,47 +127,99 @@ describe("Habits page, Week tab", () => {
     )
   })
 
-  it("shows the seven days up to the user's today, marked ones pressed", async () => {
+  it("shows Monday to Sunday of this week, marked days pressed", async () => {
     stubHabits([read])
     renderWeek()
 
     const item = await card("Read")
+    // The days to come are there, not to be marked yet.
     expect(dayNames(item)).toEqual([
-      "Read, Thu, 3 December",
-      "Read, Fri, 4 December",
-      "Read, Sat, 5 December",
-      "Read, Sun, 6 December",
       "Read, Mon, 7 December",
       "Read, Tue, 8 December",
       "Read, Wed, 9 December",
     ])
+    expect(
+      within(item).getByText("Read, Thu, 10 December, not yet")
+    ).toBeInTheDocument()
+    expect(
+      within(item).getByText("Read, Sun, 13 December, not yet")
+    ).toBeInTheDocument()
     expect(day(item, "Read, Tue, 8 December")).toHaveAttribute(
       "aria-pressed",
       "true"
     )
-    // A marked day keeps its date in sight, as an unmarked one has it.
-    expect(day(item, "Read, Tue, 8 December")).toHaveTextContent("Tue8")
     const today = day(item, "Read, Wed, 9 December")
-    expect(today).toHaveTextContent("Wed9")
     expect(today).toHaveAttribute("aria-pressed", "false")
     expect(today).toHaveAttribute("aria-current", "date")
+    expect(within(item).getByText("2 of 7 this week")).toBeInTheDocument()
+    expect(screen.getByText("7 – 13 Dec 2026")).toBeVisible()
   })
 
-  it("steps a week back and returns to today", async () => {
+  it("marks a day off with its own name", async () => {
+    stubHabits([
+      habit({
+        id: 4,
+        name: "Gym",
+        frequency_type: "weekdays",
+        // Monday and Wednesday.
+        frequency_value: 0b0000101,
+      }),
+    ])
+    renderWeek()
+
+    const item = await card("Gym")
+    expect(dayNames(item)).toEqual([
+      "Gym, Mon, 7 December",
+      "Gym, Tue, 8 December, day off",
+      "Gym, Wed, 9 December",
+    ])
+  })
+
+  it("counts the habits done each day", async () => {
+    stubHabits([
+      read,
+      habit({ id: 2, name: "Run", days: ["2026-12-08"] }),
+      habit({
+        id: 4,
+        name: "Gym",
+        frequency_type: "weekdays",
+        frequency_value: 0b0000101,
+      }),
+    ])
+    renderWeek()
+    await card("Gym")
+
+    const totals = screen
+      .getByRole("rowheader", { name: "Done" })
+      .closest("tr")!
+    // Gym is not due on Tuesday; the days to come have no count.
+    expect(within(totals).getByText("0 of 3 done")).toBeInTheDocument()
+    expect(within(totals).getByText("2 of 2 done")).toBeInTheDocument()
+    expect(within(totals).queryAllByText(/done$/)).toHaveLength(3)
+  })
+
+  it("steps a week back and returns to this week", async () => {
     stubHabits([read])
     const { router } = renderWeek()
-    const item = await card("Read")
+    await card("Read")
     const next = screen.getByRole("button", { name: "Next week" })
     expect(next).toHaveAttribute("aria-disabled", "true")
 
     await userEvent.click(screen.getByRole("button", { name: "Previous week" }))
-    expect(router.state.location.search).toBe("?tab=week&to=2026-12-02")
-    expect(dayNames(item)[0]).toBe("Read, Thu, 26 November")
+    expect(router.state.location.search).toBe("?tab=week&to=2026-11-30")
+    const last = await card("Read")
+    expect(dayNames(last)).toHaveLength(7)
+    expect(dayNames(last)[0]).toBe("Read, Mon, 30 November")
     expect(next).not.toHaveAttribute("aria-disabled", "true")
 
     await userEvent.click(next)
     expect(router.state.location.search).toBe("?tab=week")
-    expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
+    const current = await card("Read")
+    expect(dayNames(current)[2]).toBe("Read, Wed, 9 December")
+
+    await userEvent.click(screen.getByRole("button", { name: "Previous week" }))
+    await userEvent.click(screen.getByRole("button", { name: "This week" }))
+    expect(router.state.location.search).toBe("?tab=week")
   })
 
   it("moves on to the next day at midnight where the user is", async () => {
@@ -152,8 +233,8 @@ describe("Habits page, Week tab", () => {
     stubHabits([read], { streaks })
     renderWeek()
     const item = await card("Read")
-    await within(item).findByText("Current streak: 2 days")
-    expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
+    await waitFor(() => expect(item).toHaveTextContent("Current streak:2 days"))
+    expect(dayNames(item)).toHaveLength(3)
 
     // An unmarked new day: the server's current streak may have ended.
     streaks[1] = { current: 0, longest: 2 }
@@ -162,36 +243,27 @@ describe("Habits page, Week tab", () => {
         name: "Read, Thu, 10 December",
       })
     ).toHaveAttribute("aria-current", "date")
-    expect(
-      await within(item).findByText("Current streak: 0 days")
-    ).toBeVisible()
+    await waitFor(() => expect(item).toHaveTextContent("Current streak:0 days"))
   })
 
   it("names both years of a week across New Year", async () => {
     stubHabits([read])
     renderWeek("?to=2026-01-03")
 
-    await card("Read")
-    expect(screen.getByText("28 Dec 2025 – 3 Jan 2026")).toBeVisible()
-  })
-
-  it("names the year of a day from another year", async () => {
-    stubHabits([read])
-    renderWeek("?to=2026-01-03")
-
     const item = await card("Read")
-    expect(dayNames(item)[3]).toBe("Read, Wed, 31 December 2025")
-    expect(dayNames(item)[4]).toBe("Read, Thu, 1 January")
+    expect(screen.getByText("29 Dec 2025 – 4 Jan 2026")).toBeVisible()
+    expect(dayNames(item)[2]).toBe("Read, Wed, 31 December 2025")
+    expect(dayNames(item)[3]).toBe("Read, Thu, 1 January")
   })
 
   it.each(["?to=2026-12-20", "?to=nonsense", "?to=2026-02-30"])(
-    "shows the week up to today for %s",
+    "shows this week for %s",
     async (search) => {
       stubHabits([read])
       renderWeek(search)
 
       const item = await card("Read")
-      expect(dayNames(item)[6]).toBe("Read, Wed, 9 December")
+      expect(dayNames(item)[2]).toBe("Read, Wed, 9 December")
     }
   )
 
@@ -202,6 +274,165 @@ describe("Habits page, Week tab", () => {
     expect(
       await screen.findByRole("heading", { name: "No habits yet" })
     ).toBeVisible()
+  })
+})
+
+describe("ordering habits", () => {
+  const swim = habit({ id: 3, name: "Swim" })
+
+  it("moves a habit down with its menu and saves the order", async () => {
+    const { bodies, writes } = stubHabits([read, run, swim])
+    renderWeek()
+    await card("Swim")
+
+    await choose("Read", "Move down")
+
+    await waitFor(() => expect(rowNames()).toEqual(["Run", "Read", "Swim"]))
+    expect(writes).toEqual(["PUT /api/v1/habits/order"])
+    expect(bodies).toEqual([{ ids: [2, 1, 3] }])
+    expect(await announced()).toHaveTextContent('Moved "Read" to place 2 of 3')
+  })
+
+  it("offers no move past either end", async () => {
+    stubHabits([read, run])
+    renderWeek()
+    await card("Run")
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Read" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Move up" })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(
+      screen.getByRole("menuitem", { name: "Move down" })
+    ).not.toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("puts the order back and says why when it is stale", async () => {
+    stubHabits([read, run], {
+      override: {
+        "PUT /api/v1/habits/order": () =>
+          apiError(409, "habit_order_stale", "The habits have changed"),
+      },
+    })
+    renderWeek()
+    await card("Run")
+
+    await choose("Run", "Move up")
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      'Could not move "Run"'
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The habits changed elsewhere"
+    )
+    await waitFor(() => expect(rowNames()).toEqual(["Read", "Run"]))
+  })
+})
+
+describe("archiving habits", () => {
+  it("archives a habit, lists it in the archive and restores it last", async () => {
+    const { bodies, writes } = stubHabits([read, run])
+    renderWeek()
+    await card("Run")
+
+    await choose("Read", "Archive")
+
+    await waitFor(() => expect(rowNames()).toEqual(["Run"]))
+    expect(writes).toEqual(["PATCH /api/v1/habits/1"])
+    expect(bodies).toEqual([{ archived: true }])
+    expect(announced()).toHaveTextContent('Archived "Read"')
+    // The menu's row is gone: focus is not left on <body>.
+    expect(screen.getByRole("heading", { name: "Habits" })).toHaveFocus()
+
+    const archive = screen.getByRole("button", { name: "Archived habits" })
+    expect(archive).toHaveAttribute("aria-expanded", "false")
+    await userEvent.click(archive)
+    const list = await screen.findByRole("list", { name: "Archived habits" })
+    expect(within(list).getByText("Read")).toBeVisible()
+
+    await userEvent.click(
+      within(list).getByRole("button", { name: "Restore Read" })
+    )
+    await waitFor(() => expect(rowNames()).toEqual(["Run", "Read"]))
+    expect(announced()).toHaveTextContent('Restored "Read"')
+    expect(await screen.findByText("No archived habits.")).toBeVisible()
+  })
+
+  it("puts an archived habit back in its place with Undo", async () => {
+    const { bodies } = stubHabits([read, run])
+    renderWeek()
+    await card("Run")
+
+    await choose("Read", "Archive")
+    await waitFor(() => expect(rowNames()).toEqual(["Run"]))
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }))
+
+    await waitFor(() => expect(rowNames()).toEqual(["Read", "Run"]))
+    expect(bodies).toEqual([
+      { archived: true },
+      { archived: false },
+      { ids: [1, 2] },
+    ])
+    expect(announced()).toHaveTextContent('Undone: Archived "Read"')
+  })
+
+  it("archives from Today too", async () => {
+    stubHabits([read, run])
+    renderHabits()
+    await screen.findByText("Run")
+
+    await choose("Read", "Archive")
+
+    await waitFor(() =>
+      expect(screen.queryByText("Read")).not.toBeInTheDocument()
+    )
+    expect(announced()).toHaveTextContent('Archived "Read"')
+  })
+
+  it("says so when archiving fails", async () => {
+    stubHabits([read, run], {
+      override: {
+        "PATCH /api/v1/habits/1": () =>
+          apiError(500, "internal_error", "Server error"),
+      },
+    })
+    renderWeek()
+    await card("Run")
+
+    await choose("Read", "Archive")
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      'Could not archive "Read"'
+    )
+    expect(rowNames()).toEqual(["Read", "Run"])
+  })
+
+  it("deletes an archived habit for good", async () => {
+    const archived = habit({
+      id: 5,
+      name: "Paint",
+      archived_at: "2026-12-01T10:00:00Z",
+    })
+    const { writes } = stubHabits([read, archived])
+    renderWeek()
+    await card("Read")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Archived habits" })
+    )
+    const list = await screen.findByRole("list", { name: "Archived habits" })
+
+    await userEvent.click(
+      within(list).getByRole("button", { name: "Delete Paint" })
+    )
+    const dialog = await screen.findByRole("alertdialog")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete habit" })
+    )
+
+    expect(await screen.findByText("No archived habits.")).toBeVisible()
+    expect(writes).toEqual(["DELETE /api/v1/habits/5"])
   })
 })
 
@@ -280,7 +511,7 @@ describe("adding and deleting habits", () => {
     renderWeek()
     await card("Read")
 
-    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    await choose("Read", "Delete")
     const dialog = await screen.findByRole("alertdialog")
     expect(writes).toEqual([])
     await userEvent.click(
@@ -289,7 +520,7 @@ describe("adding and deleting habits", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Read" })
+        screen.queryByRole("button", { name: "Move Read" })
       ).not.toBeInTheDocument()
     )
     expect(writes).toEqual(["DELETE /api/v1/habits/1"])
@@ -300,9 +531,12 @@ describe("adding and deleting habits", () => {
       ).toHaveFocus()
     )
 
-    // The next dialog, cancelled, gives focus back to its own button.
-    const trigger = screen.getByRole("button", { name: 'Delete "Run"' })
-    await userEvent.click(trigger)
+    // The next dialog, cancelled, gives focus back to the menu it came from.
+    await choose("Run", "Delete")
+    const trigger = screen.getByRole("button", {
+      name: "Actions for Run",
+      hidden: true,
+    })
     await userEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Keep habit",
@@ -323,7 +557,7 @@ describe("deleting habits that fail or are gone", () => {
     renderWeek()
     await card("Read")
 
-    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    await choose("Read", "Delete")
     const dialog = await screen.findByRole("alertdialog")
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Delete habit" })
@@ -334,7 +568,7 @@ describe("deleting habits that fail or are gone", () => {
     )
     // Still listed, under the modal dialog.
     expect(
-      screen.getByRole("heading", { name: "Read", hidden: true })
+      screen.getByRole("button", { name: "Move Read", hidden: true })
     ).toBeInTheDocument()
   })
 
@@ -348,7 +582,7 @@ describe("deleting habits that fail or are gone", () => {
     renderWeek()
     await card("Read")
 
-    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    await choose("Read", "Delete")
     await userEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Delete habit",
@@ -379,7 +613,8 @@ describe("marking days", () => {
         },
       },
     })
-    renderWeek()
+    // Last week, which has those days.
+    renderWeek("?to=2026-12-04")
     const item = await card("Read")
     const friday = day(item, "Read, Fri, 4 December")
     const saturday = day(item, "Read, Sat, 5 December")
@@ -406,14 +641,12 @@ describe("marking days", () => {
     const { writes } = stubHabits([read], { streaks })
     renderWeek()
     const item = await card("Read")
-    await within(item).findByText("Current streak: 2 days")
+    await waitFor(() => expect(item).toHaveTextContent("Current streak:2 days"))
 
     streaks[1] = { current: 3, longest: 3 }
     await userEvent.click(day(item, "Read, Wed, 9 December"))
 
-    expect(
-      await within(item).findByText("Current streak: 3 days")
-    ).toBeVisible()
+    await waitFor(() => expect(item).toHaveTextContent("Current streak:3 days"))
     expect(day(item, "Read, Wed, 9 December")).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -535,7 +768,7 @@ describe("marking days", () => {
     const item = await card("Read")
 
     await userEvent.click(day(item, "Read, Wed, 9 December"))
-    await userEvent.click(screen.getByRole("button", { name: 'Delete "Read"' }))
+    await choose("Read", "Delete")
     await userEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Delete habit",
@@ -546,7 +779,7 @@ describe("marking days", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Read" })
+        screen.queryByRole("button", { name: "Move Read" })
       ).not.toBeInTheDocument()
     )
     // The 404 has been handled once the reload it starts is done.
@@ -582,7 +815,7 @@ describe("marking days", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Read" })
+        screen.queryByRole("button", { name: "Move Read" })
       ).not.toBeInTheDocument()
     )
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -600,7 +833,7 @@ describe("marking days", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Read" })
+        screen.queryByRole("button", { name: "Move Read" })
       ).not.toBeInTheDocument()
     )
     expect(screen.getByRole("alert")).toHaveTextContent(
