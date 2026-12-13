@@ -238,34 +238,37 @@ function alreadySo(error: unknown, done: boolean): boolean {
 }
 
 /**
- * Sends the mark. The day's count after it where the answer tells it: the
- * POST's log, or 0 when there was no mark to take back.
+ * What came of a mark sent: the day's count after it where the answer
+ * tells it (the POST's log), and whether the server refused it as already
+ * so (at the target, or no mark to take back).
  */
-async function sendMark({ habitId, day, done }: Mark): Promise<number | null> {
+export type MarkSaved = { count: number | null; already: boolean }
+
+async function sendMark({ habitId, day, done }: Mark): Promise<MarkSaved> {
   const params = { path: { habit_id: habitId }, query: { log_date: day } }
   try {
     if (done) {
       const { data } = await api.POST("/api/v1/habits/{habit_id}/logs", {
         params,
       })
-      return data!.count
+      return { count: data!.count, already: false }
     }
     await api.DELETE("/api/v1/habits/{habit_id}/logs", { params })
-    return null
+    return { count: null, already: false }
   } catch (error) {
     if (!alreadySo(error, done)) throw error
-    return done ? null : 0
+    return { count: done ? null : 0, already: true }
   }
 }
 
 /**
  * The habit with the day's count after the mark: the server's where it
- * said, else one more (at least the target, which a 409 says it has) or one
- * less. A log's id is never shown.
+ * said, else one less, or at least the target, which a 409 says it has. A
+ * log's id is never shown.
  */
-function withMark(habit: Habit, { day, done }: Mark, saved: number | null) {
+function withMark(habit: Habit, { day, done }: Mark, saved: MarkSaved) {
   const now = countOn(habit, day)
-  const count = saved ?? (done ? Math.max(now, habit.target) : now - 1)
+  const count = saved.count ?? (done ? Math.max(now, habit.target) : now - 1)
   const logs = habit.logs.filter((log) => log.log_date !== day)
   return {
     ...habit,

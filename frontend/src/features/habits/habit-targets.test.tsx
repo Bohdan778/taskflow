@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { habit, renderHabits, stubHabits } from "@/test/habits"
+import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders } from "@/test/tasks"
 
 allowSlowBoardRenders()
@@ -51,6 +52,51 @@ describe("a quantity habit on Today (#263)", () => {
     expect(
       within(today).getByRole("button", { name: "One more today: Water" })
     ).toHaveFocus()
+  })
+
+  it("offers no Undo when the day already had its target", async () => {
+    // Marked to 8 elsewhere: the server refuses one more.
+    const { habits } = stubHabits([water], {
+      override: {
+        "POST /api/v1/habits/1/logs": () =>
+          apiError(409, "conflict", "Already logged for this date"),
+      },
+    })
+    renderHabits()
+    const today = await counter()
+    habits[0].logs.find((log) => log.log_date === "2026-12-09")!.count = 8
+
+    await userEvent.click(
+      within(today).getByRole("button", { name: "One more today: Water" })
+    )
+
+    await waitFor(() => expect(today).toHaveTextContent("8 of 8 today"))
+    expect(screen.getByRole("status")).toHaveTextContent(
+      'Nothing changed. "Water": 8 of 8 today'
+    )
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("says the count the server keeps", async () => {
+    // Another device added two since the list loaded: the POST says 5.
+    stubHabits([water], {
+      override: {
+        "POST /api/v1/habits/1/logs": () =>
+          json(201, { id: 9, log_date: "2026-12-09", count: 5 }),
+      },
+    })
+    renderHabits()
+    const today = await counter()
+
+    await userEvent.click(
+      within(today).getByRole("button", { name: "One more today: Water" })
+    )
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        '"Water": 5 of 8 today'
+      )
+    )
   })
 
   it("takes one back, and none below zero", async () => {

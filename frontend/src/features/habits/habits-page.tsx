@@ -40,6 +40,7 @@ import {
   usePendingMarks,
   useSetMark,
   type Habit,
+  type MarkSaved,
 } from "@/features/habits/api"
 import { ArchivedHabits } from "@/features/habits/archived-habits"
 import { countOn, weekOf } from "@/features/habits/schedule"
@@ -256,19 +257,30 @@ function Habits({
    * instead of a confirmation; Undo does the opposite the same way.
    */
   function toggleToday(habit: Habit, done: boolean) {
-    const count = countOn(habit, today) + (done ? 1 : -1)
-    const text =
-      habit.target > 1
-        ? `"${habit.name}": ${count} of ${habit.target} today`
-        : done
-          ? `"${habit.name}" done`
-          : `"${habit.name}" not done`
+    const counter = habit.target > 1
     // Said, and Undo offered, once the mark is saved: a failed one has its
     // alert, and an Undo sent while the mark is still on its way could
     // reach the server first and be undone by it.
     setUndoable(null)
     void toggle(habit, today, done).then((saved) => {
       if (!saved) return
+      // The count the server keeps, which the list now has: another device
+      // may have marked the day too.
+      const now = queryClient
+        .getQueryData<Habit[]>(habitListKey)
+        ?.find((item) => item.id === habit.id)
+      const count = countOn(now ?? habit, today)
+      const tally = `"${habit.name}": ${count} of ${habit.target} today`
+      if (counter && saved.already) {
+        // Refused: nothing changed, so nothing to undo.
+        announce(`Nothing changed. ${tally}`)
+        return
+      }
+      const text = counter
+        ? tally
+        : done
+          ? `"${habit.name}" done`
+          : `"${habit.name}" not done`
       announce(text)
       undoCount.current += 1
       setUndoable({
@@ -281,8 +293,7 @@ function Habits({
           // Back to the button that made the mark, or the heading if the
           // habit is gone: focus on the removed toast would fall to <body>.
           if (refocus) {
-            const button =
-              habit.target > 1 ? (done ? "more" : "less") : "toggle"
+            const button = counter ? (done ? "more" : "less") : "toggle"
             const mark = document.querySelector<HTMLElement>(
               `[data-habit="${habit.id}"] [data-mark="${button}"]`
             )
@@ -293,21 +304,21 @@ function Habits({
     })
   }
 
-  /** Saves the day's mark; true once the server has it. */
+  /** Saves the day's mark; what came of it once the server has it. */
   function toggle(habit: Habit, day: string, done: boolean) {
     setFailure(null)
     // mutateAsync: mutate's own callbacks run only for the latest of several
     // days saved at once.
     return setMark
       .mutateAsync({ habitId: habit.id, day, done })
-      .then(() => true)
+      .then((saved): MarkSaved | null => saved)
       .catch((error: unknown) => {
         const gone = error instanceof ApiError && error.status === 404
         // Deleted here while the day was saving: the user knows.
         const listed = queryClient
           .getQueryData<Habit[]>(habitListKey)
           ?.some((item) => item.id === habit.id)
-        if (gone && !listed) return false
+        if (gone && !listed) return null
         setFailure({
           title: `Could not update "${habit.name}"`,
           message: markErrorMessage(error),
@@ -321,7 +332,7 @@ function Habits({
         if (gone && inCard) {
           heading.current?.focus()
         }
-        return false
+        return null
       })
   }
 
