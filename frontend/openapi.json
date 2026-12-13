@@ -259,6 +259,18 @@
               "title": "Date"
             },
             "description": "The day each habit's `day` is for; the user's today if not given."
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "The habits in the archive instead of those in the list.",
+              "default": false,
+              "title": "Archived"
+            },
+            "description": "The habits in the archive instead of those in the list."
           }
         ],
         "responses": {
@@ -287,6 +299,46 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/habits/order": {
+      "put": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Order Habits",
+        "description": "Put the habits in the list in the order of `ids`: each habit that is\nnot archived, once. 409 `habit_order_stale` if the list has changed\n(reload it); archived habits keep their place after the others.",
+        "operationId": "order_habits_api_v1_habits_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HabitOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/habits/{habit_id}": {
@@ -2997,6 +3049,23 @@
         ],
         "title": "HabitLogRead"
       },
+      "HabitOrder": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "HabitOrder",
+        "description": "PUT /habits/order: the ids of the user's habits in the list (not\narchived), each once, in the new order."
+      },
       "HabitRead": {
         "properties": {
           "id": {
@@ -3198,6 +3267,10 @@
           "time_of_day": {
             "$ref": "#/components/schemas/HabitTimeOfDay",
             "title": "Time Of Day"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
           }
         },
         "type": "object",

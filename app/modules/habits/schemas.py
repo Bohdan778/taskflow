@@ -67,8 +67,11 @@ class HabitUpdate(BaseModel):
     frequency_type: HabitFrequency | NotSent = None
     frequency_value: FrequencyValue | None = None
     time_of_day: HabitTimeOfDay | NotSent = None
+    # true puts the habit in the archive (archived_at is set the first time),
+    # false brings it back, last in the list.
+    archived: bool | NotSent = None
 
-    @field_validator("name", "frequency_type", "time_of_day")
+    @field_validator("name", "frequency_type", "time_of_day", "archived")
     @classmethod
     def not_null(cls, v):
         if v is None:
@@ -83,6 +86,20 @@ class HabitUpdate(BaseModel):
         if self.frequency_type is not None:
             check_frequency(self.frequency_type, self.frequency_value)
         return self
+
+
+class HabitOrder(BaseModel):
+    """PUT /habits/order: the ids of the user's habits in the list (not
+    archived), each once, in the new order."""
+
+    ids: list[int]
+
+    @field_validator("ids")
+    @classmethod
+    def each_once(cls, v: list[int]) -> list[int]:
+        if len(set(v)) != len(v):
+            raise ValueError("each habit once")
+        return v
 
 
 class HabitRead(BaseModel):
