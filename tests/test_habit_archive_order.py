@@ -150,6 +150,21 @@ async def test_order_waits_for_another_change_of_the_list(client, user, db_engin
     assert r.status_code == 204, r.text
 
 
+async def test_restore_waits_for_another_change_of_the_list(client, user, db_engine):
+    """Restoring takes the list's lock too: a habit created at the same time
+    and the restored one cannot both take the last place."""
+    headers = user["headers"]
+    a = await _create(client, headers, "A")
+    await _archive(client, headers, a["id"])
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": user["id"]}
+        )
+        r = await run_after_commit_of(conn, _archive(client, headers, a["id"], False))
+    assert r.status_code == 200, r.text
+    assert r.json()["archived_at"] is None
+
+
 async def test_analytics_overview_counts_only_habits_in_the_list(client, auth_headers, monkeypatch):
     freeze_clock(monkeypatch, datetime(2026, 3, 11, 12, tzinfo=UTC))
     read = await _create(client, auth_headers, "Read")
