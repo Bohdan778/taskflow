@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -111,17 +112,19 @@ function CountCell({
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" className="min-w-36">
-        <DropdownMenuItem disabled={done} onClick={() => onToggle(true)}>
-          <PlusIcon aria-hidden="true" />
-          One more
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={count === 0}
-          onClick={() => onToggle(false)}
-        >
-          <MinusIcon aria-hidden="true" />
-          One less
-        </DropdownMenuItem>
+        <DropdownMenuGroup>
+          <DropdownMenuItem disabled={done} onClick={() => onToggle(true)}>
+            <PlusIcon aria-hidden="true" />
+            One more
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={count === 0}
+            onClick={() => onToggle(false)}
+          >
+            <MinusIcon aria-hidden="true" />
+            One less
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )

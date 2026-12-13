@@ -2,8 +2,9 @@
 
 For #263: a habit's day counts as done once the day's count reaches the
 habit's target. Existing habits get target 1 and existing marks count 1, so
-every habit and streak stays as it was. A constant server default fills the
-existing rows as the columns are added.
+every habit and streak stays as it was. NOT NULL in three steps (nullable,
+backfill, NOT NULL), as for every table with data; the default of 1 then
+stays for rows inserted without the column.
 
 Revision ID: d4f6a8c0e2b4
 Revises: c7e1a3f5b9d2
@@ -24,12 +25,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "habits", sa.Column("target", sa.SmallInteger(), server_default="1", nullable=False)
-    )
-    op.add_column(
-        "habit_logs", sa.Column("count", sa.SmallInteger(), server_default="1", nullable=False)
-    )
+    # 1. add nullable, 2. backfill, 3. NOT NULL
+    op.add_column("habits", sa.Column("target", sa.SmallInteger(), nullable=True))
+    op.add_column("habit_logs", sa.Column("count", sa.SmallInteger(), nullable=True))
+    op.execute("UPDATE habits SET target = 1")
+    op.execute("UPDATE habit_logs SET count = 1")
+    op.alter_column("habits", "target", nullable=False, server_default="1")
+    op.alter_column("habit_logs", "count", nullable=False, server_default="1")
     op.create_check_constraint("ck_habits_target", "habits", "target BETWEEN 1 AND 100")
     op.create_check_constraint("ck_habit_logs_count", "habit_logs", "count >= 1")
 
