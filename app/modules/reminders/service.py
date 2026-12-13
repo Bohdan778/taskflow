@@ -18,8 +18,10 @@ on work_days only, within DIGEST_GRACE: a digest the worker missed by more
 is dropped, since a morning plan at noon helps nobody. Their key is the
 local day they are about."""
 
+import enum
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from typing import Any
@@ -325,3 +327,111 @@ async def schedule_reminders(session: AsyncSession) -> int:
         + await schedule_event_start(session)
         + await schedule_digests(session, now)
     )
+
+
+# --- snooze (#202) -------------------------------------------------------------
+# A snooze button under a reminder stores the same reminder again, due
+# `minutes` later and still not sent after the deadline or the start. Its key
+# names the message the button was under: a second press there finds it
+# stored and changes nothing.
+
+
+class SnoozeOutcome(enum.StrEnum):
+    SNOOZED = "snoozed"
+    GONE = "gone"  # no such task or event of this user
+    CLOSED = "closed"  # the task is no longer open
+    MOVED = "moved"  # the deadline or start is not the one reminded of
+    TOO_LATE = "too_late"  # the snooze would end at or after it
+
+
+@dataclass(frozen=True)
+class Snooze:
+    outcome: SnoozeOutcome
+    title: str | None = None
+    at: datetime | None = None  # when the snoozed reminder comes (SNOOZED)
+    target: datetime | None = None  # the deadline or start
+    # at and target in the user's zone.
+
+
+async def snooze(
+    session: AsyncSession,
+    user_id: int,
+    kind: str,
+    item_id: int,
+    target: datetime,
+    minutes: int,
+    message_id: int,
+) -> Snooze:
+    """Store the reminder of the task (kind "t") or event ("e") again, due
+    `minutes` from now, if it is still the user's, open, at `target`, and the
+    snooze ends before `target`. Does not commit."""
+    item: Task | ScheduleEvent | None
+    if kind == "t":
+        item = await session.get(Task, item_id)
+        type_ = TASK_DUE
+    else:
+        item = await session.get(ScheduleEvent, item_id)
+        type_ = EVENT_START
+    if item is None or item.user_id != user_id:
+        return Snooze(SnoozeOutcome.GONE)
+    zone_name = await session.scalar(
+        select(UserSettings.timezone).where(UserSettings.user_id == user_id)
+    )
+    zone = ZoneInfo(zone_name or "UTC")
+    actual = item.due_at if isinstance(item, Task) else item.start_time
+    if isinstance(item, Task) and item.status not in OPEN_STATUSES:
+        return Snooze(SnoozeOutcome.CLOSED, item.title)
+    if actual is None or int(actual.timestamp()) != int(target.timestamp()):
+        return Snooze(SnoozeOutcome.MOVED, item.title)
+    local_target = actual.astimezone(zone)
+    key = f"{target_key(type_, item_id, actual)}:snooze:{message_id}"
+    stored = await session.scalar(
+        select(Notification.scheduled_at).where(
+            Notification.user_id == user_id, Notification.dedup_key == key
+        )
+    )
+    if stored is not None:  # pressed before under this message
+        return Snooze(SnoozeOutcome.SNOOZED, item.title, stored.astimezone(zone), local_target)
+    now = await session.scalar(select(func.now()))
+    assert now is not None
+    at = now + timedelta(minutes=minutes)
+    if at >= actual:
+        return Snooze(SnoozeOutcome.TOO_LATE, item.title, target=local_target)
+    payload = (
+        await _task_payload(item, zone.key, now)
+        if isinstance(item, Task)
+        else await _event_payload(item, zone.key, now)
+    )
+    row = await create_notification(
+        session, user_id=user_id, type=type_, dedup_key=key, scheduled_at=at, payload=payload
+    )
+    return Snooze(
+        SnoozeOutcome.SNOOZED, item.title, row.scheduled_at.astimezone(zone), local_target
+    )
+
+
+async def still_current(session: AsyncSession, notification: Notification) -> bool:
+    """Whether a deadline or start reminder still says something true when it
+    is sent: its task is the user's, open and due at the time reminded of, or
+    its event is the user's and starts then. Other notifications, and a
+    payload without the item or its time, are always current."""
+    fields = {TASK_DUE: ("task_id", "due_at"), EVENT_START: ("event_id", "start_time")}
+    if notification.type not in fields:
+        return True
+    id_field, time_field = fields[notification.type]
+    try:
+        item_id = int(notification.payload[id_field])
+        reminded = datetime.fromisoformat(notification.payload[time_field])
+    except (KeyError, TypeError, ValueError):
+        return True
+    item: Task | ScheduleEvent | None
+    if notification.type == TASK_DUE:
+        item = await session.get(Task, item_id)
+        if item is not None and item.status not in OPEN_STATUSES:
+            return False
+    else:
+        item = await session.get(ScheduleEvent, item_id)
+    if item is None or item.user_id != notification.user_id:
+        return False
+    actual = item.due_at if isinstance(item, Task) else item.start_time
+    return actual is not None and int(actual.timestamp()) == int(reminded.timestamp())
