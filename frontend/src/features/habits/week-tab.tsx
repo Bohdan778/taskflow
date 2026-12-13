@@ -51,7 +51,7 @@ import {
   weekTarget,
 } from "@/features/habits/schedule"
 import { streakLength } from "@/features/habits/streak"
-import { HANDLE_CLASS } from "@/features/tasks/sortable-card"
+import { HANDLE_CLASS } from "@/components/drag-handle"
 
 const isDone = (habit: Habit, day: string) =>
   habit.logs.some((log) => log.log_date === day)
