@@ -9,9 +9,11 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.habits import service as habit_service
+from app.modules.habits.history import BadPeriod
 from app.modules.habits.schedule import FIRST_DAY, LAST_DAY
 from app.modules.habits.schemas import (
     HabitCreate,
+    HabitHistoryPage,
     HabitLogRead,
     HabitOrder,
     HabitRead,
@@ -39,6 +41,11 @@ _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
     habit_service.TooEarly: (400, "Cannot log a date before 2000", None),
     habit_service.AlreadyLogged: (409, "Already logged for this date", None),
     habit_service.MarkNotFound: (404, "Mark not found", "mark_not_found"),
+    BadPeriod: (
+        422,
+        "The period must end on or after its start, at most 53 weeks later",
+        "history_period",
+    ),
     habit_service.StaleOrder: (
         409,
         "The order must list each of your habits that is not archived: reload them",
@@ -115,6 +122,26 @@ async def get_habits(
     current_user: User = Depends(get_current_user),
 ):
     return await habit_service.habits_for_day(session, current_user.id, day, archived=archived)
+
+
+@router.get("/history", response_model=HabitHistoryPage)
+async def get_history(
+    start: Annotated[
+        AskedDay | None,
+        Query(alias="from", description="First day; by default 20 weeks before the last."),
+    ] = None,
+    end: Annotated[
+        AskedDay | None, Query(alias="to", description="Last day; the user's today by default.")
+    ] = None,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Each habit in the list with its marks over the period (at most 53
+    weeks) and its last 30 days kept: the History tab (#263)."""
+    try:
+        return await habit_service.habit_history(session, current_user.id, start, end)
+    except _ERRORS as e:
+        raise _http_error(e) from e
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)

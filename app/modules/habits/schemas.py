@@ -169,3 +169,29 @@ class HabitStats(BaseModel):
     longest_streak: int
     streak_unit: StreakUnit
     done_today: bool
+
+
+class HabitHistoryDay(BaseModel):
+    date: date_
+    # The day's marks; done once they reach the habit's target.
+    count: int
+
+
+class HabitHistory(BaseModel):
+    habit_id: int
+    # The days of the period with marks, by date; days without marks are left out.
+    days: list[HabitHistoryDay]
+    # The last 30 days up to the user's today, whatever the period: the marks
+    # due (due days, or N a week for weekly_count) and those kept. Today, or
+    # this week, counts once it is done (see history.done_rate).
+    done_30d: int
+    due_30d: int
+
+
+class HabitHistoryPage(BaseModel):
+    """The habits in the list (not archived), in the user's order, over
+    start..end."""
+
+    start: date_
+    end: date_
+    habits: list[HabitHistory]

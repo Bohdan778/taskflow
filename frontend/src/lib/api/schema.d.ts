@@ -137,6 +137,27 @@ export interface paths {
         patch: operations["update_habit_api_v1_habits__habit_id__patch"];
         trace?: never;
     };
+    "/api/v1/habits/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History
+         * @description Each habit in the list with its marks over the period (at most 53
+         *     weeks) and its last 30 days kept: the History tab (#263).
+         */
+        get: operations["get_history_api_v1_habits_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/habits/{habit_id}/logs": {
         parameters: {
             query?: never;
@@ -886,6 +907,46 @@ export interface components {
          * @enum {string}
          */
         HabitFrequency: "daily" | "weekly_count" | "weekdays";
+        /** HabitHistory */
+        HabitHistory: {
+            /** Habit Id */
+            habit_id: number;
+            /** Days */
+            days: components["schemas"]["HabitHistoryDay"][];
+            /** Done 30D */
+            done_30d: number;
+            /** Due 30D */
+            due_30d: number;
+        };
+        /** HabitHistoryDay */
+        HabitHistoryDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Count */
+            count: number;
+        };
+        /**
+         * HabitHistoryPage
+         * @description The habits in the list (not archived), in the user's order, over
+         *     start..end.
+         */
+        HabitHistoryPage: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Habits */
+            habits: components["schemas"]["HabitHistory"][];
+        };
         /**
          * HabitIcon
          * @description Icon names (lucide): the frontend draws each of them.
@@ -1785,6 +1846,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_habits_history_get: {
+        parameters: {
+            query?: {
+                /** @description First day; by default 20 weeks before the last. */
+                from?: string | null;
+                /** @description Last day; the user's today by default. */
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HabitHistoryPage"];
                 };
             };
             /** @description Validation Error */

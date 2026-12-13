@@ -440,6 +440,83 @@
         }
       }
     },
+    "/api/v1/habits/history": {
+      "get": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Get History",
+        "description": "Each habit in the list with its marks over the period (at most 53\nweeks) and its last 30 days kept: the History tab (#263).",
+        "operationId": "get_history_api_v1_habits_history_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First day; by default 20 weeks before the last.",
+              "title": "From"
+            },
+            "description": "First day; by default 20 weeks before the last."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last day; the user's today by default.",
+              "title": "To"
+            },
+            "description": "Last day; the user's today by default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitHistoryPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/habits/{habit_id}/logs": {
       "post": {
         "tags": [
@@ -3018,6 +3095,85 @@
         ],
         "title": "HabitFrequency",
         "description": "How often a habit is due (#263). frequency_value is None for DAILY,\nthe marks a week needs (1 to 6) for WEEKLY_COUNT, and a mask of the days\nfor WEEKDAYS: bit 0 is Monday … bit 6 Sunday, as date.weekday()."
+      },
+      "HabitHistory": {
+        "properties": {
+          "habit_id": {
+            "type": "integer",
+            "title": "Habit Id"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/HabitHistoryDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "done_30d": {
+            "type": "integer",
+            "title": "Done 30D"
+          },
+          "due_30d": {
+            "type": "integer",
+            "title": "Due 30D"
+          }
+        },
+        "type": "object",
+        "required": [
+          "habit_id",
+          "days",
+          "done_30d",
+          "due_30d"
+        ],
+        "title": "HabitHistory"
+      },
+      "HabitHistoryDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "count"
+        ],
+        "title": "HabitHistoryDay"
+      },
+      "HabitHistoryPage": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "habits": {
+            "items": {
+              "$ref": "#/components/schemas/HabitHistory"
+            },
+            "type": "array",
+            "title": "Habits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "habits"
+        ],
+        "title": "HabitHistoryPage",
+        "description": "The habits in the list (not archived), in the user's order, over\nstart..end."
       },
       "HabitIcon": {
         "type": "string",

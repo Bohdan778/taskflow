@@ -14,6 +14,7 @@ export type Habit = components["schemas"]["HabitWithLogs"]
 export const habitsKey = ["habits"] as const
 export const habitListKey = [...habitsKey, "list"] as const
 export const archivedListKey = [...habitsKey, "archived"] as const
+export const historyKey = [...habitsKey, "history"] as const
 
 /**
  * The user's habits with all their marks and their streaks up to the user's
@@ -39,6 +40,24 @@ export function useArchivedHabits(enabled: boolean) {
         params: { query: { archived: true } },
         signal,
       })
+      return data!
+    },
+  })
+}
+
+/**
+ * The habits' marks over 20 weeks up to today and how much of their last 30
+ * days they kept (GET /habits/history): the History tab (#263), loaded once
+ * it is open.
+ */
+export type HabitHistoryPage = components["schemas"]["HabitHistoryPage"]
+
+export function useHabitHistory(enabled: boolean) {
+  return useQuery({
+    queryKey: historyKey,
+    enabled,
+    queryFn: async ({ signal }): Promise<HabitHistoryPage> => {
+      const { data } = await api.GET("/api/v1/habits/history", { signal })
       return data!
     },
   })
@@ -88,6 +107,7 @@ export function useCreateHabit() {
           : list
       })
       void queryClient.invalidateQueries({ queryKey: habitListKey })
+      void queryClient.invalidateQueries({ queryKey: historyKey })
     },
   })
 }
@@ -116,6 +136,8 @@ export function useUpdateHabit() {
         )
       )
       void queryClient.invalidateQueries({ queryKey: habitListKey })
+      // A new target or frequency recounts the last 30 days.
+      void queryClient.invalidateQueries({ queryKey: historyKey })
     },
   })
 }
@@ -281,6 +303,31 @@ function withMark(habit: Habit, { day, done }: Mark, saved: MarkSaved) {
   }
 }
 
+/** The history with the day's count of the habit, as the list now has it. */
+function withHistoryCount(
+  page: HabitHistoryPage,
+  { habitId, day }: Mark,
+  count: number
+): HabitHistoryPage {
+  if (day < page.start || day > page.end) return page
+  return {
+    ...page,
+    habits: page.habits.map((habit) => {
+      if (habit.habit_id !== habitId) return habit
+      const days = habit.days.filter((item) => item.date !== day)
+      return {
+        ...habit,
+        days:
+          count > 0
+            ? [...days, { date: day, count }].sort((a, b) =>
+                a.date.localeCompare(b.date)
+              )
+            : days,
+      }
+    }),
+  }
+}
+
 /**
  * Marks a day or cancels its mark. The day shows as saved once the server
  * answers; the habits, with their streaks, then reload without waiting.
@@ -294,12 +341,22 @@ export function useSetMark() {
     onSuccess: async (saved, mark) => {
       // A load that set out before the write would undo it on screen.
       await queryClient.cancelQueries({ queryKey: habitListKey })
-      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+      await queryClient.cancelQueries({ queryKey: historyKey })
+      const list = queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
         list?.map((habit) =>
           habit.id === mark.habitId ? withMark(habit, mark, saved) : habit
         )
       )
+      const habit = list?.find((item) => item.id === mark.habitId)
+      if (habit) {
+        const count = countOn(habit, mark.day)
+        queryClient.setQueryData<HabitHistoryPage>(
+          historyKey,
+          (page) => page && withHistoryCount(page, mark, count)
+        )
+      }
       void queryClient.invalidateQueries({ queryKey: habitListKey })
+      void queryClient.invalidateQueries({ queryKey: historyKey })
     },
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: habitsKey })

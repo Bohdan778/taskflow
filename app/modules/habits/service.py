@@ -6,17 +6,22 @@ turn the answer into a 500 (#81)."""
 
 from dataclasses import dataclass
 from datetime import date
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.modules.habits.history import done_rate, period
 from app.modules.habits.models import Habit, HabitLog
 from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, StreakUnit, day_progress
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitDay,
+    HabitHistory,
+    HabitHistoryDay,
+    HabitHistoryPage,
     HabitLogRead,
     HabitRead,
     HabitStats,
@@ -164,6 +169,39 @@ async def habits_for_day(
             )
         )
     return habits
+
+
+async def habit_history(
+    session: AsyncSession, user_id: int, start: date | None = None, end: date | None = None
+) -> HabitHistoryPage:
+    """Each habit in the list, in the user's order, with its marks from
+    start to end (history.period fills in what is not given) and its last
+    30 days kept (history.done_rate), for the History tab (#263). The clock
+    is read once, so the period and the 30 days end on the same today.
+    Raises BadPeriod."""
+    today = await user_service.today(session, user_id)
+    start, end = period(start, end, today)
+    zone = ZoneInfo((await user_service.get_settings(session, user_id)).timezone)
+    habits = []
+    for habit in await _list_user_habits(session, user_id, archived=False):
+        made = habit.created_at.astimezone(zone).date()
+        first_mark = min((log.log_date for log in habit.logs), default=made)
+        kept, due = done_rate(
+            HabitSchedule.of(habit), done_dates(habit), today, min(made, first_mark)
+        )
+        habits.append(
+            HabitHistory(
+                habit_id=habit.id,
+                days=[
+                    HabitHistoryDay(date=log.log_date, count=log.count)
+                    for log in sorted(habit.logs, key=lambda log: log.log_date)
+                    if start <= log.log_date <= end
+                ],
+                done_30d=kept,
+                due_30d=due,
+            )
+        )
+    return HabitHistoryPage(start=start, end=end, habits=habits)
 
 
 async def _lock_habit_list(session: AsyncSession, user_id: int) -> None:
