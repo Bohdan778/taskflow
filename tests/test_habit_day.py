@@ -169,3 +169,12 @@ async def test_a_mark_before_2000_is_refused(client, auth_headers):
 
     assert r.status_code == 400
     assert (await _mark(client, auth_headers, habit["id"], "2000-01-01")).status_code == 201
+
+
+@pytest.mark.parametrize("day", ["1999-12-31", "2101-01-01", "9999-12-31"])
+async def test_a_date_out_of_range_is_422(client, auth_headers, day):
+    await _habit(client, auth_headers)
+
+    r = await client.get("/api/v1/habits", params={"date": day}, headers=auth_headers)
+
+    assert r.status_code == 422

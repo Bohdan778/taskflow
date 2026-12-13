@@ -7,6 +7,7 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.habits import service as habit_service
+from app.modules.habits.schedule import FIRST_DAY, LAST_DAY
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitLogRead,
@@ -74,6 +75,8 @@ async def get_habits(
     day: date | None = Query(
         None,
         alias="date",
+        ge=FIRST_DAY,
+        le=LAST_DAY,
         description="The day each habit's `day` is for; the user's today if not given.",
     ),
     session: AsyncSession = Depends(get_session),
