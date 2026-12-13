@@ -200,6 +200,35 @@ async def test_only_linked_users_are_reminded(client, sessions, linked, other_us
 # --- event starts -------------------------------------------------------------
 
 
+async def test_task_due_reminder_is_html_and_escaped(client, sessions, linked):
+    """#200: the reminder in HTML, the title shown as typed."""
+    task_id = await _task(client, linked, timedelta(minutes=30), title="Pay <rent> & bills")
+
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+
+    [n] = await _stored(sessions, reminders.TASK_DUE)
+    assert n.payload["parse_mode"] == "HTML"
+    title, details = n.payload["text"].split("\n")
+    assert title == "⏰ <b>Pay &lt;rent&gt; &amp; bills</b>"
+    due = datetime.fromisoformat(n.payload["due_at"]).astimezone(KYIV)
+    assert details.startswith("<i>Due at ") and details.endswith(f"{due:%H:%M} · #{task_id}</i>")
+
+
+async def test_event_start_reminder_is_html_and_escaped(client, sessions, linked):
+    await _event(client, linked, timedelta(minutes=10), title="Stand & up")
+
+    assert await _run(sessions, reminders.schedule_event_start) == 1
+
+    [n] = await _stored(sessions, reminders.EVENT_START)
+    assert n.payload["parse_mode"] == "HTML"
+    title, details = n.payload["text"].split("\n")
+    assert title == "📅 <b>Stand &amp; up</b>"
+    start = datetime.fromisoformat(n.payload["start_time"]).astimezone(KYIV)
+    end = start + timedelta(minutes=30)
+    assert details.startswith("<i>Starts at ")
+    assert details.endswith(f"{start:%H:%M}, until {end:%H:%M}</i>")
+
+
 async def test_event_start_within_lead_creates_one(client, sessions, linked):
     event_id = await _event(client, linked, timedelta(minutes=10))
 
@@ -307,6 +336,7 @@ async def test_morning_plan_at_local_work_day_start(client, sessions, linked):
     assert n.dedup_key == "morning_plan:2026-12-07"
     assert n.payload["text"].startswith("<b>☀️ Good morning!</b>\n\n<b>Today, Mon 7 Dec</b>")
     assert "expires_at" not in n.payload  # a late plan is still worth reading
+    assert n.payload["parse_mode"] == "HTML"
 
 
 async def test_morning_plan_skips_non_work_day(client, sessions, linked):

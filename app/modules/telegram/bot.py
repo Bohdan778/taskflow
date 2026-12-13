@@ -452,15 +452,23 @@ def _when(moment: datetime, now: datetime) -> str:
 
 
 def task_due_text(task: Task, now: datetime) -> str:
-    """Reminder: #12 Write report is due at 18:00; `now` in the user's zone."""
+    """⏰ <b>Write report</b>, then <i>Due at 18:00 · #12</i>; `now` in the
+    user's zone. HTML."""
     assert task.due_at is not None
-    return f"Reminder: #{task.id} {_short(task.title)} is due at {_when(task.due_at, now)}"
+    return (
+        f"⏰ <b>{_esc(_short(task.title))}</b>\n"
+        f"<i>Due at {_when(task.due_at, now)} · #{task.id}</i>"
+    )
 
 
 def event_start_text(event: ScheduleEvent, now: datetime) -> str:
-    """Starting at 09:00: Standup, until 09:30; `now` in the user's zone."""
+    """📅 <b>Standup</b>, then <i>Starts at 09:00, until 09:30</i>; `now` in
+    the user's zone. HTML."""
     end = event.end_time.astimezone(now.tzinfo)
-    return f"Starting at {_when(event.start_time, now)}: {_short(event.title)}, until {end:%H:%M}"
+    return (
+        f"📅 <b>{_esc(_short(event.title))}</b>\n"
+        f"<i>Starts at {_when(event.start_time, now)}, until {end:%H:%M}</i>"
+    )
 
 
 async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:

@@ -50,7 +50,9 @@ def telegram_channel(
 ) -> Callable[[Notification], Awaitable[None]]:
     """Sends payload["text"] to the chat of the user's linked Telegram account,
     looked up at sending time: an account unlinked since the notification
-    was made gets nothing, and the notification fails with RecipientNotLinked."""
+    was made gets nothing, and the notification fails with RecipientNotLinked.
+    The text is sent as payload["parse_mode"] says: HTML since #200, plain
+    text for a notification stored before, which has none."""
 
     async def send_telegram(notification: Notification) -> None:
         # A session of its own, closed before the request: no transaction
@@ -61,7 +63,9 @@ def telegram_channel(
             raise RecipientNotLinked(f"user {notification.user_id} has no Telegram linked")
         text = notification.payload.get("text") or notification.type
         try:
-            await bot.send_message(account.chat_id, text)
+            await bot.send_message(
+                account.chat_id, text, parse_mode=notification.payload.get("parse_mode")
+            )
         except TelegramRetryAfter as e:
             # Telegram refused it before sending: flood control.
             raise TransientDeliveryError(str(e), timedelta(seconds=e.retry_after)) from e

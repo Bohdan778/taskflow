@@ -86,6 +86,28 @@ async def test_sends_payload_text_to_linked_chat(sessions, user):
     assert (await _row(sessions, nid)).status == NotificationStatus.SENT
 
 
+async def test_channel_sends_html_when_the_payload_says_so(sessions, user):
+    await _link(sessions, user["id"])
+    nid = await _queued(sessions, user["id"], {"text": "⏰ <b>Report</b>", "parse_mode": "HTML"})
+    telegram = FakeTelegram()
+
+    assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.SENT
+    [message] = telegram.sent()
+    assert (message.text, message.parse_mode) == ("⏰ <b>Report</b>", "HTML")
+
+
+async def test_channel_sends_old_payload_as_plain_text(sessions, user):
+    """A reminder stored before #200 has no parse_mode: plain text, so a <
+    in its title is shown, not taken for a tag."""
+    await _link(sessions, user["id"])
+    nid = await _queued(sessions, user["id"], {"text": "Reminder: #1 <Report> is due at 18:00"})
+    telegram = FakeTelegram()
+
+    assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.SENT
+    [message] = telegram.sent()
+    assert message.parse_mode is None
+
+
 async def test_unlinked_recipient_fails_without_retry(sessions, user):
     nid = await _queued(sessions, user["id"], {"text": "hello"})
     telegram = FakeTelegram()
