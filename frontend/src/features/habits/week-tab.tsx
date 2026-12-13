@@ -39,6 +39,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { dayLabel } from "@/features/calendar/dates"
 import type { Habit } from "@/features/habits/api"
@@ -195,6 +196,13 @@ function HabitRow({
       <td className="px-2 text-center text-sm tabular-nums">
         <span aria-hidden="true">{`${done}/${target}`}</span>
         <span className="sr-only">{`${done} of ${target} this week`}</span>
+        {/* Hidden: the text above says the same. Full at the target, which
+            a weekly habit may pass. */}
+        <Progress
+          aria-hidden="true"
+          value={Math.min(100, (done / target) * 100)}
+          className="mt-1 w-12"
+        />
       </td>
       <td className="pl-1 text-right">
         <DropdownMenu>

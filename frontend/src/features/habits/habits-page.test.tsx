@@ -112,6 +112,9 @@ describe("Habits page, Week tab", () => {
     expect(item).toHaveTextContent("Current streak:3 weeks")
     expect(item).toHaveTextContent("Longest streak:1 week")
     expect(within(item).getByText("1 of 2 this week")).toBeInTheDocument()
+    expect(
+      within(item).getByRole("progressbar", { hidden: true })
+    ).toHaveAttribute("aria-valuenow", "50")
   })
 
   it("loads every habit's streaks with one request", async () => {
