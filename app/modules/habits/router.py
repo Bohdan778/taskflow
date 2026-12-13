@@ -29,6 +29,7 @@ router = APIRouter(prefix="/habits", tags=["habits"])
 _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
     habit_service.HabitNotFound: (404, "Habit not found", "habit_not_found"),
     habit_service.FutureDate: (400, "Cannot log a future date", None),
+    habit_service.TooEarly: (400, "Cannot log a date before 2000", None),
     habit_service.AlreadyLogged: (409, "Already logged for this date", None),
     habit_service.MarkNotFound: (404, "Mark not found", "mark_not_found"),
 }

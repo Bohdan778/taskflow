@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.models import Habit, HabitLog
-from app.modules.habits.schedule import HabitSchedule, day_progress
+from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, day_progress
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitDay,
@@ -35,6 +35,10 @@ class HabitNotFound(LookupError):
 
 class FutureDate(ValueError):
     """A mark for a day after the user's today."""
+
+
+class TooEarly(ValueError):
+    """A mark for a day before FIRST_DAY."""
 
 
 class AlreadyLogged(ValueError):
@@ -201,6 +205,8 @@ async def log_habit(
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
     if day > today:
         raise FutureDate(day)
+    if day < FIRST_DAY:
+        raise TooEarly(day)
     log = HabitLog(habit_id=habit.id, log_date=day)
     try:
         async with session.begin_nested():

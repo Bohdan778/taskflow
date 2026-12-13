@@ -160,3 +160,12 @@ async def test_habits_for_day_serves_callers_outside_http(client, user, db_engin
 
     assert (today[0].day.date, today[0].day.done) == (date(2026, 3, 11), True)
     assert (tuesday[0].day.date, tuesday[0].day.done) == (date(2026, 3, 10), False)
+
+
+async def test_a_mark_before_2000_is_refused(client, auth_headers):
+    habit = await _habit(client, auth_headers)
+
+    r = await _mark(client, auth_headers, habit["id"], "1999-12-31")
+
+    assert r.status_code == 400
+    assert (await _mark(client, auth_headers, habit["id"], "2000-01-01")).status_code == 201

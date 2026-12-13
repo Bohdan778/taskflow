@@ -1,6 +1,7 @@
 """Streaks by a habit's frequency, and its schedule (#263). Pure functions:
 no database. 2026-03-02 is a Monday."""
 
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -136,3 +137,14 @@ def test_the_week_runs_monday_to_sunday():
 def test_a_missed_last_week_ends_the_current_streak_but_not_the_longest():
     marks = days(0, 1, 2) + days(7, 8, 9)
     assert calculate_streaks(marks, days(21)[0], THREE_A_WEEK) == (0, 2)
+
+
+def test_a_long_gap_costs_no_walk_over_its_days():
+    """A mark centuries back must not make the server walk every day since
+    (#265 review): the streak loops follow the marks, not the calendar."""
+    marks = [date(1, 1, 1), MON]
+    started = time.perf_counter()
+    for schedule in (DAILY, WORKDAYS, THREE_A_WEEK):
+        calculate_streaks(marks, MON, schedule)
+    assert time.perf_counter() - started < 0.05
+    assert calculate_streaks(marks, MON) == (1, 1)

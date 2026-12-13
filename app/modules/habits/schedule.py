@@ -6,6 +6,11 @@ from datetime import date, timedelta
 
 from app.modules.habits.models import Habit, HabitFrequency
 
+# The days a habit's day can be: a mark before FIRST_DAY is refused, and GET
+# /habits?date= takes only days between the two (#265).
+FIRST_DAY = date(2000, 1, 1)
+LAST_DAY = date(2100, 12, 31)
+
 
 def monday_of(day: date) -> date:
     return day - timedelta(days=day.weekday())
