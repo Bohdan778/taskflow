@@ -31,6 +31,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import settings
+from app.modules.projects.models import Project
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks import service as task_service
@@ -283,13 +284,25 @@ async def day_summary(
 
 
 async def open_tasks(
-    session: AsyncSession, user_id: int, limit: int = 20
+    session: AsyncSession, user_id: int, limit: int = 20, offset: int = 0
 ) -> tuple[list[Task], int]:
-    """The first `limit` open tasks, the most important (priority 1) first,
-    ties by id, and how many open tasks there are in all."""
+    """`limit` open tasks from `offset`, the most important (priority 1)
+    first, ties by id, and how many open tasks there are in all."""
     return await task_service.list_user_tasks(
-        session, user_id, TaskListQuery(status=list(OPEN_STATUSES), sort="priority", limit=limit)
+        session,
+        user_id,
+        TaskListQuery(status=list(OPEN_STATUSES), sort="priority", limit=limit, offset=offset),
     )
+
+
+async def project_names(session: AsyncSession, user_id: int, ids: set[int]) -> dict[int, str]:
+    """The names of the user's projects among `ids`, by id."""
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(Project.id, Project.name).where(Project.user_id == user_id, Project.id.in_(ids))
+    )
+    return {project_id: name for project_id, name in rows}
 
 
 async def upcoming_events(

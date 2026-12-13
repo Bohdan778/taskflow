@@ -305,7 +305,7 @@ async def test_morning_plan_at_local_work_day_start(client, sessions, linked):
 
     [n] = await _stored(sessions, reminders.MORNING_PLAN)
     assert n.dedup_key == "morning_plan:2026-12-07"
-    assert n.payload["text"].startswith("Good morning!")
+    assert n.payload["text"].startswith("<b>☀️ Good morning!</b>\n\n<b>Today, Mon 7 Dec</b>")
     assert "expires_at" not in n.payload  # a late plan is still worth reading
 
 
@@ -367,7 +367,7 @@ async def test_evening_summary_at_work_day_end(client, sessions, linked):
     assert (
         (await _stored(sessions, reminders.EVENING_SUMMARY))[0]
         .payload["text"]
-        .startswith("Evening summary, Mon 7 Dec")
+        .startswith("<b>🌙 Evening summary, Mon 7 Dec</b>")
     )
 
 
@@ -388,7 +388,7 @@ async def test_evening_summary_at_midnight_end_of_non_work_day(client, sessions,
 
 
 async def test_evening_summary_text(client, sessions, linked):
-    done = await _task(client, linked, None, title="Send invoice")
+    done = await _task(client, linked, None, title="Send invoice & <receipt>")
     r = await client.patch(
         f"{TASKS}/{done}/status", json={"status": "done"}, headers=linked["headers"]
     )
@@ -400,10 +400,13 @@ async def test_evening_summary_text(client, sessions, linked):
         now = datetime.now(KYIV)
         text = await bot.evening_summary_text(s, linked["id"], now.date(), now)
 
-    assert "Done (1)" in text and "Send invoice" in text
-    assert "Still open (1)" in text and "Call bank" in text
+    lines = text.split("\n")
+    assert lines[0] == f"<b>🌙 Evening summary, {now:%a} {now.day} {now:%b}</b>"
+    assert lines[2:4] == ["<b>✅ Done (1)</b>", "✓ Send invoice &amp; &lt;receipt&gt;"]
+    assert lines[5:7] == ["<b>⏳ Still open (1)</b>", "<b>Call bank</b>  ·  P3"]
+    assert lines[7].startswith("<i>") and lines[7].endswith("</i>")
     assert "Someday" not in text
-    assert "No events tomorrow." in text
+    assert lines[-1] == "<i>No events tomorrow.</i>"
 
 
 async def _event_at(client, user, start: datetime) -> None:
@@ -429,14 +432,14 @@ async def test_evening_summary_names_the_next_day(client, sessions, linked, sent
     await _event_at(client, linked, datetime(2026, 12, 8, 10, 0, tzinfo=KYIV))
     async with sessions() as s:
         text = await bot.evening_summary_text(s, linked["id"], date(2026, 12, 7), sent_at)
-    assert text.splitlines()[-1] == label
+    assert text.splitlines()[-1] == f"<i>{label}</i>"
 
 
 async def test_evening_summary_after_midnight_without_events(client, sessions, linked):
     sent_at = datetime(2026, 12, 8, 0, 0, tzinfo=KYIV)
     async with sessions() as s:
         text = await bot.evening_summary_text(s, linked["id"], date(2026, 12, 7), sent_at)
-    assert text.splitlines()[-1] == "No events today."
+    assert text.splitlines()[-1] == "<i>No events today.</i>"
     # "Today" is the next day here; the summed-up day is named otherwise.
     assert "Nothing left from the day." in text
     assert "Nothing left for today." not in text
