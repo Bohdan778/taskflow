@@ -13,8 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.models import Habit, HabitLog
+from app.modules.habits.schedule import HabitSchedule, day_progress
 from app.modules.habits.schemas import (
     HabitCreate,
+    HabitDay,
     HabitLogRead,
     HabitRead,
     HabitStats,
@@ -101,24 +103,42 @@ async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> lis
     clock once counts every figure from the same day."""
     streaks = []
     for habit in await _list_user_habits(session, user_id):
-        current, longest = calculate_streaks([log.log_date for log in habit.logs], today)
+        current, longest = calculate_streaks(
+            [log.log_date for log in habit.logs], today, HabitSchedule.of(habit)
+        )
         streaks.append(HabitStreaks(habit=habit, current=current, longest=longest))
     return streaks
 
 
-async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[HabitWithLogs]:
-    """The user's habits with their marks and streaks up to the user's today,
-    in the user's order."""
+async def habits_for_day(
+    session: AsyncSession, user_id: int, day: date | None = None
+) -> list[HabitWithLogs]:
+    """The user's habits, in the user's order, with their marks, their
+    streaks up to the user's today and how each stands on `day` (the user's
+    today if not given): what the Today tab shows, and the bot's list (#201,
+    #263)."""
     today = await user_service.today(session, user_id)
-    return [
-        HabitWithLogs(
-            **HabitRead.model_validate(s.habit).model_dump(),
-            logs=[HabitLogRead.model_validate(log) for log in s.habit.logs],
-            current_streak=s.current,
-            longest_streak=s.longest,
+    day = day or today
+    habits = []
+    for s in await habit_streaks(session, user_id, today):
+        dates = {log.log_date for log in s.habit.logs}
+        progress = day_progress(HabitSchedule.of(s.habit), dates, day)
+        habits.append(
+            HabitWithLogs(
+                **HabitRead.model_validate(s.habit).model_dump(),
+                logs=[HabitLogRead.model_validate(log) for log in s.habit.logs],
+                day=HabitDay(
+                    date=progress.day,
+                    scheduled=progress.scheduled,
+                    done=progress.done,
+                    week_done=progress.week_done,
+                    week_target=progress.week_target,
+                ),
+                current_streak=s.current,
+                longest_streak=s.longest,
+            )
         )
-        for s in await habit_streaks(session, user_id, today)
-    ]
+    return habits
 
 
 async def _lock_habit_list(session: AsyncSession, user_id: int) -> None:
@@ -220,7 +240,7 @@ async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> Hab
     habit = await get_user_habit(session, user_id, habit_id)
     dates = await _log_dates(session, habit.id)
     today = await user_service.today(session, user_id)
-    current, longest = calculate_streaks(dates, today)
+    current, longest = calculate_streaks(dates, today, HabitSchedule.of(habit))
     return HabitStats(
         habit_id=habit.id,
         total_logs=len(dates),

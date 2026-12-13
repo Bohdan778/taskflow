@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from datetime import date as date_  # HabitDay has a field named date
 from typing import Annotated, Self
 
 from pydantic import (
@@ -106,8 +107,22 @@ class HabitLogRead(BaseModel):
     log_date: date
 
 
+class HabitDay(BaseModel):
+    """The habit on the day GET /habits was asked for (#263)."""
+
+    date: date_
+    # Whether the habit is due that day; a weekly_count habit always is.
+    scheduled: bool
+    done: bool
+    # Marks on due days of that day's week (Monday to Sunday), and how many
+    # the week needs: 7, the number of set days, or N.
+    week_done: int
+    week_target: int
+
+
 class HabitWithLogs(HabitRead):
     logs: list[HabitLogRead]
+    day: HabitDay
     # Up to the user's today, as in HabitStats: the list needs no /stats
     # request per habit (#178).
     current_streak: int

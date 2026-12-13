@@ -813,6 +813,25 @@ export interface components {
             time_of_day: components["schemas"]["HabitTimeOfDay"];
         };
         /**
+         * HabitDay
+         * @description The habit on the day GET /habits was asked for (#263).
+         */
+        HabitDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Scheduled */
+            scheduled: boolean;
+            /** Done */
+            done: boolean;
+            /** Week Done */
+            week_done: number;
+            /** Week Target */
+            week_target: number;
+        };
+        /**
          * HabitFigures
          * @description Marks inside the period; streaks up to the user's today.
          */
@@ -938,6 +957,7 @@ export interface components {
             created_at: string;
             /** Logs */
             logs: components["schemas"]["HabitLogRead"][];
+            day: components["schemas"]["HabitDay"];
             /** Current Streak */
             current_streak: number;
             /** Longest Streak */
@@ -1560,7 +1580,10 @@ export interface operations {
     };
     get_habits_api_v1_habits_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The day each habit's `day` is for; the user's today if not given. */
+                date?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1574,6 +1597,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HabitWithLogs"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
