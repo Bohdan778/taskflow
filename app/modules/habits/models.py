@@ -100,7 +100,9 @@ class Habit(Base):
     description: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # A HabitColor / HabitIcon value, None for the default look. Plain
-    # strings, so the lists can grow without a migration.
+    # strings, so the lists can grow without a migration. Values are only
+    # ever added: HabitRead reads these as the enums, so removing or
+    # renaming one needs a data migration of the rows that hold it first.
     color: Mapped[str | None] = mapped_column(String(COLOR_LENGTH), default=None)
     icon: Mapped[str | None] = mapped_column(String(ICON_LENGTH), default=None)
     frequency_type: Mapped[HabitFrequency] = mapped_column(
