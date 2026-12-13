@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import type { AnalyticsPeriod } from "@/features/analytics/api"
+import { streakLength } from "@/features/habits/streak"
 
 /** "1 mark", "12 marks". */
 function count(n: number, one: string, many: string): string {
@@ -48,8 +49,10 @@ export function HabitsCard({ habits }: { habits: AnalyticsPeriod["habits"] }) {
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  Current streak {count(habit.current_streak, "day", "days")} ·
-                  Longest {count(habit.longest_streak, "day", "days")}
+                  Current streak{" "}
+                  {streakLength(habit.current_streak, habit.streak_unit)} ·
+                  Longest{" "}
+                  {streakLength(habit.longest_streak, habit.streak_unit)}
                 </p>
               </li>
             ))}

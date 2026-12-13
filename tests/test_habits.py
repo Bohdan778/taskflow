@@ -32,6 +32,7 @@ async def test_habit_log_and_stats(client, auth_headers):
         "total_logs": 2,
         "current_streak": 2,
         "longest_streak": 2,
+        "streak_unit": "day",
         "done_today": True,
     }
 

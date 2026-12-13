@@ -13,8 +13,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { dayLabel } from "@/features/calendar/dates"
 import type { Habit } from "@/features/habits/api"
-
-const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`
+import { streakLength } from "@/features/habits/streak"
 
 /** The current and longest streak, as the habit list gives them. */
 function Streaks({ habit }: { habit: Habit }) {
@@ -22,11 +21,11 @@ function Streaks({ habit }: { habit: Habit }) {
     <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
       <span className="flex items-center gap-1.5">
         <FlameIcon aria-hidden="true" className="size-4" />
-        Current streak: {days(habit.current_streak)}
+        Current streak: {streakLength(habit.current_streak, habit.streak_unit)}
       </span>
       <span className="flex items-center gap-1.5 text-muted-foreground">
         <TrophyIcon aria-hidden="true" className="size-4" />
-        Longest streak: {days(habit.longest_streak)}
+        Longest streak: {streakLength(habit.longest_streak, habit.streak_unit)}
       </span>
     </p>
   )

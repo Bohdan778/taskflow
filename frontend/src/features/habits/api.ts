@@ -47,6 +47,19 @@ export function weekTarget(
   }
 }
 
+/**
+ * Whether the habit is due on the day (YYYY-MM-DD), as the server counts
+ * it: a habit on set days only on those (bit 0 Monday), any other every day.
+ */
+export function isScheduled(
+  habit: Pick<Habit, "frequency_type" | "frequency_value">,
+  day: string
+): boolean {
+  if (habit.frequency_type !== "weekdays") return true
+  const weekday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7
+  return Boolean(((habit.frequency_value ?? 0) >> weekday) & 1)
+}
+
 /** The browser's date, YYYY-MM-DD: a stand-in until the list reloads. */
 function localDate(): string {
   return new Date().toLocaleDateString("en-CA")
@@ -64,8 +77,9 @@ export function useCreateHabit() {
       await queryClient.cancelQueries({ queryKey: habitListKey })
       // The list is in the user's order and a new habit goes last. Its day
       // is the list's, unmarked, until the reload brings the server's.
-      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
-        list
+      queryClient.setQueryData<Habit[]>(habitListKey, (list) => {
+        const day = list?.[0]?.day.date ?? localDate()
+        return list
           ? [
               ...list,
               {
@@ -73,9 +87,11 @@ export function useCreateHabit() {
                 logs: [],
                 current_streak: 0,
                 longest_streak: 0,
+                streak_unit:
+                  created.frequency_type === "weekly_count" ? "week" : "day",
                 day: {
-                  date: list[0]?.day.date ?? localDate(),
-                  scheduled: true,
+                  date: day,
+                  scheduled: isScheduled(created, day),
                   done: false,
                   week_done: 0,
                   week_target: weekTarget(created),
@@ -83,7 +99,7 @@ export function useCreateHabit() {
               },
             ]
           : list
-      )
+      })
       void queryClient.invalidateQueries({ queryKey: habitListKey })
     },
   })

@@ -278,6 +278,7 @@ async def _habits(
             marks=sum(period.first <= log.log_date <= period.last for log in s.habit.logs),
             current_streak=s.current,
             longest_streak=s.longest,
+            streak_unit=s.unit,
         )
         for s in await habit_service.habit_streaks(session, user_id, today)
     ]

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.models import Habit, HabitLog
-from app.modules.habits.schedule import HabitSchedule, day_progress
+from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, StreakUnit, day_progress
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitDay,
@@ -35,6 +35,10 @@ class HabitNotFound(LookupError):
 
 class FutureDate(ValueError):
     """A mark for a day after the user's today."""
+
+
+class TooEarly(ValueError):
+    """A mark for a day before FIRST_DAY."""
 
 
 class AlreadyLogged(ValueError):
@@ -88,11 +92,13 @@ async def _list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
 
 @dataclass(frozen=True)
 class HabitStreaks:
-    """A habit, its marks loaded, with its current and longest streak."""
+    """A habit, its marks loaded, with its current and longest streak, in
+    days or weeks (unit)."""
 
     habit: Habit
     current: int
     longest: int
+    unit: StreakUnit
 
 
 async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> list[HabitStreaks]:
@@ -103,10 +109,11 @@ async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> lis
     clock once counts every figure from the same day."""
     streaks = []
     for habit in await _list_user_habits(session, user_id):
-        current, longest = calculate_streaks(
-            [log.log_date for log in habit.logs], today, HabitSchedule.of(habit)
+        schedule = HabitSchedule.of(habit)
+        current, longest = calculate_streaks([log.log_date for log in habit.logs], today, schedule)
+        streaks.append(
+            HabitStreaks(habit=habit, current=current, longest=longest, unit=schedule.streak_unit)
         )
-        streaks.append(HabitStreaks(habit=habit, current=current, longest=longest))
     return streaks
 
 
@@ -136,6 +143,7 @@ async def habits_for_day(
                 ),
                 current_streak=s.current,
                 longest_streak=s.longest,
+                streak_unit=s.unit,
             )
         )
     return habits
@@ -201,6 +209,8 @@ async def log_habit(
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
     if day > today:
         raise FutureDate(day)
+    if day < FIRST_DAY:
+        raise TooEarly(day)
     log = HabitLog(habit_id=habit.id, log_date=day)
     try:
         async with session.begin_nested():
@@ -240,17 +250,22 @@ async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> Hab
     habit = await get_user_habit(session, user_id, habit_id)
     dates = await _log_dates(session, habit.id)
     today = await user_service.today(session, user_id)
-    current, longest = calculate_streaks(dates, today, HabitSchedule.of(habit))
+    schedule = HabitSchedule.of(habit)
+    current, longest = calculate_streaks(dates, today, schedule)
     return HabitStats(
         habit_id=habit.id,
         total_logs=len(dates),
         current_streak=current,
         longest_streak=longest,
+        streak_unit=schedule.streak_unit,
         done_today=today in dates,
     )
 
 
 async def best_current_streak(session: AsyncSession, user_id: int) -> int:
-    """The longest current streak among the user's habits, up to their today."""
+    """The longest current streak in days among the user's habits, up to
+    their today. Week streaks (weekly_count habits) are left out: weeks and
+    days do not compare (#263)."""
     today = await user_service.today(session, user_id)
-    return max((s.current for s in await habit_streaks(session, user_id, today)), default=0)
+    streaks = await habit_streaks(session, user_id, today)
+    return max((s.current for s in streaks if s.unit is StreakUnit.DAY), default=0)

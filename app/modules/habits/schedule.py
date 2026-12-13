@@ -3,8 +3,22 @@ Sunday, as on the calendar screens."""
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import StrEnum
 
 from app.modules.habits.models import Habit, HabitFrequency
+
+
+class StreakUnit(StrEnum):
+    """What a streak counts: due days, or weeks for a weekly_count habit."""
+
+    DAY = "day"
+    WEEK = "week"
+
+
+# The days a habit's day can be: a mark before FIRST_DAY is refused, and GET
+# /habits?date= takes only days between the two (#265).
+FIRST_DAY = date(2000, 1, 1)
+LAST_DAY = date(2100, 12, 31)
 
 
 def monday_of(day: date) -> date:
@@ -28,6 +42,12 @@ class HabitSchedule:
         if self.kind is HabitFrequency.WEEKDAYS:
             return bool((self.value or 0) >> day.weekday() & 1)
         return True
+
+    @property
+    def streak_unit(self) -> StreakUnit:
+        if self.kind is HabitFrequency.WEEKLY_COUNT:
+            return StreakUnit.WEEK
+        return StreakUnit.DAY
 
     @property
     def week_target(self) -> int:

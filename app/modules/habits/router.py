@@ -1,5 +1,7 @@
 from datetime import date
+from typing import Annotated
 
+from annotated_types import Interval
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +9,7 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.habits import service as habit_service
+from app.modules.habits.schedule import FIRST_DAY, LAST_DAY
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitLogRead,
@@ -17,6 +20,9 @@ from app.modules.habits.schemas import (
 )
 from app.modules.users.models import User
 from app.schemas.common import PathId
+
+# A day GET /habits can be asked about.
+AskedDay = Annotated[date, Interval(ge=FIRST_DAY, le=LAST_DAY)]
 
 router = APIRouter(prefix="/habits", tags=["habits"])
 
@@ -29,6 +35,7 @@ router = APIRouter(prefix="/habits", tags=["habits"])
 _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
     habit_service.HabitNotFound: (404, "Habit not found", "habit_not_found"),
     habit_service.FutureDate: (400, "Cannot log a future date", None),
+    habit_service.TooEarly: (400, "Cannot log a date before 2000", None),
     habit_service.AlreadyLogged: (409, "Already logged for this date", None),
     habit_service.MarkNotFound: (404, "Mark not found", "mark_not_found"),
 }
@@ -70,11 +77,13 @@ async def update_habit(
 
 @router.get("", response_model=list[HabitWithLogs])
 async def get_habits(
-    day: date | None = Query(
-        None,
-        alias="date",
-        description="The day each habit's `day` is for; the user's today if not given.",
-    ),
+    day: Annotated[
+        AskedDay | None,
+        Query(
+            alias="date",
+            description="The day each habit's `day` is for; the user's today if not given.",
+        ),
+    ] = None,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

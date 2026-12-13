@@ -19,6 +19,7 @@ from app.modules.habits.models import (
     HabitIcon,
     HabitTimeOfDay,
 )
+from app.modules.habits.schedule import StreakUnit
 from app.schemas.common import NotSent
 
 NAME_MAX = 100  # habits.name is String(100)
@@ -127,6 +128,8 @@ class HabitWithLogs(HabitRead):
     # request per habit (#178).
     current_streak: int
     longest_streak: int
+    # Days, or weeks for a weekly_count habit (#263).
+    streak_unit: StreakUnit
 
 
 class HabitStats(BaseModel):
@@ -134,4 +137,5 @@ class HabitStats(BaseModel):
     total_logs: int
     current_streak: int
     longest_streak: int
+    streak_unit: StreakUnit
     done_today: bool

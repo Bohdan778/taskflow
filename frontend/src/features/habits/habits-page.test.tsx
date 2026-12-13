@@ -60,6 +60,26 @@ describe("Habits page", () => {
     expect(within(second).getByText("Current streak: 0 days")).toBeVisible()
   })
 
+  it("shows a weekly habit's streaks in weeks", async () => {
+    stubHabits(
+      [
+        habit({
+          id: 3,
+          name: "Swim",
+          frequency_type: "weekly_count",
+          frequency_value: 2,
+          streak_unit: "week",
+        }),
+      ],
+      { streaks: { 3: { current: 3, longest: 1 } } }
+    )
+    renderHabits()
+
+    const item = await card("Swim")
+    expect(within(item).getByText("Current streak: 3 weeks")).toBeVisible()
+    expect(within(item).getByText("Longest streak: 1 week")).toBeVisible()
+  })
+
   it("loads every habit's streaks with one request", async () => {
     const { requests } = stubHabits([read, run], {
       streaks: { 1: { current: 2, longest: 9 }, 2: { current: 0, longest: 1 } },

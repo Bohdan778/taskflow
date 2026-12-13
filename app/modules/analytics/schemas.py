@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.modules.habits.schedule import StreakUnit
+
 
 class AnalyticsOverview(BaseModel):
     """Current totals; not tied to a period."""
@@ -11,6 +13,7 @@ class AnalyticsOverview(BaseModel):
     tasks_completed: int
     tasks_pending: int
     habits_total: int
+    # In days: week streaks of weekly_count habits are left out (#263).
     best_current_streak: int
     upcoming_events: int
 
@@ -96,6 +99,8 @@ class HabitFigures(BaseModel):
     marks: int
     current_streak: int
     longest_streak: int
+    # Days, or weeks for a weekly_count habit (#263).
+    streak_unit: StreakUnit
 
 
 class AnalyticsPeriod(BaseModel):

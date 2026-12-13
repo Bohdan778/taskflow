@@ -1,12 +1,13 @@
 """Streaks by a habit's frequency, and its schedule (#263). Pure functions:
 no database. 2026-03-02 is a Monday."""
 
+import time
 from datetime import date, timedelta
 
 import pytest
 
 from app.modules.habits.models import HabitFrequency
-from app.modules.habits.schedule import HabitSchedule, monday_of
+from app.modules.habits.schedule import HabitSchedule, day_progress, monday_of
 from app.modules.habits.streaks import calculate_streaks
 
 DAILY = HabitSchedule(HabitFrequency.DAILY, None)
@@ -136,3 +137,44 @@ def test_the_week_runs_monday_to_sunday():
 def test_a_missed_last_week_ends_the_current_streak_but_not_the_longest():
     marks = days(0, 1, 2) + days(7, 8, 9)
     assert calculate_streaks(marks, days(21)[0], THREE_A_WEEK) == (0, 2)
+
+
+def test_a_long_gap_costs_no_walk_over_its_days():
+    """A mark centuries back must not make the server walk every day since
+    (#265 review): the streak loops follow the marks, not the calendar."""
+    marks = [date(1, 1, 1), MON]
+    started = time.perf_counter()
+    for schedule in (DAILY, WORKDAYS, THREE_A_WEEK):
+        calculate_streaks(marks, MON, schedule)
+    assert time.perf_counter() - started < 0.05
+    assert calculate_streaks(marks, MON) == (1, 1)
+
+
+def test_marks_after_today_do_not_count():
+    """After a move to a timezone further west a mark can sit on the user's
+    tomorrow: it must not join yesterday's mark over an unmarked today."""
+    wednesday = MON + timedelta(days=2)
+    marks = [MON + timedelta(days=1), wednesday + timedelta(days=1)]
+
+    assert calculate_streaks(marks, wednesday) == (1, 1)
+    assert calculate_streaks(marks, wednesday, THREE_A_WEEK) == (0, 0)
+
+
+def test_day_progress_counts_only_due_days_of_the_week():
+    saturday = MON + timedelta(days=5)
+    marks = {MON + timedelta(days=offset) for offset in range(6)}
+
+    progress = day_progress(WORKDAYS, marks, saturday)
+
+    assert (progress.scheduled, progress.done) == (False, True)
+    assert (progress.week_done, progress.week_target) == (5, 5)
+
+
+def test_day_progress_of_a_weekly_count_habit():
+    # Sunday the day before is last week; the Monday after is next week.
+    marks = {MON - timedelta(days=1), MON, MON + timedelta(days=3), MON + timedelta(days=7)}
+
+    progress = day_progress(THREE_A_WEEK, marks, MON + timedelta(days=2))
+
+    assert (progress.scheduled, progress.done) == (True, False)
+    assert (progress.week_done, progress.week_target) == (2, 3)

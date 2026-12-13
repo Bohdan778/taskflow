@@ -161,6 +161,7 @@ describe("Analytics page", () => {
               marks: 0,
               current_streak: 0,
               longest_streak: 4,
+              streak_unit: "day",
             },
           ],
         })
@@ -616,6 +617,7 @@ describe("Analytics page", () => {
                 marks: 2,
                 current_streak: 2,
                 longest_streak: 2,
+                streak_unit: "day",
               },
             ],
           })
