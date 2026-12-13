@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { UNDO_MS } from "@/features/habits/undo-toast"
 import { habit, renderHabits, stubHabits } from "@/test/habits"
-import { apiError } from "@/test/render-app"
+import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders } from "@/test/tasks"
 
 allowSlowBoardRenders()
@@ -104,6 +104,30 @@ describe("Habits page, Today tab", () => {
       "DELETE /api/v1/habits/2/logs?log_date=2026-12-09",
     ])
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("offers Undo only once the mark is saved", async () => {
+    let save = () => {}
+    const saved = new Promise<void>((resolve) => (save = resolve))
+    const { writes } = stubHabits([run], {
+      override: {
+        "POST /api/v1/habits/2/logs": async () => {
+          await saved
+          return json(201, { id: 9, log_date: "2026-12-09" })
+        },
+      },
+    })
+    renderHabits()
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Done today: Run" })
+    )
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+
+    save()
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(writes[1]).toBe("DELETE /api/v1/habits/2/logs?log_date=2026-12-09")
   })
 
   it("takes the Undo away after a few seconds", async () => {

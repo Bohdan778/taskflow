@@ -141,31 +141,38 @@ function Habits({
    * instead of a confirmation; Undo does the opposite the same way.
    */
   function toggleToday(habit: Habit, done: boolean) {
-    toggle(habit, today, done)
     const text = done ? `"${habit.name}" done` : `"${habit.name}" not done`
     announce(text)
-    setUndoable({
-      text,
-      undo: () => {
-        toggle(habit, today, !done)
-        announce(`Undone: ${text}`)
-      },
+    // Undo comes once the mark is saved: an Undo sent while it is still on
+    // its way could reach the server first and be undone by it.
+    setUndoable(null)
+    void toggle(habit, today, done).then((saved) => {
+      if (!saved) return
+      setUndoable({
+        text,
+        undo: () => {
+          void toggle(habit, today, !done)
+          announce(`Undone: ${text}`)
+        },
+      })
     })
   }
 
+  /** Saves the day's mark; true once the server has it. */
   function toggle(habit: Habit, day: string, done: boolean) {
     setFailure(null)
     // mutateAsync: mutate's own callbacks run only for the latest of several
     // days saved at once.
-    setMark
+    return setMark
       .mutateAsync({ habitId: habit.id, day, done })
+      .then(() => true)
       .catch((error: unknown) => {
         const gone = error instanceof ApiError && error.status === 404
         // Deleted here while the day was saving: the user knows.
         const listed = queryClient
           .getQueryData<Habit[]>(habitListKey)
           ?.some((item) => item.id === habit.id)
-        if (gone && !listed) return
+        if (gone && !listed) return false
         setFailure({
           title: `Could not update "${habit.name}"`,
           message: markErrorMessage(error),
@@ -179,6 +186,7 @@ function Habits({
         if (gone && inCard) {
           heading.current?.focus()
         }
+        return false
       })
   }
 
@@ -268,7 +276,7 @@ function Habits({
                     week={week}
                     today={today}
                     saving={savingDays(habit.id)}
-                    onToggle={(day, done) => toggle(habit, day, done)}
+                    onToggle={(day, done) => void toggle(habit, day, done)}
                     onDelete={() => {
                       announce("")
                       setDeleting(habit)
