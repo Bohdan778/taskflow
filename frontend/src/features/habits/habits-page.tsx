@@ -350,7 +350,12 @@ function Habits({
         <EmptyState
           icon={RepeatIcon}
           title="No habits yet"
-          description="Add something you want to do every day."
+          description={
+            // The archive is listed under Week only.
+            tab === "today"
+              ? "Add something you want to do every day. Archived habits are on the Week tab."
+              : "Add something you want to do every day."
+          }
         />
       }
     >

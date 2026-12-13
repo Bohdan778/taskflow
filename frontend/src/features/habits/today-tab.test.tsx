@@ -254,6 +254,18 @@ describe("Habits page, Today tab", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 
+  it("says where archived habits are when none is active", async () => {
+    stubHabits([habit({ id: 1, archived_at: "2026-12-01T10:00:00Z" })])
+    renderHabits()
+
+    expect(
+      await screen.findByRole("heading", { name: "No habits yet" })
+    ).toBeVisible()
+    expect(
+      screen.getByText(/Archived habits are on the Week tab\./)
+    ).toBeVisible()
+  })
+
   it("switches to the week and back", async () => {
     stubHabits([read])
     const { router } = renderHabits()
