@@ -1668,3 +1668,78 @@ describe("TasksPage move order", () => {
     expect(cards("In progress")).toEqual(["Review PR", "Write spec"])
   })
 })
+
+describe("TasksPage archive", () => {
+  it("lists the archived tasks, the latest first, and opens one", async () => {
+    const { requests } = stubTasks(
+      [
+        task({
+          id: 7,
+          title: "Old report",
+          status: "archived",
+          completed_at: "2026-12-10T09:00:00Z",
+          project_id: 2,
+        }),
+        task({
+          id: 8,
+          title: "Missed call",
+          status: "archived",
+          due_at: "2026-12-09T09:00:00Z",
+        }),
+      ],
+      { projects: [work] }
+    )
+    const { router } = renderTasks("?view=archive")
+
+    const table = await screen.findByRole("table", { name: "Archived tasks" })
+    await within(table).findByText("Work")
+    const rows = within(table).getAllByRole("row").slice(1)
+    expect(
+      rows.map((row) =>
+        within(row)
+          .getAllByRole("cell")
+          .slice(0, 2)
+          .map((cell) => cell.textContent)
+      )
+    ).toEqual([
+      ["Old report", "Done"],
+      ["Missed call", "Not done"],
+    ])
+    const archive = requests.find((request) =>
+      new URL(request.url).searchParams.has("status", "archived")
+    )
+    expect(new URL(archive!.url).searchParams.get("sort")).toBe("-updated_at")
+
+    await userEvent.click(
+      within(table).getByRole("link", { name: "Old report" })
+    )
+    await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/7"))
+    expect(router.state.location.search).toBe("?view=archive")
+  })
+
+  it("says why the archive is empty", async () => {
+    stubTasks([])
+    renderTasks("?view=archive")
+
+    expect(
+      await screen.findByRole("heading", { name: "No archived tasks" })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/archived at midnight/)).toBeInTheDocument()
+  })
+
+  it("switches to the archive and back to the board", async () => {
+    stubTasks([task({ id: 1, title: "Write spec" })])
+    const { router } = renderTasks()
+    await board()
+
+    await userEvent.click(screen.getByRole("button", { name: "Archive" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toBe("?view=archive")
+    )
+    await screen.findByRole("heading", { name: "No archived tasks" })
+
+    await userEvent.click(screen.getByRole("button", { name: "Board" }))
+    await waitFor(() => expect(router.state.location.search).toBe(""))
+    await board()
+  })
+})

@@ -1,4 +1,4 @@
-import { FunnelXIcon, KanbanIcon, ListIcon } from "lucide-react"
+import { ArchiveIcon, FunnelXIcon, KanbanIcon, ListIcon } from "lucide-react"
 import { useMemo } from "react"
 import { useParams, useSearchParams } from "react-router"
 
@@ -10,10 +10,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useSettings } from "@/features/calendar/api"
 import { dayStart, today } from "@/features/calendar/dates"
 import {
+  useArchivedTasks,
   useBoardTasks,
   useProjectOptions,
   type Project,
 } from "@/features/tasks/api"
+import { ArchiveList } from "@/features/tasks/archive-list"
 import {
   COLUMNS,
   filteredProject,
@@ -30,7 +32,11 @@ import { TaskDetailsSheet } from "@/features/tasks/task-details-sheet"
 import { TaskFilters } from "@/features/tasks/task-filters"
 import { TaskList } from "@/features/tasks/task-list"
 
-type View = "board" | "list"
+type View = "board" | "list" | "archive"
+
+function parseView(value: string | null): View {
+  return value === "list" || value === "archive" ? value : "board"
+}
 
 function BoardSkeleton() {
   return (
@@ -51,7 +57,7 @@ function BoardSkeleton() {
 /** Writes the view and the filters into the URL, leaving defaults out. */
 function toSearch(view: View, filters: Filters): URLSearchParams {
   const params = new URLSearchParams()
-  if (view === "list") params.set("view", "list")
+  if (view !== "board") params.set("view", view)
   if (filters.project !== null) params.set("project", String(filters.project))
   if (filters.priorities.length > 0) {
     params.set("priority", filters.priorities.join(","))
@@ -63,15 +69,17 @@ function toSearch(view: View, filters: Filters): URLSearchParams {
 /**
  * /tasks: the user's tasks as a Kanban board or a list. The view and the
  * filters live in the URL (?view=list&project=2&priority=1,2&due=overdue),
- * so a filtered board can be linked to and survives a reload. /tasks/:taskId opens a
- * task's details over it.
+ * so a filtered board can be linked to and survives a reload. ?view=archive
+ * lists the archived tasks instead. /tasks/:taskId opens a task's details
+ * over it.
  */
 export function TasksPage() {
   const { taskId } = useParams()
   const [params, setParams] = useSearchParams()
-  const view: View = params.get("view") === "list" ? "list" : "board"
+  const view = parseView(params.get("view"))
   const filters = parseFilters(params)
   const tasks = useBoardTasks()
+  const archived = useArchivedTasks(view === "archive")
   const projectOptions = useProjectOptions()
   const settings = useSettings()
   const tz = settings.data?.timezone
@@ -125,6 +133,10 @@ export function TasksPage() {
             <ListIcon data-icon="inline-start" aria-hidden="true" />
             List
           </ToggleGroupItem>
+          <ToggleGroupItem value="archive">
+            <ArchiveIcon data-icon="inline-start" aria-hidden="true" />
+            Archive
+          </ToggleGroupItem>
         </ToggleGroup>
       </div>
       <TaskFilters
@@ -132,7 +144,37 @@ export function TasksPage() {
         projects={projectOptions.data}
         onChange={(next) => setParams(toSearch(view, next))}
       />
-      {zonePending ? (
+      {view === "archive" ? (
+        <QueryState
+          query={archived}
+          errorTitle="Could not load the archive"
+          loading={<BoardSkeleton />}
+        >
+          {(all: Task[]) => {
+            // A task restored meanwhile may still be in the cached list.
+            const list = all.filter((task) => task.status === "archived")
+            const shown = list.filter((task) =>
+              matchesFilters(task, filters, todayStart)
+            )
+            return shown.length === 0 ? (
+              <EmptyState
+                icon={ArchiveIcon}
+                title={
+                  list.length
+                    ? "No archived tasks match the filters"
+                    : "No archived tasks"
+                }
+                description={
+                  list.length === 0 &&
+                  "Tasks finished on an earlier day, and open tasks whose deadline day is over, are archived at midnight."
+                }
+              />
+            ) : (
+              <ArchiveList tasks={shown} projects={projects} tz={tz} />
+            )
+          }}
+        </QueryState>
+      ) : zonePending ? (
         <BoardSkeleton />
       ) : (
         <QueryState
