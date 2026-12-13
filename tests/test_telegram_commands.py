@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.modules.notifications import channels
 from app.modules.notifications.models import Notification
 from app.modules.projects.models import Project
+from app.modules.reminders import service as reminders
 from app.modules.schedule import service as schedule_service
 from app.modules.tasks import service as task_service
 from app.modules.tasks.models import TaskStatus
@@ -899,6 +900,54 @@ async def test_snooze_event_by_five_minutes(sessions, linked):
     )
 
 
+async def _send_now(sessions, row: Notification, telegram: FakeTelegram) -> None:
+    """Send the stored reminder the way the worker does."""
+    bot_ = Bot(token="42:test-token", session=telegram)
+    await channels.telegram_channel(sessions, bot_, is_current=reminders.still_current)(row)
+
+
+@pytest.mark.parametrize("change", ["closed", "deleted", "moved earlier", "moved later"])
+async def test_snoozed_reminder_is_not_sent_once_the_task_changed(sessions, linked, change):
+    """Review of #202: the task changed between the snooze and its time."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    await feed(sessions, _snooze("t", task, due, 15))
+    [row] = await _snoozed(sessions, uid)
+    async with sessions() as s:
+        if change == "closed":
+            await service.complete_task(s, uid, task)
+        elif change == "deleted":
+            await task_service.delete_task(s, uid, task)
+        else:
+            shift = timedelta(minutes=-90 if change == "moved earlier" else 60)
+            (await task_service.get_task(s, uid, task)).due_at = due + shift
+        await s.commit()
+
+    telegram = FakeTelegram()
+    with pytest.raises(channels.ReminderOutdated):
+        await _send_now(sessions, row, telegram)
+
+    assert telegram.sent() == []
+
+
+async def test_snoozed_reminder_of_a_moved_event_is_not_sent(sessions, linked):
+    uid = linked["id"]
+    start = _now() + timedelta(hours=2)
+    event = await _event(sessions, uid, "Standup", start, start + timedelta(minutes=30))
+    await feed(sessions, _snooze("e", event, start, 15))
+    [row] = await _snoozed(sessions, uid)
+    async with sessions() as s:
+        await schedule_service.delete_event(s, uid, event)
+        await s.commit()
+
+    telegram = FakeTelegram()
+    with pytest.raises(channels.ReminderOutdated):
+        await _send_now(sessions, row, telegram)
+
+    assert telegram.sent() == []
+
+
 async def test_snoozed_reminder_is_sent_with_buttons(sessions, linked):
     """It can be snoozed again; which snoozes fit is tested with the channel."""
     uid = linked["id"]
@@ -908,8 +957,7 @@ async def test_snoozed_reminder_is_sent_with_buttons(sessions, linked):
     [row] = await _snoozed(sessions, uid)
 
     telegram = FakeTelegram()
-    send = channels.telegram_channel(sessions, Bot(token="42:test-token", session=telegram))
-    await send(row)
+    await _send_now(sessions, row, telegram)
 
     [message] = telegram.sent()
     assert [text for line in _buttons(message) for text, _ in line] == [

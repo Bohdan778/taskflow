@@ -63,8 +63,15 @@ async def _queued(sessions, user_id: int, payload: dict, type: str = "task_due")
         return n.id
 
 
+async def _current(session, notification) -> bool:
+    """These tests are about sending: what the reminder is about is not stored."""
+    return True
+
+
 async def _deliver(sessions, nid: int, telegram: FakeTelegram) -> DeliveryOutcome:
-    send = channels.telegram_channel(sessions, Bot(token="42:test-token", session=telegram))
+    send = channels.telegram_channel(
+        sessions, Bot(token="42:test-token", session=telegram), is_current=_current
+    )
     async with sessions() as s:
         return await service.deliver(s, nid, send)
 

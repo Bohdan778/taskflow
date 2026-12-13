@@ -408,3 +408,30 @@ async def snooze(
     return Snooze(
         SnoozeOutcome.SNOOZED, item.title, row.scheduled_at.astimezone(zone), local_target
     )
+
+
+async def still_current(session: AsyncSession, notification: Notification) -> bool:
+    """Whether a deadline or start reminder still says something true when it
+    is sent: its task is the user's, open and due at the time reminded of, or
+    its event is the user's and starts then. Other notifications, and a
+    payload without the item or its time, are always current."""
+    fields = {TASK_DUE: ("task_id", "due_at"), EVENT_START: ("event_id", "start_time")}
+    if notification.type not in fields:
+        return True
+    id_field, time_field = fields[notification.type]
+    try:
+        item_id = int(notification.payload[id_field])
+        reminded = datetime.fromisoformat(notification.payload[time_field])
+    except (KeyError, TypeError, ValueError):
+        return True
+    item: Task | ScheduleEvent | None
+    if notification.type == TASK_DUE:
+        item = await session.get(Task, item_id)
+        if item is not None and item.status not in OPEN_STATUSES:
+            return False
+    else:
+        item = await session.get(ScheduleEvent, item_id)
+    if item is None or item.user_id != notification.user_id:
+        return False
+    actual = item.due_at if isinstance(item, Task) else item.start_time
+    return actual is not None and int(actual.timestamp()) == int(reminded.timestamp())
