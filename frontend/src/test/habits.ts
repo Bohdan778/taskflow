@@ -32,6 +32,15 @@ export function habit(
     logs: days.map((log_date, index) => ({ id: id * 100 + index, log_date })),
     current_streak: 0,
     longest_streak: 0,
+    // The tests' today (see habits-page.test.tsx); the stub does not
+    // recount it after a mark.
+    day: {
+      date: "2026-12-09",
+      scheduled: true,
+      done: days.includes("2026-12-09"),
+      week_done: 0,
+      week_target: 7,
+    },
     ...rest,
   }
 }

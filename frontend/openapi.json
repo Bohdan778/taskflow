@@ -185,49 +185,26 @@
       }
     },
     "/api/v1/habits": {
-      "get": {
-        "tags": [
-          "habits"
-        ],
-        "summary": "Get Habits",
-        "operationId": "get_habits_api_v1_habits_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/HabitWithLogs"
-                  },
-                  "type": "array",
-                  "title": "Response Get Habits Api V1 Habits Get"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "habits"
         ],
         "summary": "Create Habit",
         "operationId": "create_habit_api_v1_habits_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/HabitCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -250,12 +227,66 @@
               }
             }
           }
-        },
+        }
+      },
+      "get": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Get Habits",
+        "operationId": "get_habits_api_v1_habits_get",
         "security": [
           {
             "HTTPBearer": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The day each habit's `day` is for; the user's today if not given.",
+              "title": "Date"
+            },
+            "description": "The day each habit's `day` is for; the user's today if not given."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HabitWithLogs"
+                  },
+                  "title": "Response Get Habits Api V1 Habits Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/habits/{habit_id}": {
@@ -2841,6 +2872,41 @@
         ],
         "title": "HabitCreate"
       },
+      "HabitDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "scheduled": {
+            "type": "boolean",
+            "title": "Scheduled"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          },
+          "week_done": {
+            "type": "integer",
+            "title": "Week Done"
+          },
+          "week_target": {
+            "type": "integer",
+            "title": "Week Target"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "scheduled",
+          "done",
+          "week_done",
+          "week_target"
+        ],
+        "title": "HabitDay",
+        "description": "The habit on the day GET /habits was asked for (#263)."
+      },
       "HabitFigures": {
         "properties": {
           "habit_id": {
@@ -3216,6 +3282,9 @@
             "type": "array",
             "title": "Logs"
           },
+          "day": {
+            "$ref": "#/components/schemas/HabitDay"
+          },
           "current_streak": {
             "type": "integer",
             "title": "Current Streak"
@@ -3239,6 +3308,7 @@
           "archived_at",
           "created_at",
           "logs",
+          "day",
           "current_streak",
           "longest_streak"
         ],

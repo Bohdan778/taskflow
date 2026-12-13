@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
@@ -70,10 +70,15 @@ async def update_habit(
 
 @router.get("", response_model=list[HabitWithLogs])
 async def get_habits(
+    day: date | None = Query(
+        None,
+        alias="date",
+        description="The day each habit's `day` is for; the user's today if not given.",
+    ),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await habit_service.list_habits_with_streaks(session, current_user.id)
+    return await habit_service.habits_for_day(session, current_user.id, day)
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)

@@ -29,6 +29,29 @@ export function useHabits() {
 
 export type HabitCreate = components["schemas"]["HabitCreate"]
 
+/**
+ * How many marks a week the habit needs, as the server counts it: every
+ * day, each day of the mask (bit 0 Monday) or N.
+ */
+export function weekTarget(
+  habit: Pick<Habit, "frequency_type" | "frequency_value">
+): number {
+  const value = habit.frequency_value ?? 0
+  switch (habit.frequency_type) {
+    case "weekly_count":
+      return value
+    case "weekdays":
+      return [0, 1, 2, 3, 4, 5, 6].filter((bit) => (value >> bit) & 1).length
+    default:
+      return 7
+  }
+}
+
+/** The browser's date, YYYY-MM-DD: a stand-in until the list reloads. */
+function localDate(): string {
+  return new Date().toLocaleDateString("en-CA")
+}
+
 /** Creates a habit (POST /habits). It shows at once; the list then reloads. */
 export function useCreateHabit() {
   const queryClient = useQueryClient()
@@ -39,12 +62,25 @@ export function useCreateHabit() {
     },
     onSuccess: async (created) => {
       await queryClient.cancelQueries({ queryKey: habitListKey })
-      // The list is oldest first, so the new habit goes last.
+      // The list is in the user's order and a new habit goes last. Its day
+      // is the list's, unmarked, until the reload brings the server's.
       queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
         list
           ? [
               ...list,
-              { ...created, logs: [], current_streak: 0, longest_streak: 0 },
+              {
+                ...created,
+                logs: [],
+                current_streak: 0,
+                longest_streak: 0,
+                day: {
+                  date: list[0]?.day.date ?? localDate(),
+                  scheduled: true,
+                  done: false,
+                  week_done: 0,
+                  week_target: weekTarget(created),
+                },
+              },
             ]
           : list
       )

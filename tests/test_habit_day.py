@@ -1,0 +1,162 @@
+"""GET /habits?date=: how each habit stands on a day, and streaks by the
+habit's frequency (#263). The clock is fixed at Wednesday 11 March 2026 in
+Kyiv (see fixed_clock in test_habits); weeks run Monday to Sunday, so that
+week is 9 to 15 March."""
+
+from datetime import date
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.habits import service as habit_service
+from app.modules.users import service as user_service
+from tests.test_habits import FixedClock, _mark, _set_timezone
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch):
+    monkeypatch.setattr(user_service, "datetime", FixedClock)
+
+
+WORKDAYS = 0b0011111
+
+
+async def _habit(client, headers, name="Read", **fields):
+    r = await client.post("/api/v1/habits", json={"name": name, **fields}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _marked(client, headers, habit, *days):
+    for day in days:
+        assert (await _mark(client, headers, habit["id"], day)).status_code == 201
+
+
+async def _list(client, headers, day=None):
+    params = {"date": day} if day else None
+    r = await client.get("/api/v1/habits", params=params, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_day_is_the_users_today_by_default(client, auth_headers):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers)
+    await _marked(client, auth_headers, habit, "2026-03-09", "2026-03-11")
+
+    [listed] = await _list(client, auth_headers)
+
+    assert listed["day"] == {
+        "date": "2026-03-11",
+        "scheduled": True,
+        "done": True,
+        "week_done": 2,
+        "week_target": 7,
+    }
+
+
+async def test_a_day_off_is_not_scheduled_and_its_mark_does_not_count(client, auth_headers):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers, frequency_type="weekdays", frequency_value=WORKDAYS)
+    # Monday, Tuesday and Saturday 14 March.
+    await _marked(client, auth_headers, habit, "2026-03-09", "2026-03-10")
+
+    [wednesday] = await _list(client, auth_headers)
+    [saturday] = await _list(client, auth_headers, "2026-03-14")
+
+    assert wednesday["day"] == {
+        "date": "2026-03-11",
+        "scheduled": True,
+        "done": False,
+        "week_done": 2,
+        "week_target": 5,
+    }
+    assert saturday["day"]["scheduled"] is False
+    assert saturday["day"]["week_done"] == 2
+
+
+async def test_a_weekly_count_habit_counts_its_week(client, auth_headers):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers, frequency_type="weekly_count", frequency_value=3)
+    # Sunday 8 March is the week before.
+    await _marked(client, auth_headers, habit, "2026-03-08", "2026-03-09", "2026-03-10")
+
+    [this_week] = await _list(client, auth_headers)
+    [week_before] = await _list(client, auth_headers, "2026-03-08")
+
+    assert this_week["day"] == {
+        "date": "2026-03-11",
+        "scheduled": True,
+        "done": False,
+        "week_done": 2,
+        "week_target": 3,
+    }
+    assert (week_before["day"]["done"], week_before["day"]["week_done"]) == (True, 1)
+
+
+async def test_the_day_does_not_move_the_streaks(client, auth_headers):
+    """Streaks count up to the user's today whatever day was asked for."""
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers)
+    await _marked(client, auth_headers, habit, "2026-03-01", "2026-03-10", "2026-03-11")
+
+    [listed] = await _list(client, auth_headers, "2026-03-01")
+
+    assert (listed["current_streak"], listed["longest_streak"]) == (2, 2)
+    assert listed["day"]["done"] is True
+
+
+async def test_a_bad_date_is_422(client, auth_headers):
+    r = await client.get("/api/v1/habits", params={"date": "11.03.2026"}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+async def test_streaks_skip_the_days_off_everywhere(client, auth_headers):
+    """A Monday to Friday habit marked Friday 6, Monday 9 and Tuesday 10
+    March has a streak of 3 on Wednesday: the weekend does not break it. The
+    list, /stats and analytics agree."""
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers, frequency_type="weekdays", frequency_value=WORKDAYS)
+    await _marked(client, auth_headers, habit, "2026-03-06", "2026-03-09", "2026-03-10")
+
+    [listed] = await _list(client, auth_headers)
+    stats = await client.get(f"/api/v1/habits/{habit['id']}/stats", headers=auth_headers)
+    overview = await client.get("/api/v1/analytics/overview", headers=auth_headers)
+
+    assert (listed["current_streak"], listed["longest_streak"]) == (3, 3)
+    assert stats.json()["current_streak"] == 3
+    assert overview.json()["best_current_streak"] == 3
+
+
+async def test_a_weekly_count_streak_is_in_weeks(client, auth_headers):
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers, frequency_type="weekly_count", frequency_value=2)
+    # Two weeks with 2 marks each; this week has 1 so far.
+    await _marked(
+        client,
+        auth_headers,
+        habit,
+        "2026-02-24",
+        "2026-02-27",
+        "2026-03-02",
+        "2026-03-08",
+        "2026-03-09",
+    )
+
+    [listed] = await _list(client, auth_headers)
+
+    assert (listed["current_streak"], listed["longest_streak"]) == (2, 2)
+
+
+async def test_habits_for_day_serves_callers_outside_http(client, user, db_engine):
+    """The bot (#201) lists the same habits the Today tab does."""
+    await _set_timezone(client, user["headers"], "Europe/Kyiv")
+    habit = await _habit(client, user["headers"])
+    await _marked(client, user["headers"], habit, "2026-03-11")
+
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        today = await habit_service.habits_for_day(session, user["id"])
+        tuesday = await habit_service.habits_for_day(session, user["id"], date(2026, 3, 10))
+
+    assert (today[0].day.date, today[0].day.done) == (date(2026, 3, 11), True)
+    assert (tuesday[0].day.date, tuesday[0].day.done) == (date(2026, 3, 10), False)
