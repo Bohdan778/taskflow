@@ -223,3 +223,27 @@ async def test_streaks_say_their_unit(client, auth_headers):
         ("Swim", "week"),
     ]
     assert overview.json()["best_current_streak"] == 2
+
+
+async def test_a_new_frequency_recounts_the_marks(client, auth_headers):
+    """A frequency changed after marks exist recounts the streaks and the
+    week by the new schedule (plan, review focus)."""
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers)
+    await _marked(client, auth_headers, habit, *(f"2026-03-{day:02}" for day in range(2, 11)))
+
+    async def patched(**frequency):
+        r = await client.patch(
+            f"/api/v1/habits/{habit['id']}", json=frequency, headers=auth_headers
+        )
+        assert r.status_code == 200, r.text
+        [listed] = await _list(client, auth_headers)
+        return listed["current_streak"], listed["longest_streak"], listed["day"]["week_target"]
+
+    [daily] = await _list(client, auth_headers)
+    assert (daily["current_streak"], daily["longest_streak"]) == (9, 9)
+    # 2 to 8 March has 7 marks; this week 2 so far, not yet 3.
+    assert await patched(frequency_type="weekly_count", frequency_value=3) == (1, 1, 3)
+    # The weekend marks no longer count: 2 to 6 and 9, 10 March.
+    assert await patched(frequency_type="weekdays", frequency_value=WORKDAYS) == (7, 7, 5)
+    assert await patched(frequency_type="daily", frequency_value=None) == (9, 9, 7)
