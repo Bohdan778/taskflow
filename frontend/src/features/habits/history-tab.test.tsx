@@ -193,6 +193,92 @@ describe("the History tab (#263)", () => {
   })
 })
 
+describe("days the History tab has nothing to say about", () => {
+  /** The spoken cells of the week of 30 November in the habit's table. */
+  async function weekOf30Nov(name: string): Promise<string[]> {
+    const shown = await screen.findByRole("group", { name: "Show history as" })
+    await userEvent.click(within(shown).getByRole("button", { name: "Table" }))
+    const row = within(screen.getByRole("table", { name: `${name}, by week` }))
+      .getByRole("rowheader", { name: "30 Nov" })
+      .closest("tr")!
+    return within(row).getAllByRole("cell").map(spoken)
+  }
+
+  it("leaves blank the days before the habit was made", async () => {
+    // Made on Thursday 3 December in Kyiv.
+    const made = habit({
+      id: 4,
+      name: "Run",
+      created_at: "2026-12-03T10:00:00Z",
+      days: ["2026-12-07"],
+    })
+    stubHabits([made])
+    renderHabits("?tab=history")
+
+    const map = (await card("Run")).getByRole("img", {
+      name: "Run: done on 1 day from 27 Jul – 9 Dec 2026",
+    })
+    expect(map.querySelector('[title^="Wed 2 Dec"]')).toBeNull()
+    expect(map.querySelector('[title="Thu 3 Dec: Not done"]')).not.toBeNull()
+    expect(await weekOf30Nov("Run")).toEqual([
+      "",
+      "",
+      "",
+      "Not done",
+      "Not done",
+      "Not done",
+      "Not done",
+    ])
+  })
+
+  it("starts them at a mark made before the habit", async () => {
+    const made = habit({
+      id: 4,
+      name: "Run",
+      created_at: "2026-12-03T10:00:00Z",
+      days: ["2026-12-01"],
+    })
+    stubHabits([made])
+    renderHabits("?tab=history")
+    await card("Run")
+
+    expect(await weekOf30Nov("Run")).toEqual([
+      "",
+      "Done",
+      "Not done",
+      "Not done",
+      "Not done",
+      "Not done",
+      "Not done",
+    ])
+  })
+
+  it("does not call a day of an N times a week habit not done", async () => {
+    const gym = habit({
+      id: 5,
+      name: "Gym",
+      frequency_type: "weekly_count",
+      frequency_value: 3,
+      days: ["2026-11-30", "2026-12-02", "2026-12-04"],
+    })
+    stubHabits([gym])
+    renderHabits("?tab=history")
+    const gymCard = await card("Gym")
+    expect(gymCard.getByText("No mark")).toBeInTheDocument()
+    expect(gymCard.queryByText("Not done")).toBeNull()
+
+    expect(await weekOf30Nov("Gym")).toEqual([
+      "Done",
+      "No mark",
+      "Done",
+      "No mark",
+      "Done",
+      "No mark",
+      "No mark",
+    ])
+  })
+})
+
 describe("levelOf", () => {
   it("is 0 with no marks, 4 at the target and 1 to 3 on the way", () => {
     expect(levelOf(0, 1)).toBe(0)

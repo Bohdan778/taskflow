@@ -1,11 +1,16 @@
 import { CheckIcon, FlameIcon, PlusIcon, TrophyIcon } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { addDaysTo, dayLabel, rangeTitle } from "@/features/calendar/dates"
+import {
+  addDaysTo,
+  dayLabel,
+  rangeTitle,
+  today as todayIn,
+} from "@/features/calendar/dates"
 import type { Habit, HabitHistoryPage } from "@/features/habits/api"
 import { COLORS, HabitBadge } from "@/features/habits/habit-look"
 import {
@@ -30,7 +35,15 @@ export function levelOf(count: number, target: number): number {
 }
 
 // Static classes, so Tailwind keeps them.
-const LEVEL_OPACITY = ["", "opacity-30", "opacity-55", "opacity-80", ""]
+const LEVEL_OPACITY = ["", "opacity-40", "opacity-65", "opacity-85", ""]
+// A day's cell, smaller below sm so 20 weeks fit a 320px wide screen.
+const CELL = "size-2.5 rounded-[2px] sm:size-3 sm:rounded-[3px]"
+const GRID = "grid gap-0.5 sm:gap-[3px]"
+// A day with no mark: due and not done, or a day off (a set-days habit's
+// other days; any unmarked day of an N times a week habit, which needs no
+// mark on a given day). Drawn so the two differ without colour.
+const NOT_DONE = "bg-muted-foreground/30"
+const DAY_OFF = "border border-dashed border-muted-foreground/60"
 
 /** The Mondays of the weeks from start to end. */
 function mondaysOf(start: string, end: string): string[] {
@@ -42,13 +55,31 @@ function mondaysOf(start: string, end: string): string[] {
   return mondays
 }
 
-/** "5 of 8", "Done" or "Not done", of a day with `count` marks. */
-function dayText(habit: Habit, count: number): string {
-  if (habit.target > 1) return `${count} of ${habit.target}`
-  return count > 0 ? "Done" : "Not done"
+/** What an unmarked day is called: a day off, no mark needed, or not done. */
+function unmarkedText(habit: Habit, day: string): string {
+  if (habit.frequency_type === "weekly_count") return "No mark"
+  return isScheduled(habit, day) ? "Not done" : "Day off"
 }
 
-type Days = { count(day: string): number; start: string; end: string }
+/** "5 of 8", "Done", or what an unmarked day is called. */
+function dayText(habit: Habit, day: string, count: number): string {
+  const unmarked = unmarkedText(habit, day)
+  if (count === 0 && unmarked !== "Not done") return unmarked
+  if (habit.target > 1) return `${count} of ${habit.target}`
+  return count > 0 ? "Done" : unmarked
+}
+
+/**
+ * The period, and the days in it that are shown: from the day the habit
+ * was made in the user's timezone (or its first mark, if earlier), as the
+ * server counts its last 30 days. Days before it are left blank.
+ */
+type Days = {
+  count(day: string): number
+  start: string
+  end: string
+  shown(day: string): boolean
+}
 
 /**
  * The period as a heatmap, a column a week and a row a weekday, in the
@@ -59,31 +90,32 @@ function HeatMap({ habit, days }: { habit: Habit; days: Days }) {
   const swatch =
     COLORS.find((item) => item.value === habit.color)?.swatch ?? "bg-primary"
   const mondays = mondaysOf(days.start, days.end)
+  // Opens on the newest weeks where the map is wider than the screen.
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = scroller.current
+    if (element) element.scrollLeft = element.scrollWidth
+  }, [])
   const done = mondays
     .flatMap(weekOf)
-    .filter(
-      (day) =>
-        day >= days.start && day <= days.end && days.count(day) >= habit.target
-    ).length
+    .filter((day) => days.shown(day) && days.count(day) >= habit.target).length
   const cells = mondays.flatMap((monday) =>
     weekOf(monday).map((day) => {
-      if (day < days.start || day > days.end) {
-        return <span key={day} />
-      }
+      if (!days.shown(day)) return <span key={day} />
       const count = days.count(day)
       const level = levelOf(count, habit.target)
       return (
         <span
           key={day}
-          title={`${dayLabel(day, "EEE d MMM")}: ${dayText(habit, count)}`}
+          title={`${dayLabel(day, "EEE d MMM")}: ${dayText(habit, day, count)}`}
           data-level={level}
           className={cn(
-            "size-3 rounded-[3px]",
+            CELL,
             level > 0
               ? cn(swatch, LEVEL_OPACITY[level])
-              : isScheduled(habit, day)
-                ? "bg-muted"
-                : "ring-1 ring-muted ring-inset"
+              : unmarkedText(habit, day) === "Not done"
+                ? NOT_DONE
+                : DAY_OFF
           )}
         />
       )
@@ -92,41 +124,46 @@ function HeatMap({ habit, days }: { habit: Habit; days: Days }) {
   return (
     <div className="flex flex-col gap-2">
       <div
+        ref={scroller}
         role="img"
         aria-label={`${habit.name}: done on ${done} ${done === 1 ? "day" : "days"} from ${rangeTitle(days.start, days.end)}`}
-        className="flex gap-1.5 overflow-x-auto"
+        className="flex gap-1 overflow-x-auto"
       >
         <div
           aria-hidden="true"
-          className="grid grid-rows-7 gap-[3px] text-[10px] leading-3 text-muted-foreground"
+          className={cn(
+            GRID,
+            "grid-rows-7 text-[9px] leading-none text-muted-foreground"
+          )}
         >
           {WEEKDAYS.map((weekday, i) => (
-            <span key={weekday.short}>{i % 2 === 0 ? weekday.short : ""}</span>
+            <span key={weekday.short} className="flex items-center">
+              {i % 2 === 0 ? weekday.short[0] : ""}
+            </span>
           ))}
         </div>
-        <div className="grid grid-flow-col grid-rows-7 gap-[3px]">{cells}</div>
+        <div className={cn(GRID, "grid-flow-col grid-rows-7")}>{cells}</div>
       </div>
-      <Legend swatch={swatch} counter={habit.target > 1} />
+      <Legend habit={habit} swatch={swatch} />
     </div>
   )
 }
 
-/** What the cells mean: a day off, none, partly (a quantity habit), done. */
-function Legend({ swatch, counter }: { swatch: string; counter: boolean }) {
+/** What the habit's cells mean, by how often it is due. */
+function Legend({ habit, swatch }: { habit: Habit; swatch: string }) {
   const item = (label: string, className: string) => (
     <span className="flex items-center gap-1">
-      <span
-        aria-hidden="true"
-        className={cn("size-3 rounded-[3px]", className)}
-      />
+      <span aria-hidden="true" className={cn(CELL, className)} />
       {label}
     </span>
   )
+  const weekly = habit.frequency_type === "weekly_count"
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      {item("Day off", "ring-1 ring-muted ring-inset")}
-      {item("Not done", "bg-muted")}
-      {counter && item("Part done", cn(swatch, LEVEL_OPACITY[2]))}
+      {weekly && item("No mark", DAY_OFF)}
+      {habit.frequency_type === "weekdays" && item("Day off", DAY_OFF)}
+      {!weekly && item("Not done", NOT_DONE)}
+      {habit.target > 1 && item("Part done", cn(swatch, LEVEL_OPACITY[2]))}
       {item("Done", swatch)}
     </p>
   )
@@ -181,10 +218,21 @@ function DayCell({
   day: string
   days: Days
 }) {
-  if (day < days.start || day > days.end) return null
+  if (!days.shown(day)) return null
   const count = days.count(day)
-  if (count === 0 && !isScheduled(habit, day)) {
+  const unmarked = unmarkedText(habit, day)
+  if (count === 0 && unmarked === "Day off") {
     return <span className="text-muted-foreground">Off</span>
+  }
+  if (count === 0 && unmarked === "No mark") {
+    return (
+      <>
+        <span aria-hidden="true" className="text-muted-foreground">
+          ·
+        </span>
+        <span className="sr-only">No mark</span>
+      </>
+    )
   }
   if (habit.target > 1) return <>{`${count}/${habit.target}`}</>
   return count > 0 ? (
@@ -211,6 +259,7 @@ function rateText(history: HabitHistory | undefined): string {
 }
 
 type CardProps = {
+  tz: string
   habit: Habit
   history: HabitHistory | undefined
   page: HabitHistoryPage
@@ -221,6 +270,7 @@ type CardProps = {
 }
 
 function HabitCard({
+  tz,
   habit,
   history,
   page,
@@ -230,10 +280,17 @@ function HabitCard({
   onPlusOne,
 }: CardProps) {
   const counts = new Map(history?.days.map((day) => [day.date, day.count]))
+  const made = todayIn(tz, new Date(habit.created_at))
+  const firstMark = habit.logs.reduce(
+    (first, log) => (log.log_date < first ? log.log_date : first),
+    made
+  )
+  const from = firstMark > page.start ? firstMark : page.start
   const days: Days = {
     count: (day) => counts.get(day) ?? 0,
     start: page.start,
     end: page.end,
+    shown: (day) => day >= from && day <= page.end,
   }
   const count = countOn(habit, today)
   const titleId = `history-${habit.id}`
@@ -304,6 +361,8 @@ function HabitCard({
 }
 
 type HistoryTabProps = {
+  /** The user's timezone, for the day each habit was made. */
+  tz: string
   habits: Habit[]
   page: HabitHistoryPage
   today: string
@@ -319,6 +378,7 @@ type HistoryTabProps = {
  * quantity habit gets one more mark for today here too.
  */
 export function HistoryTab({
+  tz,
   habits,
   page,
   today,
@@ -349,6 +409,7 @@ export function HistoryTab({
         {habits.map((habit) => (
           <li key={habit.id} data-habit={habit.id}>
             <HabitCard
+              tz={tz}
               habit={habit}
               history={page.habits.find((item) => item.habit_id === habit.id)}
               page={page}

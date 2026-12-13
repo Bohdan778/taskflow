@@ -405,6 +405,7 @@ function Habits({
           >
             {(page) => (
               <HistoryTab
+                tz={tz}
                 habits={list}
                 page={page}
                 today={today}
