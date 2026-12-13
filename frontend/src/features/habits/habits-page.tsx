@@ -2,6 +2,7 @@ import {
   CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  HistoryIcon,
   ListChecksIcon,
   PlusIcon,
   RepeatIcon,
@@ -35,6 +36,7 @@ import {
   habitListKey,
   habitsKey,
   useArchiveHabit,
+  useHabitHistory,
   useHabits,
   useOrderHabits,
   usePendingMarks,
@@ -43,6 +45,7 @@ import {
   type MarkSaved,
 } from "@/features/habits/api"
 import { ArchivedHabits } from "@/features/habits/archived-habits"
+import { HistoryTab } from "@/features/habits/history-tab"
 import { countOn, weekOf } from "@/features/habits/schedule"
 import { TodayTab } from "@/features/habits/today-tab"
 import { WeekTab } from "@/features/habits/week-tab"
@@ -53,8 +56,9 @@ import { describeError } from "@/lib/api/errors"
 
 type Failure = { title: string; message: string }
 
-/** The tabs of /habits (#263): `?tab=week`, Today by default. */
-type Tab = "today" | "week"
+/** The tabs of /habits (#263): `?tab=week` or `?tab=history`, Today by default. */
+type Tab = "today" | "week" | "history"
+const TABS: Tab[] = ["today", "week", "history"]
 
 function markErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -125,6 +129,7 @@ function Habits({
   onEdit(habit: Habit): void
 }) {
   const habits = useHabits()
+  const history = useHabitHistory(tab === "history")
   const queryClient = useQueryClient()
   const [deleting, setDeleting] = useState<Habit | null>(null)
   const setMark = useSetMark()
@@ -392,6 +397,22 @@ function Habits({
               setDeleting(habit)
             }}
           />
+        ) : tab === "history" ? (
+          <QueryState
+            query={history}
+            errorTitle="Could not load the history"
+            loading={<HabitsSkeleton />}
+          >
+            {(page) => (
+              <HistoryTab
+                habits={list}
+                page={page}
+                today={today}
+                saving={(habit) => savingDays(habit.id).has(today)}
+                onPlusOne={(habit) => toggleToday(habit, true)}
+              />
+            )}
+          </QueryState>
         ) : (
           <WeekTab
             habits={list}
@@ -487,15 +508,17 @@ function Habits({
 }
 
 /**
- * /habits: Today, the habits due today to mark, and Week, each habit with
- * its streaks and a week of days to mark (#263). Days are
+ * /habits: Today, the habits due today to mark, Week, each habit with
+ * its streaks and a week of days to mark, and History, its last 20 weeks
+ * (#263). Days are
  * those of the timezone in the user's settings, as the server counts them.
  */
 export function HabitsPage() {
   const settings = useSettings()
   const heading = useRef<HTMLHeadingElement>(null)
   const [params, setParams] = useSearchParams()
-  const tab: Tab = params.get("tab") === "week" ? "week" : "today"
+  const asked = params.get("tab") as Tab | null
+  const tab: Tab = asked && TABS.includes(asked) ? asked : "today"
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Habit | null>(null)
   const [announcement, setAnnouncement] = useState("")
@@ -517,7 +540,7 @@ export function HabitsPage() {
           onValueChange={(values: string[]) => {
             // A click on the pressed item would leave nothing selected.
             const next = values[0] as Tab | undefined
-            if (next) setParams(next === "week" ? { tab: "week" } : {})
+            if (next) setParams(next === "today" ? {} : { tab: next })
           }}
         >
           <ToggleGroupItem value="today">
@@ -527,6 +550,10 @@ export function HabitsPage() {
           <ToggleGroupItem value="week">
             <CalendarDaysIcon data-icon="inline-start" aria-hidden="true" />
             Week
+          </ToggleGroupItem>
+          <ToggleGroupItem value="history">
+            <HistoryIcon data-icon="inline-start" aria-hidden="true" />
+            History
           </ToggleGroupItem>
         </ToggleGroup>
         <Button

@@ -83,6 +83,8 @@ export function stubHabits(
   initial: Habit[],
   options: {
     streaks?: Record<number, Streaks>
+    /** Each habit's [done_30d, due_30d] on History; [0, 0] if not given. */
+    rates?: Record<number, [number, number]>
     override?: Record<string, Handler>
   } = {}
 ) {
@@ -113,6 +115,28 @@ export function stubHabits(
               : item
           })
       )
+    },
+    // As the server: the habits in the list, their marks over 20 weeks up
+    // to the tests' today, Wednesday 9 December.
+    "GET /api/v1/habits/history": () => {
+      const [start, end] = ["2026-07-27", "2026-12-09"]
+      return json(200, {
+        start,
+        end,
+        habits: habits
+          .filter((item) => item.archived_at === null)
+          .map((item) => {
+            const [done, due] = options.rates?.[item.id] ?? [0, 0]
+            return {
+              habit_id: item.id,
+              days: item.logs
+                .filter((log) => log.log_date >= start && log.log_date <= end)
+                .map((log) => ({ date: log.log_date, count: log.count })),
+              done_30d: done,
+              due_30d: due,
+            }
+          }),
+      })
     },
     // As the server: the active habits, each once, else 409.
     "PUT /api/v1/habits/order": async (request) => {
