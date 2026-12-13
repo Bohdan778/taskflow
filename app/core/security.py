@@ -3,6 +3,7 @@
 import re
 from datetime import UTC, datetime, timedelta
 
+import anyio.to_thread
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -15,15 +16,25 @@ ph = PasswordHasher()
 _SUB_PATTERN = re.compile(rf"[1-9][0-9]{{0,{len(str(ID_MAX)) - 1}}}")
 
 
-def hash_password(password: str) -> str:
-    return ph.hash(password)
+# Argon2 takes tens of milliseconds of CPU on purpose. Both functions run it in
+# a worker thread (argon2-cffi releases the GIL), so a login or a registration
+# does not stop the event loop and the other requests are served meanwhile
+# (#252). They are async so that no caller can run the hash on the loop.
 
 
-def verify_password(password_hash: str, password: str) -> bool:
+async def hash_password(password: str) -> str:
+    return await anyio.to_thread.run_sync(ph.hash, password)
+
+
+def _verify_sync(password_hash: str, password: str) -> bool:
     try:
         return ph.verify(password_hash, password)
     except VerifyMismatchError:
         return False
+
+
+async def verify_password(password_hash: str, password: str) -> bool:
+    return await anyio.to_thread.run_sync(_verify_sync, password_hash, password)
 
 
 def create_access_token(user_id: int) -> str:

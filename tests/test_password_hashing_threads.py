@@ -1,0 +1,114 @@
+"""Argon2 runs in a worker thread, so a login or a registration does not stop
+the event loop and other requests keep being served meanwhile (#252).
+
+The hasher here holds each hash and verify until the test lets it go, and it
+lets it go only after another request has answered. If hashing ran on the
+event loop, that request could not run, the hasher would give up waiting and
+the test would fail."""
+
+import asyncio
+import threading
+
+import pytest
+
+import app.core.security as security
+
+WAIT_SECONDS = 5
+
+
+class _HeldHasher:
+    """Delegates to the real (cheap) hasher once `release` is set."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.release = threading.Event()
+        self.entered = threading.Event()
+        self.released_in_time: list[bool] = []
+
+    def _hold(self):
+        self.entered.set()
+        self.released_in_time.append(self.release.wait(WAIT_SECONDS))
+
+    def hash(self, password):
+        self._hold()
+        return self.inner.hash(password)
+
+    def verify(self, password_hash, password):
+        self._hold()
+        return self.inner.verify(password_hash, password)
+
+
+@pytest.fixture
+def held_hasher(monkeypatch):
+    hasher = _HeldHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+    return hasher
+
+
+async def _another_request_answers_while(client, hasher, pending):
+    """True when GET / answers while `pending` is still inside the hasher."""
+    # Wait off the loop, so the wait itself never blocks it.
+    entered = await asyncio.to_thread(hasher.entered.wait, WAIT_SECONDS)
+    assert entered, "the request never reached the password hasher"
+    try:
+        root = await asyncio.wait_for(client.get("/"), WAIT_SECONDS)
+        return root.status_code == 200 and not pending.done()
+    finally:
+        hasher.release.set()
+
+
+async def test_other_requests_are_served_while_a_login_verifies_the_password(
+    client, user, held_hasher
+):
+    login = asyncio.create_task(
+        client.post(
+            "/api/v1/auth/login", json={"email": user["email"], "password": user["password"]}
+        )
+    )
+
+    served = await _another_request_answers_while(client, held_hasher, login)
+
+    assert (await login).status_code == 200
+    assert held_hasher.released_in_time == [True]
+    assert served
+
+
+async def test_other_requests_are_served_while_a_registration_hashes_the_password(
+    client, held_hasher
+):
+    register = asyncio.create_task(
+        client.post(
+            "/api/v1/auth/register",
+            json={"email": "new@example.com", "password": "password123"},
+        )
+    )
+
+    served = await _another_request_answers_while(client, held_hasher, register)
+
+    assert (await register).status_code == 201
+    assert held_hasher.released_in_time == [True]
+    assert served
+
+
+async def test_hashing_functions_run_outside_the_event_loop_thread(monkeypatch):
+    loop_thread = threading.get_ident()
+    threads: list[int] = []
+    inner = security.ph
+
+    class Recording:
+        def hash(self, password):
+            threads.append(threading.get_ident())
+            return inner.hash(password)
+
+        def verify(self, password_hash, password):
+            threads.append(threading.get_ident())
+            return inner.verify(password_hash, password)
+
+    monkeypatch.setattr(security, "ph", Recording())
+
+    password_hash = await security.hash_password("password123")
+    assert await security.verify_password(password_hash, "password123")
+    assert not await security.verify_password(password_hash, "password124")
+
+    assert len(threads) == 3
+    assert loop_thread not in threads
