@@ -18,8 +18,8 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, tzinfo
-from typing import Any
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING, Any
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
@@ -45,6 +45,9 @@ from app.modules.tasks.service import TaskNotFound
 from app.modules.telegram import service
 from app.modules.telegram.add_command import AddCommandError, parse_add
 from app.modules.telegram.service import LinkResult
+
+if TYPE_CHECKING:  # reminders.service imports this module
+    from app.modules.reminders.service import Snooze
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +127,8 @@ _DONE_ARG = re.compile(r"#?([0-9]+)")
 # done:<id>:r (#202) is under a reminder, which is edited to the result.
 _DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)|(r)))?")
 _PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
+# snz:<t|e>:<task or event id>:<deadline or start, epoch seconds>:<minutes> (#202)
+_SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)")
 NOOP = "noop"  # the page counter between ‹ and ›
 HTML = "HTML"  # every message the bot builds is HTML: user text is escaped
 
@@ -517,6 +522,35 @@ def reminder_markup(
     return _markup([row] if row else [])
 
 
+def _plain(text: str) -> str:
+    """An HTML text as plain text, for a button's popup answer."""
+    return html.unescape(_TAG.sub("", text))
+
+
+def snooze_texts(result: "Snooze", kind: str, now: datetime) -> tuple[str | None, str]:
+    """What the reminder becomes (HTML; None: it stays) and the popup answer,
+    for a snooze press; `now` in the user's zone."""
+    title = f"<b>{_esc(_short(result.title or ''))}</b>"
+    if result.outcome == "snoozed":
+        assert result.at is not None
+        until = f"⏰ Snoozed until {_when(result.at, now)}"
+        return f"{until}: {title}", until
+    if result.outcome == "too_late":
+        assert result.target is not None
+        return None, f"Too late to snooze: it's at {_when(result.target, now)}"
+    if result.outcome == "closed":
+        text = f"Already done: {title}"
+    elif result.outcome == "moved":
+        text = (
+            f"The deadline of {title} has moved: a reminder for the new one will come."
+            if kind == "t"
+            else f"{title} has moved: a reminder for the new time will come."
+        )
+    else:
+        text = f"This {'task' if kind == 't' else 'event'} no longer exists."
+    return text, _plain(text)
+
+
 async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
     """The /today list of `day`, greeted: the morning plan. Of its own day even
     when it comes after midnight (#173). HTML."""
@@ -625,6 +659,9 @@ async def _edit(bot: Bot, message: MaybeInaccessibleMessageUnion, reply: Reply) 
 def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     """A dispatcher with the bot's handlers; `sessions` opens a database
     session per update."""
+    # Here, not at the top: reminders.service imports this module.
+    from app.modules.reminders import service as reminders
+
     router = Router(name="telegram")
     private = F.chat.type == ChatType.PRIVATE
 
@@ -690,6 +727,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     @router.callback_query(F.message.chat.type == ChatType.PRIVATE)
     async def on_button(callback: CallbackQuery, bot: Bot) -> None:
         data = callback.data or ""
+        snooze = _SNOOZE_DATA.fullmatch(data)
+        if snooze is not None and int(snooze[4]) in SNOOZE_MINUTES[snooze[1]]:
+            await on_snooze(callback, bot, snooze)
+            return
         done = _DONE_DATA.fullmatch(data)
         page = _PAGE_DATA.fullmatch(data)
         if (done is None and page is None) or callback.message is None:
@@ -724,6 +765,30 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         elif text is not None:
             # A list sent before #200 (done:<id>): a new message, the list stays.
             await bot.send_message(callback.message.chat.id, text, parse_mode=HTML)
+
+    async def on_snooze(callback: CallbackQuery, bot: Bot, data: re.Match[str]) -> None:
+        assert callback.message is not None
+        kind = data[1]
+        edit, short = None, NOT_LINKED
+        async with sessions() as session:
+            user_id = await service.linked_user_id(session, callback.from_user.id)
+            if user_id is not None:
+                result = await reminders.snooze(
+                    session,
+                    user_id,
+                    kind,
+                    int(data[2]),
+                    datetime.fromtimestamp(int(data[3]), UTC),
+                    int(data[4]),
+                    callback.message.message_id,
+                )
+                await session.commit()
+                now = await service.user_now(session, user_id)
+                edit, short = snooze_texts(result, kind, now)
+        with suppress(TelegramAPIError):  # stored already: see on_button
+            await callback.answer(short)
+        if edit is not None:
+            await _edit(bot, callback.message, Reply(edit))
 
     @router.errors()
     async def on_error(event: ErrorEvent, bot: Bot) -> bool:

@@ -19,9 +19,11 @@ from aiogram.methods import (
     SetMyShortDescription,
 )
 from aiogram.types import BotCommandScopeAllPrivateChats, InlineKeyboardMarkup, Update
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.modules.notifications import channels
+from app.modules.notifications.models import Notification
 from app.modules.projects.models import Project
 from app.modules.schedule import service as schedule_service
 from app.modules.tasks import service as task_service
@@ -743,6 +745,180 @@ async def test_done_from_a_reminder_on_a_deleted_task(sessions, linked):
     assert telegram.sent() == []
 
 
+# --- #202: snooze under a reminder ------------------------------------------
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(microsecond=0)
+
+
+def _snooze(kind: str, item_id: int, target: datetime, minutes: int) -> Update:
+    return _press(f"snz:{kind}:{item_id}:{int(target.timestamp())}:{minutes}")
+
+
+async def _snoozed(sessions, user_id: int) -> list[Notification]:
+    async with sessions() as s:
+        rows = await s.scalars(
+            select(Notification)
+            .where(Notification.user_id == user_id, Notification.dedup_key.contains(":snooze:"))
+            .order_by(Notification.id)
+        )
+        return list(rows)
+
+
+async def test_snooze_stores_one_reminder_due_later(sessions, linked):
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+
+    before = _now()
+    telegram = await feed(sessions, _snooze("t", task, due, 15))
+
+    [row] = await _snoozed(sessions, uid)
+    assert row.type == "task_due"
+    assert (
+        before + timedelta(minutes=15)
+        <= row.scheduled_at
+        <= datetime.now(UTC) + timedelta(minutes=15)
+    )
+    assert datetime.fromisoformat(row.payload["expires_at"]) == due
+    assert row.payload["parse_mode"] == "HTML" and "<b>Report</b>" in row.payload["text"]
+    assert row.dedup_key.endswith(":snooze:5")
+    # 18:15, or with the day when it is past midnight in Kyiv.
+    at = bot._when(row.scheduled_at, datetime.now(KYIV))
+    assert _answers(telegram) == [f"⏰ Snoozed until {at}"]
+    [edit] = _edits(telegram)
+    assert (edit.text, edit.reply_markup) == (f"⏰ Snoozed until {at}: <b>Report</b>", None)
+    assert telegram.sent() == []
+
+
+async def test_snooze_twice_stores_it_once(sessions, linked):
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+
+    await feed(sessions, _snooze("t", task, due, 15))
+    second = await feed(sessions, _snooze("t", task, due, 60))
+
+    [row] = await _snoozed(sessions, uid)
+    assert _answers(second) == [
+        f"⏰ Snoozed until {bot._when(row.scheduled_at, datetime.now(KYIV))}"
+    ]
+
+
+async def test_snooze_after_the_deadline_moved_does_nothing(sessions, linked):
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    async with sessions() as s:
+        (await task_service.get_task(s, uid, task)).due_at = due + timedelta(hours=1)
+        await s.commit()
+
+    telegram = await feed(sessions, _snooze("t", task, due, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    assert edit.text == (
+        "The deadline of <b>Report</b> has moved: a reminder for the new one will come."
+    )
+
+
+async def test_snooze_on_a_closed_or_deleted_task(sessions, linked):
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    closed = await _task(sessions, uid, "Closed", due_at=due)
+    gone = await _task(sessions, uid, "Gone", due_at=due)
+    async with sessions() as s:
+        await service.complete_task(s, uid, closed)
+        await task_service.delete_task(s, uid, gone)
+        await s.commit()
+
+    on_closed = await feed(sessions, _snooze("t", closed, due, 15))
+    on_gone = await feed(sessions, _snooze("t", gone, due, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    assert [e.text for e in _edits(on_closed)] == ["Already done: <b>Closed</b>"]
+    assert _answers(on_closed) == ["Already done: Closed"]
+    assert [e.text for e in _edits(on_gone)] == ["This task no longer exists."]
+    assert bot.SOMETHING_WRONG not in _texts(on_gone)
+
+
+async def test_snooze_of_another_users_task_is_not_found(sessions, linked, other_user):
+    due = _now() + timedelta(hours=2)
+    foreign = await _task(sessions, other_user["id"], "Not yours", due_at=due)
+
+    telegram = await feed(sessions, _snooze("t", foreign, due, 15))
+
+    assert [e.text for e in _edits(telegram)] == ["This task no longer exists."]
+    assert await _snoozed(sessions, linked["id"]) == []
+    assert await _snoozed(sessions, other_user["id"]) == []
+    assert await _status(sessions, other_user["id"], foreign) == TaskStatus.TODO
+
+
+async def test_snooze_too_late_says_so(sessions, linked):
+    uid = linked["id"]
+    due = _now() + timedelta(minutes=10)
+    task = await _task(sessions, uid, "Report", due_at=due)
+
+    telegram = await feed(sessions, _snooze("t", task, due, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    assert _answers(telegram) == [
+        f"Too late to snooze: it's at {bot._when(due, datetime.now(KYIV))}"
+    ]
+    assert _edits(telegram) == []
+
+
+async def test_snooze_event(sessions, linked):
+    uid = linked["id"]
+    start = _now() + timedelta(hours=2)
+    event = await _event(sessions, uid, "Standup", start, start + timedelta(minutes=30))
+
+    telegram = await feed(sessions, _snooze("e", event, start, 60))
+
+    [row] = await _snoozed(sessions, uid)
+    assert row.type == "event_start"
+    assert datetime.fromisoformat(row.payload["expires_at"]) == start
+    [edit] = _edits(telegram)
+    assert edit.text is not None and edit.text.endswith(": <b>Standup</b>")
+
+
+async def test_snooze_event_by_five_minutes(sessions, linked):
+    uid = linked["id"]
+    start = _now() + timedelta(minutes=15)
+    event = await _event(sessions, uid, "Standup", start, start + timedelta(minutes=30))
+
+    before = _now()
+    await feed(sessions, _snooze("e", event, start, 5))
+
+    [row] = await _snoozed(sessions, uid)
+    assert (
+        before + timedelta(minutes=5)
+        <= row.scheduled_at
+        <= datetime.now(UTC) + timedelta(minutes=5)
+    )
+
+
+async def test_snoozed_reminder_is_sent_with_buttons(sessions, linked):
+    """It can be snoozed again; which snoozes fit is tested with the channel."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    await feed(sessions, _snooze("t", task, due, 15))
+    [row] = await _snoozed(sessions, uid)
+
+    telegram = FakeTelegram()
+    send = channels.telegram_channel(sessions, Bot(token="42:test-token", session=telegram))
+    await send(row)
+
+    [message] = telegram.sent()
+    assert [text for line in _buttons(message) for text, _ in line] == [
+        "✓ Done",
+        "⏰ 15 min",
+        "⏰ 1 h",
+    ]
+
+
 async def test_page_buttons_edit_the_message(sessions, linked):
     uid = linked["id"]
     ids = [await _task(sessions, uid, f"Task {n}") for n in range(10)]
@@ -1041,6 +1217,10 @@ async def test_done_button_marks_done_and_answers_callback(sessions, linked):
         "tasks:-1",
         "tasks:1234567",
         "noop",
+        "snz:t:1:1:5",
+        "snz:x:1:1:15",
+        "snz:t:0:1:15",
+        "snz:t:1:123456789012:15",
     ],
 )
 async def test_done_button_with_bad_data_is_ignored(sessions, linked, data):
