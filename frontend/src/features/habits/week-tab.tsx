@@ -309,8 +309,11 @@ export function WeekTab({
       `Moving ${nameOf(active.id)} was cancelled; it stays where it was.`,
   }
 
+  // Done among due, as each row's week counts it: a mark on a day off
+  // would make "1/0".
   const doneOn = (day: string) =>
-    habits.filter((habit) => isDone(habit, day)).length
+    habits.filter((habit) => isScheduled(habit, day) && isDone(habit, day))
+      .length
   const dueOn = (day: string) =>
     habits.filter((habit) => isScheduled(habit, day)).length
 

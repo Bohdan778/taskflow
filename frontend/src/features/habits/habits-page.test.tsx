@@ -184,6 +184,8 @@ describe("Habits page, Week tab", () => {
         name: "Gym",
         frequency_type: "weekdays",
         frequency_value: 0b0000101,
+        // A mark on a day off counts for neither number.
+        days: ["2026-12-08"],
       }),
     ])
     renderWeek()
