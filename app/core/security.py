@@ -1,6 +1,9 @@
 """Password hashing and access tokens: everything that knows their format."""
 
+import asyncio
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -15,15 +18,45 @@ ph = PasswordHasher()
 _SUB_PATTERN = re.compile(rf"[1-9][0-9]{{0,{len(str(ID_MAX)) - 1}}}")
 
 
-def hash_password(password: str) -> str:
-    return ph.hash(password)
+# Argon2 takes tens of milliseconds of CPU and 64 MiB of memory per hash, on
+# purpose. Both functions run it in worker threads of their own (argon2-cffi
+# releases the GIL), so a login or a registration does not stop the event loop
+# and other requests are served meanwhile (#252). They are async so that no
+# caller can run the hash on the loop. One hash already keeps `parallelism`
+# cores busy (libargon2 computes its lanes in threads), so at most
+# cores / parallelism hashes run at once: more would not finish a burst of
+# logins sooner, only take more memory and starve the event loop of CPU. The
+# rest wait their turn in the pool's queue.
+#
+# Cores are those this process may run on (its affinity mask, so a container
+# pinned to 2 cores of a big host counts 2), where the platform has such a mask
+# (Linux); elsewhere all of them. A CPU quota (`docker --cpus`) is not visible
+# here. The limit holds per process: `uvicorn --workers N` runs N pools.
+def _hash_workers(parallelism: int) -> int:
+    affinity = getattr(os, "sched_getaffinity", None)
+    cores = len(affinity(0)) if affinity else (os.cpu_count() or 1)
+    return max(1, cores // parallelism)
 
 
-def verify_password(password_hash: str, password: str) -> bool:
+HASH_WORKERS = _hash_workers(ph.parallelism)
+_hash_pool = ThreadPoolExecutor(max_workers=HASH_WORKERS, thread_name_prefix="argon2")
+
+
+async def hash_password(password: str) -> str:
+    return await asyncio.get_running_loop().run_in_executor(_hash_pool, ph.hash, password)
+
+
+def _verify_sync(password_hash: str, password: str) -> bool:
     try:
         return ph.verify(password_hash, password)
     except VerifyMismatchError:
         return False
+
+
+async def verify_password(password_hash: str, password: str) -> bool:
+    return await asyncio.get_running_loop().run_in_executor(
+        _hash_pool, _verify_sync, password_hash, password
+    )
 
 
 def create_access_token(user_id: int) -> str:

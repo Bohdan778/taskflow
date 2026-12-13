@@ -26,12 +26,12 @@ def _token(claims: dict) -> str:
 FUTURE = datetime.now(UTC) + timedelta(hours=1)
 
 
-def test_password_hash_verifies_only_the_same_password():
-    password_hash = hash_password("password123")
+async def test_password_hash_verifies_only_the_same_password():
+    password_hash = await hash_password("password123")
 
     assert password_hash != "password123"
-    assert verify_password(password_hash, "password123")
-    assert not verify_password(password_hash, "password124")
+    assert await verify_password(password_hash, "password123")
+    assert not await verify_password(password_hash, "password124")
 
 
 def test_token_round_trip_gives_the_user_id():
