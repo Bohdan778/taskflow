@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.projects import service as project_service
 from app.modules.tasks.models import OPEN_STATUSES, Task, TaskStatus, TaskStatusHistory
 from app.modules.tasks.schemas import TaskListQuery
-from app.modules.users.models import User, UserSettings
+from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
 POSITION_STEP = Decimal(1)
 # tasks.position is Numeric(20, 10): at most 10 digits before the point.
@@ -377,13 +377,15 @@ def _local_day_start() -> ColumnElement:
     """The start of the task owner's current day (user_settings.timezone) as
     a UTC instant, from the database clock: the local date of now(), at 00:00
     there, so a day with a change to or from summer time is right too.
-    Needs user_settings in the query (_with_zone)."""
-    zone = UserSettings.timezone
+    Needs user_settings in the query (_with_zone); without a row, the default
+    timezone, as users.service.get_settings would create it."""
+    zone = func.coalesce(UserSettings.timezone, DEFAULT_TIMEZONE)
     return func.timezone(zone, func.date_trunc("day", func.timezone(zone, func.now())))
 
 
 def _with_zone(query: Select) -> Select:
-    return query.join(UserSettings, UserSettings.user_id == Task.user_id)
+    # Outer: a user without a settings row is still archived (default zone).
+    return query.outerjoin(UserSettings, UserSettings.user_id == Task.user_id)
 
 
 def _archivable() -> ColumnElement[bool]:

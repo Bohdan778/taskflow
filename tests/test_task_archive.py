@@ -203,3 +203,18 @@ async def test_overview_counts_archived_finished_tasks_as_completed(client, user
     assert r.status_code == 200, r.text
     body = r.json()
     assert (body["tasks_total"], body["tasks_completed"], body["tasks_pending"]) == (2, 1, 1)
+
+
+async def test_user_without_a_settings_row_is_archived_in_the_default_zone(client, user, sessions):
+    """A missing user_settings row (users.service.get_settings creates one on
+    demand) means the default timezone, not a user the job never sees."""
+    start = day_start("UTC")
+    done_at = start - timedelta(hours=2)
+    task_id = await _task(client, user["headers"])
+    await _set(sessions, task_id, status="done", completed_at=done_at, updated_at=done_at)
+    async with sessions() as s:
+        await s.execute(text("DELETE FROM user_settings"))
+        await s.commit()
+
+    assert await _archive(sessions) == 1
+    assert (await _status(sessions, task_id))[0] == "archived"
