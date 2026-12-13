@@ -13,6 +13,7 @@ export type Habit = components["schemas"]["HabitWithLogs"]
 
 export const habitsKey = ["habits"] as const
 export const habitListKey = [...habitsKey, "list"] as const
+export const archivedListKey = [...habitsKey, "archived"] as const
 
 /**
  * The user's habits with all their marks and their streaks up to the user's
@@ -23,6 +24,21 @@ export function useHabits() {
     queryKey: habitListKey,
     queryFn: async ({ signal }): Promise<Habit[]> => {
       const { data } = await api.GET("/api/v1/habits", { signal })
+      return data!
+    },
+  })
+}
+
+/** The habits in the archive (GET /habits?archived=true), once asked for. */
+export function useArchivedHabits(enabled: boolean) {
+  return useQuery({
+    queryKey: archivedListKey,
+    enabled,
+    queryFn: async ({ signal }): Promise<Habit[]> => {
+      const { data } = await api.GET("/api/v1/habits", {
+        params: { query: { archived: true } },
+        signal,
+      })
       return data!
     },
   })
@@ -104,6 +120,62 @@ export function useUpdateHabit() {
 }
 
 /**
+ * Puts a habit in the archive or brings it back (PATCH /habits/{id} with
+ * `archived`). An archived habit leaves the list at once; both lists then
+ * reload, a restored habit coming back last.
+ */
+export function useArchiveHabit() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, archived }: { id: number; archived: boolean }) => {
+      const { data } = await api.PATCH("/api/v1/habits/{habit_id}", {
+        params: { path: { habit_id: id } },
+        body: { archived },
+      })
+      return data!
+    },
+    onSuccess: async (_, { id }) => {
+      await queryClient.cancelQueries({ queryKey: habitsKey })
+      const without = (list: Habit[] | undefined) =>
+        list?.filter((habit) => habit.id !== id)
+      queryClient.setQueryData<Habit[]>(habitListKey, without)
+      queryClient.setQueryData<Habit[]>(archivedListKey, without)
+      void queryClient.invalidateQueries({ queryKey: habitsKey })
+    },
+  })
+}
+
+/**
+ * Puts the habits in the list in the order of `ids` (PUT /habits/order).
+ * The list shows the order at once and goes back to the server's if the
+ * request fails, also when the list changed elsewhere (409).
+ */
+export function useOrderHabits() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: number[]) => {
+      await api.PUT("/api/v1/habits/order", { body: { ids } })
+    },
+    onMutate: async (ids) => {
+      await queryClient.cancelQueries({ queryKey: habitListKey })
+      const before = queryClient.getQueryData<Habit[]>(habitListKey)
+      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+        list
+          ? ids.flatMap((id) => list.filter((habit) => habit.id === id))
+          : list
+      )
+      return { before }
+    },
+    onError: (_, __, context) => {
+      queryClient.setQueryData(habitListKey, context?.before)
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: habitListKey })
+    },
+  })
+}
+
+/**
  * Deletes a habit with its marks (DELETE /habits/{id}). One already gone
  * counts as deleted.
  */
@@ -121,10 +193,11 @@ export function useDeleteHabit() {
     },
     onSuccess: async (_, id) => {
       await queryClient.cancelQueries({ queryKey: habitListKey })
-      queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
+      const without = (list: Habit[] | undefined) =>
         list?.filter((habit) => habit.id !== id)
-      )
-      void queryClient.invalidateQueries({ queryKey: habitListKey })
+      queryClient.setQueryData<Habit[]>(habitListKey, without)
+      queryClient.setQueryData<Habit[]>(archivedListKey, without)
+      void queryClient.invalidateQueries({ queryKey: habitsKey })
     },
   })
 }

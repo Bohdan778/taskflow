@@ -54,8 +54,8 @@ export type Streaks = { current: number; longest: number }
  * the page), read at call time so a test can change them before a write;
  * there is no /stats: the page needs no request per habit (#178). `override`
  * answers a request ("POST /api/v1/habits/1/logs") instead of the stub.
- * Writes are recorded as "METHOD path?query", with the body of a create or
- * an edit;
+ * Writes are recorded as "METHOD path?query", with the body of a create, an
+ * edit or an order; archived habits are listed only with `?archived=true`;
  * `requests()` lists every request, those with no handler too.
  */
 export function stubHabits(
@@ -74,20 +74,41 @@ export function stubHabits(
   const handlers: Record<string, Handler> = {
     "GET /api/v1/users/me": () => json(200, testUser),
     "GET /api/v1/users/me/settings": () => json(200, kyivSettings),
-    "GET /api/v1/habits": () =>
-      json(
+    "GET /api/v1/habits": (request) => {
+      const archived =
+        new URL(request.url).searchParams.get("archived") === "true"
+      return json(
         200,
-        habits.map((item) => {
-          const given = streaks[item.id]
-          return given
-            ? {
-                ...item,
-                current_streak: given.current,
-                longest_streak: given.longest,
-              }
-            : item
-        })
-      ),
+        habits
+          .filter((item) => (item.archived_at !== null) === archived)
+          .map((item) => {
+            const given = streaks[item.id]
+            return given
+              ? {
+                  ...item,
+                  current_streak: given.current,
+                  longest_streak: given.longest,
+                }
+              : item
+          })
+      )
+    },
+    // As the server: the active habits, each once, else 409.
+    "PUT /api/v1/habits/order": async (request) => {
+      const { ids } = (await request.json()) as { ids: number[] }
+      bodies.push({ ids })
+      const active = habits.filter((item) => item.archived_at === null)
+      const same =
+        ids.length === active.length &&
+        active.every((item) => ids.includes(item.id))
+      if (!same) {
+        return apiError(409, "habit_order_stale", "The habits have changed")
+      }
+      const archived = habits.filter((item) => item.archived_at !== null)
+      const ordered = ids.map((id) => active.find((item) => item.id === id)!)
+      habits.splice(0, habits.length, ...ordered, ...archived)
+      return new Response(null, { status: 204 })
+    },
     "POST /api/v1/habits": async (request) => {
       const body = (await request.json()) as { name: string }
       bodies.push(body)
@@ -119,9 +140,20 @@ export function stubHabits(
     handlers[`PATCH ${base}`] = async (request) => {
       const found = find()
       if (!found) return gone()
-      const body = (await request.json()) as Partial<Habit>
-      bodies.push(body)
+      const { archived, ...body } = (await request.json()) as Partial<Habit> & {
+        archived?: boolean
+      }
+      bodies.push(archived === undefined ? body : { archived, ...body })
       Object.assign(found, body)
+      if (archived === true && found.archived_at === null) {
+        found.archived_at = "2026-12-08T22:30:00Z"
+      }
+      if (archived === false && found.archived_at !== null) {
+        // Restored last, as the server puts it.
+        found.archived_at = null
+        habits.splice(habits.indexOf(found), 1)
+        habits.push(found)
+      }
       return json(200, found)
     }
     handlers[`DELETE ${base}`] = () => {
