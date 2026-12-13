@@ -8,6 +8,7 @@ the test would fail."""
 
 import asyncio
 import threading
+import time
 
 import pytest
 
@@ -88,6 +89,39 @@ async def test_other_requests_are_served_while_a_registration_hashes_the_passwor
     assert (await register).status_code == 201
     assert held_hasher.released_in_time == [True]
     assert served
+
+
+async def test_no_more_hashes_at_once_than_the_limit(monkeypatch):
+    """Each Argon2 hash takes 64 MiB: a burst of logins must not run them
+    all at once, only HASH_WORKERS of them, the rest wait their turn."""
+    inner = security.ph
+    lock = threading.Lock()
+    running = 0
+    most = 0
+
+    class Counting:
+        def verify(self, password_hash, password):
+            nonlocal running, most
+            with lock:
+                running += 1
+                most = max(most, running)
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+            return inner.verify(password_hash, password)
+
+    password_hash = await security.hash_password("password123")
+    monkeypatch.setattr(security, "ph", Counting())
+
+    results = await asyncio.gather(
+        *(
+            security.verify_password(password_hash, "password123")
+            for _ in range(security.HASH_WORKERS + 4)
+        )
+    )
+
+    assert all(results)
+    assert 1 <= most <= security.HASH_WORKERS
 
 
 async def test_hashing_functions_run_outside_the_event_loop_thread(monkeypatch):

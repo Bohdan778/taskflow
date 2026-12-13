@@ -1,9 +1,11 @@
 """Password hashing and access tokens: everything that knows their format."""
 
+import asyncio
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
-import anyio.to_thread
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -16,14 +18,21 @@ ph = PasswordHasher()
 _SUB_PATTERN = re.compile(rf"[1-9][0-9]{{0,{len(str(ID_MAX)) - 1}}}")
 
 
-# Argon2 takes tens of milliseconds of CPU on purpose. Both functions run it in
-# a worker thread (argon2-cffi releases the GIL), so a login or a registration
-# does not stop the event loop and the other requests are served meanwhile
-# (#252). They are async so that no caller can run the hash on the loop.
+# Argon2 takes tens of milliseconds of CPU and 64 MiB of memory per hash, on
+# purpose. Both functions run it in worker threads of their own (argon2-cffi
+# releases the GIL), so a login or a registration does not stop the event loop
+# and other requests are served meanwhile (#252). They are async so that no
+# caller can run the hash on the loop. One hash already keeps `parallelism`
+# cores busy (libargon2 computes its lanes in threads), so at most
+# cores / parallelism hashes run at once: more would not finish a burst of
+# logins sooner, only take more memory and starve the event loop of CPU. The
+# rest wait their turn in the pool's queue.
+HASH_WORKERS = max(1, (os.cpu_count() or 1) // ph.parallelism)
+_hash_pool = ThreadPoolExecutor(max_workers=HASH_WORKERS, thread_name_prefix="argon2")
 
 
 async def hash_password(password: str) -> str:
-    return await anyio.to_thread.run_sync(ph.hash, password)
+    return await asyncio.get_running_loop().run_in_executor(_hash_pool, ph.hash, password)
 
 
 def _verify_sync(password_hash: str, password: str) -> bool:
@@ -34,7 +43,9 @@ def _verify_sync(password_hash: str, password: str) -> bool:
 
 
 async def verify_password(password_hash: str, password: str) -> bool:
-    return await anyio.to_thread.run_sync(_verify_sync, password_hash, password)
+    return await asyncio.get_running_loop().run_in_executor(
+        _hash_pool, _verify_sync, password_hash, password
+    )
 
 
 def create_access_token(user_id: int) -> str:
