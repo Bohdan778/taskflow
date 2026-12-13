@@ -163,6 +163,33 @@ describe("Habits page, Today tab", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 
+  it("keeps the Undo while the pointer or focus is on it", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      now: new Date("2026-12-08T22:30:00Z"),
+      shouldAdvanceTime: true,
+    })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubHabits([run])
+    renderHabits()
+    const done = await screen.findByRole("button", { name: "Done today: Run" })
+    await user.click(done)
+    const undo = await screen.findByRole("button", { name: "Undo" })
+
+    await user.hover(undo)
+    act(() => vi.advanceTimersByTime(UNDO_MS * 2))
+    expect(undo).toBeVisible()
+
+    await user.unhover(undo)
+    act(() => undo.focus())
+    act(() => vi.advanceTimersByTime(UNDO_MS * 2))
+    expect(undo).toBeVisible()
+
+    act(() => done.focus())
+    act(() => vi.advanceTimersByTime(UNDO_MS))
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
   it("takes the next Undo away too after one was pressed", async () => {
     vi.useFakeTimers({
       toFake: ["Date", "setTimeout", "clearTimeout"],
@@ -379,6 +406,78 @@ describe("habit dialog", () => {
         description: null,
       },
     ])
+  })
+
+  it("fills in the days of a habit on set days and saves new ones", async () => {
+    const { bodies } = stubHabits([
+      habit({
+        id: 6,
+        name: "Yoga",
+        frequency_type: "weekdays",
+        frequency_value: 0b0010101,
+      }),
+    ])
+    renderHabits()
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Yoga" })
+    )
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }))
+    const dialog = await screen.findByRole("dialog", { name: "Edit habit" })
+
+    expect(within(dialog).getByLabelText("How often")).toHaveValue("weekdays")
+    const pressed = within(dialog)
+      .getAllByRole("button", { pressed: true })
+      .map((day) => day.getAttribute("aria-label"))
+    expect(pressed).toEqual(["Monday", "Wednesday", "Friday"])
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Friday" })
+    )
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Sunday" })
+    )
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save habit" })
+    )
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({
+      frequency_type: "weekdays",
+      frequency_value: 0b1000101,
+    })
+  })
+
+  it("fills in the count of a weekly habit and can make it daily", async () => {
+    const { bodies } = stubHabits([
+      habit({
+        id: 7,
+        name: "Gym",
+        frequency_type: "weekly_count",
+        frequency_value: 3,
+        streak_unit: "week",
+      }),
+    ])
+    renderHabits()
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Gym" })
+    )
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }))
+    const dialog = await screen.findByRole("dialog", { name: "Edit habit" })
+
+    expect(within(dialog).getByLabelText("Times a week")).toHaveValue("3")
+    await userEvent.selectOptions(
+      within(dialog).getByLabelText("How often"),
+      "Every day"
+    )
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save habit" })
+    )
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({
+      frequency_type: "daily",
+      frequency_value: null,
+    })
   })
 
   it("keeps the edit and what was typed when saving fails", async () => {
