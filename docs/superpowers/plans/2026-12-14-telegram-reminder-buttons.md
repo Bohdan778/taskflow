@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** На нагадуванні про дедлайн задачі кнопки **✓ Done**, **⏰ 15 min**, **⏰ 1 h**, на нагадуванні про подію лише «відкласти». Натискання закриває задачу або один раз надсилає нагадування повторно, але ніколи після дедлайну чи початку події.
+**Goal:** На нагадуванні про дедлайн задачі кнопки **✓ Done**, **⏰ 15 min**, **⏰ 1 h**, на нагадуванні про подію лише «відкласти»: **⏰ 5 min**, **⏰ 15 min**, **⏰ 1 h**. Натискання закриває задачу або один раз надсилає нагадування повторно, але ніколи після дедлайну чи початку події.
 
 **Architecture:**
 - **Кнопки при відправці.** Канал (`notifications/channels.py`) будує кнопки в момент відправки функцією з `telegram/bot.py`: кнопку «відкласти», чий час вийшов би за дедлайн, видно за справжнім «зараз», а не за часом створення нагадування.
@@ -17,7 +17,7 @@
 ## Global Constraints
 
 - Мова повідомлень — англійська; HTML (`parse_mode="HTML"`), текст користувача через `_esc`.
-- Кнопки задачі: `✓ Done`, `⏰ 15 min`, `⏰ 1 h`; події: `⏰ 15 min`, `⏰ 1 h`. Інших тривалостей немає.
+- Кнопки задачі: `✓ Done`, `⏰ 15 min`, `⏰ 1 h`; події: `⏰ 5 min`, `⏰ 15 min`, `⏰ 1 h`. Інших тривалостей немає; 5 хв — лише для подій (рішення власника 14.12: типово нагадування про подію приходить за 15 хв, і без 5 хв відкласти було б нікуди).
 - Кнопка «відкласти» показується, лише коли `now + minutes < target` (дедлайн чи початок); відкладене нагадування не надсилається після target (`payload["expires_at"] = target`, як у звичайного).
 - Callback data ≤ 64 байти.
 - Відкладене нагадування — новий рядок у `notifications` зі своїм `dedup_key`; ранковий план і вечірній підсумок кнопок не мають.
@@ -40,9 +40,9 @@
 - Test: `tests/test_notification_channels.py`
 
 **Interfaces:**
-- Produces (`bot.py`): `SNOOZE_MINUTES = (15, 60)`; `reminder_markup(type_: str, payload: dict[str, Any], now: datetime) -> InlineKeyboardMarkup | None`. Відповідь за `type_`:
+- Produces (`bot.py`): `SNOOZE_MINUTES = {"t": (15, 60), "e": (5, 15, 60)}`; `reminder_markup(type_: str, payload: dict[str, Any], now: datetime) -> InlineKeyboardMarkup | None`. Відповідь за `type_`:
   - `"task_due"`: `[✓ Done | ⏰ 15 min | ⏰ 1 h]` в один ряд;
-  - `"event_start"`: лише кнопки «відкласти»;
+  - `"event_start"`: лише кнопки «відкласти» (`⏰ 5 min`, `⏰ 15 min`, `⏰ 1 h`);
   - інший тип (дайджести) або payload без `task_id`/`event_id` чи `due_at`/`start_time`: `None`.
 - Callback data:
   - `done:<task_id>:r` — новий view `r` (reminder) до `_DONE_DATA` з #200;
@@ -53,7 +53,8 @@
 - [ ] **Step 1: Failing tests** у `tests/test_notification_channels.py`:
   - `test_task_reminder_has_done_and_snooze_buttons` — payload `{"text": …, "parse_mode": "HTML", "task_id": 12, "due_at": <now+2h>}`: кнопки `[("✓ Done", "done:12:r"), ("⏰ 15 min", f"snz:t:12:{epoch}:15"), ("⏰ 1 h", f"snz:t:12:{epoch}:60")]`;
   - `test_snooze_that_would_pass_the_deadline_is_not_offered` — `due_at = now+30 min` → лише `✓ Done` і `⏰ 15 min`; `due_at = now+10 min` → лише `✓ Done`;
-  - `test_event_reminder_has_only_snooze` — `event_id`, `start_time = now+2h` → `⏰ 15 min`, `⏰ 1 h` з `snz:e:…`;
+  - `test_event_reminder_has_only_snooze` — `event_id`, `start_time = now+2h` → `⏰ 5 min`, `⏰ 15 min`, `⏰ 1 h` з `snz:e:…`;
+  - `test_event_reminder_with_the_default_lead_offers_five_minutes` — `start_time = now+15 min` → лише `⏰ 5 min`;
   - `test_digest_has_no_buttons` — тип `morning_plan` → `reply_markup is None`.
 - [ ] **Step 2:** Запустити — падають (`reply_markup` немає).
 - [ ] **Step 3:** Реалізувати `reminder_markup` і передачу в каналі.
@@ -126,7 +127,7 @@
      Повертає `SNOOZED` з `at` = `scheduled_at` уже збереженого рядка: повторне натискання повертає перший час.
   - `now` — `func.now()` бази, як у решті модуля (через `select(func.now())`).
 - `bot.py`:
-  - `_SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(15|60)")`.
+  - `_SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)")`; хвилини, яких немає в `SNOOZE_MINUTES[kind]` (`snz:t:…:5`), — як невідома кнопка: `callback.answer()` без дії.
   - `reminders` імпортується всередині `create_dispatcher`, бо `reminders.service` імпортує `bot`, і на рівні модуля вийшов би цикл.
   - Тексти редагування повідомлення (HTML):
 
@@ -157,6 +158,7 @@
     - спливне вікно `Too late to snooze: it's at …`;
     - редагування немає, рядків немає.
   - `test_snooze_event` — подія через `snz:e:…:60`: рядок `event_start`, `expires_at == start_time`.
+  - `test_snooze_event_by_five_minutes` — подія з `start_time = now + 15 min`, `snz:e:…:5`: рядок з `scheduled_at ≈ now + 5 min`.
   - `test_snoozed_reminder_is_sent_with_buttons` (`tests/test_reminders.py` або `test_notification_channels.py`) — відкладений рядок, доставлений через `telegram_channel`, має кнопки з Task 1; якщо до дедлайну менше 15 хв, лише `✓ Done`.
   - Розширити `test_done_button_with_bad_data_is_ignored`:
     - `snz:t:1:1:5`, `snz:x:1:1:15`, `snz:t:0:1:15`;
