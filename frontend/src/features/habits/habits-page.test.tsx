@@ -194,7 +194,9 @@ describe("adding and deleting habits", () => {
     )
 
     expect(await card("Stretch")).toBeVisible()
-    expect(bodies).toEqual([{ name: "Stretch" }])
+    expect(bodies).toEqual([
+      { name: "Stretch", frequency_type: "daily", time_of_day: "anytime" },
+    ])
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )

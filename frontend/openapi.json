@@ -258,6 +258,105 @@
         ]
       }
     },
+    "/api/v1/habits/{habit_id}": {
+      "patch": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Update Habit",
+        "operationId": "update_habit_api_v1_habits__habit_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "habit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Habit Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HabitUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Delete Habit",
+        "operationId": "delete_habit_api_v1_habits__habit_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "habit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Habit Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/habits/{habit_id}/logs": {
       "post": {
         "tags": [
@@ -362,48 +461,6 @@
                 }
               ],
               "title": "Log Date"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/habits/{habit_id}": {
-      "delete": {
-        "tags": [
-          "habits"
-        ],
-        "summary": "Delete Habit",
-        "operationId": "delete_habit_api_v1_habits__habit_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "habit_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Habit Id"
             }
           }
         ],
@@ -2702,6 +2759,21 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HabitColor": {
+        "type": "string",
+        "enum": [
+          "red",
+          "orange",
+          "amber",
+          "green",
+          "teal",
+          "blue",
+          "violet",
+          "pink"
+        ],
+        "title": "HabitColor",
+        "description": "The palette: the frontend has a light and a dark shade of each."
+      },
       "HabitCreate": {
         "properties": {
           "name": {
@@ -2720,6 +2792,47 @@
               }
             ],
             "title": "Description"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitIcon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frequency_type": {
+            "$ref": "#/components/schemas/HabitFrequency",
+            "default": "daily"
+          },
+          "frequency_value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 127.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Value"
+          },
+          "time_of_day": {
+            "$ref": "#/components/schemas/HabitTimeOfDay",
+            "default": "anytime"
           }
         },
         "type": "object",
@@ -2762,6 +2875,39 @@
         "title": "HabitFigures",
         "description": "Marks inside the period; streaks up to the user's today."
       },
+      "HabitFrequency": {
+        "type": "string",
+        "enum": [
+          "daily",
+          "weekly_count",
+          "weekdays"
+        ],
+        "title": "HabitFrequency",
+        "description": "How often a habit is due (#263). frequency_value is None for DAILY,\nthe marks a week needs (1 to 6) for WEEKLY_COUNT, and a mask of the days\nfor WEEKDAYS: bit 0 is Monday … bit 6 Sunday, as date.weekday()."
+      },
+      "HabitIcon": {
+        "type": "string",
+        "enum": [
+          "book-open",
+          "dumbbell",
+          "droplet",
+          "footprints",
+          "bike",
+          "bed",
+          "moon",
+          "sun",
+          "brain",
+          "heart",
+          "apple",
+          "leaf",
+          "pencil",
+          "music",
+          "code",
+          "languages"
+        ],
+        "title": "HabitIcon",
+        "description": "Icon names (lucide): the frontend draws each of them."
+      },
       "HabitLogRead": {
         "properties": {
           "id": {
@@ -2802,6 +2948,59 @@
             ],
             "title": "Description"
           },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitIcon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frequency_type": {
+            "$ref": "#/components/schemas/HabitFrequency"
+          },
+          "frequency_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Value"
+          },
+          "time_of_day": {
+            "$ref": "#/components/schemas/HabitTimeOfDay"
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -2813,6 +3012,13 @@
           "id",
           "name",
           "description",
+          "color",
+          "icon",
+          "frequency_type",
+          "frequency_value",
+          "time_of_day",
+          "sort_order",
+          "archived_at",
           "created_at"
         ],
         "title": "HabitRead"
@@ -2850,6 +3056,80 @@
         ],
         "title": "HabitStats"
       },
+      "HabitTimeOfDay": {
+        "type": "string",
+        "enum": [
+          "morning",
+          "evening",
+          "anytime"
+        ],
+        "title": "HabitTimeOfDay"
+      },
+      "HabitUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitIcon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frequency_type": {
+            "$ref": "#/components/schemas/HabitFrequency",
+            "title": "Frequency Type"
+          },
+          "frequency_value": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 127.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Value"
+          },
+          "time_of_day": {
+            "$ref": "#/components/schemas/HabitTimeOfDay",
+            "title": "Time Of Day"
+          }
+        },
+        "type": "object",
+        "title": "HabitUpdate",
+        "description": "PATCH /habits/{id}: only the fields sent change. The frequency is sent\nas a pair, frequency_type with frequency_value (null for daily)."
+      },
       "HabitWithLogs": {
         "properties": {
           "id": {
@@ -2870,6 +3150,59 @@
               }
             ],
             "title": "Description"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitIcon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frequency_type": {
+            "$ref": "#/components/schemas/HabitFrequency"
+          },
+          "frequency_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Value"
+          },
+          "time_of_day": {
+            "$ref": "#/components/schemas/HabitTimeOfDay"
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "created_at": {
             "type": "string",
@@ -2897,6 +3230,13 @@
           "id",
           "name",
           "description",
+          "color",
+          "icon",
+          "frequency_type",
+          "frequency_value",
+          "time_of_day",
+          "sort_order",
+          "archived_at",
           "created_at",
           "logs",
           "current_streak",

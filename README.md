@@ -119,6 +119,8 @@ uvicorn app.main:app --reload
 
 Звички: `POST /api/v1/habits/{id}/logs?log_date=YYYY-MM-DD` відмічає день, `DELETE` на тому ж шляху скасовує відмітку (404 «Mark not found» з кодом `mark_not_found`, якщо дня не відмічено). Якщо звички немає або вона чужа, усі маршрути `/habits/{id}` відповідають 404 з кодом `habit_not_found`, а не `not_found`, як інші ресурси: так клієнт відрізняє видалену звичку від невідміченого дня. Без `log_date` береться «сьогодні» в часовому поясі користувача з налаштувань; від нього ж рахуються серії (`GET /habits/{id}/stats`; `GET /habits` віддає `current_streak` і `longest_streak` кожної звички одним запитом) і заборона відмічати майбутні дні. Повторна відмітка того самого дня дає 409. `logs` у `GET /habits` йдуть за датою (`log_date` за зростанням).
 
+Розклад і вигляд звички (#263): `frequency_type` — `daily` (щодня), `weekly_count` (N разів на тиждень, `frequency_value` від 1 до 6) або `weekdays` (певні дні, `frequency_value` — маска: біт 0 понеділок … біт 6 неділя, тож пн–пт це 31); `time_of_day` — `morning`, `evening` або `anytime`; `color` і `icon` — зі сталих списків (`HabitColor`, `HabitIcon` в `app/modules/habits/models.py`) або `null`. `POST /habits` без них створює щоденну звичку на будь-який час доби. `PATCH /api/v1/habits/{id}` змінює лише надіслані поля; частоту надсилають парою `frequency_type` + `frequency_value` (для `daily` — `null`), інакше 422. `GET /habits` іде в порядку `sort_order` (нова звичка — в кінці).
+
 ### Аналітика
 
 `GET /api/v1/analytics/overview` — поточні підсумки, без періоду: задачі всього / виконано (`status = done`) / решта, кількість звичок, найдовша поточна серія серед звичок (до «сьогодні» користувача), події, що починаються в найближчі 7 днів.

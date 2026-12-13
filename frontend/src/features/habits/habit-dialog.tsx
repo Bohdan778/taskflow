@@ -162,7 +162,12 @@ export function HabitDialog({ onClose, onCreated }: HabitDialogProps) {
       nameRef.current?.focus()
       return
     }
-    const body: HabitCreate = { name: name.trim() }
+    // The dialog has no schedule yet: every new habit is daily (#263).
+    const body: HabitCreate = {
+      name: name.trim(),
+      frequency_type: "daily",
+      time_of_day: "anytime",
+    }
     if (description.trim()) body.description = description.trim()
     create.mutate(body, {
       onSuccess: (habit) => onCreated(habit.name),

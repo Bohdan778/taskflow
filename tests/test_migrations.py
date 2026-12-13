@@ -791,3 +791,76 @@ def test_migrations_run_in_utc_on_a_database_in_another_zone(scratch_db):
     )
     assert run.returncode == 0, run.stderr
     assert "session: UTC database: Europe/Kyiv" in run.stdout.splitlines()
+
+
+BEFORE_HABIT_SCHEDULE = "b9e1d3f5a7c2"  # habits have only a name and a description
+
+
+def _seed_habits():
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h'), ('b@x.com', 'h')")
+    # Ids out of step between the users: each user's order starts at 1.
+    run_sql(
+        "INSERT INTO habits (user_id, name) VALUES "
+        "(1, 'Read'), (2, 'Theirs'), (1, 'Run'), (1, 'Swim')"
+    )
+    run_sql("INSERT INTO habit_logs (habit_id, log_date) VALUES (1, '2026-12-01')")
+
+
+def test_habit_schedule_migration_keeps_existing_habits_daily_in_their_order(scratch_db):
+    assert alembic("upgrade", BEFORE_HABIT_SCHEDULE).returncode == 0
+    _seed_habits()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    rows = run_sql(
+        "SELECT name, user_id, sort_order, frequency_type::text AS f, frequency_value AS v, "
+        "time_of_day::text AS t, color, icon, archived_at FROM habits ORDER BY id"
+    )
+    assert [tuple(r.values()) for r in rows] == [
+        ("Read", 1, 1, "daily", None, "anytime", None, None, None),
+        ("Theirs", 2, 1, "daily", None, "anytime", None, None, None),
+        ("Run", 1, 2, "daily", None, "anytime", None, None, None),
+        ("Swim", 1, 3, "daily", None, "anytime", None, None, None),
+    ]
+    assert run_sql("SELECT count(*) AS n FROM habit_logs")[0]["n"] == 1
+
+
+def test_habit_schedule_migration_rejects_a_frequency_that_does_not_add_up(scratch_db):
+    assert alembic("upgrade", BEFORE_HABIT_SCHEDULE).returncode == 0
+    _seed_habits()
+    assert alembic("upgrade", "head").returncode == 0
+
+    for frequency in ("'daily', 2", "'weekly_count', NULL", "'weekly_count', 7", "'weekdays', 0"):
+        with pytest.raises(asyncpg.CheckViolationError):
+            run_sql(
+                "INSERT INTO habits (user_id, name, sort_order, time_of_day, "
+                f"frequency_type, frequency_value) VALUES (1, 'x', 9, 'anytime', {frequency})"
+            )
+
+
+def test_habit_schedule_migration_downgrade_keeps_the_habits(scratch_db):
+    assert alembic("upgrade", BEFORE_HABIT_SCHEDULE).returncode == 0
+    _seed_habits()
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_HABIT_SCHEDULE)
+    assert down.returncode == 0, down.stderr
+
+    assert [r["name"] for r in run_sql("SELECT name FROM habits ORDER BY id")] == [
+        "Read",
+        "Theirs",
+        "Run",
+        "Swim",
+    ]
+    columns = {
+        r["column_name"]
+        for r in run_sql(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'habits'"
+        )
+    }
+    assert columns == {"id", "user_id", "name", "description", "created_at"}
+    enums = run_sql(
+        "SELECT typname FROM pg_type WHERE typname IN ('habit_frequency', 'habit_time_of_day')"
+    )
+    assert enums == []

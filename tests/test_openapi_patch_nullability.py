@@ -14,6 +14,7 @@ KNOWN_NOT_NULLABLE = {
     "ProjectUpdate": {"name", "status"},
     "ScheduleEventUpdate": {"title", "start_time", "end_time"},
     "UserSettingsUpdate": {"timezone", "work_day_start", "work_day_end", "work_days"},
+    "HabitUpdate": {"name", "frequency_type", "time_of_day"},
 }
 
 NULLABLE = {
@@ -27,6 +28,7 @@ NULLABLE = {
     ],
     "ProjectUpdate": ["description", "color"],
     "ScheduleEventUpdate": ["description", "task_id"],
+    "HabitUpdate": ["description", "color", "icon", "frequency_value"],
 }
 
 

@@ -7,15 +7,22 @@ turn the answer into a 500 (#81)."""
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.models import Habit, HabitLog
-from app.modules.habits.schemas import HabitLogRead, HabitRead, HabitStats, HabitWithLogs
+from app.modules.habits.schemas import (
+    HabitCreate,
+    HabitLogRead,
+    HabitRead,
+    HabitStats,
+    HabitWithLogs,
+)
 from app.modules.habits.streaks import calculate_streaks
 from app.modules.users import service as user_service
+from app.modules.users.models import User
 
 _UNIQUE_VIOLATION = "23505"  # SQLSTATE
 
@@ -67,12 +74,12 @@ async def _locked_habit(
 
 
 async def _list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
-    """The user's habits with their marks, oldest habit first."""
+    """The user's habits with their marks, in the user's order."""
     result = await session.scalars(
         select(Habit)
         .where(Habit.user_id == user_id)
         .options(selectinload(Habit.logs))
-        .order_by(Habit.id)
+        .order_by(Habit.sort_order, Habit.id)
     )
     return list(result)
 
@@ -88,7 +95,7 @@ class HabitStreaks:
 
 async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> list[HabitStreaks]:
     """Each of the user's habits, its marks loaded, with its streaks up to
-    `today`, oldest habit first. The one place that turns a user's habits into
+    `today`, in the user's order. The one place that turns a user's habits into
     streaks (#181); habit_stats counts a single habit with the same
     calculate_streaks. The caller gives `today`, so an answer that reads the
     clock once counts every figure from the same day."""
@@ -101,7 +108,7 @@ async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> lis
 
 async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[HabitWithLogs]:
     """The user's habits with their marks and streaks up to the user's today,
-    oldest habit first."""
+    in the user's order."""
     today = await user_service.today(session, user_id)
     return [
         HabitWithLogs(
@@ -114,13 +121,41 @@ async def list_habits_with_streaks(session: AsyncSession, user_id: int) -> list[
     ]
 
 
-async def create_habit(
-    session: AsyncSession, user_id: int, name: str, description: str | None
-) -> Habit:
-    habit = Habit(user_id=user_id, name=name, description=description)
+async def _lock_habit_list(session: AsyncSession, user_id: int) -> None:
+    """Serialize changes of the order of the user's habits until the
+    transaction ends: a create reads max(sort_order) after it, so two
+    habits created at once do not take the same place. The users row FOR
+    NO KEY UPDATE, as tasks' lock_board: it does not hold up the inserts of
+    the user's child rows (FOR KEY SHARE)."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
+async def create_habit(session: AsyncSession, user_id: int, data: HabitCreate) -> Habit:
+    """A new habit, last in the user's list."""
+    await _lock_habit_list(session, user_id)
+    last = await session.scalar(select(func.max(Habit.sort_order)).where(Habit.user_id == user_id))
+    habit = Habit(user_id=user_id, sort_order=(last or 0) + 1, **data.model_dump())
     session.add(habit)
     await session.flush()
     await session.refresh(habit)  # created_at comes from the database
+    return habit
+
+
+async def update_habit(session: AsyncSession, user_id: int, habit_id: int, fields: dict) -> Habit:
+    """PATCH /habits/{id}: set the fields given (validated by HabitUpdate).
+    Raises HabitNotFound. The row is locked FOR NO KEY UPDATE, the lock its
+    UPDATE takes anyway: a DELETE in progress finishes first and the habit
+    is not found, while marks (FOR KEY SHARE) do not wait for it."""
+    habit = await session.scalar(
+        select(Habit)
+        .where(Habit.id == habit_id, Habit.user_id == user_id)
+        .with_for_update(key_share=True)
+    )
+    if habit is None:
+        raise HabitNotFound(habit_id)
+    for name, value in fields.items():
+        setattr(habit, name, value)
+    await session.flush()
     return habit
 
 

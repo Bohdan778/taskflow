@@ -1,11 +1,86 @@
 from datetime import date, datetime
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.modules.habits.models import (
+    WEEKDAYS_MASK_MAX,
+    WEEKLY_COUNT_MAX,
+    HabitColor,
+    HabitFrequency,
+    HabitIcon,
+    HabitTimeOfDay,
+)
+from app.schemas.common import NotSent
+
+NAME_MAX = 100  # habits.name is String(100)
+Name = Annotated[str, StringConstraints(min_length=1, max_length=NAME_MAX)]
+# For a weekly_count habit the marks a week needs, for a weekdays habit the
+# mask of its days (bit 0 Monday … bit 6 Sunday); null for a daily habit.
+FrequencyValue = Annotated[int, Field(ge=1, le=WEEKDAYS_MASK_MAX)]
+
+
+def check_frequency(kind: HabitFrequency, value: int | None) -> None:
+    """Raise ValueError unless value fits the frequency type."""
+    if kind is HabitFrequency.DAILY:
+        if value is not None:
+            raise ValueError("frequency_value must be null for a daily habit")
+    elif kind is HabitFrequency.WEEKLY_COUNT:
+        if value is None or not 1 <= value <= WEEKLY_COUNT_MAX:
+            raise ValueError(f"frequency_value must be 1 to {WEEKLY_COUNT_MAX} for weekly_count")
+    elif value is None:
+        raise ValueError("frequency_value must be the mask of the days for weekdays")
 
 
 class HabitCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+    name: Name
     description: str | None = None
+    color: HabitColor | None = None
+    icon: HabitIcon | None = None
+    frequency_type: HabitFrequency = HabitFrequency.DAILY
+    frequency_value: FrequencyValue | None = None
+    time_of_day: HabitTimeOfDay = HabitTimeOfDay.ANYTIME
+
+    @model_validator(mode="after")
+    def frequency_adds_up(self) -> Self:
+        check_frequency(self.frequency_type, self.frequency_value)
+        return self
+
+
+class HabitUpdate(BaseModel):
+    """PATCH /habits/{id}: only the fields sent change. The frequency is sent
+    as a pair, frequency_type with frequency_value (null for daily)."""
+
+    name: Name | NotSent = None
+    description: str | None = None
+    color: HabitColor | None = None
+    icon: HabitIcon | None = None
+    frequency_type: HabitFrequency | NotSent = None
+    frequency_value: FrequencyValue | None = None
+    time_of_day: HabitTimeOfDay | NotSent = None
+
+    @field_validator("name", "frequency_type", "time_of_day")
+    @classmethod
+    def not_null(cls, v):
+        if v is None:
+            raise ValueError("cannot be null")
+        return v
+
+    @model_validator(mode="after")
+    def frequency_adds_up(self) -> Self:
+        sent = {"frequency_type", "frequency_value"} & self.model_fields_set
+        if len(sent) == 1:
+            raise ValueError("send frequency_type and frequency_value together")
+        if self.frequency_type is not None:
+            check_frequency(self.frequency_type, self.frequency_value)
+        return self
 
 
 class HabitRead(BaseModel):
@@ -14,6 +89,13 @@ class HabitRead(BaseModel):
     id: int
     name: str
     description: str | None
+    color: HabitColor | None
+    icon: HabitIcon | None
+    frequency_type: HabitFrequency
+    frequency_value: int | None
+    time_of_day: HabitTimeOfDay
+    sort_order: int
+    archived_at: datetime | None
     created_at: datetime
 
 

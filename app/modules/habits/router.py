@@ -12,6 +12,7 @@ from app.modules.habits.schemas import (
     HabitLogRead,
     HabitRead,
     HabitStats,
+    HabitUpdate,
     HabitWithLogs,
 )
 from app.modules.users.models import User
@@ -45,7 +46,24 @@ async def create_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = await habit_service.create_habit(session, current_user.id, data.name, data.description)
+    habit = await habit_service.create_habit(session, current_user.id, data)
+    await session.commit()
+    return habit
+
+
+@router.patch("/{habit_id}", response_model=HabitRead)
+async def update_habit(
+    data: HabitUpdate,
+    habit_id: PathId,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        habit = await habit_service.update_habit(
+            session, current_user.id, habit_id, data.model_dump(exclude_unset=True)
+        )
+    except _ERRORS as e:
+        raise _http_error(e) from e
     await session.commit()
     return habit
 
