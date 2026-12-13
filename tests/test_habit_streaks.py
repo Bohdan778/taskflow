@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.modules.habits.models import HabitFrequency
-from app.modules.habits.schedule import HabitSchedule, monday_of
+from app.modules.habits.schedule import HabitSchedule, day_progress, monday_of
 from app.modules.habits.streaks import calculate_streaks
 
 DAILY = HabitSchedule(HabitFrequency.DAILY, None)
@@ -158,3 +158,23 @@ def test_marks_after_today_do_not_count():
 
     assert calculate_streaks(marks, wednesday) == (1, 1)
     assert calculate_streaks(marks, wednesday, THREE_A_WEEK) == (0, 0)
+
+
+def test_day_progress_counts_only_due_days_of_the_week():
+    saturday = MON + timedelta(days=5)
+    marks = {MON + timedelta(days=offset) for offset in range(6)}
+
+    progress = day_progress(WORKDAYS, marks, saturday)
+
+    assert (progress.scheduled, progress.done) == (False, True)
+    assert (progress.week_done, progress.week_target) == (5, 5)
+
+
+def test_day_progress_of_a_weekly_count_habit():
+    # Sunday the day before is last week; the Monday after is next week.
+    marks = {MON - timedelta(days=1), MON, MON + timedelta(days=3), MON + timedelta(days=7)}
+
+    progress = day_progress(THREE_A_WEEK, marks, MON + timedelta(days=2))
+
+    assert (progress.scheduled, progress.done) == (True, False)
+    assert (progress.week_done, progress.week_target) == (2, 3)

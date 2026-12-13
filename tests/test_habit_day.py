@@ -58,11 +58,19 @@ async def test_day_is_the_users_today_by_default(client, auth_headers):
 async def test_a_day_off_is_not_scheduled_and_its_mark_does_not_count(client, auth_headers):
     await _set_timezone(client, auth_headers, "Europe/Kyiv")
     habit = await _habit(client, auth_headers, frequency_type="weekdays", frequency_value=WORKDAYS)
-    # Monday, Tuesday and Saturday 14 March.
-    await _marked(client, auth_headers, habit, "2026-03-09", "2026-03-10")
+    # The week before: every workday of 2 to 6 March and Saturday 7 March.
+    # This week: Monday and Tuesday.
+    await _marked(
+        client,
+        auth_headers,
+        habit,
+        *(f"2026-03-0{day}" for day in range(2, 8)),
+        "2026-03-09",
+        "2026-03-10",
+    )
 
     [wednesday] = await _list(client, auth_headers)
-    [saturday] = await _list(client, auth_headers, "2026-03-14")
+    [saturday] = await _list(client, auth_headers, "2026-03-07")
 
     assert wednesday["day"] == {
         "date": "2026-03-11",
@@ -71,8 +79,14 @@ async def test_a_day_off_is_not_scheduled_and_its_mark_does_not_count(client, au
         "week_done": 2,
         "week_target": 5,
     }
-    assert saturday["day"]["scheduled"] is False
-    assert saturday["day"]["week_done"] == 2
+    # Marked, but not due: 5 of 5, not 6.
+    assert saturday["day"] == {
+        "date": "2026-03-07",
+        "scheduled": False,
+        "done": True,
+        "week_done": 5,
+        "week_target": 5,
+    }
 
 
 async def test_a_weekly_count_habit_counts_its_week(client, auth_headers):
