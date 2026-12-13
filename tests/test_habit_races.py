@@ -3,10 +3,12 @@
 Such a request must answer as if it ran entirely before or entirely after the
 other one (its change, or 404), never 500 or a misleading 409."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import text
 
-from tests.locks import delete_all_after_commit, run_after_commit_of
+from tests.locks import blocked_by, delete_all_after_commit, run_after_commit_of
 
 URL = "/api/v1/habits"
 
@@ -61,7 +63,7 @@ async def test_mark_of_a_day_being_marked_by_another_request_is_409(
     assert r.json()["error"]["message"] == "Already logged for this date"
 
 
-@pytest.mark.parametrize("method", ["POST logs", "DELETE logs", "DELETE"])
+@pytest.mark.parametrize("method", ["POST logs", "DELETE logs", "DELETE", "PATCH"])
 async def test_request_waits_for_a_delete_of_the_habit_and_answers_404(
     client, auth_headers, db_engine, method
 ):
@@ -73,6 +75,8 @@ async def test_request_waits_for_a_delete_of_the_habit_and_answers_404(
     params = {"log_date": "2026-01-05"}
     if method == "DELETE":
         request = client.delete(f"{URL}/{h['id']}", headers=auth_headers)
+    elif method == "PATCH":
+        request = client.patch(f"{URL}/{h['id']}", json={"name": "x"}, headers=auth_headers)
     elif method == "DELETE logs":
         request = client.delete(f"{URL}/{h['id']}/logs", params=params, headers=auth_headers)
     else:
@@ -87,3 +91,27 @@ async def test_request_waits_for_a_delete_of_the_habit_and_answers_404(
         "message": "Habit not found",
         "details": None,
     }
+
+
+async def test_edit_does_not_wait_for_a_mark_in_progress(client, auth_headers, db_engine):
+    """A mark holds FOR KEY SHARE on its habit until it commits. PATCH takes
+    FOR NO KEY UPDATE, the lock its UPDATE takes anyway, which does not
+    conflict with it: editing a habit never waits for its marks, nor they
+    for it (#263). FOR UPDATE would make it wait."""
+    h = await _habit(client, auth_headers)
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("SELECT id FROM habits WHERE id = :id FOR KEY SHARE"), {"id": h["id"]}
+        )
+        edit = asyncio.ensure_future(
+            client.patch(f"{URL}/{h['id']}", json={"name": "Read more"}, headers=auth_headers)
+        )
+        try:
+            assert not await blocked_by(conn, until_done=edit), "the edit waited for the mark"
+            r = await asyncio.wait_for(edit, timeout=10)
+        finally:
+            if not edit.done():
+                edit.cancel()
+        await conn.rollback()
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Read more"
