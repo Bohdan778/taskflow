@@ -43,7 +43,10 @@ class _HeldHasher:
 def held_hasher(monkeypatch):
     hasher = _HeldHasher(security.ph)
     monkeypatch.setattr(security, "ph", hasher)
-    return hasher
+    yield hasher
+    # Also when the test failed before letting it go: a hash still held
+    # would keep a thread of the shared pool from the next tests.
+    hasher.release.set()
 
 
 async def _another_request_answers_while(client, hasher, pending):
