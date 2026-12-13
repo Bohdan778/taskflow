@@ -130,6 +130,19 @@ describe("Habits page, Today tab", () => {
     expect(writes[1]).toBe("DELETE /api/v1/habits/2/logs?log_date=2026-12-09")
   })
 
+  it("puts focus back on the habit's mark after Undo", async () => {
+    stubHabits([run])
+    renderHabits()
+    const done = await screen.findByRole("button", { name: "Done today: Run" })
+    await userEvent.click(done)
+
+    screen.getByRole("button", { name: "Undo" }).focus()
+    await userEvent.keyboard("{Enter}")
+
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+    expect(done).toHaveFocus()
+  })
+
   it("takes the Undo away after a few seconds", async () => {
     vi.useFakeTimers({
       toFake: ["Date", "setTimeout", "clearTimeout"],

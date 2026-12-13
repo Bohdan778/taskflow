@@ -153,9 +153,17 @@ function Habits({
       setUndoable({
         id: undoCount.current,
         text,
-        undo: () => {
+        undo: (refocus) => {
           void toggle(habit, today, !done)
           announce(`Undone: ${text}`)
+          // Back to the habit's mark, or the heading if the habit is gone:
+          // focus on the removed toast would fall to <body>.
+          if (refocus) {
+            const mark = document.querySelector<HTMLElement>(
+              `[data-habit="${habit.id}"] [aria-pressed]`
+            )
+            ;(mark ?? heading.current)?.focus()
+          }
         },
       })
     })

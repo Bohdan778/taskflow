@@ -10,7 +10,8 @@ export type Undoable = {
   id: number
   /** What was done, e.g. `"Read" done`. */
   text: string
-  undo(): void
+  /** `refocus`: focus was on the toast, which goes now. */
+  undo(refocus: boolean): void
 }
 
 /**
@@ -30,6 +31,7 @@ export function UndoToast({
   onDismiss(): void
 }) {
   const [held, setHeld] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
   const dismiss = useRef(onDismiss)
   useEffect(() => {
     dismiss.current = onDismiss
@@ -44,6 +46,7 @@ export function UndoToast({
   if (!action) return null
   return (
     <div
+      ref={box}
       data-slot="undo-toast"
       className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
       onPointerEnter={() => setHeld(true)}
@@ -58,7 +61,7 @@ export function UndoToast({
           size="sm"
           className="min-h-11"
           onClick={() => {
-            action.undo()
+            action.undo(box.current?.contains(document.activeElement) ?? false)
             onDismiss()
           }}
         >
