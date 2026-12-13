@@ -17,7 +17,7 @@
 - Наявні звички після міграції рахуються так само: `frequency_type = daily`, `time_of_day = anytime`, без кольору й іконки, `sort_order` за id.
 - Дні — дні користувача (`user_service.today`), тиждень — з понеділка по неділю, як у календарі (`mondayOf` у `frontend/src/features/calendar/dates.ts`).
 - Маска днів: біт 0 — понеділок … біт 6 — неділя (`date.weekday()`).
-- Колір і іконка — лише зі сталих списків (`HabitColor`, `HabitIcon` у `schemas.py`), щоб обидві теми мали контраст і frontend мав іконку для кожного значення.
+- Колір і іконка — лише зі сталих списків (`HabitColor`, `HabitIcon` у `models.py`; значення лише додаються), щоб обидві теми мали контраст і frontend мав іконку для кожного значення.
 - PATCH-поля, які не можна очистити, не nullable в OpenAPI (`not_null`, `tests/test_openapi_patch_nullability.py`).
 
 ## Рішення щодо відкритих питань #263
@@ -70,7 +70,7 @@
 
 ## Етап 2. Week (PR 4, `feature/263-habits-week-tab`)
 
-- Backend: `PATCH /habits/{id}` приймає `archived` (true/false → `archived_at`); `GET /habits?archived=true`; `PUT /habits/order` з повним списком id (як `test_task_reorder`).
+- Backend: `PATCH /habits/{id}` приймає `archived` (true/false → `archived_at`); `GET /habits?archived=true`; `PUT /habits/order` з повним списком id (як `test_task_reorder`), під `_lock_habit_list`, що вже бере створення; перенумеровує весь список.
 - Frontend: таблиця звички × дні, підсумки по днях і звичках, навігація по тижнях, перетягування рядків (dnd-kit, як на дошці задач), меню рядка, архів з відновленням.
 
 ## Етап 3. History і кількісні цілі
