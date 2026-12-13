@@ -16,9 +16,19 @@ DAY = timedelta(days=1)
 WEEK = timedelta(days=7)
 
 
-def default_period(today: date) -> tuple[date, date]:
-    """From the Monday HISTORY_WEEKS weeks back, this week's included, to today."""
-    return monday_of(today) - (HISTORY_WEEKS - 1) * WEEK, today
+class BadPeriod(ValueError):
+    """A period that ends before it starts, or longer than HISTORY_MAX_DAYS."""
+
+
+def period(start: date | None, end: date | None, today: date) -> tuple[date, date]:
+    """The period asked for, its missing ends filled in: by default the
+    HISTORY_WEEKS weeks up to the end (this week's included), and the end
+    today. Raises BadPeriod."""
+    end = end or today
+    start = start or monday_of(end) - (HISTORY_WEEKS - 1) * WEEK
+    if not start <= end <= start + (HISTORY_MAX_DAYS - 1) * DAY:
+        raise BadPeriod(start, end)
+    return start, end
 
 
 def done_rate(

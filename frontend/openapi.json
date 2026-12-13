@@ -468,10 +468,10 @@
                   "type": "null"
                 }
               ],
-              "description": "First day; by default the Monday 20 weeks back.",
+              "description": "First day; by default 20 weeks before the last.",
               "title": "From"
             },
-            "description": "First day; by default the Monday 20 weeks back."
+            "description": "First day; by default 20 weeks before the last."
           },
           {
             "name": "to",

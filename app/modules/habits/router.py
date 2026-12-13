@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 from typing import Annotated
 
 from annotated_types import Interval
@@ -9,7 +9,7 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.habits import service as habit_service
-from app.modules.habits.history import HISTORY_MAX_DAYS, default_period
+from app.modules.habits.history import BadPeriod
 from app.modules.habits.schedule import FIRST_DAY, LAST_DAY
 from app.modules.habits.schemas import (
     HabitCreate,
@@ -21,7 +21,6 @@ from app.modules.habits.schemas import (
     HabitUpdate,
     HabitWithLogs,
 )
-from app.modules.users import service as user_service
 from app.modules.users.models import User
 from app.schemas.common import PathId
 
@@ -42,6 +41,11 @@ _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
     habit_service.TooEarly: (400, "Cannot log a date before 2000", None),
     habit_service.AlreadyLogged: (409, "Already logged for this date", None),
     habit_service.MarkNotFound: (404, "Mark not found", "mark_not_found"),
+    BadPeriod: (
+        422,
+        "The period must end on or after its start, at most 53 weeks later",
+        "history_period",
+    ),
     habit_service.StaleOrder: (
         409,
         "The order must list each of your habits that is not archived: reload them",
@@ -124,7 +128,7 @@ async def get_habits(
 async def get_history(
     start: Annotated[
         AskedDay | None,
-        Query(alias="from", description="First day; by default the Monday 20 weeks back."),
+        Query(alias="from", description="First day; by default 20 weeks before the last."),
     ] = None,
     end: Annotated[
         AskedDay | None, Query(alias="to", description="Last day; the user's today by default.")
@@ -134,16 +138,10 @@ async def get_history(
 ):
     """Each habit in the list with its marks over the period (at most 53
     weeks) and its last 30 days kept: the History tab (#263)."""
-    today = await user_service.today(session, current_user.id)
-    default_start, default_end = default_period(today)
-    start, end = start or default_start, end or default_end
-    if not start <= end <= start + timedelta(days=HISTORY_MAX_DAYS - 1):
-        raise ApiError(
-            422,
-            "The period must end on or after its start, at most 53 weeks later",
-            code="history_period",
-        )
-    return await habit_service.habit_history(session, current_user.id, start, end)
+    try:
+        return await habit_service.habit_history(session, current_user.id, start, end)
+    except _ERRORS as e:
+        raise _http_error(e) from e
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)

@@ -1862,7 +1862,7 @@ export interface operations {
     get_history_api_v1_habits_history_get: {
         parameters: {
             query?: {
-                /** @description First day; by default the Monday 20 weeks back. */
+                /** @description First day; by default 20 weeks before the last. */
                 from?: string | null;
                 /** @description Last day; the user's today by default. */
                 to?: string | null;

@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.modules.habits.history import done_rate
+from app.modules.habits.history import done_rate, period
 from app.modules.habits.models import Habit, HabitLog
 from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, StreakUnit, day_progress
 from app.modules.habits.schemas import (
@@ -172,14 +172,16 @@ async def habits_for_day(
 
 
 async def habit_history(
-    session: AsyncSession, user_id: int, start: date, end: date
+    session: AsyncSession, user_id: int, start: date | None = None, end: date | None = None
 ) -> HabitHistoryPage:
     """Each habit in the list, in the user's order, with its marks from
-    start to end and its last 30 days kept (history.done_rate), for the
-    History tab (#263). The caller checks the period."""
-    settings = await user_service.get_settings(session, user_id)
-    zone = ZoneInfo(settings.timezone)
+    start to end (history.period fills in what is not given) and its last
+    30 days kept (history.done_rate), for the History tab (#263). The clock
+    is read once, so the period and the 30 days end on the same today.
+    Raises BadPeriod."""
     today = await user_service.today(session, user_id)
+    start, end = period(start, end, today)
+    zone = ZoneInfo((await user_service.get_settings(session, user_id)).timezone)
     habits = []
     for habit in await _list_user_habits(session, user_id, archived=False):
         made = habit.created_at.astimezone(zone).date()

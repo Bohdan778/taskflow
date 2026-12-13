@@ -191,3 +191,39 @@ async def test_n_times_a_week_counts_the_marks_each_week_needs(client, auth_head
     await _mark(client, auth_headers, habit_id, date(2026, 3, 10), TODAY)
     [habit] = (await _history(client, auth_headers))["habits"]
     assert (habit["done_30d"], habit["due_30d"]) == (7, 12)
+
+
+async def test_a_period_of_53_weeks_is_the_longest(client, auth_headers, db_engine):
+    await _habit(client, auth_headers, db_engine)
+    start = TODAY - timedelta(days=53 * 7 - 1)
+
+    page = await _history(client, auth_headers, **{"from": start.isoformat()})
+
+    assert (page["start"], page["end"]) == (start.isoformat(), TODAY.isoformat())
+
+
+async def test_with_only_to_the_period_is_the_20_weeks_up_to_it(client, auth_headers, db_engine):
+    # Sunday 1 June 2025: its week starts on Monday 26 May, 19 weeks after
+    # Monday 13 January.
+    await _habit(client, auth_headers, db_engine)
+
+    page = await _history(client, auth_headers, to="2025-06-01")
+
+    assert (page["start"], page["end"]) == ("2025-01-13", "2025-06-01")
+
+
+async def test_set_days_count_from_the_day_the_habit_was_made(client, auth_headers, db_engine):
+    # Monday to Friday, made on Wednesday 4 March in Kyiv: the 4th, 5th, 6th,
+    # 9th and 10th were due.
+    habit_id = await _habit(
+        client,
+        auth_headers,
+        db_engine,
+        made="2026-03-04T08:00:00Z",
+        frequency_type="weekdays",
+        frequency_value=0b0011111,
+    )
+    await _mark(client, auth_headers, habit_id, date(2026, 3, 9))
+
+    [habit] = (await _history(client, auth_headers))["habits"]
+    assert (habit["done_30d"], habit["due_30d"]) == (1, 5)
