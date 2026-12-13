@@ -1,8 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
-import { habit, renderHabits, stubHabits } from "@/test/habits"
+import { habit, renderHabits, stubHabits, stubRowGeometry } from "@/test/habits"
 import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders } from "@/test/tasks"
 
@@ -361,6 +369,34 @@ describe("ordering habits", () => {
       'Could not move "Read"'
     )
     await waitFor(() => expect(calls).toBe(2))
+  })
+
+  it("drags a habit down with the keyboard", async () => {
+    stubRowGeometry()
+    onTestFinished(() => {
+      // A drag left on would take the next test's Space as a drop.
+      fireEvent.keyDown(document, { code: "Escape" })
+      vi.restoreAllMocks()
+    })
+    const { bodies } = stubHabits([read, run, swim])
+    renderWeek()
+    await card("Swim")
+
+    screen.getByRole("button", { name: "Move Read" }).focus()
+    await userEvent.keyboard("[Space]")
+    await userEvent.keyboard("[ArrowDown]")
+    await userEvent.keyboard("[Space]")
+
+    await waitFor(() => expect(bodies).toEqual([{ ids: [2, 1, 3] }]))
+    await waitFor(() => expect(rowNames()).toEqual(["Run", "Read", "Swim"]))
+    // dnd-kit's own live region.
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((region) =>
+          region.textContent?.includes('Dropped "Read" at place 2 of 3')
+        )
+    ).toBe(true)
   })
 
   it("offers no move past either end", async () => {

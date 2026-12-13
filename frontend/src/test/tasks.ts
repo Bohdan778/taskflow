@@ -113,7 +113,7 @@ export function renderTasks(search = "") {
 
 type Box = { left: number; top: number; width: number; height: number }
 
-function domRect({ left, top, width, height }: Box): DOMRect {
+export function domRect({ left, top, width, height }: Box): DOMRect {
   return {
     left,
     top,

@@ -1,5 +1,8 @@
+import { vi } from "vitest"
+
 import type { components } from "@/lib/api"
 import { kyivSettings } from "@/test/calendar"
+import { domRect } from "@/test/tasks"
 import {
   apiError,
   json,
@@ -184,4 +187,27 @@ export function stubHabits(
 
 export function renderHabits(search = "") {
   return renderApp(`/habits${search}`, { token: "tok" })
+}
+
+/**
+ * Gives Week's rows a layout in jsdom, which has none, so dnd-kit's
+ * keyboard drag works in tests: rows 50 px apart, 40 px tall. Call it
+ * before rendering; vi.restoreAllMocks() undoes it.
+ */
+export function stubRowGeometry() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      const row = this.closest("tr[data-habit]")
+      if (!row) return domRect({ left: 0, top: 0, width: 0, height: 0 })
+      const rows = [...document.querySelectorAll("tr[data-habit]")]
+      return domRect({
+        left: 0,
+        top: rows.indexOf(row) * 50,
+        width: 600,
+        height: 40,
+      })
+    }
+  )
+  // dnd-kit scrolls the dragged row into view; jsdom has no scrolling.
+  Element.prototype.scrollIntoView ??= () => {}
 }
