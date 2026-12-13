@@ -1,0 +1,164 @@
+"""What a task attachment may be (#258): the checks a file passes before it
+is stored. Pure functions, no database.
+
+A file is accepted only if its extension is on the list below and its
+first bytes (and, for the zip-based formats, its table of contents) are
+what that format starts with. The content type stored and sent back comes
+from this list, never from the client. Not accepted: anything executable or
+that a browser would run (html, svg, js), archives, and Office files with
+macros (.docm and the like, or an OOXML file that carries vbaProject.bin).
+The legacy binary formats (.doc, .xls, .ppt) can hold macros too; their
+container is checked, the macros are not.
+
+Zip files are read through their central directory only: no entry is
+decompressed except an OpenDocument's mimetype, which is read at most
+MIMETYPE_MAX bytes, so a zip bomb costs nothing."""
+
+import io
+import unicodedata
+import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
+
+MAX_SIZE = 10 * 1024 * 1024  # bytes, per file
+MAX_PER_TASK = 20
+FILENAME_MAX = 255  # task_attachments.filename is String(255)
+MIMETYPE_MAX = 100
+
+OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+ZIP = b"PK\x03\x04"
+
+
+class InvalidFile(ValueError):
+    """The file is not one that may be attached; the message says why."""
+
+
+def _starts(*signatures: bytes) -> Callable[[bytes], bool]:
+    return lambda data: data.startswith(signatures)
+
+
+def _zip_names(data: bytes) -> list[str] | None:
+    if not data.startswith(ZIP):
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            return archive.namelist()
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return None
+
+
+def _ooxml(folder: str) -> Callable[[bytes], bool]:
+    """A Word, Excel or PowerPoint file of 2007 and later: a zip with
+    [Content_Types].xml and its part folder, and no macro project."""
+
+    def check(data: bytes) -> bool:
+        names = _zip_names(data)
+        if names is None or "[Content_Types].xml" not in names:
+            return False
+        if any(name.lower().endswith("vbaproject.bin") for name in names):
+            raise InvalidFile("Files with macros cannot be attached")
+        return any(name.startswith(folder) for name in names)
+
+    return check
+
+
+def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
+    """An OpenDocument file: a zip whose "mimetype" entry names the type."""
+
+    def check(data: bytes) -> bool:
+        names = _zip_names(data)
+        if names is None or "mimetype" not in names:
+            return False
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                with archive.open("mimetype") as entry:
+                    found = entry.read(MIMETYPE_MAX)
+        except (zipfile.BadZipFile, ValueError, OSError, RuntimeError):
+            return False
+        return found == mimetype.encode()
+
+    return check
+
+
+def _text(data: bytes) -> bool:
+    """UTF-8 text (a BOM is fine) without NUL bytes."""
+    if b"\x00" in data:
+        return False
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+@dataclass(frozen=True)
+class Kind:
+    content_type: str
+    check: Callable[[bytes], bool]
+
+
+_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+_ODT = "application/vnd.oasis.opendocument.text"
+_ODS = "application/vnd.oasis.opendocument.spreadsheet"
+_ODP = "application/vnd.oasis.opendocument.presentation"
+
+KINDS: dict[str, Kind] = {
+    "pdf": Kind("application/pdf", _starts(b"%PDF-")),
+    "docx": Kind(_DOCX, _ooxml("word/")),
+    "xlsx": Kind(_XLSX, _ooxml("xl/")),
+    "pptx": Kind(_PPTX, _ooxml("ppt/")),
+    "doc": Kind("application/msword", _starts(OLE2)),
+    "xls": Kind("application/vnd.ms-excel", _starts(OLE2)),
+    "ppt": Kind("application/vnd.ms-powerpoint", _starts(OLE2)),
+    "odt": Kind(_ODT, _opendocument(_ODT)),
+    "ods": Kind(_ODS, _opendocument(_ODS)),
+    "odp": Kind(_ODP, _opendocument(_ODP)),
+    "rtf": Kind("application/rtf", _starts(b"{\\rtf")),
+    "txt": Kind("text/plain; charset=utf-8", _text),
+    "csv": Kind("text/csv; charset=utf-8", _text),
+    "md": Kind("text/markdown; charset=utf-8", _text),
+    "png": Kind("image/png", _starts(b"\x89PNG\r\n\x1a\n")),
+    "jpg": Kind("image/jpeg", _starts(b"\xff\xd8\xff")),
+    "jpeg": Kind("image/jpeg", _starts(b"\xff\xd8\xff")),
+    "gif": Kind("image/gif", _starts(b"GIF87a", b"GIF89a")),
+    "webp": Kind("image/webp", lambda data: data[:4] == b"RIFF" and data[8:12] == b"WEBP"),
+}
+
+ALLOWED_EXTENSIONS = tuple(sorted(KINDS))
+
+
+def clean_filename(raw: str) -> str:
+    """The name to store: the last part of any path, without control or
+    format characters, trimmed; at most FILENAME_MAX characters with the
+    extension kept. Raises InvalidFile if nothing usable is left."""
+    name = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if unicodedata.category(ch)[0] != "C").strip()
+    name = name.strip(". ")
+    if not name or "." not in name:
+        raise InvalidFile("The file name needs an extension, such as .pdf")
+    if len(name) > FILENAME_MAX:
+        stem, ext = name.rsplit(".", 1)
+        name = f"{stem[: FILENAME_MAX - len(ext) - 1]}.{ext}"
+    return name
+
+
+def extension(filename: str) -> str:
+    return filename.rsplit(".", 1)[-1].lower()
+
+
+def check_file(filename: str, data: bytes) -> str:
+    """The content type to store for this file. Raises InvalidFile if the
+    file is empty, too big, of a type not on the list, or not what its
+    extension says."""
+    if not data:
+        raise InvalidFile("The file is empty")
+    if len(data) > MAX_SIZE:
+        raise InvalidFile(f"The file is bigger than {MAX_SIZE // (1024 * 1024)} MB")
+    kind = KINDS.get(extension(filename))
+    if kind is None:
+        raise InvalidFile("This type of file cannot be attached")
+    if not kind.check(data):
+        raise InvalidFile(f"The file is not a valid .{extension(filename)} file")
+    return kind.content_type

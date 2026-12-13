@@ -16,6 +16,7 @@ Schedule overlap as a side channel (another user's event must not cause a
 """
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -78,11 +79,20 @@ async def _seed(client, headers, label):
         headers=headers,
     )
     assert r.status_code == 201, r.text
+    r = await client.post(
+        f"{API}/tasks/{task['id']}/attachments",
+        params={"filename": "note.txt"},
+        content=b"owner note",
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
     return {
         "project": project["id"],
         "task": task["id"],
         "event": event["id"],
         "habit": habit["id"],
+        # Two ids: the owner's task, then its file.
+        "attachment": (task["id"], r.json()["id"]),
     }
 
 
@@ -103,13 +113,49 @@ async def owner_data(client, auth_headers):
     return await _seed(client, auth_headers, "owner")
 
 
-# (method, path template, resource whose id fills {id}, json body)
+@dataclass(frozen=True)
+class Upload:
+    """A raw file upload: the body is the bytes, the name goes in ?filename=."""
+
+    filename: str
+    content: bytes
+
+    def __str__(self):
+        return f"upload {self.filename}"
+
+
+def _fill(template, ids):
+    """The path with its {id}s replaced in turn by the given ids; a single id
+    fills every {id}."""
+    ids = ids if isinstance(ids, tuple) else (ids,) * template.count("{id}")
+    for value in ids:
+        template = template.replace("{id}", str(value), 1)
+    return template
+
+
+async def _request(client, method, path, body, headers):
+    if isinstance(body, Upload):
+        return await client.request(
+            method,
+            path,
+            params={"filename": body.filename},
+            content=body.content,
+            headers=headers,
+        )
+    return await client.request(method, path, json=body, headers=headers)
+
+
+# (method, path template, resource whose id fills {id}, body)
 FOREIGN_REQUESTS = [
     ("GET", "/tasks/{id}", "task", None),
     ("PATCH", "/tasks/{id}", "task", {"title": "hacked"}),
     ("PATCH", "/tasks/{id}", "task", {"status": "done"}),
     ("DELETE", "/tasks/{id}", "task", None),
     ("PATCH", "/tasks/{id}/status", "task", {"status": "done"}),
+    ("GET", "/tasks/{id}/attachments", "task", None),
+    ("POST", "/tasks/{id}/attachments", "task", Upload("x.txt", b"hacked")),
+    ("GET", "/tasks/{id}/attachments/{id}/download", "attachment", None),
+    ("DELETE", "/tasks/{id}/attachments/{id}", "attachment", None),
     ("GET", "/projects/{id}", "project", None),
     ("PATCH", "/projects/{id}", "project", {"name": "hacked"}),
     ("PATCH", "/projects/{id}", "project", {"status": "archived"}),
@@ -134,17 +180,11 @@ async def test_foreign_resource_looks_missing_and_stays_unchanged(
 ):
     before = await _snapshot(client, auth_headers)
 
-    foreign = await client.request(
-        method,
-        f"{API}{template.format(id=owner_data[kind])}",
-        json=body,
-        headers=other_auth_headers,
+    foreign = await _request(
+        client, method, f"{API}{_fill(template, owner_data[kind])}", body, other_auth_headers
     )
-    missing = await client.request(
-        method,
-        f"{API}{template.format(id=MISSING_ID)}",
-        json=body,
-        headers=other_auth_headers,
+    missing = await _request(
+        client, method, f"{API}{_fill(template, MISSING_ID)}", body, other_auth_headers
     )
 
     assert foreign.status_code == 404, foreign.text

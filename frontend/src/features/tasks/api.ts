@@ -274,3 +274,90 @@ export function useSetTaskStatus(id: number) {
     onSuccess: (task) => storeTask(queryClient, task),
   })
 }
+
+export type Attachment = components["schemas"]["AttachmentRead"]
+
+export const attachmentsKey = (taskId: number) =>
+  [...tasksKey, "attachments", taskId] as const
+
+/** The files attached to a task, oldest first. */
+export function useAttachments(taskId: number) {
+  return useQuery({
+    queryKey: attachmentsKey(taskId),
+    queryFn: async ({ signal }): Promise<Attachment[]> => {
+      const { data } = await api.GET("/api/v1/tasks/{task_id}/attachments", {
+        params: { path: { task_id: taskId } },
+        signal,
+      })
+      return data!
+    },
+  })
+}
+
+/**
+ * Uploads a file (POST /tasks/{id}/attachments): the body is the file
+ * itself, its name goes in ?filename=. The server checks the type and size.
+ */
+export function useUploadAttachment(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (file: File) => {
+      const { data } = await api.POST("/api/v1/tasks/{task_id}/attachments", {
+        params: { path: { task_id: taskId }, query: { filename: file.name } },
+        // The schema says string (binary); fetch sends the File as it is.
+        body: file as unknown as string,
+        bodySerializer: (body) => body,
+        headers: { "Content-Type": "application/octet-stream" },
+      })
+      return data!
+    },
+    onSuccess: (attachment) => {
+      queryClient.setQueryData<Attachment[]>(attachmentsKey(taskId), (list) =>
+        list ? [...list, attachment] : list
+      )
+    },
+  })
+}
+
+export function useDeleteAttachment(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (attachmentId: number) => {
+      await api.DELETE("/api/v1/tasks/{task_id}/attachments/{attachment_id}", {
+        params: { path: { task_id: taskId, attachment_id: attachmentId } },
+      })
+      return attachmentId
+    },
+    onSuccess: (attachmentId) => {
+      queryClient.setQueryData<Attachment[]>(attachmentsKey(taskId), (list) =>
+        list?.filter((attachment) => attachment.id !== attachmentId)
+      )
+    },
+  })
+}
+
+/**
+ * Downloads a file: fetched with the session's token (a plain link would
+ * not carry it), then saved through a temporary object URL.
+ */
+export async function downloadAttachment(attachment: Attachment) {
+  const { data } = await api.GET(
+    "/api/v1/tasks/{task_id}/attachments/{attachment_id}/download",
+    {
+      params: {
+        path: { task_id: attachment.task_id, attachment_id: attachment.id },
+      },
+      parseAs: "blob",
+    }
+  )
+  const url = URL.createObjectURL(data as Blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = attachment.filename
+  link.rel = "noopener"
+  document.body.append(link)
+  link.click()
+  link.remove()
+  // After the click has handed the file to the browser.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}

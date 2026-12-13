@@ -2,7 +2,18 @@ import enum
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Numeric, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -74,3 +85,22 @@ class TaskStatusHistory(Base):
     old_status: Mapped[TaskStatus | None] = mapped_column(_status_enum(), default=None)
     new_status: Mapped[TaskStatus] = mapped_column(_status_enum())
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskAttachment(Base):
+    """A file attached to a task (#258). The bytes live in the row (content,
+    deferred: a list does not load them), so they go with the task in the
+    same transaction: deleting the task deletes them, and no file on disk
+    can be left behind or reached by a path. content_type is the one the
+    server checked the file against (tasks.files), never the client's."""
+
+    __tablename__ = "task_attachments"
+    __table_args__ = (CheckConstraint("size > 0", name="ck_task_attachments_size"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(127))
+    size: Mapped[int]
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

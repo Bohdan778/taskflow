@@ -48,6 +48,7 @@ import {
   type Project,
 } from "@/features/tasks/api"
 import { PRIORITIES, type Task } from "@/features/tasks/board"
+import { TaskAttachments } from "@/features/tasks/task-attachments"
 import { PriorityBadge, taskLinkAttribute } from "@/features/tasks/task-card"
 import {
   changes,
@@ -700,6 +701,7 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
               </FieldError>
             </Field>
           </div>
+          <TaskAttachments taskId={task.id} />
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <dt>Created</dt>
             <dd>{dateTime(task.created_at, tz)}</dd>
