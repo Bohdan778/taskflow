@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated
 
 from annotated_types import Interval
@@ -9,9 +9,11 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.habits import service as habit_service
+from app.modules.habits.history import HISTORY_MAX_DAYS, default_period
 from app.modules.habits.schedule import FIRST_DAY, LAST_DAY
 from app.modules.habits.schemas import (
     HabitCreate,
+    HabitHistoryPage,
     HabitLogRead,
     HabitOrder,
     HabitRead,
@@ -19,6 +21,7 @@ from app.modules.habits.schemas import (
     HabitUpdate,
     HabitWithLogs,
 )
+from app.modules.users import service as user_service
 from app.modules.users.models import User
 from app.schemas.common import PathId
 
@@ -115,6 +118,32 @@ async def get_habits(
     current_user: User = Depends(get_current_user),
 ):
     return await habit_service.habits_for_day(session, current_user.id, day, archived=archived)
+
+
+@router.get("/history", response_model=HabitHistoryPage)
+async def get_history(
+    start: Annotated[
+        AskedDay | None,
+        Query(alias="from", description="First day; by default the Monday 20 weeks back."),
+    ] = None,
+    end: Annotated[
+        AskedDay | None, Query(alias="to", description="Last day; the user's today by default.")
+    ] = None,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Each habit in the list with its marks over the period (at most 53
+    weeks) and its last 30 days kept: the History tab (#263)."""
+    today = await user_service.today(session, current_user.id)
+    default_start, default_end = default_period(today)
+    start, end = start or default_start, end or default_end
+    if not start <= end <= start + timedelta(days=HISTORY_MAX_DAYS - 1):
+        raise ApiError(
+            422,
+            "The period must end on or after its start, at most 53 weeks later",
+            code="history_period",
+        )
+    return await habit_service.habit_history(session, current_user.id, start, end)
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)
