@@ -2928,6 +2928,9 @@
           "longest_streak": {
             "type": "integer",
             "title": "Longest Streak"
+          },
+          "streak_unit": {
+            "$ref": "#/components/schemas/StreakUnit"
           }
         },
         "type": "object",
@@ -2936,7 +2939,8 @@
           "name",
           "marks",
           "current_streak",
-          "longest_streak"
+          "longest_streak",
+          "streak_unit"
         ],
         "title": "HabitFigures",
         "description": "Marks inside the period; streaks up to the user's today."
@@ -3107,6 +3111,9 @@
             "type": "integer",
             "title": "Longest Streak"
           },
+          "streak_unit": {
+            "$ref": "#/components/schemas/StreakUnit"
+          },
           "done_today": {
             "type": "boolean",
             "title": "Done Today"
@@ -3118,6 +3125,7 @@
           "total_logs",
           "current_streak",
           "longest_streak",
+          "streak_unit",
           "done_today"
         ],
         "title": "HabitStats"
@@ -3292,6 +3300,9 @@
           "longest_streak": {
             "type": "integer",
             "title": "Longest Streak"
+          },
+          "streak_unit": {
+            "$ref": "#/components/schemas/StreakUnit"
           }
         },
         "type": "object",
@@ -3310,7 +3321,8 @@
           "logs",
           "day",
           "current_streak",
-          "longest_streak"
+          "longest_streak",
+          "streak_unit"
         ],
         "title": "HabitWithLogs"
       },
@@ -3662,6 +3674,15 @@
         "type": "object",
         "title": "ScheduleEventUpdate",
         "description": "Only the fields sent change. null clears description and task_id;\ntitle, start_time and end_time cannot be null. end_time must stay after\nstart_time, the stored value standing in for the one not sent."
+      },
+      "StreakUnit": {
+        "type": "string",
+        "enum": [
+          "day",
+          "week"
+        ],
+        "title": "StreakUnit",
+        "description": "What a streak counts: due days, or weeks for a weekly_count habit."
       },
       "TaskCreate": {
         "properties": {

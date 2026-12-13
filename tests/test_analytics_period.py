@@ -325,7 +325,14 @@ async def test_habits_show_marks_in_the_period_and_streaks(client, auth_headers,
     body = await _period(client, h, period="week")
 
     assert body["habits"] == [
-        {"habit_id": habit, "name": "Read", "marks": 3, "current_streak": 3, "longest_streak": 3}
+        {
+            "habit_id": habit,
+            "name": "Read",
+            "marks": 3,
+            "current_streak": 3,
+            "longest_streak": 3,
+            "streak_unit": "day",
+        }
     ]
 
 

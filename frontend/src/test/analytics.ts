@@ -84,6 +84,7 @@ export function analyticsPeriod(
         marks: 12,
         current_streak: 3,
         longest_streak: 9,
+        streak_unit: "day",
       },
       {
         habit_id: 2,
@@ -91,6 +92,7 @@ export function analyticsPeriod(
         marks: 1,
         current_streak: 0,
         longest_streak: 1,
+        streak_unit: "day",
       },
     ],
     ...overrides,

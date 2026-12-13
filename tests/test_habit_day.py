@@ -192,3 +192,34 @@ async def test_a_date_out_of_range_is_422(client, auth_headers, day):
     r = await client.get("/api/v1/habits", params={"date": day}, headers=auth_headers)
 
     assert r.status_code == 422
+
+
+async def test_streaks_say_their_unit(client, auth_headers):
+    """A weekly_count streak is in weeks: every answer with a streak says
+    which, and the best current streak compares day streaks only, so 3
+    weeks do not lose to 4 days or pass for 3 days."""
+    await _set_timezone(client, auth_headers, "Europe/Kyiv")
+    read = await _habit(client, auth_headers, "Read")
+    swim = await _habit(
+        client, auth_headers, "Swim", frequency_type="weekly_count", frequency_value=1
+    )
+    await _marked(client, auth_headers, read, "2026-03-09", "2026-03-10")
+    await _marked(client, auth_headers, swim, "2026-02-23", "2026-03-02", "2026-03-09")
+
+    listed = await _list(client, auth_headers)
+    stats = await client.get(f"/api/v1/habits/{swim['id']}/stats", headers=auth_headers)
+    period = await client.get(
+        "/api/v1/analytics/period", params={"period": "week"}, headers=auth_headers
+    )
+    overview = await client.get("/api/v1/analytics/overview", headers=auth_headers)
+
+    assert [(h["name"], h["current_streak"], h["streak_unit"]) for h in listed] == [
+        ("Read", 2, "day"),
+        ("Swim", 3, "week"),
+    ]
+    assert (stats.json()["current_streak"], stats.json()["streak_unit"]) == (3, "week")
+    assert [(h["name"], h["streak_unit"]) for h in period.json()["habits"]] == [
+        ("Read", "day"),
+        ("Swim", "week"),
+    ]
+    assert overview.json()["best_current_streak"] == 2

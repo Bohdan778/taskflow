@@ -73,6 +73,8 @@ export function useCreateHabit() {
                 logs: [],
                 current_streak: 0,
                 longest_streak: 0,
+                streak_unit:
+                  created.frequency_type === "weekly_count" ? "week" : "day",
                 day: {
                   date: list[0]?.day.date ?? localDate(),
                   scheduled: true,

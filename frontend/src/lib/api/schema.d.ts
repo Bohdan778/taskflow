@@ -846,6 +846,7 @@ export interface components {
             current_streak: number;
             /** Longest Streak */
             longest_streak: number;
+            streak_unit: components["schemas"]["StreakUnit"];
         };
         /**
          * HabitFrequency
@@ -905,6 +906,7 @@ export interface components {
             current_streak: number;
             /** Longest Streak */
             longest_streak: number;
+            streak_unit: components["schemas"]["StreakUnit"];
             /** Done Today */
             done_today: boolean;
         };
@@ -962,6 +964,7 @@ export interface components {
             current_streak: number;
             /** Longest Streak */
             longest_streak: number;
+            streak_unit: components["schemas"]["StreakUnit"];
         };
         /**
          * IntegrationStatus
@@ -1097,6 +1100,12 @@ export interface components {
             /** Task Id */
             task_id?: number | null;
         };
+        /**
+         * StreakUnit
+         * @description What a streak counts: due days, or weeks for a weekly_count habit.
+         * @enum {string}
+         */
+        StreakUnit: "day" | "week";
         /** TaskCreate */
         TaskCreate: {
             /** Title */
