@@ -295,6 +295,71 @@ describe("ordering habits", () => {
     expect(await announced()).toHaveTextContent('Moved "Read" to place 2 of 3')
   })
 
+  it("sends moves one at a time and keeps the latest on screen", async () => {
+    const sent: number[][] = []
+    const answers: (() => void)[] = []
+    const stub = stubHabits([read, run, swim], {
+      override: {
+        "PUT /api/v1/habits/order": async (request) => {
+          const { ids } = (await request.json()) as { ids: number[] }
+          sent.push(ids)
+          await new Promise<void>((resolve) => answers.push(resolve))
+          const byId = new Map(stub.habits.map((item) => [item.id, item]))
+          stub.habits.splice(0, 3, ...ids.map((id) => byId.get(id)!))
+          return new Response(null, { status: 204 })
+        },
+      },
+    })
+    renderWeek()
+    await card("Swim")
+
+    await choose("Read", "Move down")
+    await choose("Read", "Move down")
+
+    // Both moves show at once; the second waits for the first to be saved.
+    await waitFor(() => expect(rowNames()).toEqual(["Run", "Swim", "Read"]))
+    await waitFor(() => expect(sent).toEqual([[2, 1, 3]]))
+    answers[0]()
+    await waitFor(() =>
+      expect(sent).toEqual([
+        [2, 1, 3],
+        [2, 3, 1],
+      ])
+    )
+    // The first move's reload would bring back [2, 1, 3] over the second.
+    expect(rowNames()).toEqual(["Run", "Swim", "Read"])
+    answers[1]()
+    await waitFor(() =>
+      expect(announced()).toHaveTextContent('Moved "Read" to place 3 of 3')
+    )
+    expect(rowNames()).toEqual(["Run", "Swim", "Read"])
+  })
+
+  it("says so when an earlier of two moves fails", async () => {
+    let calls = 0
+    const answers: ((response: Response) => void)[] = []
+    stubHabits([read, run, swim], {
+      override: {
+        "PUT /api/v1/habits/order": () => {
+          calls += 1
+          return new Promise<Response>((resolve) => answers.push(resolve))
+        },
+      },
+    })
+    renderWeek()
+    await card("Swim")
+
+    await choose("Read", "Move down")
+    await choose("Swim", "Move up")
+    await waitFor(() => expect(answers).toHaveLength(1))
+    answers[0](apiError(500, "internal_error", "Server error"))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      'Could not move "Read"'
+    )
+    await waitFor(() => expect(calls).toBe(2))
+  })
+
   it("offers no move past either end", async () => {
     stubHabits([read, run])
     renderWeek()

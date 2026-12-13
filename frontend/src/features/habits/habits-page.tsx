@@ -206,7 +206,7 @@ function Habits({
       .then(() => {
         // Another order sent since would make this one stale: the 409
         // leaves the habit last, which is no failure.
-        if (place) order.mutate(place)
+        if (place) order.mutateAsync(place).catch(() => {})
         return true
       })
       .catch((error: unknown) => {
@@ -220,15 +220,19 @@ function Habits({
 
   function reorder(ids: number[], moved: Habit, byMenu: boolean) {
     setFailure(null)
-    order.mutate(ids, {
-      onSuccess: () => {
+    // mutateAsync: mutate's own callbacks run only for the latest of
+    // several moves sent at once, and an earlier one's failure would go
+    // unsaid.
+    order
+      .mutateAsync(ids)
+      .then(() => {
         if (byMenu) {
           announce(
             `Moved "${moved.name}" to place ${ids.indexOf(moved.id) + 1} of ${ids.length}`
           )
         }
-      },
-      onError: (error) => {
+      })
+      .catch((error: unknown) => {
         const stale =
           error instanceof ApiError && error.code === "habit_order_stale"
         setFailure({
@@ -237,8 +241,7 @@ function Habits({
             ? "The habits changed elsewhere. Their order is reloaded; try again."
             : formErrorFrom(error),
         })
-      },
-    })
+      })
   }
 
   /**

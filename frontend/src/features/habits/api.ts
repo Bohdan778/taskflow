@@ -150,9 +150,21 @@ export function useArchiveHabit() {
  * The list shows the order at once and goes back to the server's if the
  * request fails, also when the list changed elsewhere (409).
  */
+const orderKey = [...habitsKey, "order"]
+
+/**
+ * Saves the habits' order, shown at once. One request at a time (scope):
+ * two moves sent together could reach the server out of order. The list
+ * reloads, or goes back where a move failed, only once the last move is
+ * saved: a reload between two moves would bring back the older order and
+ * hide the newer one.
+ */
 export function useOrderHabits() {
   const queryClient = useQueryClient()
+  const last = () => queryClient.isMutating({ mutationKey: orderKey }) === 1
   return useMutation({
+    mutationKey: orderKey,
+    scope: { id: "habit-order" },
     mutationFn: async (ids: number[]) => {
       await api.PUT("/api/v1/habits/order", { body: { ids } })
     },
@@ -167,10 +179,12 @@ export function useOrderHabits() {
       return { before }
     },
     onError: (_, __, context) => {
-      queryClient.setQueryData(habitListKey, context?.before)
+      if (last()) queryClient.setQueryData(habitListKey, context?.before)
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: habitListKey })
+      if (last()) {
+        void queryClient.invalidateQueries({ queryKey: habitListKey })
+      }
     },
   })
 }
