@@ -249,3 +249,21 @@ async def test_a_new_frequency_recounts_the_marks(client, auth_headers):
     # The weekend marks no longer count: 2 to 6 and 9, 10 March.
     assert await patched(frequency_type="weekdays", frequency_value=WORKDAYS) == (7, 7, 5)
     assert await patched(frequency_type="daily", frequency_value=None) == (9, 9, 7)
+
+
+async def test_the_week_turns_on_the_users_monday(client, auth_headers, monkeypatch):
+    """At 00:30 on Monday 16 March in Kyiv, Sunday 15 March in UTC, the
+    user's week is the new one: last week's marks are not this week's, and
+    a 3-a-week streak that met last week still holds."""
+    freeze_clock(monkeypatch, datetime(2026, 3, 15, 22, 30, tzinfo=UTC))
+    await set_timezone(client, auth_headers, "Europe/Kyiv")
+    habit = await _habit(client, auth_headers, frequency_type="weekly_count", frequency_value=3)
+    await _marked(client, auth_headers, habit, "2026-03-13", "2026-03-14", "2026-03-15")
+
+    [listed] = await _list(client, auth_headers)
+
+    assert listed["day"]["date"] == "2026-03-16"
+    assert listed["day"]["week_done"] == 0
+    assert (listed["current_streak"], listed["longest_streak"]) == (1, 1)
+    # Today is Monday: a mark for it counts in the new week.
+    assert (await mark(client, auth_headers, habit["id"])).json()["log_date"] == "2026-03-16"
