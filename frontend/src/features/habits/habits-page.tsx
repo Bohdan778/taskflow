@@ -125,6 +125,7 @@ function Habits({
   const pending = usePendingMarks()
   const [failure, setFailure] = useState<Failure | null>(null)
   const [undoable, setUndoable] = useState<Undoable | null>(null)
+  const undoCount = useRef(0)
   const [params, setParams] = useSearchParams()
   const today = useToday(tz)
   const asked = parseDay(params.get("to"), tz)
@@ -148,7 +149,9 @@ function Habits({
     setUndoable(null)
     void toggle(habit, today, done).then((saved) => {
       if (!saved) return
+      undoCount.current += 1
       setUndoable({
+        id: undoCount.current,
         text,
         undo: () => {
           void toggle(habit, today, !done)
@@ -295,7 +298,11 @@ function Habits({
     <>
       {alert}
       {view}
-      <UndoToast action={undoable} onDismiss={() => setUndoable(null)} />
+      <UndoToast
+        key={undoable?.id}
+        action={undoable}
+        onDismiss={() => setUndoable(null)}
+      />
       <DeleteHabitDialog
         habit={deleting}
         heading={heading}

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 export const UNDO_MS = 5000
 
 export type Undoable = {
+  /** New for every action: the toast starts over, not held. */
+  id: number
   /** What was done, e.g. `"Read" done`. */
   text: string
   undo(): void
@@ -17,7 +19,8 @@ export type Undoable = {
  * waits while the pointer or focus is on it.
  *
  * The page keeps the live region and says the text there: a region added
- * with its text would not be read.
+ * with its text would not be read. Render it with `key={action?.id}`: a
+ * pointer on the Undo it removed never leaves, and the hold would stay.
  */
 export function UndoToast({
   action,

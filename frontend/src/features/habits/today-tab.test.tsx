@@ -150,6 +150,27 @@ describe("Habits page, Today tab", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 
+  it("takes the next Undo away too after one was pressed", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      now: new Date("2026-12-08T22:30:00Z"),
+      shouldAdvanceTime: true,
+    })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubHabits([run])
+    renderHabits()
+    const done = await screen.findByRole("button", { name: "Done today: Run" })
+
+    await user.click(done)
+    await user.click(await screen.findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(done).toHaveAttribute("aria-pressed", "false"))
+    await user.click(done)
+    await screen.findByRole("button", { name: "Undo" })
+    act(() => vi.advanceTimersByTime(UNDO_MS))
+
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
   it("says when a mark could not be saved", async () => {
     stubHabits([run], {
       override: {
