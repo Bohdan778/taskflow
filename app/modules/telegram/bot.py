@@ -18,7 +18,8 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, datetime, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
+from typing import Any
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
@@ -469,6 +470,50 @@ def event_start_text(event: ScheduleEvent, now: datetime) -> str:
         f"📅 <b>{_esc(_short(event.title))}</b>\n"
         f"<i>Starts at {_when(event.start_time, now)}, until {end:%H:%M}</i>"
     )
+
+
+# --- reminder buttons (#202) --------------------------------------------------
+# Built when the reminder is sent, not stored: a snooze that would land past
+# the deadline or the start is left out by the time it goes out.
+
+# Snooze lengths, in minutes, by kind: t a task deadline, e an event start.
+# Five minutes for events only: their reminder comes 15 minutes before by
+# default, and neither 15 minutes nor an hour would then be before the start.
+SNOOZE_MINUTES = {"t": (15, 60), "e": (5, 15, 60)}
+_REMINDED = {"task_due": ("t", "task_id", "due_at"), "event_start": ("e", "event_id", "start_time")}
+
+
+def _snooze_label(minutes: int) -> str:
+    return f"⏰ {minutes // 60} h" if minutes % 60 == 0 else f"⏰ {minutes} min"
+
+
+def reminder_markup(
+    type_: str, payload: dict[str, Any], now: datetime
+) -> InlineKeyboardMarkup | None:
+    """The buttons under a reminder: ✓ Done (tasks only) and a snooze for each
+    length that ends before the deadline or start. None for other
+    notifications, or a payload without the item and its time."""
+    if type_ not in _REMINDED:
+        return None
+    kind, id_field, time_field = _REMINDED[type_]
+    try:
+        item_id = int(payload[id_field])
+        target = datetime.fromisoformat(payload[time_field])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if target.tzinfo is None:
+        return None
+    epoch = int(target.timestamp())
+    row = [
+        InlineKeyboardButton(
+            text=_snooze_label(m), callback_data=f"snz:{kind}:{item_id}:{epoch}:{m}"
+        )
+        for m in SNOOZE_MINUTES[kind]
+        if now + timedelta(minutes=m) < target
+    ]
+    if kind == "t":
+        row.insert(0, InlineKeyboardButton(text="✓ Done", callback_data=f"done:{item_id}:r"))
+    return _markup([row] if row else [])
 
 
 async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:

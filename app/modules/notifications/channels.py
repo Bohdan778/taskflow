@@ -8,7 +8,7 @@ out, so the notification fails and is not repeated."""
 
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
@@ -16,6 +16,7 @@ from aiohttp import ClientConnectorError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.notifications.models import Notification
+from app.modules.telegram import bot as telegram_bot
 from app.modules.telegram import service as telegram_service
 
 logger = logging.getLogger(__name__)
@@ -64,7 +65,12 @@ def telegram_channel(
         text = notification.payload.get("text") or notification.type
         try:
             await bot.send_message(
-                account.chat_id, text, parse_mode=notification.payload.get("parse_mode")
+                account.chat_id,
+                text,
+                parse_mode=notification.payload.get("parse_mode"),
+                reply_markup=telegram_bot.reminder_markup(
+                    notification.type, notification.payload, datetime.now(UTC)
+                ),
             )
         except TelegramRetryAfter as e:
             # Telegram refused it before sending: flood control.

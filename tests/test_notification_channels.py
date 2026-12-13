@@ -7,6 +7,7 @@ import pytest
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import SendMessage
+from aiogram.types import InlineKeyboardMarkup
 from aiohttp import ClientConnectorError, ServerDisconnectedError
 from aiohttp.client_reqrep import ConnectionKey
 from sqlalchemy import text
@@ -46,12 +47,12 @@ async def _link(sessions, user_id: int) -> None:
         await s.commit()
 
 
-async def _queued(sessions, user_id: int, payload: dict) -> int:
+async def _queued(sessions, user_id: int, payload: dict, type: str = "task_due") -> int:
     async with sessions() as s:
         n = await service.create_notification(
             s,
             user_id=user_id,
-            type="task_due",
+            type=type,
             dedup_key="k",
             scheduled_at=datetime(2020, 1, 1, tzinfo=UTC),
             payload=payload,
@@ -106,6 +107,80 @@ async def test_channel_sends_old_payload_as_plain_text(sessions, user):
     assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.SENT
     [message] = telegram.sent()
     assert message.parse_mode is None
+
+
+# --- #202: buttons on reminders -------------------------------------------------
+
+
+def _buttons(message: SendMessage) -> list[tuple[str, str | None]]:
+    markup = message.reply_markup
+    assert isinstance(markup, InlineKeyboardMarkup)
+    return [(b.text, b.callback_data) for row in markup.inline_keyboard for b in row]
+
+
+async def _sent_for(sessions, user, payload: dict, type: str = "task_due") -> SendMessage:
+    await _link(sessions, user["id"])
+    nid = await _queued(sessions, user["id"], {"text": "x", "parse_mode": "HTML", **payload}, type)
+    telegram = FakeTelegram()
+    assert await _deliver(sessions, nid, telegram) == DeliveryOutcome.SENT
+    [message] = telegram.sent()
+    return message
+
+
+def _in(minutes: int) -> datetime:
+    return datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=minutes)
+
+
+async def test_task_reminder_has_done_and_snooze_buttons(sessions, user):
+    due = _in(120)
+    epoch = int(due.timestamp())
+
+    message = await _sent_for(sessions, user, {"task_id": 12, "due_at": due.isoformat()})
+
+    assert _buttons(message) == [
+        ("✓ Done", "done:12:r"),
+        ("⏰ 15 min", f"snz:t:12:{epoch}:15"),
+        ("⏰ 1 h", f"snz:t:12:{epoch}:60"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "labels"),
+    [(30, ["✓ Done", "⏰ 15 min"]), (10, ["✓ Done"])],
+)
+async def test_snooze_that_would_pass_the_deadline_is_not_offered(sessions, user, minutes, labels):
+    message = await _sent_for(sessions, user, {"task_id": 12, "due_at": _in(minutes).isoformat()})
+
+    assert [text for text, _ in _buttons(message)] == labels
+
+
+async def test_event_reminder_has_only_snooze(sessions, user):
+    start = _in(120)
+    epoch = int(start.timestamp())
+
+    message = await _sent_for(
+        sessions, user, {"event_id": 7, "start_time": start.isoformat()}, "event_start"
+    )
+
+    assert _buttons(message) == [
+        ("⏰ 5 min", f"snz:e:7:{epoch}:5"),
+        ("⏰ 15 min", f"snz:e:7:{epoch}:15"),
+        ("⏰ 1 h", f"snz:e:7:{epoch}:60"),
+    ]
+
+
+async def test_event_reminder_with_the_default_lead_offers_five_minutes(sessions, user):
+    message = await _sent_for(
+        sessions, user, {"event_id": 7, "start_time": _in(15).isoformat()}, "event_start"
+    )
+
+    assert [text for text, _ in _buttons(message)] == ["⏰ 5 min"]
+
+
+async def test_digest_has_no_buttons(sessions, user):
+    message = await _sent_for(sessions, user, {"day": "2026-12-14"}, "morning_plan")
+
+    assert message.reply_markup is None
 
 
 async def test_unlinked_recipient_fails_without_retry(sessions, user):
