@@ -18,15 +18,24 @@ WAIT_SECONDS = 5
 
 
 class _HeldHasher:
-    """Delegates to the real (cheap) hasher once `release` is set."""
+    """Once armed, holds each hash until `release` is set, then delegates to
+    the real (cheap) hasher. Unarmed it only delegates, so fixtures that
+    register or log in a user (such as `user`) never get held, whatever
+    their order."""
 
     def __init__(self, inner):
         self.inner = inner
+        self.armed = threading.Event()
         self.release = threading.Event()
         self.entered = threading.Event()
         self.released_in_time: list[bool] = []
 
+    def arm(self):
+        self.armed.set()
+
     def _hold(self):
+        if not self.armed.is_set():
+            return
         self.entered.set()
         self.released_in_time.append(self.release.wait(WAIT_SECONDS))
 
@@ -62,8 +71,9 @@ async def _another_request_answers_while(client, hasher, pending):
 
 
 async def test_other_requests_are_served_while_a_login_verifies_the_password(
-    client, user, held_hasher
+    client, held_hasher, user
 ):
+    held_hasher.arm()
     login = asyncio.create_task(
         client.post(
             "/api/v1/auth/login", json={"email": user["email"], "password": user["password"]}
@@ -80,6 +90,7 @@ async def test_other_requests_are_served_while_a_login_verifies_the_password(
 async def test_other_requests_are_served_while_a_registration_hashes_the_password(
     client, held_hasher
 ):
+    held_hasher.arm()
     register = asyncio.create_task(
         client.post(
             "/api/v1/auth/register",
