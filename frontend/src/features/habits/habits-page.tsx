@@ -143,19 +143,21 @@ function Habits({
    */
   function toggleToday(habit: Habit, done: boolean) {
     const text = done ? `"${habit.name}" done` : `"${habit.name}" not done`
-    announce(text)
-    // Undo comes once the mark is saved: an Undo sent while it is still on
-    // its way could reach the server first and be undone by it.
+    // Said, and Undo offered, once the mark is saved: a failed one has its
+    // alert, and an Undo sent while the mark is still on its way could
+    // reach the server first and be undone by it.
     setUndoable(null)
     void toggle(habit, today, done).then((saved) => {
       if (!saved) return
+      announce(text)
       undoCount.current += 1
       setUndoable({
         id: undoCount.current,
         text,
         undo: (refocus) => {
-          void toggle(habit, today, !done)
-          announce(`Undone: ${text}`)
+          void toggle(habit, today, !done).then((undone) => {
+            if (undone) announce(`Undone: ${text}`)
+          })
           // Back to the habit's mark, or the heading if the habit is gone:
           // focus on the removed toast would fall to <body>.
           if (refocus) {
@@ -315,7 +317,11 @@ function Habits({
         habit={deleting}
         heading={heading}
         onClose={() => setDeleting(null)}
-        onDeleted={(name) => announce(`Deleted "${name}"`)}
+        onDeleted={(name) => {
+          // Its Undo would have nothing to undo.
+          setUndoable(null)
+          announce(`Deleted "${name}"`)
+        }}
       />
     </>
   )

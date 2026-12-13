@@ -198,6 +198,33 @@ describe("Habits page, Today tab", () => {
     )
 
     expect(await screen.findByText('Could not update "Run"')).toBeVisible()
+    expect(screen.getByRole("status")).not.toHaveTextContent("done")
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("takes the Undo away when its habit is deleted", async () => {
+    stubHabits([run])
+    renderHabits()
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Done today: Run" })
+    )
+    await screen.findByRole("button", { name: "Undo" })
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Run" })
+    )
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete" })
+    )
+    const confirm = await screen.findByRole("alertdialog")
+    await userEvent.click(
+      within(confirm).getByRole("button", { name: "Delete habit" })
+    )
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent('Deleted "Run"')
+    )
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
   })
 
   it("switches to the week and back", async () => {
