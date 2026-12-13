@@ -82,8 +82,9 @@ type TaskDetailsSheetProps = {
 
 /**
  * A task's details and editing (spec 4.3.2), in a window in the middle of
- * the screen over the Tasks page at /tasks/:taskId (full screen on a phone). Closing goes back to the board it came from (its view
- * and filters are in the URL's search), asking first if edits are unsaved.
+ * the screen over the Tasks page at /tasks/:taskId (full screen on a phone).
+ * Closing goes back to the board it came from (its view and filters are in
+ * the URL's search), asking first if edits are unsaved.
  */
 export function TaskDetailsSheet({
   taskId,
