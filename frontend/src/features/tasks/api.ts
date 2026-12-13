@@ -47,6 +47,27 @@ export function useBoardTasks() {
   })
 }
 
+export const archiveKey = [...tasksKey, "archive"] as const
+
+/**
+ * The archived tasks, the latest archived first. The server archives tasks
+ * finished on an earlier day and open ones whose deadline day is over, in
+ * the user's timezone; the user can also archive a task themselves.
+ */
+export function useArchivedTasks(enabled = true) {
+  return useQuery({
+    queryKey: archiveKey,
+    enabled,
+    queryFn: async ({ signal }): Promise<Task[]> => {
+      const { data } = await api.GET("/api/v1/tasks", {
+        params: { query: { status: ["archived"], sort: "-updated_at" } },
+        signal,
+      })
+      return data!
+    },
+  })
+}
+
 /** The user's projects, archived ones too: their tasks still show their name. */
 export function useProjectOptions() {
   return useQuery({

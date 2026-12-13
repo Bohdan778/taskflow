@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.analytics.schemas import (
@@ -29,6 +29,14 @@ from app.modules.users import service as user_service
 UPCOMING_DAYS = 7
 
 
+# Done, or archived after it was done: the archive job puts finished tasks
+# away the next day (tasks.service.archive_user_tasks), and they stay finished.
+_finished = or_(
+    Task.status == TaskStatus.DONE,
+    and_(Task.status == TaskStatus.ARCHIVED, Task.completed_at.is_not(None)),
+)
+
+
 async def overview(session: AsyncSession, user_id: int) -> AnalyticsOverview:
     """Totals as they are now: tasks by status, habits and the best current
     streak (up to the user's today), events starting in the next
@@ -37,7 +45,7 @@ async def overview(session: AsyncSession, user_id: int) -> AnalyticsOverview:
         await session.execute(
             select(
                 func.count(Task.id),
-                func.coalesce(func.sum(case((Task.status == TaskStatus.DONE, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((_finished, 1), else_=0)), 0),
             ).where(Task.user_id == user_id)
         )
     ).one()
