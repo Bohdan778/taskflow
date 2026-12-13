@@ -376,6 +376,7 @@ function Habits({
         ) : (
           <WeekTab
             habits={list}
+            tz={tz}
             days={week}
             today={today}
             saving={(habit, day) => savingDays(habit.id).has(day)}

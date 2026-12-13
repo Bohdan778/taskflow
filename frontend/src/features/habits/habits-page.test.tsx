@@ -211,6 +211,25 @@ describe("Habits page, Week tab", () => {
     expect(within(totals).queryAllByText(/done$/)).toHaveLength(3)
   })
 
+  it("counts a habit as due from the day it was made", async () => {
+    stubHabits([
+      read,
+      // Noon on Tuesday the 8th in Kyiv.
+      habit({ id: 2, name: "Run", created_at: "2026-12-08T10:00:00Z" }),
+    ])
+    renderWeek()
+    await card("Run")
+
+    const totals = screen
+      .getByRole("rowheader", { name: "Done" })
+      .closest("tr")!
+    expect(
+      within(totals)
+        .getAllByText(/ done$/)
+        .map((cell) => cell.textContent)
+    ).toEqual(["1 of 1 done", "1 of 2 done", "0 of 2 done"])
+  })
+
   it("steps a week back and returns to this week", async () => {
     stubHabits([read])
     const { router } = renderWeek()

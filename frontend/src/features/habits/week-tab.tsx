@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
-import { dayLabel } from "@/features/calendar/dates"
+import { dayLabel, today as todayIn } from "@/features/calendar/dates"
 import type { Habit } from "@/features/habits/api"
 import { HabitBadge } from "@/features/habits/habit-look"
 import {
@@ -248,6 +248,8 @@ function HabitRow({
 
 type WeekTabProps = {
   habits: Habit[]
+  /** The user's timezone, where a habit's first day is. */
+  tz: string
   /** Monday to Sunday of the week shown. */
   days: string[]
   today: string
@@ -270,6 +272,7 @@ type WeekTabProps = {
  */
 export function WeekTab({
   habits,
+  tz,
   days,
   today,
   saving,
@@ -320,10 +323,13 @@ export function WeekTab({
   // Done among due, as each row's week counts it: a mark on a day off
   // would make "1/0".
   const doneOn = (day: string) =>
-    habits.filter((habit) => isScheduled(habit, day) && isDone(habit, day))
-      .length
+    habits.filter((habit) => due(habit, day) && isDone(habit, day)).length
+  // A habit counts from the day it was made: an older week shows no misses
+  // that were not possible.
+  const due = (habit: Habit, day: string) =>
+    isScheduled(habit, day) && day >= todayIn(tz, new Date(habit.created_at))
   const dueOn = (day: string) =>
-    habits.filter((habit) => isScheduled(habit, day)).length
+    habits.filter((habit) => due(habit, day)).length
 
   return (
     <div className="max-w-4xl overflow-x-auto">
