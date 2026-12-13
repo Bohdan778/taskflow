@@ -271,11 +271,12 @@ async def _time_allocation(
 async def _habits(
     session: AsyncSession, user_id: int, period: Period, today: date
 ) -> list[HabitFigures]:
-    """Each habit in the list, and each archived one marked in the period:
+    """Each habit in the list, and each archived one done on a day of the period:
     its marks there are still the user's history (#263)."""
     figures = []
     for s in await habit_service.habit_streaks(session, user_id, today):
-        marks = sum(period.first <= log.log_date <= period.last for log in s.habit.logs)
+        done = habit_service.done_dates(s.habit)
+        marks = sum(period.first <= day <= period.last for day in done)
         if s.habit.archived_at is not None and marks == 0:
             continue
         figures.append(

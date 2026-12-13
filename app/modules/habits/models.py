@@ -70,6 +70,9 @@ class HabitIcon(enum.StrEnum):
 
 WEEKLY_COUNT_MAX = 6  # seven a week is DAILY
 WEEKDAYS_MASK_MAX = 0b1111111  # every day of the week
+# The marks a day needs (#263): 1 is a plain habit, more a quantity habit
+# (8 glasses of water), marked +1 at a time.
+TARGET_MAX = 100
 
 COLOR_LENGTH = 16
 ICON_LENGTH = 32
@@ -91,6 +94,7 @@ class Habit(Base):
             f" AND frequency_value BETWEEN 1 AND {WEEKDAYS_MASK_MAX})",
             name="ck_habits_frequency",
         ),
+        CheckConstraint(f"target BETWEEN 1 AND {TARGET_MAX}", name="ck_habits_target"),
         Index("ix_habits_user_id_sort_order", "user_id", "sort_order"),
     )
 
@@ -112,6 +116,8 @@ class Habit(Base):
     time_of_day: Mapped[HabitTimeOfDay] = mapped_column(
         _enum(HabitTimeOfDay, "habit_time_of_day"), default=HabitTimeOfDay.ANYTIME
     )
+    # The marks a day needs to count as done: a log's count >= target.
+    target: Mapped[int] = mapped_column(SmallInteger, server_default="1", default=1)
     # The place in the user's list, ascending; equal places go by id.
     sort_order: Mapped[int]
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
@@ -124,10 +130,17 @@ class Habit(Base):
 
 class HabitLog(Base):
     __tablename__ = "habit_logs"
-    __table_args__ = (UniqueConstraint("habit_id", "log_date"),)
+    __table_args__ = (
+        UniqueConstraint("habit_id", "log_date"),
+        CheckConstraint("count >= 1", name="ck_habit_logs_count"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     habit_id: Mapped[int] = mapped_column(ForeignKey("habits.id", ondelete="CASCADE"), index=True)
     log_date: Mapped[date]
+    # The marks of the day, 1 or more: the row goes when the last is taken
+    # back. The day counts as done once count >= the habit's target; count
+    # is above it only if the target was lowered since (#263).
+    count: Mapped[int] = mapped_column(SmallInteger, server_default="1", default=1)
 
     habit: Mapped["Habit"] = relationship(back_populates="logs")

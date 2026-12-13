@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.modules.habits.models import (
+    TARGET_MAX,
     WEEKDAYS_MASK_MAX,
     WEEKLY_COUNT_MAX,
     HabitColor,
@@ -27,6 +28,9 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=NAME_MAX)]
 # For a weekly_count habit the marks a week needs, for a weekdays habit the
 # mask of its days (bit 0 Monday … bit 6 Sunday); null for a daily habit.
 FrequencyValue = Annotated[int, Field(ge=1, le=WEEKDAYS_MASK_MAX)]
+# The marks a day needs: more than 1 makes a quantity habit, marked +1 at a
+# time (#263).
+Target = Annotated[int, Field(ge=1, le=TARGET_MAX)]
 
 
 def check_frequency(kind: HabitFrequency, value: int | None) -> None:
@@ -49,6 +53,7 @@ class HabitCreate(BaseModel):
     frequency_type: HabitFrequency = HabitFrequency.DAILY
     frequency_value: FrequencyValue | None = None
     time_of_day: HabitTimeOfDay = HabitTimeOfDay.ANYTIME
+    target: Target = 1
 
     @model_validator(mode="after")
     def frequency_adds_up(self) -> Self:
@@ -67,11 +72,13 @@ class HabitUpdate(BaseModel):
     frequency_type: HabitFrequency | NotSent = None
     frequency_value: FrequencyValue | None = None
     time_of_day: HabitTimeOfDay | NotSent = None
+    # Marks already made stay: a day counts by the new target.
+    target: Target | NotSent = None
     # true puts the habit in the archive (archived_at is set the first time),
     # false brings it back, last in the list.
     archived: bool | NotSent = None
 
-    @field_validator("name", "frequency_type", "time_of_day", "archived")
+    @field_validator("name", "frequency_type", "time_of_day", "target", "archived")
     @classmethod
     def not_null(cls, v):
         if v is None:
@@ -113,6 +120,7 @@ class HabitRead(BaseModel):
     frequency_type: HabitFrequency
     frequency_value: int | None
     time_of_day: HabitTimeOfDay
+    target: int
     sort_order: int
     archived_at: datetime | None
     created_at: datetime
@@ -123,6 +131,8 @@ class HabitLogRead(BaseModel):
 
     id: int
     log_date: date
+    # The marks of that day; the day is done once count >= the habit's target.
+    count: int
 
 
 class HabitDay(BaseModel):
@@ -131,6 +141,8 @@ class HabitDay(BaseModel):
     date: date_
     # Whether the habit is due that day; a weekly_count habit always is.
     scheduled: bool
+    # The marks of that day (0 if none), and whether they reach the target.
+    count: int
     done: bool
     # Marks on due days of that day's week (Monday to Sunday), and how many
     # the week needs: 7, the number of set days, or N.
@@ -151,6 +163,7 @@ class HabitWithLogs(HabitRead):
 
 class HabitStats(BaseModel):
     habit_id: int
+    # Days done: with count >= target.
     total_logs: int
     current_streak: int
     longest_streak: int

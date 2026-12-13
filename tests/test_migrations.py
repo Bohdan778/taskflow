@@ -864,3 +864,47 @@ def test_habit_schedule_migration_downgrade_keeps_the_habits(scratch_db):
         "SELECT typname FROM pg_type WHERE typname IN ('habit_frequency', 'habit_time_of_day')"
     )
     assert enums == []
+
+
+BEFORE_HABIT_TARGETS = "c7e1a3f5b9d2"  # habits have a schedule, a mark is one a day
+
+
+def test_habit_targets_migration_keeps_habits_and_marks_as_they_were(scratch_db):
+    assert alembic("upgrade", BEFORE_HABIT_SCHEDULE).returncode == 0
+    _seed_habits()
+    assert alembic("upgrade", BEFORE_HABIT_TARGETS).returncode == 0
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    assert [r["target"] for r in run_sql("SELECT target FROM habits ORDER BY id")] == [1] * 4
+    assert [tuple(r.values()) for r in run_sql("SELECT habit_id, count FROM habit_logs")] == [
+        (1, 1)
+    ]
+    for query in (
+        "UPDATE habits SET target = 0",
+        "UPDATE habits SET target = 101",
+        "UPDATE habit_logs SET count = 0",
+    ):
+        with pytest.raises(asyncpg.CheckViolationError):
+            run_sql(query)
+
+
+def test_habit_targets_migration_downgrade_keeps_the_marks(scratch_db):
+    assert alembic("upgrade", BEFORE_HABIT_SCHEDULE).returncode == 0
+    _seed_habits()
+    assert alembic("upgrade", "head").returncode == 0
+
+    down = alembic("downgrade", BEFORE_HABIT_TARGETS)
+    assert down.returncode == 0, down.stderr
+
+    assert run_sql("SELECT count(*) AS n FROM habit_logs")[0]["n"] == 1
+    columns = {
+        (r["table_name"], r["column_name"])
+        for r in run_sql(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_name IN ('habits', 'habit_logs')"
+        )
+    }
+    assert ("habits", "target") not in columns
+    assert ("habit_logs", "count") not in columns
