@@ -1,4 +1,5 @@
 import {
+  ArchiveIcon,
   CheckIcon,
   FlameIcon,
   MoreHorizontalIcon,
@@ -44,6 +45,7 @@ type RowProps = {
   saving: boolean
   onToggle(done: boolean): void
   onEdit(): void
+  onArchive(): void
   onDelete(): void
 }
 
@@ -76,6 +78,7 @@ function HabitRow({
   saving,
   onToggle,
   onEdit,
+  onArchive,
   onDelete,
 }: RowProps) {
   const done = isDone(habit, today)
@@ -134,6 +137,10 @@ function HabitRow({
             <PencilIcon aria-hidden="true" />
             Edit
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={onArchive}>
+            <ArchiveIcon aria-hidden="true" />
+            Archive
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={onDelete}>
             <Trash2Icon aria-hidden="true" />
@@ -152,6 +159,7 @@ type TodayTabProps = {
   saving(habit: Habit): boolean
   onToggle(habit: Habit, done: boolean): void
   onEdit(habit: Habit): void
+  onArchive(habit: Habit): void
   onDelete(habit: Habit): void
 }
 
@@ -165,6 +173,7 @@ export function TodayTab({
   saving,
   onToggle,
   onEdit,
+  onArchive,
   onDelete,
 }: TodayTabProps) {
   const due = habits.filter((habit) => isScheduled(habit, today))
@@ -179,6 +188,7 @@ export function TodayTab({
         saving={saving(habit)}
         onToggle={(value) => onToggle(habit, value)}
         onEdit={() => onEdit(habit)}
+        onArchive={() => onArchive(habit)}
         onDelete={() => onDelete(habit)}
       />
     </li>

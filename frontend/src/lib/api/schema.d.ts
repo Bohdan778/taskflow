@@ -97,6 +97,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/habits/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Order Habits
+         * @description Put the habits in the list in the order of `ids`: each habit that is
+         *     not archived, once. 409 `habit_order_stale` if the list has changed
+         *     (reload it); archived habits keep their place after the others.
+         */
+        put: operations["order_habits_api_v1_habits_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/habits/{habit_id}": {
         parameters: {
             query?: never;
@@ -872,6 +894,15 @@ export interface components {
              */
             log_date: string;
         };
+        /**
+         * HabitOrder
+         * @description PUT /habits/order: the ids of the user's habits in the list (not
+         *     archived), each once, in the new order.
+         */
+        HabitOrder: {
+            /** Ids */
+            ids: number[];
+        };
         /** HabitRead */
         HabitRead: {
             /** Id */
@@ -933,6 +964,8 @@ export interface components {
             frequency_value?: number | null;
             /** Time Of Day */
             time_of_day?: components["schemas"]["HabitTimeOfDay"];
+            /** Archived */
+            archived?: boolean;
         };
         /** HabitWithLogs */
         HabitWithLogs: {
@@ -1592,6 +1625,8 @@ export interface operations {
             query?: {
                 /** @description The day each habit's `day` is for; the user's today if not given. */
                 date?: string | null;
+                /** @description The habits in the archive instead of those in the list. */
+                archived?: boolean;
             };
             header?: never;
             path?: never;
@@ -1640,6 +1675,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HabitRead"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    order_habits_api_v1_habits_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HabitOrder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

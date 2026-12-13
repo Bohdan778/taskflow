@@ -50,7 +50,7 @@ async def overview(session: AsyncSession, user_id: int) -> AnalyticsOverview:
         )
     ).one()
     habits_total = await session.scalar(
-        select(func.count(Habit.id)).where(Habit.user_id == user_id)
+        select(func.count(Habit.id)).where(Habit.user_id == user_id, Habit.archived_at.is_(None))
     )
     now = datetime.now(UTC)  # start_time is timestamptz: compare with an aware instant
     upcoming = await session.scalar(
@@ -271,14 +271,21 @@ async def _time_allocation(
 async def _habits(
     session: AsyncSession, user_id: int, period: Period, today: date
 ) -> list[HabitFigures]:
-    return [
-        HabitFigures(
-            habit_id=s.habit.id,
-            name=s.habit.name,
-            marks=sum(period.first <= log.log_date <= period.last for log in s.habit.logs),
-            current_streak=s.current,
-            longest_streak=s.longest,
-            streak_unit=s.unit,
+    """Each habit in the list, and each archived one marked in the period:
+    its marks there are still the user's history (#263)."""
+    figures = []
+    for s in await habit_service.habit_streaks(session, user_id, today):
+        marks = sum(period.first <= log.log_date <= period.last for log in s.habit.logs)
+        if s.habit.archived_at is not None and marks == 0:
+            continue
+        figures.append(
+            HabitFigures(
+                habit_id=s.habit.id,
+                name=s.habit.name,
+                marks=marks,
+                current_streak=s.current,
+                longest_streak=s.longest,
+                streak_unit=s.unit,
+            )
         )
-        for s in await habit_service.habit_streaks(session, user_id, today)
-    ]
+    return figures

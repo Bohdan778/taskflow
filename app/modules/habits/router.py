@@ -13,6 +13,7 @@ from app.modules.habits.schedule import FIRST_DAY, LAST_DAY
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitLogRead,
+    HabitOrder,
     HabitRead,
     HabitStats,
     HabitUpdate,
@@ -38,6 +39,11 @@ _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
     habit_service.TooEarly: (400, "Cannot log a date before 2000", None),
     habit_service.AlreadyLogged: (409, "Already logged for this date", None),
     habit_service.MarkNotFound: (404, "Mark not found", "mark_not_found"),
+    habit_service.StaleOrder: (
+        409,
+        "The order must list each of your habits that is not archived: reload them",
+        "habit_order_stale",
+    ),
 }
 _ERRORS = tuple(_HTTP)
 
@@ -56,6 +62,23 @@ async def create_habit(
     habit = await habit_service.create_habit(session, current_user.id, data)
     await session.commit()
     return habit
+
+
+# Declared before the /{habit_id} routes, so "order" is not taken for an id.
+@router.put("/order", status_code=204)
+async def order_habits(
+    data: HabitOrder,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Put the habits in the list in the order of `ids`: each habit that is
+    not archived, once. 409 `habit_order_stale` if the list has changed
+    (reload it); archived habits keep their place after the others."""
+    try:
+        await habit_service.order_habits(session, current_user.id, data.ids)
+    except _ERRORS as e:
+        raise _http_error(e) from e
+    await session.commit()
 
 
 @router.patch("/{habit_id}", response_model=HabitRead)
@@ -84,10 +107,14 @@ async def get_habits(
             description="The day each habit's `day` is for; the user's today if not given.",
         ),
     ] = None,
+    archived: Annotated[
+        bool,
+        Query(description="The habits in the archive instead of those in the list."),
+    ] = False,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    return await habit_service.habits_for_day(session, current_user.id, day)
+    return await habit_service.habits_for_day(session, current_user.id, day, archived=archived)
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogRead, status_code=201)

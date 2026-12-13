@@ -7,7 +7,7 @@ turn the answer into a 500 (#81)."""
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -49,6 +49,10 @@ class MarkNotFound(LookupError):
     """The habit is not marked for that day."""
 
 
+class StaleOrder(ValueError):
+    """A new order that does not list exactly the user's habits in the list."""
+
+
 async def get_user_habit(session: AsyncSession, user_id: int, habit_id: int) -> Habit:
     """The user's habit. Raises HabitNotFound."""
     habit = await session.scalar(
@@ -79,13 +83,18 @@ async def _locked_habit(
     return habit
 
 
-async def _list_user_habits(session: AsyncSession, user_id: int) -> list[Habit]:
-    """The user's habits with their marks, in the user's order."""
+async def _list_user_habits(
+    session: AsyncSession, user_id: int, archived: bool | None = None
+) -> list[Habit]:
+    """The user's habits with their marks, in the user's order: those in the
+    list (archived False), in the archive (True) or all (None)."""
+    query = select(Habit).where(Habit.user_id == user_id)
+    if archived is not None:
+        query = query.where(
+            Habit.archived_at.is_not(None) if archived else Habit.archived_at.is_(None)
+        )
     result = await session.scalars(
-        select(Habit)
-        .where(Habit.user_id == user_id)
-        .options(selectinload(Habit.logs))
-        .order_by(Habit.sort_order, Habit.id)
+        query.options(selectinload(Habit.logs)).order_by(Habit.sort_order, Habit.id)
     )
     return list(result)
 
@@ -101,14 +110,17 @@ class HabitStreaks:
     unit: StreakUnit
 
 
-async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> list[HabitStreaks]:
-    """Each of the user's habits, its marks loaded, with its streaks up to
-    `today`, in the user's order. The one place that turns a user's habits into
-    streaks (#181); habit_stats counts a single habit with the same
+async def habit_streaks(
+    session: AsyncSession, user_id: int, today: date, archived: bool | None = None
+) -> list[HabitStreaks]:
+    """Each of the user's habits (in the list, in the archive or all, as in
+    _list_user_habits), its marks loaded, with its streaks up to `today`, in
+    the user's order. The one place that turns a user's habits into streaks
+    (#181); habit_stats counts a single habit with the same
     calculate_streaks. The caller gives `today`, so an answer that reads the
     clock once counts every figure from the same day."""
     streaks = []
-    for habit in await _list_user_habits(session, user_id):
+    for habit in await _list_user_habits(session, user_id, archived):
         schedule = HabitSchedule.of(habit)
         current, longest = calculate_streaks([log.log_date for log in habit.logs], today, schedule)
         streaks.append(
@@ -118,16 +130,16 @@ async def habit_streaks(session: AsyncSession, user_id: int, today: date) -> lis
 
 
 async def habits_for_day(
-    session: AsyncSession, user_id: int, day: date | None = None
+    session: AsyncSession, user_id: int, day: date | None = None, *, archived: bool = False
 ) -> list[HabitWithLogs]:
-    """The user's habits, in the user's order, with their marks, their
-    streaks up to the user's today and how each stands on `day` (the user's
-    today if not given): what the Today tab shows, and the bot's list (#201,
-    #263)."""
+    """The user's habits in the list (or in the archive), in the user's
+    order, with their marks, their streaks up to the user's today and how
+    each stands on `day` (the user's today if not given): what the Today tab
+    shows, and the bot's list (#201, #263)."""
     today = await user_service.today(session, user_id)
     day = day or today
     habits = []
-    for s in await habit_streaks(session, user_id, today):
+    for s in await habit_streaks(session, user_id, today, archived):
         dates = {log.log_date for log in s.habit.logs}
         progress = day_progress(HabitSchedule.of(s.habit), dates, day)
         habits.append(
@@ -161,19 +173,32 @@ async def _lock_habit_list(session: AsyncSession, user_id: int) -> None:
 async def create_habit(session: AsyncSession, user_id: int, data: HabitCreate) -> Habit:
     """A new habit, last in the user's list."""
     await _lock_habit_list(session, user_id)
-    last = await session.scalar(select(func.max(Habit.sort_order)).where(Habit.user_id == user_id))
-    habit = Habit(user_id=user_id, sort_order=(last or 0) + 1, **data.model_dump())
+    habit = Habit(
+        user_id=user_id, sort_order=await _last_place(session, user_id), **data.model_dump()
+    )
     session.add(habit)
     await session.flush()
     await session.refresh(habit)  # created_at comes from the database
     return habit
 
 
+async def _last_place(session: AsyncSession, user_id: int) -> int:
+    """The place after every habit of the user. Under _lock_habit_list."""
+    last = await session.scalar(select(func.max(Habit.sort_order)).where(Habit.user_id == user_id))
+    return (last or 0) + 1
+
+
 async def update_habit(session: AsyncSession, user_id: int, habit_id: int, fields: dict) -> Habit:
     """PATCH /habits/{id}: set the fields given (validated by HabitUpdate).
+    `archived` sets archived_at (kept when the habit already is archived) or
+    clears it and puts the habit last, under _lock_habit_list.
     Raises HabitNotFound. The row is locked FOR NO KEY UPDATE, the lock its
     UPDATE takes anyway: a DELETE in progress finishes first and the habit
     is not found, while marks (FOR KEY SHARE) do not wait for it."""
+    archived = fields.pop("archived", None)
+    if archived is not None:
+        # The list first, then the habit: the order PUT /habits/order takes.
+        await _lock_habit_list(session, user_id)
     habit = await session.scalar(
         select(Habit)
         .where(Habit.id == habit_id, Habit.user_id == user_id)
@@ -183,8 +208,36 @@ async def update_habit(session: AsyncSession, user_id: int, habit_id: int, field
         raise HabitNotFound(habit_id)
     for name, value in fields.items():
         setattr(habit, name, value)
+    if archived is True and habit.archived_at is None:
+        habit.archived_at = func.now()
+    elif archived is False and habit.archived_at is not None:
+        habit.archived_at = None
+        habit.sort_order = await _last_place(session, user_id)
     await session.flush()
+    await session.refresh(habit)  # archived_at comes from the database
     return habit
+
+
+async def order_habits(session: AsyncSession, user_id: int, ids: list[int]) -> None:
+    """PUT /habits/order: number the user's habits in the list 1, 2, … in the
+    order of `ids`, and the archived ones after them, in their own order.
+    Raises StaleOrder unless `ids` lists exactly the habits in the list: the
+    client's list is out of date. Under _lock_habit_list, as a create, so a
+    habit created at the same time is not left out of the numbering."""
+    await _lock_habit_list(session, user_id)
+    rows = (
+        await session.execute(
+            select(Habit.id, Habit.archived_at)
+            .where(Habit.user_id == user_id)
+            .order_by(Habit.sort_order, Habit.id)
+        )
+    ).all()
+    listed = {row.id for row in rows if row.archived_at is None}
+    if set(ids) != listed:
+        raise StaleOrder()
+    archived = [row.id for row in rows if row.archived_at is not None]
+    for place, habit_id in enumerate([*ids, *archived], start=1):
+        await session.execute(update(Habit).where(Habit.id == habit_id).values(sort_order=place))
 
 
 async def delete_habit(session: AsyncSession, user_id: int, habit_id: int) -> None:
@@ -263,9 +316,10 @@ async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> Hab
 
 
 async def best_current_streak(session: AsyncSession, user_id: int) -> int:
-    """The longest current streak in days among the user's habits, up to
+    """The longest current streak in days among the user's habits in the
+    list (not archived), up to
     their today. Week streaks (weekly_count habits) are left out: weeks and
     days do not compare (#263)."""
     today = await user_service.today(session, user_id)
-    streaks = await habit_streaks(session, user_id, today)
+    streaks = await habit_streaks(session, user_id, today, archived=False)
     return max((s.current for s in streaks if s.unit is StreakUnit.DAY), default=0)

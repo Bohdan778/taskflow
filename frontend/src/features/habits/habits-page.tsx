@@ -34,13 +34,17 @@ import {
 import {
   habitListKey,
   habitsKey,
+  useArchiveHabit,
   useHabits,
+  useOrderHabits,
   usePendingMarks,
   useSetMark,
   type Habit,
 } from "@/features/habits/api"
-import { HabitCard } from "@/features/habits/habit-card"
+import { ArchivedHabits } from "@/features/habits/archived-habits"
+import { weekOf } from "@/features/habits/schedule"
 import { TodayTab } from "@/features/habits/today-tab"
+import { WeekTab } from "@/features/habits/week-tab"
 import { UndoToast, type Undoable } from "@/features/habits/undo-toast"
 import { DeleteHabitDialog, HabitDialog } from "@/features/habits/habit-dialog"
 import { ApiError } from "@/lib/api"
@@ -102,8 +106,9 @@ function useToday(tz: string): string {
 }
 
 /**
- * The habits with the seven days up to `?to=` (the user's today by default:
- * a later or broken value shows that too), and the way to other weeks.
+ * The habits, on Today or on Week: the week, Monday to Sunday, of `?to=`
+ * (this week by default: a later or broken day shows it too), and the way
+ * to other weeks.
  */
 function Habits({
   tz,
@@ -129,12 +134,121 @@ function Habits({
   const [params, setParams] = useSearchParams()
   const today = useToday(tz)
   const asked = parseDay(params.get("to"), tz)
-  const end = asked < today ? asked : today
-  const week = Array.from({ length: 7 }, (_, i) => addDaysTo(end, i - 6))
+  const week = weekOf(asked < today ? asked : today)
+  const thisWeek = week.includes(today)
+  const archive = useArchiveHabit()
+  const order = useOrderHabits()
 
-  function show(to: string) {
-    // Today is left out of the URL, so a bookmark keeps up with the days.
-    setParams(to < today ? { tab: "week", to } : { tab: "week" })
+  function show(day: string) {
+    // This week is left out of the URL, so a bookmark keeps up with the
+    // days; another is kept as its Monday.
+    const monday = weekOf(day)[0]
+    setParams(
+      monday < weekOf(today)[0] ? { tab: "week", to: monday } : { tab: "week" }
+    )
+  }
+
+  /** Focus on a row that goes would fall to <body>. */
+  function keepFocus(habit: Habit) {
+    const focused = document.activeElement
+    if (
+      focused === document.body ||
+      focused?.closest(`[data-habit="${habit.id}"]`)
+    ) {
+      heading.current?.focus()
+    }
+  }
+
+  /**
+   * Archived at once, with an Undo that restores the habit to its place:
+   * its marks and streaks stay, and the archive under Week lists it.
+   */
+  function archiveHabit(habit: Habit) {
+    setFailure(null)
+    setUndoable(null)
+    const place = queryClient
+      .getQueryData<Habit[]>(habitListKey)
+      ?.findIndex((item) => item.id === habit.id)
+    archive
+      .mutateAsync({ id: habit.id, archived: true })
+      .then(() => {
+        keepFocus(habit)
+        const text = `Archived "${habit.name}"`
+        announce(text)
+        undoCount.current += 1
+        setUndoable({
+          id: undoCount.current,
+          text,
+          undo: (refocus) => {
+            void restore(habit, place).then((restored) => {
+              if (restored) announce(`Undone: ${text}`)
+            })
+            if (refocus) heading.current?.focus()
+          },
+        })
+      })
+      .catch((error: unknown) => {
+        setFailure({
+          title: `Could not archive "${habit.name}"`,
+          message: markErrorMessage(error),
+        })
+      })
+  }
+
+  /**
+   * Back in the list, last, or at `place` (its index before it was
+   * archived) among the habits as they are now: a move made since stays.
+   */
+  function restore(habit: Habit, place?: number) {
+    setFailure(null)
+    return archive
+      .mutateAsync({ id: habit.id, archived: false })
+      .then(() => {
+        const now = queryClient
+          .getQueryData<Habit[]>(habitListKey)
+          ?.map((item) => item.id)
+          .filter((id) => id !== habit.id)
+        if (now && place !== undefined && place >= 0 && place < now.length) {
+          now.splice(place, 0, habit.id)
+          // A habit added or archived elsewhere meanwhile makes the order
+          // stale: the 409 leaves this one last, which is no failure.
+          order.mutateAsync(now).catch(() => {})
+        }
+        return true
+      })
+      .catch((error: unknown) => {
+        setFailure({
+          title: `Could not restore "${habit.name}"`,
+          message: markErrorMessage(error),
+        })
+        return false
+      })
+  }
+
+  function reorder(ids: number[], moved: Habit, byMenu: boolean) {
+    setFailure(null)
+    // mutateAsync: mutate's own callbacks run only for the latest of
+    // several moves sent at once, and an earlier one's failure would go
+    // unsaid.
+    order
+      .mutateAsync(ids)
+      .then(() => {
+        if (byMenu) {
+          announce(
+            `Moved "${moved.name}" to place ${ids.indexOf(moved.id) + 1} of ${ids.length}`
+          )
+        }
+      })
+      .catch((error: unknown) => {
+        const stale =
+          error instanceof ApiError && error.code === "habit_order_stale"
+        setFailure({
+          title: `Could not move "${moved.name}"`,
+          message: stale
+            ? "The habits changed elsewhere. Their order is reloaded; try again."
+            : formErrorFrom(error),
+        })
+      })
   }
 
   /**
@@ -236,7 +350,12 @@ function Habits({
         <EmptyState
           icon={RepeatIcon}
           title="No habits yet"
-          description="Add something you want to do every day."
+          description={
+            // The archive is listed under Week only.
+            tab === "today"
+              ? "Add something you want to do every day. Archived habits are on the Week tab."
+              : "Add something you want to do every day."
+          }
         />
       }
     >
@@ -248,66 +367,87 @@ function Habits({
             saving={(habit) => savingDays(habit.id).has(today)}
             onToggle={toggleToday}
             onEdit={onEdit}
+            onArchive={archiveHabit}
             onDelete={(habit) => {
               announce("")
               setDeleting(habit)
             }}
           />
         ) : (
-          <div className="flex max-w-2xl flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Previous week"
-                onClick={() => show(addDaysTo(end, -7))}
-              >
-                <ChevronLeftIcon aria-hidden="true" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Next week"
-                disabled={end === today}
-                focusableWhenDisabled
-                onClick={() => show(addDaysTo(end, 7))}
-              >
-                <ChevronRightIcon aria-hidden="true" />
-              </Button>
-              <Button variant="outline" onClick={() => show(today)}>
-                Today
-              </Button>
-              <p className="text-sm text-muted-foreground" aria-live="polite">
-                {rangeTitle(week[0], end)}
-              </p>
-            </div>
-            <ul aria-label="Habits" className="flex flex-col gap-4">
-              {list.map((habit) => (
-                <li key={habit.id} data-habit={habit.id}>
-                  <HabitCard
-                    habit={habit}
-                    week={week}
-                    today={today}
-                    saving={savingDays(habit.id)}
-                    onToggle={(day, done) => void toggle(habit, day, done)}
-                    onDelete={() => {
-                      announce("")
-                      setDeleting(habit)
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
+          <WeekTab
+            habits={list}
+            tz={tz}
+            days={week}
+            today={today}
+            saving={(habit, day) => savingDays(habit.id).has(day)}
+            onToggle={(habit, day, done) => void toggle(habit, day, done)}
+            onOrder={reorder}
+            onEdit={onEdit}
+            onArchive={archiveHabit}
+            onDelete={(habit) => {
+              announce("")
+              setDeleting(habit)
+            }}
+          />
         )
       }
     </QueryState>
   )
 
+  // Week's way to other weeks stands above the list, which may be empty
+  // or failed to load, and the archive below it.
+  const weekNav = tab === "week" && (
+    <div className="flex max-w-4xl flex-wrap items-center gap-2">
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="Previous week"
+        onClick={() => show(addDaysTo(week[0], -7))}
+      >
+        <ChevronLeftIcon aria-hidden="true" />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="Next week"
+        disabled={thisWeek}
+        focusableWhenDisabled
+        onClick={() => show(addDaysTo(week[0], 7))}
+      >
+        <ChevronRightIcon aria-hidden="true" />
+      </Button>
+      <Button variant="outline" onClick={() => show(today)}>
+        This week
+      </Button>
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {rangeTitle(week[0], week[6])}
+      </p>
+    </div>
+  )
+
   return (
     <>
       {alert}
+      {weekNav}
       {view}
+      {tab === "week" && (
+        <ArchivedHabits
+          restoring={
+            archive.isPending && archive.variables.archived === false
+              ? archive.variables.id
+              : null
+          }
+          onRestore={(habit) => {
+            void restore(habit).then((restored) => {
+              if (restored) announce(`Restored "${habit.name}"`)
+            })
+          }}
+          onDelete={(habit) => {
+            announce("")
+            setDeleting(habit)
+          }}
+        />
+      )}
       <UndoToast
         key={undoable?.id}
         action={undoable}
