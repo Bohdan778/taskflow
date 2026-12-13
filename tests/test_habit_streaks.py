@@ -148,3 +148,13 @@ def test_a_long_gap_costs_no_walk_over_its_days():
         calculate_streaks(marks, MON, schedule)
     assert time.perf_counter() - started < 0.05
     assert calculate_streaks(marks, MON) == (1, 1)
+
+
+def test_marks_after_today_do_not_count():
+    """After a move to a timezone further west a mark can sit on the user's
+    tomorrow: it must not join yesterday's mark over an unmarked today."""
+    wednesday = MON + timedelta(days=2)
+    marks = [MON + timedelta(days=1), wednesday + timedelta(days=1)]
+
+    assert calculate_streaks(marks, wednesday) == (1, 1)
+    assert calculate_streaks(marks, wednesday, THREE_A_WEEK) == (0, 0)
