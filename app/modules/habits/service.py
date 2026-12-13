@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,8 +26,6 @@ from app.modules.habits.streaks import calculate_streaks
 from app.modules.users import service as user_service
 from app.modules.users.models import User
 
-_UNIQUE_VIOLATION = "23505"  # SQLSTATE
-
 
 class HabitNotFound(LookupError):
     """The habit does not exist or belongs to another user."""
@@ -42,7 +40,7 @@ class TooEarly(ValueError):
 
 
 class AlreadyLogged(ValueError):
-    """The habit is already marked for that day."""
+    """The habit's day already has the marks it needs (its target)."""
 
 
 class MarkNotFound(LookupError):
@@ -99,6 +97,12 @@ async def _list_user_habits(
     return list(result)
 
 
+def done_dates(habit: Habit) -> set[date]:
+    """The days the habit, its marks loaded, is done: those whose marks
+    reach its target (#263)."""
+    return {log.log_date for log in habit.logs if log.count >= habit.target}
+
+
 @dataclass(frozen=True)
 class HabitStreaks:
     """A habit, its marks loaded, with its current and longest streak, in
@@ -122,7 +126,7 @@ async def habit_streaks(
     streaks = []
     for habit in await _list_user_habits(session, user_id, archived):
         schedule = HabitSchedule.of(habit)
-        current, longest = calculate_streaks([log.log_date for log in habit.logs], today, schedule)
+        current, longest = calculate_streaks(list(done_dates(habit)), today, schedule)
         streaks.append(
             HabitStreaks(habit=habit, current=current, longest=longest, unit=schedule.streak_unit)
         )
@@ -140,8 +144,8 @@ async def habits_for_day(
     day = day or today
     habits = []
     for s in await habit_streaks(session, user_id, today, archived):
-        dates = {log.log_date for log in s.habit.logs}
-        progress = day_progress(HabitSchedule.of(s.habit), dates, day)
+        progress = day_progress(HabitSchedule.of(s.habit), done_dates(s.habit), day)
+        count = next((log.count for log in s.habit.logs if log.log_date == day), 0)
         habits.append(
             HabitWithLogs(
                 **HabitRead.model_validate(s.habit).model_dump(),
@@ -149,6 +153,7 @@ async def habits_for_day(
                 day=HabitDay(
                     date=progress.day,
                     scheduled=progress.scheduled,
+                    count=count,
                     done=progress.done,
                     week_done=progress.week_done,
                     week_target=progress.week_target,
@@ -246,17 +251,15 @@ async def delete_habit(session: AsyncSession, user_id: int, habit_id: int) -> No
     await session.flush()
 
 
-def _is_unique_violation(e: IntegrityError) -> bool:
-    return getattr(e.orig, "sqlstate", None) == _UNIQUE_VIOLATION
-
-
 async def log_habit(
     session: AsyncSession, user_id: int, habit_id: int, day: date | None = None
 ) -> HabitLog:
-    """Mark the habit done on day, by default the user's today (in their
-    timezone, #99). Raises HabitNotFound, FutureDate (day is after the
-    user's today) or AlreadyLogged, also when a concurrent request marked
-    the same day first."""
+    """Add a mark to the habit's day, by default the user's today (in their
+    timezone, #99): the day's first mark makes its log, each next one adds 1
+    to its count, up to the habit's target (#263). Raises HabitNotFound,
+    FutureDate (day is after the user's today), TooEarly or AlreadyLogged:
+    the day has its target already, also when a concurrent request made the
+    last mark first. One statement, so two marks at once never lose one."""
     today = await user_service.today(session, user_id)
     day = day or today
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
@@ -264,36 +267,60 @@ async def log_habit(
         raise FutureDate(day)
     if day < FIRST_DAY:
         raise TooEarly(day)
-    log = HabitLog(habit_id=habit.id, log_date=day)
-    try:
-        async with session.begin_nested():
-            session.add(log)
-            await session.flush()
-    except IntegrityError as e:
-        if not _is_unique_violation(e):
-            raise
-        raise AlreadyLogged(day) from e
+    insert_log = insert(HabitLog).values(habit_id=habit.id, log_date=day, count=1)
+    log = await session.scalar(
+        insert_log.on_conflict_do_update(
+            index_elements=[HabitLog.habit_id, HabitLog.log_date],
+            set_={"count": HabitLog.count + 1},
+            where=HabitLog.count < habit.target,
+        )
+        .returning(HabitLog)
+        .execution_options(populate_existing=True)
+    )
+    if log is None:
+        raise AlreadyLogged(day)
     return log
 
 
 async def unlog_habit(
     session: AsyncSession, user_id: int, habit_id: int, day: date | None = None
 ) -> None:
-    """Cancel the habit's mark for day, by default the user's today. Raises
-    HabitNotFound or MarkNotFound."""
+    """Take back one mark of the habit's day, by default the user's today:
+    the log goes with its last mark (#263). Raises HabitNotFound or
+    MarkNotFound. Two at once take back two: the second UPDATE waits for
+    the first and reads its count. The DELETE takes only a last mark: a
+    mark committed while it waited raises the count, and then one is taken
+    off it instead, rather than the day deleted with both."""
     day = day or await user_service.today(session, user_id)
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
-    deleted = await session.scalar(
-        delete(HabitLog)
-        .where(HabitLog.habit_id == habit.id, HabitLog.log_date == day)
-        .returning(HabitLog.id)
+    of_the_day = (HabitLog.habit_id == habit.id, HabitLog.log_date == day)
+    # Ends: each turn either takes a mark off or finds the day raised by a
+    # mark, and a day holds at most TARGET_MAX of them.
+    while True:
+        left = await session.scalar(
+            update(HabitLog)
+            .where(*of_the_day, HabitLog.count > 1)
+            .values(count=HabitLog.count - 1)
+            .returning(HabitLog.count)
+        )
+        if left is not None:
+            return
+        deleted = await session.scalar(
+            delete(HabitLog).where(*of_the_day, HabitLog.count == 1).returning(HabitLog.id)
+        )
+        if deleted is not None:
+            return
+        if await session.scalar(select(HabitLog.id).where(*of_the_day)) is None:
+            raise MarkNotFound(day)
+
+
+async def _done_dates(session: AsyncSession, habit: Habit) -> list[date]:
+    """The days the habit is done, as done_dates, without loading its marks."""
+    result = await session.scalars(
+        select(HabitLog.log_date).where(
+            HabitLog.habit_id == habit.id, HabitLog.count >= habit.target
+        )
     )
-    if deleted is None:
-        raise MarkNotFound(day)
-
-
-async def _log_dates(session: AsyncSession, habit_id: int) -> list[date]:
-    result = await session.scalars(select(HabitLog.log_date).where(HabitLog.habit_id == habit_id))
     return list(result)
 
 
@@ -301,7 +328,7 @@ async def habit_stats(session: AsyncSession, user_id: int, habit_id: int) -> Hab
     """Marks and streaks of the habit, up to the user's today. Raises
     HabitNotFound."""
     habit = await get_user_habit(session, user_id, habit_id)
-    dates = await _log_dates(session, habit.id)
+    dates = await _done_dates(session, habit)
     today = await user_service.today(session, user_id)
     schedule = HabitSchedule.of(habit)
     current, longest = calculate_streaks(dates, today, schedule)

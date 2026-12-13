@@ -14,12 +14,24 @@ import {
 
 type Habit = components["schemas"]["HabitWithLogs"]
 
-/** A habit as GET /habits returns it, marked on the given days. */
+/**
+ * A habit as GET /habits returns it, marked once on each of `days` and
+ * `counts[day]` times on the days `counts` gives.
+ */
 export function habit(
-  overrides: Partial<Omit<Habit, "logs">> & { days?: string[] } = {}
+  overrides: Partial<Omit<Habit, "logs">> & {
+    days?: string[]
+    counts?: Record<string, number>
+  } = {}
 ): Habit {
-  const { days = [], ...rest } = overrides
+  const { days = [], counts = {}, ...rest } = overrides
   const id = rest.id ?? 1
+  const marks: [string, number][] = [
+    ...days.map((day): [string, number] => [day, 1]),
+    ...Object.entries(counts),
+  ].sort(([a], [b]) => a.localeCompare(b))
+  const target = rest.target ?? 1
+  const today = marks.find(([day]) => day === "2026-12-09")?.[1] ?? 0
   return {
     id,
     name: "Read",
@@ -29,10 +41,15 @@ export function habit(
     frequency_type: "daily",
     frequency_value: null,
     time_of_day: "anytime",
+    target,
     sort_order: id,
     archived_at: null,
     created_at: "2026-11-01T10:00:00Z",
-    logs: days.map((log_date, index) => ({ id: id * 100 + index, log_date })),
+    logs: marks.map(([log_date, count], index) => ({
+      id: id * 100 + index,
+      log_date,
+      count,
+    })),
     current_streak: 0,
     longest_streak: 0,
     streak_unit: "day",
@@ -41,7 +58,8 @@ export function habit(
     day: {
       date: "2026-12-09",
       scheduled: true,
-      done: days.includes("2026-12-09"),
+      count: today,
+      done: today >= target,
       week_done: 0,
       week_target: 7,
     },
@@ -127,17 +145,29 @@ export function stubHabits(
     const gone = () => apiError(404, "habit_not_found", "Habit not found")
     const day = (request: Request) =>
       new URL(request.url).searchParams.get("log_date")!
+    // As the server: one more mark up to the target (#263), else 409.
     handlers[`POST ${base}/logs`] = (request) => {
       const found = find()
       if (!found) return gone()
-      const log = { id: nextLog++, log_date: day(request) }
-      found.logs.push(log)
+      const log = found.logs.find((item) => item.log_date === day(request))
+      if (!log) {
+        const added = { id: nextLog++, log_date: day(request), count: 1 }
+        found.logs.push(added)
+        return json(201, added)
+      }
+      if (log.count >= found.target) {
+        return apiError(409, "conflict", "Already logged for this date")
+      }
+      log.count += 1
       return json(201, log)
     }
+    // One mark less; the day goes with its last one.
     handlers[`DELETE ${base}/logs`] = (request) => {
       const found = find()
       if (!found) return gone()
-      found.logs = found.logs.filter((log) => log.log_date !== day(request))
+      const log = found.logs.find((item) => item.log_date === day(request))
+      if (log && log.count > 1) log.count -= 1
+      else found.logs = found.logs.filter((item) => item !== log)
       return new Response(null, { status: 204 })
     }
     handlers[`PATCH ${base}`] = async (request) => {

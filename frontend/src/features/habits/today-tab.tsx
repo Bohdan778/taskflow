@@ -2,8 +2,10 @@ import {
   ArchiveIcon,
   CheckIcon,
   FlameIcon,
+  MinusIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PlusIcon,
   Trash2Icon,
 } from "lucide-react"
 import { cn } from "cn"
@@ -21,7 +23,9 @@ import { Spinner } from "@/components/ui/spinner"
 import type { Habit } from "@/features/habits/api"
 import { HabitBadge } from "@/features/habits/habit-look"
 import {
+  countOn,
   frequencyText,
+  isDone,
   isScheduled,
   weekDone,
   weekOf,
@@ -36,22 +40,19 @@ const GROUPS = [
   { value: "anytime", title: "Anytime" },
 ] as const
 
-const isDone = (habit: Habit, day: string) =>
-  habit.logs.some((log) => log.log_date === day)
-
 type RowProps = {
   habit: Habit
   today: string
   saving: boolean
+  /** Adds a mark (true) or takes one back (false). */
   onToggle(done: boolean): void
   onEdit(): void
   onArchive(): void
   onDelete(): void
 }
 
-/** The week's days of the habit as dots: marked, due, or a day off. */
+/** The week's days of the habit as dots: done, due, or a day off. */
 function WeekDots({ habit, today }: { habit: Habit; today: string }) {
-  const marked = new Set(habit.logs.map((log) => log.log_date))
   return (
     <span aria-hidden="true" className="flex gap-1">
       {weekOf(today).map((day, i) => (
@@ -60,7 +61,7 @@ function WeekDots({ habit, today }: { habit: Habit; today: string }) {
           title={WEEKDAYS[i].short}
           className={cn(
             "size-1.5 rounded-full",
-            marked.has(day)
+            isDone(habit, day)
               ? "bg-primary"
               : isScheduled(habit, day)
                 ? "bg-muted-foreground/40"
@@ -69,6 +70,66 @@ function WeekDots({ habit, today }: { habit: Habit; today: string }) {
         />
       ))}
     </span>
+  )
+}
+
+/**
+ * A quantity habit's today (#263): one less, the count against the target,
+ * one more. One more stops at the target, as the server does.
+ */
+function Counter({
+  habit,
+  count,
+  saving,
+  onToggle,
+}: {
+  habit: Habit
+  count: number
+  saving: boolean
+  onToggle(done: boolean): void
+}) {
+  const done = count >= habit.target
+  return (
+    <div
+      role="group"
+      aria-label={`Today: ${habit.name}`}
+      className="flex items-center gap-1"
+    >
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-11 rounded-full"
+        aria-label={`One less today: ${habit.name}`}
+        data-mark="less"
+        disabled={saving || count === 0}
+        focusableWhenDisabled
+        onClick={() => onToggle(false)}
+      >
+        <MinusIcon aria-hidden="true" />
+      </Button>
+      <span className="min-w-12 text-center text-sm font-medium tabular-nums">
+        <span aria-hidden="true">{`${count}/${habit.target}`}</span>
+        <span className="sr-only">{`${count} of ${habit.target} today`}</span>
+      </span>
+      <Button
+        variant={done ? "default" : "outline"}
+        size="icon"
+        className="size-11 rounded-full"
+        aria-label={`One more today: ${habit.name}`}
+        data-mark="more"
+        disabled={saving || done}
+        focusableWhenDisabled
+        onClick={() => onToggle(true)}
+      >
+        {saving ? (
+          <Spinner aria-hidden="true" />
+        ) : done ? (
+          <CheckIcon aria-hidden="true" />
+        ) : (
+          <PlusIcon aria-hidden="true" />
+        )}
+      </Button>
+    </div>
   )
 }
 
@@ -103,22 +164,35 @@ function HabitRow({
           <WeekDots habit={habit} today={today} />
         </p>
       </div>
-      <Button
-        variant={done ? "default" : "outline"}
-        size="icon"
-        className="size-11 rounded-full"
-        aria-pressed={done}
-        aria-label={`Done today: ${habit.name}`}
-        disabled={saving}
-        focusableWhenDisabled
-        onClick={() => onToggle(!done)}
-      >
-        {saving ? (
-          <Spinner aria-hidden="true" />
-        ) : (
-          <CheckIcon aria-hidden="true" className={cn(!done && "opacity-40")} />
-        )}
-      </Button>
+      {habit.target > 1 ? (
+        <Counter
+          habit={habit}
+          count={countOn(habit, today)}
+          saving={saving}
+          onToggle={onToggle}
+        />
+      ) : (
+        <Button
+          variant={done ? "default" : "outline"}
+          size="icon"
+          className="size-11 rounded-full"
+          aria-pressed={done}
+          aria-label={`Done today: ${habit.name}`}
+          data-mark="toggle"
+          disabled={saving}
+          focusableWhenDisabled
+          onClick={() => onToggle(!done)}
+        >
+          {saving ? (
+            <Spinner aria-hidden="true" />
+          ) : (
+            <CheckIcon
+              aria-hidden="true"
+              className={cn(!done && "opacity-40")}
+            />
+          )}
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -157,6 +231,7 @@ type TodayTabProps = {
   today: string
   /** Whether the habit's today is being saved. */
   saving(habit: Habit): boolean
+  /** Adds a mark to today (true) or takes one back (false). */
   onToggle(habit: Habit, done: boolean): void
   onEdit(habit: Habit): void
   onArchive(habit: Habit): void

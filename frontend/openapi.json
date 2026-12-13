@@ -2916,6 +2916,13 @@
           "time_of_day": {
             "$ref": "#/components/schemas/HabitTimeOfDay",
             "default": "anytime"
+          },
+          "target": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Target",
+            "default": 1
           }
         },
         "type": "object",
@@ -2935,6 +2942,10 @@
             "type": "boolean",
             "title": "Scheduled"
           },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
           "done": {
             "type": "boolean",
             "title": "Done"
@@ -2952,6 +2963,7 @@
         "required": [
           "date",
           "scheduled",
+          "count",
           "done",
           "week_done",
           "week_target"
@@ -2995,7 +3007,7 @@
           "streak_unit"
         ],
         "title": "HabitFigures",
-        "description": "Marks inside the period; streaks up to the user's today."
+        "description": "Days done inside the period (marks reaching the target, #263); streaks\nup to the user's today."
       },
       "HabitFrequency": {
         "type": "string",
@@ -3040,12 +3052,17 @@
             "type": "string",
             "format": "date",
             "title": "Log Date"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "log_date"
+          "log_date",
+          "count"
         ],
         "title": "HabitLogRead"
       },
@@ -3124,6 +3141,10 @@
           "time_of_day": {
             "$ref": "#/components/schemas/HabitTimeOfDay"
           },
+          "target": {
+            "type": "integer",
+            "title": "Target"
+          },
           "sort_order": {
             "type": "integer",
             "title": "Sort Order"
@@ -3156,6 +3177,7 @@
           "frequency_type",
           "frequency_value",
           "time_of_day",
+          "target",
           "sort_order",
           "archived_at",
           "created_at"
@@ -3268,6 +3290,12 @@
             "$ref": "#/components/schemas/HabitTimeOfDay",
             "title": "Time Of Day"
           },
+          "target": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Target"
+          },
           "archived": {
             "type": "boolean",
             "title": "Archived"
@@ -3335,6 +3363,10 @@
           "time_of_day": {
             "$ref": "#/components/schemas/HabitTimeOfDay"
           },
+          "target": {
+            "type": "integer",
+            "title": "Target"
+          },
           "sort_order": {
             "type": "integer",
             "title": "Sort Order"
@@ -3388,6 +3420,7 @@
           "frequency_type",
           "frequency_value",
           "time_of_day",
+          "target",
           "sort_order",
           "archived_at",
           "created_at",

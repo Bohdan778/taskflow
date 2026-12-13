@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  countOn,
   frequencyText,
+  isDone,
   isScheduled,
   weekDone,
   weekOf,
@@ -53,10 +55,41 @@ describe("weekOf and weekDone", () => {
     ])
     const logs = ["2026-12-06", "2026-12-07", "2026-12-12"].map((log_date) => ({
       log_date,
+      count: 1,
     }))
     // Sunday the 6th is last week; Saturday the 12th is a day off.
-    expect(weekDone({ ...workdays, logs }, "2026-12-09")).toBe(1)
-    expect(weekDone({ ...twice, logs }, "2026-12-09")).toBe(2)
+    expect(weekDone({ ...workdays, target: 1, logs }, "2026-12-09")).toBe(1)
+    expect(weekDone({ ...twice, target: 1, logs }, "2026-12-09")).toBe(2)
+  })
+
+  it("counts only the days whose marks reach the target", () => {
+    const logs = [
+      { log_date: "2026-12-07", count: 3 },
+      { log_date: "2026-12-08", count: 2 },
+      { log_date: "2026-12-09", count: 4 },
+    ]
+    expect(weekDone({ ...workdays, target: 3, logs }, "2026-12-09")).toBe(2)
+  })
+})
+
+describe("countOn and isDone", () => {
+  const water = {
+    target: 3,
+    logs: [
+      { log_date: "2026-12-07", count: 2 },
+      { log_date: "2026-12-08", count: 3 },
+    ],
+  }
+
+  it("reads the day's count, 0 for a day with no marks", () => {
+    expect(countOn(water, "2026-12-07")).toBe(2)
+    expect(countOn(water, "2026-12-09")).toBe(0)
+  })
+
+  it("is done once the count reaches the target", () => {
+    expect(isDone(water, "2026-12-07")).toBe(false)
+    expect(isDone(water, "2026-12-08")).toBe(true)
+    expect(isDone({ ...water, target: 2 }, "2026-12-07")).toBe(true)
   })
 })
 

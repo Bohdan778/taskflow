@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 
-import { isScheduled, weekTarget } from "@/features/habits/schedule"
+import { countOn, isScheduled, weekTarget } from "@/features/habits/schedule"
 import { api, ApiError, type components } from "@/lib/api"
 
 /** A habit with its marks and its streaks, which the server counts. */
@@ -78,6 +78,7 @@ export function useCreateHabit() {
                 day: {
                   date: day,
                   scheduled: isScheduled(created, day),
+                  count: 0,
                   done: false,
                   week_done: 0,
                   week_target: weekTarget(created),
@@ -216,14 +217,19 @@ export function useDeleteHabit() {
   })
 }
 
-/** A day of a habit, and whether it is to be marked or not. */
+/**
+ * A day of a habit and a mark to add (done) or take back (not done). For a
+ * habit with target 1 that marks the day done or not; a quantity habit
+ * goes up or down by one (#263).
+ */
 export type Mark = { habitId: number; day: string; done: boolean }
 
 const markKey = [...habitsKey, "mark"] as const
 
 /**
- * The server's refusals that mean the day is already as asked. A day with
- * no mark is told from a deleted habit, also a 404, by its code (`_HTTP` in
+ * The server's refusals that mean the day is already as asked: at its
+ * target (409), or with no mark to take back. A day with no mark is told
+ * from a deleted habit, also a 404, by its code (`_HTTP` in
  * app/modules/habits/router.py).
  */
 function alreadySo(error: unknown, done: boolean): boolean {
@@ -231,22 +237,47 @@ function alreadySo(error: unknown, done: boolean): boolean {
   return done ? error.status === 409 : error.code === "mark_not_found"
 }
 
-async function sendMark({ habitId, day, done }: Mark) {
+/**
+ * What came of a mark sent: the day's count after it where the answer
+ * tells it (the POST's log), and whether the server refused it as already
+ * so (at the target, or no mark to take back).
+ */
+export type MarkSaved = { count: number | null; already: boolean }
+
+async function sendMark({ habitId, day, done }: Mark): Promise<MarkSaved> {
   const params = { path: { habit_id: habitId }, query: { log_date: day } }
   try {
-    if (done) await api.POST("/api/v1/habits/{habit_id}/logs", { params })
-    else await api.DELETE("/api/v1/habits/{habit_id}/logs", { params })
+    if (done) {
+      const { data } = await api.POST("/api/v1/habits/{habit_id}/logs", {
+        params,
+      })
+      return { count: data!.count, already: false }
+    }
+    await api.DELETE("/api/v1/habits/{habit_id}/logs", { params })
+    return { count: null, already: false }
   } catch (error) {
     if (!alreadySo(error, done)) throw error
+    return { count: done ? null : 0, already: true }
   }
 }
 
-/** The habit with the day marked or not; a log's id is never shown. */
-function withMark(habit: Habit, { day, done }: Mark): Habit {
+/**
+ * The habit with the day's count after the mark: the server's where it
+ * said, else one less, or at least the target, which a 409 says it has. A
+ * log's id is never shown.
+ */
+function withMark(habit: Habit, { day, done }: Mark, saved: MarkSaved) {
+  const now = countOn(habit, day)
+  const count = saved.count ?? (done ? Math.max(now, habit.target) : now - 1)
   const logs = habit.logs.filter((log) => log.log_date !== day)
   return {
     ...habit,
-    logs: done ? [...logs, { id: 0, log_date: day }] : logs,
+    logs:
+      count > 0
+        ? [...logs, { id: 0, log_date: day, count }].sort((a, b) =>
+            a.log_date.localeCompare(b.log_date)
+          )
+        : logs,
   }
 }
 
@@ -260,12 +291,12 @@ export function useSetMark() {
   return useMutation({
     mutationKey: markKey,
     mutationFn: sendMark,
-    onSuccess: async (_, mark) => {
+    onSuccess: async (saved, mark) => {
       // A load that set out before the write would undo it on screen.
       await queryClient.cancelQueries({ queryKey: habitListKey })
       queryClient.setQueryData<Habit[]>(habitListKey, (list) =>
         list?.map((habit) =>
-          habit.id === mark.habitId ? withMark(habit, mark) : habit
+          habit.id === mark.habitId ? withMark(habit, mark, saved) : habit
         )
       )
       void queryClient.invalidateQueries({ queryKey: habitListKey })

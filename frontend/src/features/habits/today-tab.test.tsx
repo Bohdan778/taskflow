@@ -113,7 +113,7 @@ describe("Habits page, Today tab", () => {
       override: {
         "POST /api/v1/habits/2/logs": async () => {
           await saved
-          return json(201, { id: 9, log_date: "2026-12-09" })
+          return json(201, { id: 9, log_date: "2026-12-09", count: 1 })
         },
       },
     })
@@ -319,6 +319,7 @@ describe("habit dialog", () => {
         frequency_type: "weekly_count",
         frequency_value: 2,
         time_of_day: "morning",
+        target: 1,
         color: "blue",
         icon: "droplet",
       },
@@ -414,6 +415,7 @@ describe("habit dialog", () => {
         frequency_type: "daily",
         frequency_value: null,
         time_of_day: "morning",
+        target: 1,
         color: null,
         icon: null,
         description: null,

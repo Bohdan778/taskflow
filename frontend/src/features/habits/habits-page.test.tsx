@@ -597,6 +597,7 @@ describe("adding and deleting habits", () => {
         frequency_type: "daily",
         frequency_value: null,
         time_of_day: "anytime",
+        target: 1,
         color: null,
         icon: null,
       },
@@ -747,7 +748,8 @@ describe("marking days", () => {
           const log_date = new URL(request.url).searchParams.get("log_date")!
           return new Promise<Response>((resolve) =>
             answers.set(log_date, (response) => {
-              if (response.ok) habits[0].logs.push({ id: 9, log_date })
+              if (response.ok)
+                habits[0].logs.push({ id: 9, log_date, count: 1 })
               resolve(response)
             })
           )
@@ -767,7 +769,9 @@ describe("marking days", () => {
     expect(saturday).toHaveAttribute("aria-disabled", "true")
 
     answers.get("2026-12-05")!(apiError(500, "internal_error", "Server error"))
-    answers.get("2026-12-04")!(json(201, { id: 9, log_date: "2026-12-04" }))
+    answers.get("2026-12-04")!(
+      json(201, { id: 9, log_date: "2026-12-04", count: 1 })
+    )
 
     await waitFor(() => expect(friday).toHaveAttribute("aria-pressed", "true"))
     expect(saturday).toHaveAttribute("aria-pressed", "false")
@@ -827,7 +831,7 @@ describe("marking days", () => {
 
     expect(writes).toHaveLength(1)
     expect(wednesday).toHaveFocus()
-    answer(json(201, { id: 9, log_date: "2026-12-09" }))
+    answer(json(201, { id: 9, log_date: "2026-12-09", count: 1 }))
     await waitFor(() =>
       expect(wednesday).not.toHaveAttribute("aria-disabled", "true")
     )

@@ -51,6 +51,7 @@ async def test_day_is_the_users_today_by_default(client, auth_headers):
     assert listed["day"] == {
         "date": "2026-03-11",
         "scheduled": True,
+        "count": 1,
         "done": True,
         "week_done": 2,
         "week_target": 7,
@@ -77,6 +78,7 @@ async def test_a_day_off_is_not_scheduled_and_its_mark_does_not_count(client, au
     assert wednesday["day"] == {
         "date": "2026-03-11",
         "scheduled": True,
+        "count": 0,
         "done": False,
         "week_done": 2,
         "week_target": 5,
@@ -85,6 +87,7 @@ async def test_a_day_off_is_not_scheduled_and_its_mark_does_not_count(client, au
     assert saturday["day"] == {
         "date": "2026-03-07",
         "scheduled": False,
+        "count": 1,
         "done": True,
         "week_done": 5,
         "week_target": 5,
@@ -103,6 +106,7 @@ async def test_a_weekly_count_habit_counts_its_week(client, auth_headers):
     assert this_week["day"] == {
         "date": "2026-03-11",
         "scheduled": True,
+        "count": 0,
         "done": False,
         "week_done": 2,
         "week_target": 3,

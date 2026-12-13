@@ -833,6 +833,11 @@ export interface components {
             frequency_value?: number | null;
             /** @default anytime */
             time_of_day: components["schemas"]["HabitTimeOfDay"];
+            /**
+             * Target
+             * @default 1
+             */
+            target: number;
         };
         /**
          * HabitDay
@@ -846,6 +851,8 @@ export interface components {
             date: string;
             /** Scheduled */
             scheduled: boolean;
+            /** Count */
+            count: number;
             /** Done */
             done: boolean;
             /** Week Done */
@@ -855,7 +862,8 @@ export interface components {
         };
         /**
          * HabitFigures
-         * @description Marks inside the period; streaks up to the user's today.
+         * @description Days done inside the period (marks reaching the target, #263); streaks
+         *     up to the user's today.
          */
         HabitFigures: {
             /** Habit Id */
@@ -893,6 +901,8 @@ export interface components {
              * Format: date
              */
             log_date: string;
+            /** Count */
+            count: number;
         };
         /**
          * HabitOrder
@@ -917,6 +927,8 @@ export interface components {
             /** Frequency Value */
             frequency_value: number | null;
             time_of_day: components["schemas"]["HabitTimeOfDay"];
+            /** Target */
+            target: number;
             /** Sort Order */
             sort_order: number;
             /** Archived At */
@@ -964,6 +976,8 @@ export interface components {
             frequency_value?: number | null;
             /** Time Of Day */
             time_of_day?: components["schemas"]["HabitTimeOfDay"];
+            /** Target */
+            target?: number;
             /** Archived */
             archived?: boolean;
         };
@@ -981,6 +995,8 @@ export interface components {
             /** Frequency Value */
             frequency_value: number | null;
             time_of_day: components["schemas"]["HabitTimeOfDay"];
+            /** Target */
+            target: number;
             /** Sort Order */
             sort_order: number;
             /** Archived At */

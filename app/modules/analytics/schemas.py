@@ -92,7 +92,8 @@ class TimeAllocation(BaseModel):
 
 
 class HabitFigures(BaseModel):
-    """Marks inside the period; streaks up to the user's today."""
+    """Days done inside the period (marks reaching the target, #263); streaks
+    up to the user's today."""
 
     habit_id: int
     name: str
