@@ -697,6 +697,52 @@ async def test_done_on_a_task_closed_on_the_site_refreshes_the_list(sessions, li
     assert edit.text is not None and edit.text.startswith("<b>Today, ")
 
 
+# --- #202: Done under a reminder --------------------------------------------
+
+
+async def test_done_from_a_reminder_closes_the_task_and_edits_the_reminder(sessions, linked):
+    uid = linked["id"]
+    task = await _task(sessions, uid, "Report")
+
+    telegram = await feed(sessions, _press(f"done:{task}:r"))
+
+    assert await _status(sessions, uid, task) == TaskStatus.DONE
+    assert _answers(telegram) == ["✅ Done: Report"]
+    [edit] = _edits(telegram)
+    assert (edit.text, edit.reply_markup, edit.message_id) == ("✅ Done: <b>Report</b>", None, 5)
+    assert telegram.sent() == []
+
+
+async def test_done_from_a_reminder_on_a_task_closed_on_the_site(sessions, linked):
+    uid = linked["id"]
+    task = await _task(sessions, uid, "Report")
+    async with sessions() as s:
+        await service.complete_task(s, uid, task)
+        await s.commit()
+
+    telegram = await feed(sessions, _press(f"done:{task}:r"))
+
+    assert _answers(telegram) == ["Already done: Report"]
+    [edit] = _edits(telegram)
+    assert (edit.text, edit.reply_markup) == ("Already done: <b>Report</b>", None)
+    assert bot.SOMETHING_WRONG not in _texts(telegram)
+
+
+async def test_done_from_a_reminder_on_a_deleted_task(sessions, linked):
+    uid = linked["id"]
+    task = await _task(sessions, uid, "Report")
+    async with sessions() as s:
+        await task_service.delete_task(s, uid, task)
+        await s.commit()
+
+    telegram = await feed(sessions, _press(f"done:{task}:r"))
+
+    assert _answers(telegram) == ["Not found"]
+    [edit] = _edits(telegram)
+    assert edit.text == f"Task #{task} not found."
+    assert telegram.sent() == []
+
+
 async def test_page_buttons_edit_the_message(sessions, linked):
     uid = linked["id"]
     ids = [await _task(sessions, uid, f"Task {n}") for n in range(10)]

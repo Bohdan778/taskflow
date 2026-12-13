@@ -121,7 +121,8 @@ _DONE_ARG = re.compile(r"#?([0-9]+)")
 # done:<id> under lists sent before #200: the result is a new message. Since
 # #200 done:<id>:t:<page> (a /tasks page) and done:<id>:d (/today): the list
 # is edited in place. A page beyond 6 digits is no page anyone was shown.
-_DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)))?")
+# done:<id>:r (#202) is under a reminder, which is edited to the result.
+_DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)|(r)))?")
 _PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
 NOOP = "noop"  # the page counter between ‹ and ›
 HTML = "HTML"  # every message the bot builds is HTML: user text is escaped
@@ -612,12 +613,10 @@ async def _edit(bot: Bot, message: MaybeInaccessibleMessageUnion, reply: Reply) 
             parse_mode=HTML,
             reply_markup=reply.markup,
         )
-    except TelegramBadRequest as error:
-        if "message is not modified" in str(error):
+    except TelegramAPIError as error:
+        if isinstance(error, TelegramBadRequest) and "message is not modified" in str(error):
             return
-        logger.warning("Could not update the list in message %s", message.message_id, exc_info=True)
-    except TelegramAPIError:
-        logger.warning("Could not update the list in message %s", message.message_id, exc_info=True)
+        logger.warning("Could not update message %s", message.message_id, exc_info=True)
 
 
 # --- dispatcher --------------------------------------------------------------
@@ -712,6 +711,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                     view = await tasks_reply(session, user_id, int(done[2]))
                 elif done[3] is not None:
                     view = await today_reply(session, user_id)
+                elif done[4] is not None:
+                    # Under a reminder (#202): it now says what happened,
+                    # without the buttons.
+                    view = Reply(text)
         # The change is committed: a refused answer (the query is too old) must
         # not turn the result below into "Something went wrong".
         with suppress(TelegramAPIError):
