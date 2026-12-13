@@ -288,21 +288,30 @@ async def unlog_habit(
     """Take back one mark of the habit's day, by default the user's today:
     the log goes with its last mark (#263). Raises HabitNotFound or
     MarkNotFound. Two at once take back two: the second UPDATE waits for
-    the first and reads its count."""
+    the first and reads its count. The DELETE takes only a last mark: a
+    mark committed while it waited raises the count, and then one is taken
+    off it instead, rather than the day deleted with both."""
     day = day or await user_service.today(session, user_id)
     habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
     of_the_day = (HabitLog.habit_id == habit.id, HabitLog.log_date == day)
-    left = await session.scalar(
-        update(HabitLog)
-        .where(*of_the_day, HabitLog.count > 1)
-        .values(count=HabitLog.count - 1)
-        .returning(HabitLog.count)
-    )
-    if left is not None:
-        return
-    deleted = await session.scalar(delete(HabitLog).where(*of_the_day).returning(HabitLog.id))
-    if deleted is None:
-        raise MarkNotFound(day)
+    # Ends: each turn either takes a mark off or finds the day raised by a
+    # mark, and a day holds at most TARGET_MAX of them.
+    while True:
+        left = await session.scalar(
+            update(HabitLog)
+            .where(*of_the_day, HabitLog.count > 1)
+            .values(count=HabitLog.count - 1)
+            .returning(HabitLog.count)
+        )
+        if left is not None:
+            return
+        deleted = await session.scalar(
+            delete(HabitLog).where(*of_the_day, HabitLog.count == 1).returning(HabitLog.id)
+        )
+        if deleted is not None:
+            return
+        if await session.scalar(select(HabitLog.id).where(*of_the_day)) is None:
+            raise MarkNotFound(day)
 
 
 async def _done_dates(session: AsyncSession, habit: Habit) -> list[date]:

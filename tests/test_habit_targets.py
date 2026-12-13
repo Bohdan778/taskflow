@@ -243,6 +243,24 @@ async def test_two_unmarks_at_once_take_back_two(client, auth_headers, db_engine
     assert (await _listed(client, auth_headers))["logs"] == []
 
 
+async def test_an_unmark_waiting_for_a_mark_takes_back_one(client, auth_headers, db_engine):
+    """The other request has taken 1 up to 2, not committed: this one finds
+    no count above 1 to take down, waits on the row to delete it and, once
+    the 2 is committed, must take one back, not delete the day with both."""
+    habit = await _habit(client, auth_headers, target=3)
+    await _marked(client, auth_headers, habit["id"], TODAY, 1)
+    request = _unmark(client, auth_headers, habit["id"])
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("UPDATE habit_logs SET count = count + 1 WHERE habit_id = :id"),
+            {"id": habit["id"]},
+        )
+        r = await run_after_commit_of(conn, request)
+
+    assert r.status_code == 204, r.text
+    assert [log["count"] for log in (await _listed(client, auth_headers))["logs"]] == [1]
+
+
 async def test_marks_sent_together_all_count(client, auth_headers):
     habit = await _habit(client, auth_headers, target=5)
 
