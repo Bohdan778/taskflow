@@ -174,6 +174,36 @@ describe("Dashboard page", () => {
     expect(within(region("Today")).queryByText("Write report")).toBeNull()
   })
 
+  it("keeps a task marked while the dashboard reloads", async () => {
+    const user = userEvent.setup()
+    let release = () => {}
+    const reload = new Promise<void>((resolve) => (release = resolve))
+    let loads = 0
+    stubDashboard(() => full, {
+      "GET /api/v1/dashboard": async () => {
+        loads += 1
+        if (loads > 1) await reload
+        return json(200, loads > 1 ? dashboard() : full)
+      },
+      "PATCH /api/v1/tasks/11/status": () =>
+        json(200, task({ id: 11, title: "Write report", status: "done" })),
+    })
+    renderDashboard()
+
+    const today = await screen.findByRole("region", { name: "Today" })
+    const button = within(today).getByRole("button", {
+      name: "Mark Write report as done",
+    })
+    await user.click(button)
+
+    await waitFor(() => expect(loads).toBe(2))
+    expect(button).toBeDisabled()
+    release()
+    await waitFor(() =>
+      expect(within(region("Today")).queryByText("Write report")).toBeNull()
+    )
+  })
+
   it("says which event is on now and which is next", async () => {
     stubDashboard(() =>
       dashboard({

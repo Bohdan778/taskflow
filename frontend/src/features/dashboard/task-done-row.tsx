@@ -23,7 +23,8 @@ export function TaskDoneRow({
 }) {
   const setStatus = useSetTaskStatus(task.id)
   const errorId = useId()
-  const pending = setStatus.isPending
+  // Done stays shown until the reload takes the task off the list.
+  const pending = setStatus.isPending || setStatus.isSuccess
 
   return (
     <li className="flex flex-col">
