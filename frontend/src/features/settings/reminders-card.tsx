@@ -28,26 +28,38 @@ import { useTelegramStatus } from "@/features/settings/telegram-api"
 import { ApiError, describeError } from "@/lib/api/errors"
 
 type Toggle =
-  "remind_task_due" | "remind_event_start" | "morning_plan" | "evening_summary"
+  | "remind_task_due"
+  | "remind_event_start"
+  | "morning_plan"
+  | "evening_summary"
+  | "remind_habits"
 type Lead = "task_due_lead_minutes" | "event_start_lead_minutes"
-type Reminders = Pick<UserSettings, Toggle | Lead>
+/** The time of day the habit reminder goes out (#201). */
+type At = "habit_reminder_time"
+/** A field that can be typed wrong, and so carry an error. */
+type Typed = Lead | At
+type Reminders = Pick<UserSettings, Toggle | Lead | At>
 
-/** What the form holds: switches as they are, minutes as typed. */
-type Draft = Partial<Record<Toggle, boolean> & Record<Lead, string>>
+/** What the form holds: switches as they are, minutes and time as typed. */
+type Draft = Partial<Record<Toggle, boolean> & Record<Typed, string>>
 
 const MAX_LEAD = 1440
 const LEAD_ERROR = `Enter a whole number of minutes from 1 to ${MAX_LEAD}.`
+const TIME_ERROR = "Enter a time, such as 20:00."
 const LEADS: Lead[] = ["task_due_lead_minutes", "event_start_lead_minutes"]
+const TYPED: Typed[] = [...LEADS, "habit_reminder_time"]
 const TOGGLES: Toggle[] = [
   "remind_task_due",
   "remind_event_start",
   "morning_plan",
   "evening_summary",
+  "remind_habits",
 ]
-/** Which switch a minutes field belongs to. */
-const LEAD_OF: Record<Lead, Toggle> = {
+/** Which switch a typed field belongs to. */
+const SWITCH_OF: Record<Typed, Toggle> = {
   task_due_lead_minutes: "remind_task_due",
   event_start_lead_minutes: "remind_event_start",
+  habit_reminder_time: "remind_habits",
 }
 
 /** The minutes typed, or null when they are not 1 to MAX_LEAD. */
@@ -57,9 +69,24 @@ function parseLead(text: string): number | null {
   return minutes >= 1 && minutes <= MAX_LEAD ? minutes : null
 }
 
+/** The time typed as HH:MM, or null when it is not one. */
+function parseTime(text: string): string | null {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? text : null
+}
+
+/** The value to send for a typed field, or null when it is typed wrong. */
+function parseTyped(key: Typed, text: string): number | string | null {
+  return key === "habit_reminder_time" ? parseTime(text) : parseLead(text)
+}
+
+/** "20:00:00" from the server, as the time field shows it. */
+function shownTime(saved: string): string {
+  return saved.slice(0, 5)
+}
+
 /** The server's message for each reminder field it refused (422). */
-function serverFieldErrors(error: unknown): Partial<Record<Lead, string>> {
-  const errors: Partial<Record<Lead, string>> = {}
+function serverFieldErrors(error: unknown): Partial<Record<Typed, string>> {
+  const errors: Partial<Record<Typed, string>> = {}
   if (!(error instanceof ApiError) || !Array.isArray(error.details)) {
     return errors
   }
@@ -67,8 +94,8 @@ function serverFieldErrors(error: unknown): Partial<Record<Lead, string>> {
     if (typeof detail !== "object" || detail === null) continue
     const { loc, msg } = detail as { loc?: unknown; msg?: unknown }
     if (!Array.isArray(loc) || loc[0] !== "body") continue
-    const field = loc[1] as Lead
-    if (LEADS.includes(field) && typeof msg === "string") {
+    const field = loc[1] as Typed
+    if (TYPED.includes(field) && typeof msg === "string") {
       errors[field] ??= msg
     }
   }
@@ -138,13 +165,20 @@ function RemindersForm({
   reasonId: string | undefined
 }) {
   const [draft, setDraft] = useState<Draft>({})
-  const [errors, setErrors] = useState<Partial<Record<Lead, string>>>({})
+  const [errors, setErrors] = useState<Partial<Record<Typed, string>>>({})
   const [justSaved, setJustSaved] = useState(false)
   const update = useUpdateSettings()
-  const inputs = useRef<Partial<Record<Lead, HTMLInputElement | null>>>({})
+  const inputs = useRef<Partial<Record<Typed, HTMLInputElement | null>>>({})
 
   const isOn = (key: Toggle) => draft[key] ?? saved[key]
-  const leadText = (key: Lead) => draft[key] ?? String(saved[key])
+  const savedText = (key: Typed) =>
+    key === "habit_reminder_time"
+      ? shownTime(saved.habit_reminder_time)
+      : String(saved[key])
+  const typedText = (key: Typed) => draft[key] ?? savedText(key)
+  /** Typed wrong where it is used: its reminder is on. */
+  const isInvalid = (key: Typed) =>
+    isOn(SWITCH_OF[key]) && parseTyped(key, typedText(key)) === null
 
   /** The fields that differ from the saved ones, as the server takes them. */
   const changes = (): Partial<Reminders> => {
@@ -153,11 +187,19 @@ function RemindersForm({
       if (isOn(key) !== saved[key]) out[key] = isOn(key)
     }
     for (const key of LEADS) {
-      const minutes = parseLead(leadText(key))
+      const minutes = parseLead(typedText(key))
       // Off, its minutes are not used: a bad value there is not sent.
-      if (minutes !== null && minutes !== saved[key] && isOn(LEAD_OF[key])) {
+      if (minutes !== null && minutes !== saved[key] && isOn(SWITCH_OF[key])) {
         out[key] = minutes
       }
+    }
+    const at = parseTime(typedText("habit_reminder_time"))
+    if (
+      at !== null &&
+      at !== savedText("habit_reminder_time") &&
+      isOn("remind_habits")
+    ) {
+      out.habit_reminder_time = at
     }
     return out
   }
@@ -167,26 +209,29 @@ function RemindersForm({
     setJustSaved(false)
     setErrors((current) => {
       const next = { ...current }
-      for (const key of LEADS) {
+      for (const key of TYPED) {
         // Edited, or its reminder switched: the error was about another state.
-        if (key in patch || LEAD_OF[key] in patch) delete next[key]
+        if (key in patch || SWITCH_OF[key] in patch) delete next[key]
       }
       return next
     })
     if (update.isError) update.reset()
   }
 
-  const dirty =
-    Object.keys(changes()).length > 0 ||
-    LEADS.some((key) => isOn(LEAD_OF[key]) && parseLead(leadText(key)) === null)
+  const dirty = Object.keys(changes()).length > 0 || TYPED.some(isInvalid)
 
   const save = (event: React.FormEvent) => {
     event.preventDefault()
-    const invalid = LEADS.filter(
-      (key) => isOn(LEAD_OF[key]) && parseLead(leadText(key)) === null
-    )
+    const invalid = TYPED.filter(isInvalid)
     if (invalid.length > 0) {
-      setErrors(Object.fromEntries(invalid.map((key) => [key, LEAD_ERROR])))
+      setErrors(
+        Object.fromEntries(
+          invalid.map((key) => [
+            key,
+            key === "habit_reminder_time" ? TIME_ERROR : LEAD_ERROR,
+          ])
+        )
+      )
       inputs.current[invalid[0]]?.focus()
       return
     }
@@ -209,7 +254,7 @@ function RemindersForm({
       onError: (error) => {
         const fieldErrors = serverFieldErrors(error)
         setErrors(fieldErrors)
-        const first = LEADS.find((key) => fieldErrors[key])
+        const first = TYPED.find((key) => fieldErrors[key])
         if (first) inputs.current[first]?.focus()
       },
     })
@@ -235,7 +280,7 @@ function RemindersForm({
           <LeadField
             reasonId={reasonId}
             label="Minutes before the deadline"
-            value={leadText("task_due_lead_minutes")}
+            value={typedText("task_due_lead_minutes")}
             error={errors.task_due_lead_minutes}
             disabled={!enabled || !isOn("remind_task_due")}
             inputRef={(el) => (inputs.current.task_due_lead_minutes = el)}
@@ -254,7 +299,7 @@ function RemindersForm({
           <LeadField
             reasonId={reasonId}
             label="Minutes before the event"
-            value={leadText("event_start_lead_minutes")}
+            value={typedText("event_start_lead_minutes")}
             error={errors.event_start_lead_minutes}
             disabled={!enabled || !isOn("remind_event_start")}
             inputRef={(el) => (inputs.current.event_start_lead_minutes = el)}
@@ -279,6 +324,25 @@ function RemindersForm({
           disabled={!enabled}
           onChange={(on) => edit({ evening_summary: on })}
         />
+        <FieldSeparator />
+        <ReminderSwitch
+          reasonId={reasonId}
+          label="Habit reminder"
+          description="The habits you haven't marked yet today, every day at this time."
+          checked={isOn("remind_habits")}
+          disabled={!enabled}
+          onChange={(on) => edit({ remind_habits: on })}
+        >
+          <TimeField
+            reasonId={reasonId}
+            label="Time of the habit reminder"
+            value={typedText("habit_reminder_time")}
+            error={errors.habit_reminder_time}
+            disabled={!enabled || !isOn("remind_habits")}
+            inputRef={(el) => (inputs.current.habit_reminder_time = el)}
+            onChange={(text) => edit({ habit_reminder_time: text })}
+          />
+        </ReminderSwitch>
       </FieldGroup>
       {formError && (
         <Alert variant="destructive">
@@ -396,6 +460,57 @@ function LeadField({
         <FieldDescription id={rangeId}>
           1 to {MAX_LEAD} (a day).
         </FieldDescription>
+      )}
+    </Field>
+  )
+}
+
+function TimeField({
+  label,
+  value,
+  error,
+  disabled,
+  reasonId,
+  inputRef,
+  onChange,
+}: {
+  label: string
+  value: string
+  error: string | undefined
+  disabled: boolean
+  reasonId: string | undefined
+  inputRef(el: HTMLInputElement | null): void
+  onChange(text: string): void
+}) {
+  const id = useId()
+  const errorId = useId()
+  const hintId = useId()
+  const describedBy = [error ? errorId : hintId, reasonId]
+    .filter(Boolean)
+    .join(" ")
+  return (
+    <Field
+      className="ps-12"
+      data-invalid={error ? true : undefined}
+      data-disabled={disabled || undefined}
+    >
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        ref={inputRef}
+        id={id}
+        type="time"
+        step={60}
+        className="max-w-32"
+        value={value}
+        disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? (
+        <FieldError id={errorId}>{error}</FieldError>
+      ) : (
+        <FieldDescription id={hintId}>In your time zone.</FieldDescription>
       )}
     </Field>
   )

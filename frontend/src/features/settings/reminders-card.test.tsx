@@ -21,6 +21,8 @@ const savedSettings = {
   event_start_lead_minutes: 15,
   morning_plan: true,
   evening_summary: false,
+  remind_habits: true,
+  habit_reminder_time: "20:00:00",
 }
 
 type Telegram = { available: boolean; linked: boolean }
@@ -74,6 +76,10 @@ const taskMinutes = (r: HTMLElement) =>
   within(r).getByRole("spinbutton", { name: "Minutes before the deadline" })
 const eventMinutes = (r: HTMLElement) =>
   within(r).getByRole("spinbutton", { name: "Minutes before the event" })
+const habitSwitch = (r: HTMLElement) =>
+  within(r).getByRole("switch", { name: "Habit reminder" })
+const habitTime = (r: HTMLElement) =>
+  within(r).getByLabelText("Time of the habit reminder")
 const saveButton = (r: HTMLElement) =>
   within(r).getByRole("button", { name: "Save" })
 
@@ -324,5 +330,96 @@ describe("Reminders card", () => {
       expect(field).toHaveAccessibleDescription(reason)
     }
     expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("shows the habit reminder switch and time", async () => {
+    stubReminders()
+    const region = await renderReminders()
+
+    expect(habitSwitch(region)).toBeChecked()
+    expect(habitTime(region)).toHaveValue("20:00")
+    expect(habitTime(region)).toHaveAttribute("type", "time")
+  })
+
+  it("saves a new habit reminder time", async () => {
+    const user = userEvent.setup()
+    const { patched } = stubReminders()
+    const region = await renderReminders()
+
+    await user.clear(habitTime(region))
+    await user.type(habitTime(region), "07:30")
+    await user.click(saveButton(region))
+
+    await waitFor(() => expect(patched).toHaveLength(1))
+    expect(patched[0]).toEqual({ habit_reminder_time: "07:30" })
+  })
+
+  it("turns the habit reminder off, with its time", async () => {
+    const user = userEvent.setup()
+    const { patched } = stubReminders()
+    const region = await renderReminders()
+
+    await user.click(habitSwitch(region))
+    expect(habitTime(region)).toBeDisabled()
+    await user.click(saveButton(region))
+
+    await waitFor(() => expect(patched).toHaveLength(1))
+    expect(patched[0]).toEqual({ remind_habits: false })
+  })
+
+  it("asks for a time when the habit reminder time is empty", async () => {
+    const user = userEvent.setup()
+    const { patched } = stubReminders()
+    const region = await renderReminders()
+
+    await user.clear(habitTime(region))
+    await user.click(saveButton(region))
+
+    expect(habitTime(region)).toHaveAttribute("aria-invalid", "true")
+    expect(habitTime(region)).toHaveAccessibleDescription(
+      "Enter a time, such as 20:00."
+    )
+    expect(patched).toHaveLength(0)
+  })
+
+  it("shows the server's error next to the habit reminder time", async () => {
+    const user = userEvent.setup()
+    stubReminders(undefined, {
+      "PATCH /api/v1/users/me/settings": () =>
+        json(422, {
+          error: {
+            code: "validation_error",
+            message: "Request validation failed",
+            details: [
+              {
+                loc: ["body", "habit_reminder_time"],
+                msg: "Input should be in a valid time format",
+                type: "time_parsing",
+              },
+            ],
+          },
+        }),
+    })
+    const region = await renderReminders()
+
+    await user.clear(habitTime(region))
+    await user.type(habitTime(region), "07:30")
+    await user.click(saveButton(region))
+
+    await waitFor(() =>
+      expect(habitTime(region)).toHaveAttribute("aria-invalid", "true")
+    )
+    expect(habitTime(region)).toHaveAccessibleDescription(
+      "Input should be in a valid time format"
+    )
+  })
+
+  it("keeps the habit reminder off until Telegram is linked", async () => {
+    stubReminders({ available: true, linked: false })
+    const region = await renderReminders()
+
+    await within(region).findByText(/Connect Telegram above/)
+    expect(habitSwitch(region)).toHaveAttribute("aria-disabled", "true")
+    expect(habitTime(region)).toBeDisabled()
   })
 })
