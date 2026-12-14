@@ -4,6 +4,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     SmallInteger,
     String,
     Time,
@@ -34,9 +35,15 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(255))
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# One account per email, whatever its case (#251): Bob@ and bob@ are one
+# mailbox. The API stores emails in lower case; an address stored earlier
+# keeps its case and is found by lower(email), which this index serves.
+Index("ix_users_email_lower", func.lower(User.email), unique=True)
 
 
 class UserSettings(Base):

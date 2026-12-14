@@ -963,3 +963,63 @@ def test_description_migration_stops_on_existing_long_descriptions(scratch_db):
     assert [r["n"] for r in lengths] == [5001, 6000]
     version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
     assert version == BEFORE_DESCRIPTION_CHECKS
+
+
+# --- #251: one account per email, whatever its case ---------------------------
+
+BEFORE_EMAIL_CASE = "c7900215c1cf"
+_USER = "INSERT INTO users (email, password_hash) VALUES ($1, 'h')"
+
+
+def _emails() -> list[str]:
+    return [r["email"] for r in run_sql("SELECT email FROM users ORDER BY id")]
+
+
+def test_email_case_migration_refuses_an_email_that_differs_only_in_case(scratch_db):
+    assert alembic("upgrade", BEFORE_EMAIL_CASE).returncode == 0
+    run_sql(_USER, "Bob@example.com")
+
+    up = alembic("upgrade", "head")
+
+    assert up.returncode == 0, up.stderr
+    # The stored address is the user's: kept as it was, found by lower(email).
+    assert _emails() == ["Bob@example.com"]
+    with pytest.raises(asyncpg.exceptions.UniqueViolationError, match="ix_users_email_lower"):
+        run_sql(_USER, "bob@example.com")
+
+
+def test_email_case_migration_downgrade_compares_emails_as_they_are_again(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql(_USER, "Bob@example.com")
+
+    down = alembic("downgrade", BEFORE_EMAIL_CASE)
+
+    assert down.returncode == 0, down.stderr
+    run_sql(_USER, "bob@example.com")
+    with pytest.raises(asyncpg.exceptions.UniqueViolationError, match="ix_users_email"):
+        run_sql(_USER, "bob@example.com")
+
+
+def test_email_case_migration_stops_on_accounts_that_differ_only_in_case(scratch_db):
+    """Accounts that share an address are separate accounts, each with its own
+    data: the migration does not choose which one stays. It says how many
+    addresses are shared and stops."""
+    assert alembic("upgrade", BEFORE_EMAIL_CASE).returncode == 0
+    existing = [
+        "Bob@example.com",
+        "bob@example.com",
+        "BOB@example.com",
+        "Ann@example.com",
+        "ann@example.com",
+        "carl@example.com",
+    ]
+    for email in existing:
+        run_sql(_USER, email)
+
+    up = alembic("upgrade", "head")
+
+    assert up.returncode != 0
+    assert "2 email addresses" in up.stderr, up.stderr
+    assert _emails() == existing
+    version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
+    assert version == BEFORE_EMAIL_CASE
