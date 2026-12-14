@@ -370,7 +370,12 @@ async def save_draft(
 async def _locked_draft(session: AsyncSession, user_id: int, draft_id: int) -> TaskDraft | None:
     return await session.scalar(
         select(TaskDraft)
-        .where(TaskDraft.id == draft_id, TaskDraft.user_id == user_id)
+        .where(
+            TaskDraft.id == draft_id,
+            TaskDraft.user_id == user_id,
+            # Older ones are expired, whether or not pruned yet.
+            TaskDraft.created_at >= func.now() - DRAFT_TTL,
+        )
         .with_for_update()
     )
 

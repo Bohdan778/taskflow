@@ -320,3 +320,27 @@ async def test_text_needs_a_linked_account(sessions, user):
 
     assert [m.text for m in telegram.sent()] == [bot.NOT_LINKED]
     assert await _count(sessions, TaskDraft) == 0
+
+
+async def test_a_draft_older_than_a_week_is_gone(sessions, linked):
+    draft_id = await _drafted(sessions)
+    async with sessions() as s:
+        await s.execute(
+            text("UPDATE telegram_task_drafts SET created_at = now() - interval '8 days'")
+        )
+        await s.commit()
+
+    telegram = await feed(sessions, callback_update(f"qd:{draft_id}:c"))
+
+    assert telegram.answered()[0].text == bot.DRAFT_GONE
+    assert await _count(sessions, Task) == 0
+
+
+async def test_an_album_gets_one_draft_and_no_unknown(sessions, linked):
+    """In an album only one photo carries the caption: the others are part
+    of the same message, not commands the bot does not know."""
+    captioned = await feed(sessions, message_update(None, caption="Receipts", media_group_id="g1"))
+    other = await feed(sessions, message_update(None, media_group_id="g1"))
+
+    assert "<b>Receipts</b>" in captioned.sent()[0].text
+    assert other.sent() == []
