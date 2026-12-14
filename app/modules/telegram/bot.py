@@ -794,19 +794,27 @@ def _habit_markup(payload: dict[str, Any]) -> InlineKeyboardMarkup | None:
     return _markup(_rows(buttons))
 
 
-def _retapped(
-    markup: InlineKeyboardMarkup, data: str, tap: "Tap | None", habit_id: int, day: date
+async def _redrawn(
+    session: AsyncSession, user_id: int, markup: InlineKeyboardMarkup, day: date
 ) -> InlineKeyboardMarkup | None:
-    """The buttons with the pressed one showing the tap, or without it if the
-    habit can no longer be marked."""
+    """The habit buttons of `day` under a digest, each drawn from the
+    database: a quick earlier tap whose edit has not reached this message
+    yet shows too, so the next tap does not undo it. A habit that can no
+    longer be marked (deleted, archived) loses its button; others stay."""
+    from app.modules.habits import service as habits_service
+
+    current = {h.id: h for h in await habits_service.habits_for_day(session, user_id, day)}
     rows = []
     for row in markup.inline_keyboard:
         kept = []
         for button in row:
-            if button.callback_data != data:
+            found = _HABIT_DATA.fullmatch(button.callback_data or "")
+            if found is None or found[3] != "k" or _data_day(found[2]) != day:
                 kept.append(button)
-            elif tap is not None:
-                kept.append(habit_button(habit_id, tap.name, tap.count, tap.target, day, "k"))
+            elif (habit := current.get(int(found[1]))) is not None:
+                kept.append(
+                    habit_button(habit.id, habit.name, habit.day.count, habit.target, day, "k")
+                )
         if kept:
             rows.append(kept)
     return _markup(rows)
@@ -1078,13 +1086,13 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                 short = None
                 if habit is not None:
                     assert day is not None
-                    short, tap = await tap_reply(session, user_id, int(habit[1]), day)
+                    short, _ = await tap_reply(session, user_id, int(habit[1]), day)
                     await session.commit()
                     markup = getattr(callback.message, "reply_markup", None)
                     if habit[3] == "l":
                         view = await habits_reply(session, user_id, day)
                     elif isinstance(markup, InlineKeyboardMarkup):
-                        buttons = _retapped(markup, habit[0], tap, int(habit[1]), day)
+                        buttons = await _redrawn(session, user_id, markup, day)
                         edit_buttons = True
                 elif habit_view is not None and habit_view[1] == "w":
                     view = await habits_week_reply(session, user_id)

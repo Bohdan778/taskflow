@@ -374,3 +374,24 @@ async def test_summary_sent_after_midnight_marks_the_summed_day(sessions, client
     await feed(sessions, callback_update(data, user_id=TELEGRAM_ID, markup=markup))
 
     assert await _days(sessions, read) == {date(2026, 3, 14): 1}
+
+
+async def test_tap_under_a_summary_redraws_every_button_from_the_database(
+    sessions, client, linked
+):
+    # Read was marked by a quick earlier tap whose edit has not reached this
+    # message yet: the keyboard that comes with the press still says ⬜ Read.
+    read = await _habit(client, linked, "Read")
+    water = await _habit(client, linked, "Water")
+    await _mark(client, linked, read)
+    keyboard = _keyboard(("⬜ Read", f"hab:{read}:{DAY}:k"), ("⬜ Water", f"hab:{water}:{DAY}:k"))
+
+    telegram = await feed(
+        sessions, callback_update(f"hab:{water}:{DAY}:k", user_id=TELEGRAM_ID, markup=keyboard)
+    )
+
+    [edit] = _markup_edits(telegram)
+    assert _buttons(edit.reply_markup) == [
+        ("✅ Read", f"hab:{read}:{DAY}:k"),
+        ("✅ Water", f"hab:{water}:{DAY}:k"),
+    ]
