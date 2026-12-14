@@ -97,6 +97,18 @@ def _parse_time(token: str) -> tuple[int, int] | None:
 
 def parse_add(text: str, now: datetime) -> NewTask:
     """Parse the arguments of `/add`; `now` is timezone-aware, in the user's zone."""
+    new = parse_tokens(text, now)
+    if not new.title:
+        raise AddCommandError(USAGE)
+    if len(new.title) > TITLE_MAX:
+        raise AddCommandError(f"The title is too long: at most {TITLE_MAX} characters.")
+    return new
+
+
+def parse_tokens(text: str, now: datetime) -> NewTask:
+    """The priority, date and time at the end of `text`, and the title before
+    them, which may be empty or too long. Raises AddCommandError for a token
+    shaped like a priority, date or time that is not a real one."""
     tokens = text.split()
     priority: int | None = None
     due_date: date | None = None
@@ -128,10 +140,6 @@ def parse_add(text: str, now: datetime) -> NewTask:
         tokens.pop()
 
     title = " ".join(tokens)
-    if not title:
-        raise AddCommandError(USAGE)
-    if len(title) > TITLE_MAX:
-        raise AddCommandError(f"The title is too long: at most {TITLE_MAX} characters.")
 
     due_at: datetime | None = None
     if due_date is not None or due_time is not None:
