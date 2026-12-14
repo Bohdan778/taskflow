@@ -84,6 +84,13 @@ type ColumnProps = {
   children: ReactNode
 }
 
+/** Each column's colour, beside its name: grey, teal, green. */
+const COLUMN_DOT: Record<BoardStatus, string> = {
+  todo: "bg-muted-foreground",
+  in_progress: "bg-primary",
+  done: "bg-green-600",
+}
+
 function BoardColumn({ status, title, count, footer, children }: ColumnProps) {
   const headingId = `column-${status}`
   // The whole column takes drops, so an empty one does too.
@@ -93,11 +100,15 @@ function BoardColumn({ status, title, count, footer, children }: ColumnProps) {
       ref={setNodeRef}
       aria-labelledby={headingId}
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl bg-muted/50 p-3 transition-colors",
-        isOver && "bg-muted"
+        "flex min-w-0 flex-col gap-2.5 rounded-2xl bg-muted/70 p-3 transition-colors",
+        isOver && "bg-muted ring-2 ring-primary/30"
       )}
     >
-      <header className="flex items-center gap-2 px-1">
+      <header className="flex items-center gap-2 px-1 pt-0.5">
+        <span
+          aria-hidden="true"
+          className={cn("size-2.5 shrink-0 rounded-full", COLUMN_DOT[status])}
+        />
         <h2
           id={headingId}
           // Takes focus when a card moved here is hidden by the filters.
@@ -106,7 +117,10 @@ function BoardColumn({ status, title, count, footer, children }: ColumnProps) {
         >
           {title}
         </h2>
-        <Badge variant="secondary">
+        <Badge
+          variant="secondary"
+          className="bg-card text-muted-foreground tabular-nums"
+        >
           {count}
           <span className="sr-only"> tasks</span>
         </Badge>

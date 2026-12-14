@@ -86,6 +86,29 @@ describe("TasksPage board", () => {
     ).toHaveAttribute("href", "/tasks/1")
   })
 
+  it("says which open tasks are past their deadline", async () => {
+    stubTasks([
+      task({ id: 1, title: "Late", due_at: "2020-03-01T10:00:00Z" }),
+      task({ id: 2, title: "Later", due_at: "2099-03-01T10:00:00Z" }),
+      task({
+        id: 3,
+        title: "Finished late",
+        status: "done",
+        due_at: "2020-03-01T10:00:00Z",
+      }),
+    ])
+    renderTasks()
+    await board()
+
+    const card = async (title: string) =>
+      (await screen.findByText(title)).closest("article")!
+    expect(within(await card("Late")).getByText("Overdue,")).toBeInTheDocument()
+    expect(within(await card("Later")).queryByText("Overdue,")).toBeNull()
+    expect(
+      within(await card("Finished late")).queryByText("Overdue,")
+    ).toBeNull()
+  })
+
   it("shows an error with a retry when the tasks do not load", async () => {
     let fail = true
     stubTasks([task({ title: "Write spec" })], {
