@@ -50,7 +50,7 @@
 
 /* Theme "Clean focus" (#280): slate neutrals and one teal brand colour.
    Text pairs are checked for WCAG AA: primary-foreground on primary 5.5:1,
-   muted-foreground on muted 5.0:1, sidebar accent text 6.7:1. */
+   muted-foreground on muted 5.0:1. */
 :root {
   color-scheme: light;
   --background: oklch(0.984 0.003 247.9); /* #f8fafc */
@@ -84,8 +84,10 @@
   --sidebar-foreground: oklch(0.372 0.039 257.3); /* #334155 */
   --sidebar-primary: oklch(0.511 0.086 186.4);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.953 0.05 180.8); /* #ccfbf1 */
-  --sidebar-accent-foreground: oklch(0.437 0.071 188.2); /* #115e59 */
+  /* Neutral, because the sidebar uses it for hover as well as the active
+     page; the teal active state is set on the menu items themselves. */
+  --sidebar-accent: oklch(0.968 0.007 247.9); /* #f1f5f9 */
+  --sidebar-accent-foreground: oklch(0.208 0.04 265.8);
   --sidebar-border: oklch(0.929 0.013 255.5);
   --sidebar-ring: oklch(0.511 0.086 186.4);
 }
@@ -123,8 +125,8 @@
   --sidebar-foreground: oklch(0.869 0.02 252.9);
   --sidebar-primary: oklch(0.785 0.133 181.9);
   --sidebar-primary-foreground: oklch(0.277 0.045 192.5);
-  --sidebar-accent: oklch(0.386 0.059 188.4); /* #134e4a */
-  --sidebar-accent-foreground: oklch(0.91 0.093 180.4); /* #99f6e4 */
+  --sidebar-accent: oklch(0.279 0.037 260); /* #1e293b */
+  --sidebar-accent-foreground: oklch(0.968 0.007 247.9);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.785 0.133 181.9);
 }
