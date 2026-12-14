@@ -28,7 +28,7 @@ from app.modules.projects.models import Project
 from app.modules.reminders import service as reminders
 from app.modules.schedule import service as schedule_service
 from app.modules.tasks import service as task_service
-from app.modules.tasks.models import TaskStatus
+from app.modules.tasks.models import Task, TaskStatus
 from app.modules.tasks.schemas import TaskListQuery
 from app.modules.telegram import bot, service
 from app.modules.telegram.add_command import USAGE, NewTask
@@ -258,6 +258,44 @@ async def test_open_tasks_groups_on_a_dst_change_day(sessions, kyiv_user, day):
 
     assert [t.id for t in tasks] == [before, at_start, late, at_end]
     assert [bot._group_of(t, now) for t in tasks] == [0, 1, 1, 2]
+
+
+async def test_open_tasks_follows_the_task_list_filters(sessions, kyiv_user, monkeypatch):
+    """#295: a filter added to the task list (here: hide one title) reaches /tasks."""
+    uid = kyiv_user["id"]
+    shown = await _task(sessions, uid, "shown", priority=2)
+    await _task(sessions, uid, "hidden", priority=1)
+    original = task_service._filtered
+    monkeypatch.setattr(
+        task_service,
+        "_filtered",
+        lambda user_id, params: original(user_id, params).where(Task.title != "hidden"),
+    )
+
+    async with sessions() as s:
+        tasks, total = await service.open_tasks(s, uid, datetime.now(KYIV))
+        past_end, past_total = await service.open_tasks(
+            s, uid, datetime.now(KYIV), limit=1, offset=5
+        )
+
+    assert [t.id for t in tasks] == [shown]
+    assert total == 1
+    assert (past_end, past_total) == ([], 1)
+
+
+async def test_list_user_tasks_order_by_replaces_the_sort(sessions, kyiv_user):
+    uid = kyiv_user["id"]
+    a = await _task(sessions, uid, "b", priority=1)
+    b = await _task(sessions, uid, "a", priority=2)
+    c = await _task(sessions, uid, "a", priority=1)
+
+    async with sessions() as s:
+        tasks, total = await task_service.list_user_tasks(
+            s, uid, TaskListQuery(sort="-priority"), order_by=(Task.title,)
+        )
+
+    assert [t.id for t in tasks] == [b, c, a]  # by title, ties by id; -priority ignored
+    assert total == 3
 
 
 async def test_upcoming_events_seven_days(sessions, kyiv_user):

@@ -9,12 +9,13 @@ the bottom one step above the last. Clients never send positions for a move,
 only the card it goes under, so a stale client view cannot produce a
 collision."""
 
+from collections.abc import Sequence
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import QueryableAttribute, undefer
 
 from app.modules.projects import service as project_service
 from app.modules.tasks import files
@@ -77,25 +78,32 @@ def _filtered(user_id: int, params: TaskListQuery) -> Select:
 
 
 async def list_user_tasks(
-    session: AsyncSession, user_id: int, params: TaskListQuery
+    session: AsyncSession,
+    user_id: int,
+    params: TaskListQuery,
+    *,
+    order_by: Sequence[ColumnElement[Any] | QueryableAttribute[Any]] | None = None,
 ) -> tuple[list[Task], int]:
     """One page of the user's tasks matching the filters (all of them without
     limit), plus the total number of matching tasks. Ties in the sort column
     are broken by id; tasks without the sort value (only due_at can be NULL)
-    go last in both directions.
+    go last in both directions. `order_by`, for a caller that needs an order
+    `sort` cannot express (the bot's /tasks groups), replaces `sort`; ties are
+    still broken by id.
 
     The total is counted by a window function in the same query as the page,
     so both come from one snapshot. Only a page past the end has no row to
     carry it; then a separate COUNT is run."""
     query = _filtered(user_id, params)
 
-    descending = params.sort.startswith("-")
-    column = _SORT_COLUMNS[params.sort.lstrip("-")]
-    order = (column.desc() if descending else column.asc()).nulls_last()
+    if order_by is None:
+        descending = params.sort.startswith("-")
+        column = _SORT_COLUMNS[params.sort.lstrip("-")]
+        order_by = ((column.desc() if descending else column.asc()).nulls_last(),)
     rows = (
         await session.execute(
             query.add_columns(func.count().over())
-            .order_by(order, Task.id)
+            .order_by(*order_by, Task.id)
             .limit(params.limit)
             .offset(params.offset)
         )
