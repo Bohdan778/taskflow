@@ -47,6 +47,9 @@ from app.modules.telegram.add_command import AddCommandError, parse_add
 from app.modules.telegram.service import LinkResult
 
 if TYPE_CHECKING:  # reminders.service imports this module
+    from app.modules.habits.schedule import StreakUnit
+    from app.modules.habits.schemas import HabitWithLogs
+    from app.modules.habits.service import Tap
     from app.modules.reminders.service import Snooze
 
 logger = logging.getLogger(__name__)
@@ -86,6 +89,7 @@ HELP = "\n".join(
         "e.g. <code>/add Write report !1 tomorrow 18:00</code>",
         "/done &lt;task id&gt; - mark a task done; or press ✓ under a list",
         "/schedule - your events in the next 7 days",
+        "/habits - today's habits and streaks; tap one to mark it",
         "/help - this list",
     ]
 )
@@ -95,6 +99,7 @@ COMMANDS = [
     BotCommand(command="add", description="Add a task: /add <title> [!1-!5] [date] [time]"),
     BotCommand(command="done", description="Mark a task done: /done <task id>"),
     BotCommand(command="schedule", description="Events in the next 7 days"),
+    BotCommand(command="habits", description="Today's habits: mark them in one tap"),
     BotCommand(command="help", description="What the bot can do"),
 ]
 
@@ -653,6 +658,134 @@ async def _edit(bot: Bot, message: MaybeInaccessibleMessageUnion, reply: Reply) 
         logger.warning("Could not update message %s", message.message_id, exc_info=True)
 
 
+# --- habits (#201) -------------------------------------------------------------
+# hab:<habit id>:<YYYYMMDD>:<l|k>: a tap on a habit for that day, the day of
+# the message it is under (yesterday's evening summary marks yesterday). l
+# redraws the /habits list, k only the button (under a digest or a reminder).
+# habv:<l|w>: the /habits list or its last 7 days, for the user's today.
+
+MAX_HABIT_BUTTONS = 40
+_HABIT_DATA = re.compile(r"hab:([1-9][0-9]{0,9}):([0-9]{8}):([lk])")
+_HABIT_VIEW = re.compile(r"habv:([lw])")
+NO_HABITS = "No habits yet. Add them on the Habits page in TaskFlow."
+HABIT_GONE = "This habit no longer exists."
+HABIT_ARCHIVED = "This habit is archived."
+MAX_NOT_TODAY = 300  # characters of the "Not today" line
+
+
+def _day_data(day: date) -> str:
+    return f"{day:%Y%m%d}"
+
+
+def _data_day(text: str) -> date | None:
+    try:
+        return datetime.strptime(text, "%Y%m%d").date()
+    except ValueError:
+        return None
+
+
+def _amount(count: int, target: int) -> str:
+    return f" {count}/{target}" if target > 1 else ""
+
+
+def habit_label(name: str, count: int, target: int) -> str:
+    """'✅ Read', '⬜ Water 3/8': a habit's button. Not HTML."""
+    mark = "✅" if count >= target else "⬜"
+    return f"{mark} {_cut(name, MAX_BUTTON_TITLE)}{_amount(count, target)}"
+
+
+def habit_button(
+    habit_id: int, name: str, count: int, target: int, day: date, view: str
+) -> InlineKeyboardButton:
+    return InlineKeyboardButton(
+        text=habit_label(name, count, target),
+        callback_data=f"hab:{habit_id}:{_day_data(day)}:{view}",
+    )
+
+
+def _rows(buttons: Sequence[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
+    return [list(buttons[i : i + BUTTONS_PER_ROW]) for i in range(0, len(buttons), BUTTONS_PER_ROW)]
+
+
+def streak_text(current: int, unit: "StreakUnit") -> str | None:
+    """'🔥 5 days', '🔥 1 week'; None without a streak."""
+    if current <= 0:
+        return None
+    return f"🔥 {_count(current, unit.value, unit.value + 's')}"
+
+
+def _habit_line(habit: "HabitWithLogs") -> str:
+    day = habit.day
+    parts = [
+        f"{'✅' if day.done else '⬜'} {_esc(_short(habit.name))}{_amount(day.count, habit.target)}"
+    ]
+    if habit.frequency_type == "weekly_count":
+        parts.append(f"{day.week_done}/{day.week_target} this week")
+    streak = streak_text(habit.current_streak, habit.streak_unit)
+    if streak:
+        parts.append(streak)
+    return " · ".join(parts)
+
+
+async def habits_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
+    """The habits of `day` (the user's today if not given): each due one with
+    its marks and streak and a button that marks it, those not due that day
+    on one line, and a button to the last 7 days."""
+    from app.modules.habits import service as habits_service
+
+    habits = await habits_service.habits_for_day(session, user_id, day)
+    if not habits:
+        return Reply(NO_HABITS)
+    day = habits[0].day.date
+    due = [h for h in habits if h.day.scheduled]
+    off = [h.name for h in habits if not h.day.scheduled]
+    head = f"<b>🔁 Habits, {_weekday(day)}</b>"
+    foot = (
+        f"<i>Not today: {_esc(_cut(', '.join(_one_line(n) for n in off), MAX_NOT_TODAY))}</i>"
+        if off
+        else ""
+    )
+    lines, shown = _fit(
+        [_habit_line(h) for h in due],
+        MAX_REPLY - _visible_len(head) - _visible_len(foot) - 4,
+    )
+    text = "\n\n".join(part for part in (head, "\n".join(lines), foot) if part)
+    kept = due[: min(shown, MAX_HABIT_BUTTONS)]
+    buttons = [habit_button(h.id, h.name, h.day.count, h.target, day, "l") for h in kept]
+    week = InlineKeyboardButton(text="📅 Week", callback_data="habv:w")
+    return Reply(text, _markup([*_rows(buttons), [week]]))
+
+
+async def tap_reply(
+    session: AsyncSession, user_id: int, habit_id: int, day: date
+) -> tuple[str, "Tap | None"]:
+    """Tap the habit on `day`: the popup answer, and the tap (None when it
+    was refused). Plain text."""
+    from app.modules.habits import service as habits_service
+    from app.modules.habits.service import TapOutcome
+
+    if habit_id > _MAX_TASK_ID:
+        return HABIT_GONE, None
+    try:
+        tap = await habits_service.tap_habit(session, user_id, habit_id, day)
+    except habits_service.HabitNotFound:
+        return HABIT_GONE, None
+    except habits_service.HabitArchived:
+        return HABIT_ARCHIVED, None
+    except (habits_service.FutureDate, habits_service.TooEarly):
+        return "That day can't be marked.", None
+    name = _cut(tap.name, MAX_BUTTON_TITLE)
+    if tap.outcome is TapOutcome.ALREADY:
+        return f"Already marked: {name}", tap
+    if tap.outcome is TapOutcome.NOTHING:
+        return f"Not marked: {name}", tap
+    if tap.count >= tap.target:
+        return f"✓ {name}", tap
+    if tap.target > 1:
+        return f"{name}: {tap.count}/{tap.target}", tap
+    return f"Unmarked: {name}", tap
+
+
 # --- dispatcher --------------------------------------------------------------
 
 
@@ -712,6 +845,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     async def on_schedule(message: Message) -> None:
         await answer(message, schedule_reply)
 
+    @router.message(Command("habits"), private)
+    async def on_habits(message: Message) -> None:
+        await answer(message, habits_reply)
+
     @router.message(Command("add"), private)
     async def on_add(message: Message, command: CommandObject) -> None:
         await answer(message, lambda session, user_id: add_reply(session, user_id, command.args))
@@ -730,6 +867,11 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         snooze = _SNOOZE_DATA.fullmatch(data)
         if snooze is not None and int(snooze[4]) in SNOOZE_MINUTES[snooze[1]]:
             await on_snooze(callback, bot, snooze)
+            return
+        habit = _HABIT_DATA.fullmatch(data)
+        habit_view = _HABIT_VIEW.fullmatch(data)
+        if (habit is not None or habit_view is not None) and callback.message is not None:
+            await on_habit(callback, bot, habit, habit_view)
             return
         done = _DONE_DATA.fullmatch(data)
         page = _PAGE_DATA.fullmatch(data)
@@ -789,6 +931,36 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             await callback.answer(short)
         if edit is not None:
             await _edit(bot, callback.message, Reply(edit))
+
+    async def on_habit(
+        callback: CallbackQuery,
+        bot: Bot,
+        habit: re.Match[str] | None,
+        habit_view: re.Match[str] | None,
+    ) -> None:
+        assert callback.message is not None
+        day = _data_day(habit[2]) if habit is not None else None
+        if habit is not None and day is None:
+            await callback.answer()  # no day anyone was shown
+            return
+        short: str | None = NOT_LINKED
+        view = None
+        async with sessions() as session:
+            user_id = await service.linked_user_id(session, callback.from_user.id)
+            if user_id is not None:
+                short = None
+                if habit is not None:
+                    assert day is not None
+                    short, _ = await tap_reply(session, user_id, int(habit[1]), day)
+                    await session.commit()
+                    view = await habits_reply(session, user_id, day)
+                else:
+                    view = await habits_reply(session, user_id)
+                await session.commit()
+        with suppress(TelegramAPIError):  # stored already: see on_button
+            await callback.answer(short)
+        if view is not None:
+            await _edit(bot, callback.message, view)
 
     @router.errors()
     async def on_error(event: ErrorEvent, bot: Bot) -> bool:
