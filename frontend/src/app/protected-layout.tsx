@@ -9,10 +9,10 @@ import {
 import { AppSidebar } from "@/app/app-sidebar"
 import type { RouteHandle } from "@/app/document-title"
 import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
+import { Topbar } from "@/app/topbar"
 import {
   SidebarInset,
   SidebarProvider,
-  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
 
@@ -36,13 +36,7 @@ export function ProtectedLayout() {
       <FocusMainOnNavigate />
       <AppSidebar />
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
-          {/* 44 px on phones: a comfortable touch target. */}
-          <SidebarTrigger className="max-md:size-11" />
-          <span className="font-semibold tracking-tight md:hidden">
-            TaskFlow
-          </span>
-        </header>
+        <Topbar />
         <div
           id="main-content"
           tabIndex={-1}
