@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.history import done_rate, period
-from app.modules.habits.models import Habit, HabitLog
+from app.modules.habits.models import Habit, HabitFrequency, HabitLog
 from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, StreakUnit, day_progress
 from app.modules.habits.schemas import (
     HabitCreate,
@@ -174,6 +174,22 @@ async def habits_for_day(
             )
         )
     return habits
+
+
+async def unmarked_for_day(session: AsyncSession, user_id: int, day: date) -> list[HabitWithLogs]:
+    """The habits in the list still to do on `day`, in the user's order, for
+    the bot's digests and habit reminder (#201): due that day and not done,
+    and for a weekly_count habit, its week not yet done either: three gym
+    days of three leave nothing to remind of on the fourth."""
+    return [
+        h
+        for h in await habits_for_day(session, user_id, day)
+        if h.day.scheduled
+        and not h.day.done
+        and not (
+            h.frequency_type is HabitFrequency.WEEKLY_COUNT and h.day.week_done >= h.day.week_target
+        )
+    ]
 
 
 async def habit_history(

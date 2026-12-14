@@ -752,3 +752,31 @@ async def test_habit_reminder_late_within_grace_after_midnight_is_for_its_day(
     assert await _run(sessions, _digests(_utc(7, 22, 31))) == 0  # 00:31 Tuesday: too late
     assert await _run(sessions, _digests(_utc(7, 22, 10))) == 1  # 00:10 Tuesday
     assert await _keys(sessions, reminders.HABIT_REMINDER) == ["habit_reminder:2026-12-07"]
+
+
+async def test_weekly_habit_with_its_week_done_is_not_reminded(client, sessions, linked):
+    gym = await _habit(client, linked, "Gym", frequency_type="weekly_count", frequency_value=2)
+    for day in ("2026-12-07", "2026-12-08"):  # Monday, Tuesday: 2 of 2 this week
+        r = await client.post(
+            f"{HABITS}/{gym}/logs", params={"log_date": day}, headers=linked["headers"]
+        )
+        assert r.status_code == 201, r.text
+
+    # Wednesday: the evening summary (18:00) and the habit reminder (20:00).
+    assert await _run(sessions, _digests(_utc(9, 16, 0))) == 1
+    assert await _run(sessions, _digests(_utc(9, 18, 0))) == 0
+
+    [summary] = await _stored(sessions, reminders.EVENING_SUMMARY)
+    assert "Gym" not in summary.payload["text"]
+    assert summary.payload["habits"] == []
+    assert await _keys(sessions, reminders.HABIT_REMINDER) == []
+
+
+async def test_weekly_habit_short_of_its_week_is_reminded(client, sessions, linked):
+    gym = await _habit(client, linked, "Gym", frequency_type="weekly_count", frequency_value=2)
+    r = await client.post(
+        f"{HABITS}/{gym}/logs", params={"log_date": "2026-12-07"}, headers=linked["headers"]
+    )
+    assert r.status_code == 201, r.text
+
+    assert await _run(sessions, _digests(_utc(9, 18, 0))) == 1  # Wednesday, 1 of 2

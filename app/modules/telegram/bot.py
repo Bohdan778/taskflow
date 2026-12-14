@@ -745,11 +745,10 @@ _HABIT_DIGESTS = ("evening_summary", "habit_reminder")
 
 
 async def _unmarked(session: AsyncSession, user_id: int, day: date) -> list["HabitWithLogs"]:
-    """The habits due on `day` and not yet done, in the user's order."""
+    """The habits still to do on `day` (habits_service.unmarked_for_day)."""
     from app.modules.habits import service as habits_service
 
-    habits = await habits_service.habits_for_day(session, user_id, day)
-    return [h for h in habits if h.day.scheduled and not h.day.done]
+    return await habits_service.unmarked_for_day(session, user_id, day)
 
 
 async def digest_habits(session: AsyncSession, user_id: int, day: date) -> list[dict[str, Any]]:
