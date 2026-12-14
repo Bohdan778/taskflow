@@ -1019,7 +1019,7 @@ def test_email_case_migration_stops_on_accounts_that_differ_only_in_case(scratch
     up = alembic("upgrade", "head")
 
     assert up.returncode != 0
-    assert "2 email addresses" in up.stderr, up.stderr
+    assert "shared by more than one account: 2." in up.stderr, up.stderr
     assert _emails() == existing
     version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
     assert version == BEFORE_EMAIL_CASE

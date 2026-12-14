@@ -33,9 +33,9 @@ def upgrade() -> None:
     shared = op.get_bind().execute(sa.text(f"SELECT count(*) FROM ({SHARED}) AS s")).scalar_one()
     if shared:
         raise RuntimeError(
-            f"Cannot make emails unique whatever their case: {shared} email addresses "
-            f"belong to more than one account. List them with `{SHARED}`, keep one "
-            "account for each address and run the migration again."
+            "Cannot make emails unique whatever their case: email addresses shared "
+            f"by more than one account: {shared}. List them with `{SHARED}`, keep "
+            "one account for each address and run the migration again."
         )
     op.drop_index("ix_users_email", table_name="users")
     op.create_index("ix_users_email_lower", "users", [sa.text("lower(email)")], unique=True)
