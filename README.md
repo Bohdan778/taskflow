@@ -117,6 +117,8 @@ uvicorn app.main:app --reload
 
 Події за період: `GET /api/v1/schedule?start=…&end=…` повертає лише події, що перетинаються з `[start, end)` (обидві межі необов'язкові; без них — усі події).
 
+Описи (#253): `description` задачі, звички, події та проєкту — до 5000 символів (`DESCRIPTION_MAX` в `app/core/limits.py`); довший дає 422 з `loc: ["body", "description"]`. Символ — кодова точка Unicode, тож емодзі рахується за один, як у Python і PostgreSQL (`char_length`). Ту саму межу тримає CHECK у базі (`ck_<таблиця>_description_length`), тож її не обійде й запис повз API (бот, worker). Форми сайту показують помилку біля поля ще до запиту.
+
 Звички: `POST /api/v1/habits/{id}/logs?log_date=YYYY-MM-DD` відмічає день, `DELETE` на тому ж шляху скасовує відмітку (404 «Mark not found» з кодом `mark_not_found`, якщо дня не відмічено). Якщо звички немає або вона чужа, усі маршрути `/habits/{id}` відповідають 404 з кодом `habit_not_found`, а не `not_found`, як інші ресурси: так клієнт відрізняє видалену звичку від невідміченого дня. Без `log_date` береться «сьогодні» в часовому поясі користувача з налаштувань; від нього ж рахуються серії (`GET /habits/{id}/stats`; `GET /habits` віддає `current_streak` і `longest_streak` кожної звички одним запитом) і заборона відмічати майбутні дні. Повторна відмітка того самого дня дає 409. `logs` у `GET /habits` йдуть за датою (`log_date` за зростанням), у кожної — `count`, кількість відміток дня.
 
 Розклад і вигляд звички (#263): `frequency_type` — `daily` (щодня), `weekly_count` (N разів на тиждень, `frequency_value` від 1 до 6) або `weekdays` (певні дні, `frequency_value` — маска: біт 0 понеділок … біт 6 неділя, тож пн–пт це 31); `time_of_day` — `morning`, `evening` або `anytime`; `color` і `icon` — зі сталих списків (`HabitColor`, `HabitIcon` в `app/modules/habits/models.py`) або `null`. `POST /habits` без них створює щоденну звичку на будь-який час доби. `PATCH /api/v1/habits/{id}` змінює лише надіслані поля; частоту надсилають парою `frequency_type` + `frequency_value` (для `daily` — `null`), інакше 422. `GET /habits` іде в порядку `sort_order` (нова звичка — в кінці).
@@ -335,6 +337,7 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 | `Could not connect to the message broker` (`Error 10061 connecting to localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
+| `alembic upgrade head`: `Cannot limit descriptions to 5000 characters: rows with a longer description (tasks: N, …)` | У базі є описи, довші за 5000 символів. Міграція їх не обрізає (це текст користувача) і зупиняється, нічого не змінивши. Скороти ці описи (`SELECT id FROM tasks WHERE char_length(description) > 5000`, так само для `habits`, `schedule_events`, `projects`) і запусти міграцію знову |
 | `python -m app.bot`: `Cannot connect to host api.telegram.org:443 … refused` | На деяких Windows системний резолвер дає `127.0.0.2` замість адреси Telegram (перевірка: `python -c "import socket; print(socket.getaddrinfo('api.telegram.org', 443))"`). Додай у `.env` `TELEGRAM_FORCE_IPV4=true`: бот питатиме лише IPv4-адресу (#163) |
 
 ## Frontend
