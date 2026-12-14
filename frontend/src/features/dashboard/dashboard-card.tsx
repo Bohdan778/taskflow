@@ -32,9 +32,16 @@ export function DashboardCard({
 }: DashboardCardProps) {
   const id = useId()
   return (
-    <Card role="region" aria-labelledby={id} className={className}>
+    <Card
+      role="region"
+      aria-labelledby={id}
+      className={cn(
+        "rounded-2xl ring-border [--card-spacing:--spacing(5)]",
+        className
+      )}
+    >
       <CardHeader>
-        <CardTitle>
+        <CardTitle className="text-base font-semibold">
           <h2 id={id}>{title}</h2>
         </CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
@@ -54,16 +61,21 @@ export function CardLink({ to, children }: { to: string; children: string }) {
   )
 }
 
-/** A line in a block's list: a time or date on the left, then the title. */
+/**
+ * A line in a block's list: a time or date on the left, then the title,
+ * and a short tag such as "Now" at the end.
+ */
 export function ItemRow({
   to,
   meta,
   title,
+  tag,
   className,
 }: {
   to: string
   meta?: ReactNode
   title: string
+  tag?: string
   className?: string
 }) {
   return (
@@ -71,7 +83,7 @@ export function ItemRow({
       <Link
         to={to}
         className={cn(
-          "flex min-h-11 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          "flex min-h-11 items-center gap-3 rounded-lg px-2 text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
           className
         )}
       >
@@ -81,6 +93,11 @@ export function ItemRow({
           </span>
         )}
         <span className="min-w-0 truncate">{title}</span>
+        {tag && (
+          <span className="ml-auto shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+            {tag}
+          </span>
+        )}
       </Link>
     </li>
   )

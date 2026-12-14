@@ -1,3 +1,5 @@
+import { useEffect, useId, useState, type ReactNode } from "react"
+
 import { Progress } from "@/components/ui/progress"
 import type { Dashboard, DashboardEvent } from "@/features/dashboard/api"
 import {
@@ -7,8 +9,10 @@ import {
   MoreLink,
   Nothing,
 } from "@/features/dashboard/dashboard-card"
+import { TaskDoneRow } from "@/features/dashboard/task-done-row"
 import { dayLabel, today as dayOf, timeOf } from "@/features/calendar/dates"
 import type { Task } from "@/features/tasks/board"
+import { cn } from "cn"
 
 /*
  * The blocks about the user's day: progress, tasks due today, today's events
@@ -49,28 +53,70 @@ function calendarDay(day: string) {
   return `/calendar?view=day&date=${day}`
 }
 
-export function ProgressCard({ data }: { data: Dashboard }) {
-  const { planned, completed } = data.progress
+/** One figure of the day: what it counts over the figure itself. */
+function Stat({
+  label,
+  children,
+  className,
+}: {
+  label: string
+  children: ReactNode
+  className?: string
+}) {
   return (
-    <DashboardCard
-      title="Daily progress"
-      description="Tasks due today and tasks finished today."
-    >
-      {planned === 0 ? (
-        <Nothing>Nothing planned for today</Nothing>
-      ) : (
-        <Progress
-          value={completed}
-          max={planned}
-          aria-label="Tasks done today"
-          getAriaValueText={() => `${completed} of ${planned} done`}
+    <div className="flex flex-col gap-1 rounded-2xl border bg-card px-4 py-3.5">
+      <dt className="text-sm font-medium text-muted-foreground">{label}</dt>
+      <dd
+        className={cn(
+          "text-2xl font-bold tracking-tight tabular-nums",
+          className
+        )}
+      >
+        {children}
+      </dd>
+    </div>
+  )
+}
+
+/** The day in four figures: done today, overdue, in progress, events. */
+export function ProgressCard({ data }: { data: Dashboard }) {
+  const id = useId()
+  const { planned, completed } = data.progress
+  const inProgress =
+    data.board.find((column) => column.status === "in_progress")?.total ?? 0
+  return (
+    <section aria-labelledby={id}>
+      <h2 id={id} className="sr-only">
+        Daily progress
+      </h2>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Done today">
+          {planned === 0 ? (
+            <span className="block pt-1 text-sm font-normal text-muted-foreground">
+              Nothing planned for today
+            </span>
+          ) : (
+            <Progress
+              value={completed}
+              max={planned}
+              aria-label="Tasks done today"
+              getAriaValueText={() => `${completed} of ${planned} done`}
+              className="gap-2"
+            >
+              <span className="text-primary">{`${completed} of ${planned} done`}</span>
+            </Progress>
+          )}
+        </Stat>
+        <Stat
+          label="Overdue"
+          className={data.overdue.total > 0 ? "text-destructive" : undefined}
         >
-          <p className="text-2xl font-semibold tabular-nums">
-            {`${completed} of ${planned} done`}
-          </p>
-        </Progress>
-      )}
-    </DashboardCard>
+          {data.overdue.total}
+        </Stat>
+        <Stat label="In progress">{inProgress}</Stat>
+        <Stat label="Events today">{data.events_today.length}</Stat>
+      </dl>
+    </section>
   )
 }
 
@@ -82,12 +128,12 @@ export function TodayCard({
   className?: string
 }) {
   const tz = data.timezone
-  const row = (task: Task, meta: string) => (
-    <ItemRow
+  const row = (task: Task, meta: string, metaClassName?: string) => (
+    <TaskDoneRow
       key={task.id}
-      to={`/tasks/${task.id}`}
+      task={task}
       meta={meta}
-      title={task.title}
+      metaClassName={metaClassName}
     />
   )
   return (
@@ -121,7 +167,8 @@ export function TodayCard({
                   dayOf(tz, new Date(task.due_at!)),
                   data.date,
                   DAY_PATTERN
-                )
+                ),
+                "text-destructive"
               )
             )}
           </ul>
@@ -136,7 +183,35 @@ export function TodayCard({
   )
 }
 
+/** The time now, as of the last whole minute: enough for Now and Next. */
+function useMinuteClock() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+/**
+ * The event on now, if any, and the next one to start: the tags the
+ * schedule shows.
+ */
+function nowAndNext(events: DashboardEvent[], now: number) {
+  const on = events.filter(
+    (event) =>
+      new Date(event.start_time).getTime() <= now &&
+      now < new Date(event.end_time).getTime()
+  )
+  const next = events
+    .filter((event) => new Date(event.start_time).getTime() > now)
+    .sort((a, b) => a.start_time.localeCompare(b.start_time))[0]
+  return { on: new Set(on.map((event) => event.id)), next: next?.id }
+}
+
 export function ScheduleCard({ data }: { data: Dashboard }) {
+  const now = useMinuteClock()
+  const { on, next } = nowAndNext(data.events_today, now)
   return (
     <DashboardCard
       title="Today's schedule"
@@ -146,14 +221,23 @@ export function ScheduleCard({ data }: { data: Dashboard }) {
         <Nothing>No events today</Nothing>
       ) : (
         <ul className="flex flex-col">
-          {data.events_today.map((event) => (
-            <ItemRow
-              key={event.id}
-              to={calendarDay(data.date)}
-              meta={eventTime(event, data.timezone, data.date)}
-              title={event.title}
-            />
-          ))}
+          {data.events_today.map((event) => {
+            const tag = on.has(event.id)
+              ? "Now"
+              : event.id === next
+                ? "Next"
+                : undefined
+            return (
+              <ItemRow
+                key={event.id}
+                to={calendarDay(data.date)}
+                meta={eventTime(event, data.timezone, data.date)}
+                title={event.title}
+                tag={tag}
+                className={tag && "bg-primary/5"}
+              />
+            )
+          })}
         </ul>
       )}
     </DashboardCard>
