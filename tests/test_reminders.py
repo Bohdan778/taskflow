@@ -615,6 +615,9 @@ async def test_schedule_reminders_runs_every_kind(
     await _event(client, linked, timedelta(minutes=10))
 
     assert await _run(sessions, reminders.schedule_reminders) == 3
+    # One of each: a sum of 3 would also come from one kind run twice.
+    assert len(await _stored(sessions, reminders.TASK_DUE)) == 1
+    assert len(await _stored(sessions, reminders.EVENT_START)) == 1
     # The digests get the database clock, as an aware moment.
     assert len(seen) == 1
     assert abs(seen[0] - datetime.now(UTC)) < timedelta(minutes=1)
