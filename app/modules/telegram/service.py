@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
@@ -285,15 +285,40 @@ async def day_summary(
 
 
 async def open_tasks(
-    session: AsyncSession, user_id: int, limit: int = 20, offset: int = 0
+    session: AsyncSession, user_id: int, now: datetime, limit: int = 20, offset: int = 0
 ) -> tuple[list[Task], int]:
-    """`limit` open tasks from `offset`, the most important (priority 1)
-    first, ties by id, and how many open tasks there are in all."""
-    return await task_service.list_user_tasks(
-        session,
-        user_id,
-        TaskListQuery(status=list(OPEN_STATUSES), sort="priority", limit=limit, offset=offset),
+    """`limit` open tasks from `offset` and how many open tasks there are in all.
+
+    Ordered by the bot's groups, Overdue → Today → Later → No date, so each
+    group is contiguous across pages (#271); within a group the most important
+    (priority 1) first, ties by id. `now` is aware, in the user's zone: its
+    date is the local today, the same one the caller draws the headers with."""
+    zone = now.tzinfo
+    assert isinstance(zone, ZoneInfo)
+    start = user_service.midnight(now.date(), zone)
+    end = user_service.midnight(now.date() + timedelta(days=1), zone)
+    group = case(
+        (Task.due_at.is_(None), 3),
+        (Task.due_at < start, 0),
+        (Task.due_at < end, 1),
+        else_=2,
     )
+    where = (Task.user_id == user_id, Task.status.in_(OPEN_STATUSES))
+    rows = (
+        await session.execute(
+            select(Task, func.count().over())
+            .where(*where)
+            .order_by(group, Task.priority, Task.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    if rows:
+        return [task for task, _ in rows], rows[0][1]
+    if offset == 0:
+        return [], 0
+    total = await session.scalar(select(func.count()).select_from(Task).where(*where))
+    return [], total or 0
 
 
 async def project_names(session: AsyncSession, user_id: int, ids: set[int]) -> dict[int, str]:
