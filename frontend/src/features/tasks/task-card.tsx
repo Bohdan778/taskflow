@@ -5,6 +5,7 @@ import { CalendarClockIcon, CalendarIcon, FlagIcon } from "lucide-react"
 import type { ComponentProps, ReactNode } from "react"
 import { Link, useLocation } from "react-router"
 
+import { dayStart, today } from "@/features/calendar/dates"
 import type { Project } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
 import { browserTimezone } from "@/lib/timezone"
@@ -99,13 +100,14 @@ type TaskCardProps = {
   className?: string
 } & Omit<ComponentProps<"article">, "children">
 
-/** Whether an open task's deadline has passed; a done one never is. */
-export function isOverdue(task: Task, now = Date.now()): boolean {
-  return (
-    task.status !== "done" &&
-    task.due_at !== null &&
-    new Date(task.due_at).getTime() < now
-  )
+/**
+ * Whether an open task is overdue: due before the start of the user's today
+ * (todayStart), as the Overdue filter and the dashboard count it. A task due
+ * earlier today is not overdue yet; a done one never is.
+ */
+export function isOverdue(task: Task, todayStart: Date): boolean {
+  const open = task.status === "todo" || task.status === "in_progress"
+  return open && task.due_at !== null && new Date(task.due_at) < todayStart
 }
 
 /** A task on the board: title (a link to its details), priority, project, deadline. */
@@ -119,7 +121,8 @@ export function TaskCard({
   className,
   ...props
 }: TaskCardProps) {
-  const overdue = isOverdue(task)
+  const zone = tz ?? browserTimezone()
+  const overdue = isOverdue(task, dayStart(today(zone), zone))
   const done = task.status === "done"
   return (
     <article
@@ -162,7 +165,7 @@ export function TaskCard({
               <CalendarIcon aria-hidden="true" className="size-3.5" />
             )}
             {overdue && <span className="sr-only">Overdue,</span>}
-            <span>{`Due ${shortDate(task.due_at, tz ?? browserTimezone())}`}</span>
+            <span>{`Due ${shortDate(task.due_at, zone)}`}</span>
           </span>
         )}
       </div>

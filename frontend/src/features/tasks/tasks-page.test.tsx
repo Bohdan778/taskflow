@@ -1,6 +1,14 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
 import { applyMove, type Move, type Task } from "@/features/tasks/board"
 import { kyivSettings } from "@/test/calendar"
@@ -107,6 +115,34 @@ describe("TasksPage board", () => {
     expect(
       within(await card("Finished late")).queryByText("Overdue,")
     ).toBeNull()
+  })
+
+  it("counts a task as overdue from the day after its deadline, as the filter does", async () => {
+    // 12:00 on Tuesday 8 Dec in Kyiv, the user's timezone.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-08T10:00:00Z"),
+    })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    stubTasks([
+      // 09:00 today in Kyiv: past, but not overdue yet.
+      task({ id: 1, title: "This morning", due_at: "2026-12-08T07:00:00Z" }),
+      // 22:00 yesterday in Kyiv.
+      task({ id: 2, title: "Last night", due_at: "2026-12-07T20:00:00Z" }),
+    ])
+    renderTasks()
+    await board()
+
+    const card = async (title: string) =>
+      (await screen.findByText(title)).closest("article")!
+    expect(
+      within(await card("This morning")).queryByText("Overdue,")
+    ).toBeNull()
+    expect(
+      within(await card("Last night")).getByText("Overdue,")
+    ).toBeInTheDocument()
   })
 
   it("shows an error with a retry when the tasks do not load", async () => {
