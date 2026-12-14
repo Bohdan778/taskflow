@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react"
+import { useEffect, useId, useState, type ReactNode } from "react"
 
 import { Progress } from "@/components/ui/progress"
 import type { Dashboard, DashboardEvent } from "@/features/dashboard/api"
@@ -183,12 +183,21 @@ export function TodayCard({
   )
 }
 
+/** The time now, as of the last whole minute: enough for Now and Next. */
+function useMinuteClock() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
 /**
  * The event on now, if any, and the next one to start: the tags the
- * schedule shows. Read from the clock at render.
+ * schedule shows.
  */
-function nowAndNext(events: DashboardEvent[]) {
-  const now = Date.now()
+function nowAndNext(events: DashboardEvent[], now: number) {
   const on = events.filter(
     (event) =>
       new Date(event.start_time).getTime() <= now &&
@@ -201,7 +210,8 @@ function nowAndNext(events: DashboardEvent[]) {
 }
 
 export function ScheduleCard({ data }: { data: Dashboard }) {
-  const { on, next } = nowAndNext(data.events_today)
+  const now = useMinuteClock()
+  const { on, next } = nowAndNext(data.events_today, now)
   return (
     <DashboardCard
       title="Today's schedule"

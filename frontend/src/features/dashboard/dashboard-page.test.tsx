@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -240,6 +240,47 @@ describe("Dashboard page", () => {
     expect(link(/Review/)).toHaveTextContent("Now")
     expect(link(/Lunch talk/)).toHaveTextContent("Next")
     expect(link(/Gym/)).not.toHaveTextContent(/Now|Next/)
+  })
+
+  it("moves Now and Next on as the clock goes", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setInterval", "clearInterval"],
+      now: new Date("2026-12-08T10:00:00Z"),
+    })
+    stubDashboard(() =>
+      dashboard({
+        events_today: [
+          // 11:30-12:30 in Kyiv, then 14:00-15:00.
+          calendarEvent({
+            id: 1,
+            title: "Review",
+            start_time: "2026-12-08T09:30:00Z",
+            end_time: "2026-12-08T10:30:00Z",
+          }),
+          calendarEvent({
+            id: 2,
+            title: "Lunch talk",
+            start_time: "2026-12-08T12:00:00Z",
+            end_time: "2026-12-08T13:00:00Z",
+          }),
+        ],
+      })
+    )
+    renderDashboard()
+    const schedule = await screen.findByRole("region", {
+      name: "Today's schedule",
+    })
+    const link = (name: RegExp) => within(schedule).getByRole("link", { name })
+    expect(link(/Review/)).toHaveTextContent("Now")
+
+    // 12:31 in Kyiv: Review is over.
+    act(() => {
+      vi.setSystemTime(new Date("2026-12-08T10:31:00Z"))
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(link(/Review/)).not.toHaveTextContent(/Now|Next/)
+    expect(link(/Lunch talk/)).toHaveTextContent("Next")
   })
 
   it("says when a block has nothing", async () => {
