@@ -14,6 +14,7 @@ import {
 import { QuickAddCard } from "@/features/dashboard/quick-add-card"
 
 const GRID = "grid gap-4 lg:grid-cols-3"
+const COLUMN = "flex min-w-0 flex-col gap-4"
 
 /**
  * The start page (spec 4.2): the user's day at a glance, from one request
@@ -23,8 +24,8 @@ const GRID = "grid gap-4 lg:grid-cols-3"
 export function DashboardPage() {
   const query = useDashboard()
   return (
-    <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+    <main className="flex flex-1 flex-col gap-5 p-4 md:p-7">
+      <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
       <QueryState
         query={query}
         errorTitle="Could not load the dashboard"
@@ -40,17 +41,23 @@ export function DashboardPage() {
       >
         {(data) => (
           <>
-            <p className="-mt-2 text-muted-foreground">
+            <p className="-mt-3 text-sm text-muted-foreground">
               {`${dayLabel(data.date, "EEEE, d MMMM")} · ${data.timezone}`}
             </p>
+            <ProgressCard data={data} />
+            {/* Two columns on wide screens: the day's lists on the left,
+                the schedule and the tools beside them. */}
             <div className={GRID}>
-              <ProgressCard data={data} />
-              <QuickAddCard data={data} />
-              <AssistantCard />
-              <TodayCard data={data} className="lg:col-span-2" />
-              <ScheduleCard data={data} />
-              <UpcomingCard data={data} className="lg:col-span-2" />
-              <BoardCard data={data} />
+              <div className={`${COLUMN} lg:col-span-2`}>
+                <TodayCard data={data} />
+                <UpcomingCard data={data} />
+              </div>
+              <div className={COLUMN}>
+                <ScheduleCard data={data} />
+                <QuickAddCard data={data} />
+                <BoardCard data={data} />
+                <AssistantCard />
+              </div>
             </div>
           </>
         )}

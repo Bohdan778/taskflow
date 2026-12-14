@@ -99,6 +99,11 @@ describe("Dashboard page", () => {
     const progress = region("Daily progress")
     expect(within(progress).getByText("2 of 3 done")).toBeInTheDocument()
     expect(within(progress).getByRole("progressbar")).toBeInTheDocument()
+    const stat = (name: string) =>
+      within(progress).getByText(name, { selector: "dt" }).nextElementSibling
+    expect(stat("Overdue")).toHaveTextContent("4")
+    expect(stat("In progress")).toHaveTextContent("1")
+    expect(stat("Events today")).toHaveTextContent("1")
 
     const today = region("Today")
     expect(
@@ -144,6 +149,67 @@ describe("Dashboard page", () => {
         name: "Open assistant",
       })
     ).toHaveAttribute("href", "/assistant")
+  })
+
+  it("marks a task done from Today and reloads the dashboard", async () => {
+    const user = userEvent.setup()
+    let shown = full
+    const { requests } = stubDashboard(() => shown, {
+      "PATCH /api/v1/tasks/11/status": async (request) => {
+        const body = await request.json()
+        shown = dashboard({ progress: { planned: 3, completed: 3 } })
+        return json(200, task({ id: 11, title: "Write report", ...body }))
+      },
+    })
+    renderDashboard()
+
+    const today = await screen.findByRole("region", { name: "Today" })
+    await user.click(
+      within(today).getByRole("button", { name: "Mark Write report as done" })
+    )
+
+    expect(await screen.findByText("3 of 3 done")).toBeInTheDocument()
+    const patch = requests.find((r) => r.method === "PATCH")!
+    expect(await patch.json()).toEqual({ status: "done" })
+    expect(within(region("Today")).queryByText("Write report")).toBeNull()
+  })
+
+  it("says which event is on now and which is next", async () => {
+    stubDashboard(() =>
+      dashboard({
+        events_today: [
+          // 11:30-12:30 in Kyiv: on now (the clock says 12:00).
+          calendarEvent({
+            id: 1,
+            title: "Review",
+            start_time: "2026-12-08T09:30:00Z",
+            end_time: "2026-12-08T10:30:00Z",
+          }),
+          // 14:00-15:00 and 16:00-17:00: only the first is next.
+          calendarEvent({
+            id: 2,
+            title: "Lunch talk",
+            start_time: "2026-12-08T12:00:00Z",
+            end_time: "2026-12-08T13:00:00Z",
+          }),
+          calendarEvent({
+            id: 3,
+            title: "Gym",
+            start_time: "2026-12-08T14:00:00Z",
+            end_time: "2026-12-08T15:00:00Z",
+          }),
+        ],
+      })
+    )
+    renderDashboard()
+
+    const schedule = await screen.findByRole("region", {
+      name: "Today's schedule",
+    })
+    const link = (name: RegExp) => within(schedule).getByRole("link", { name })
+    expect(link(/Review/)).toHaveTextContent("Now")
+    expect(link(/Lunch talk/)).toHaveTextContent("Next")
+    expect(link(/Gym/)).not.toHaveTextContent(/Now|Next/)
   })
 
   it("says when a block has nothing", async () => {
@@ -275,7 +341,7 @@ describe("Dashboard page", () => {
     )
     expect(
       within(today).getByRole("link", { name: /Recent/ }).textContent
-    ).toBe("Mon 7 DecRecent")
+    ).toBe("RecentMon 7 Dec")
   })
 
   it("links to the rest of today's tasks", async () => {
