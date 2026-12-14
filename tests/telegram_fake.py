@@ -5,17 +5,19 @@ from datetime import UTC, datetime
 
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import (
     AnswerCallbackQuery,
     EditMessageReplyMarkup,
     GetMe,
     SendMessage,
+    SetMessageReaction,
     SetMyCommands,
     SetMyDescription,
     SetMyShortDescription,
     TelegramMethod,
 )
-from aiogram.types import CallbackQuery, Chat, InlineKeyboardMarkup, Update
+from aiogram.types import CallbackQuery, Chat, InlineKeyboardMarkup, MessageOriginHiddenUser, Update
 from aiogram.types import Message as TgMessage
 from aiogram.types import User as TgUser
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,14 +31,19 @@ GROUP_CHAT_ID = -100123
 class FakeTelegram(BaseSession):
     """Answers the bot's Telegram API calls locally and records them."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, fail_reactions: bool = False) -> None:
         super().__init__()
         self.calls: list[TelegramMethod] = []
+        self.fail_reactions = fail_reactions
 
     async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
         self.calls.append(method)
         if isinstance(method, GetMe):
             return BOT_USER
+        if isinstance(method, SetMessageReaction):
+            if self.fail_reactions:
+                raise TelegramBadRequest(method, "Bad Request: message to react not found")
+            return True
         if isinstance(
             method,
             AnswerCallbackQuery
@@ -76,9 +83,17 @@ def _sender(telegram_user_id: int) -> TgUser:
     return TgUser(id=telegram_user_id, is_bot=False, first_name="Some", username="someone")
 
 
-def message_update(text: str, *, user_id: int = 777, chat_type: str = "private") -> Update:
+def message_update(
+    text: str | None,
+    *,
+    user_id: int = 777,
+    chat_type: str = "private",
+    forwarded: bool = False,
+    caption: str | None = None,
+) -> Update:
     """A text message from the Telegram user `user_id`; in a private chat its
-    chat id is the user id, as in Telegram."""
+    chat id is the user id, as in Telegram. `forwarded` makes it forwarded
+    from someone; `caption` with text None is a photo's caption."""
     return Update(
         update_id=1,
         message=TgMessage(
@@ -87,6 +102,12 @@ def message_update(text: str, *, user_id: int = 777, chat_type: str = "private")
             chat=_chat(user_id, chat_type),
             from_user=_sender(user_id),
             text=text,
+            caption=caption,
+            forward_origin=(
+                MessageOriginHiddenUser(date=datetime.now(UTC), sender_user_name="Ann")
+                if forwarded
+                else None
+            ),
         ),
     )
 

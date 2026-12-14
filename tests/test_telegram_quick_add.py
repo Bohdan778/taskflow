@@ -6,14 +6,17 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from aiogram.methods import EditMessageText, SetMessageReaction
+from aiogram.types import ReactionTypeEmoji
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.tasks.models import Task
-from app.modules.telegram import service
+from app.modules.telegram import bot, service
 from app.modules.telegram.add_command import AddCommandError
-from app.modules.telegram.models import TaskDraft
+from app.modules.telegram.models import TaskDraft, TelegramAccount
 from app.modules.telegram.quick_add import QuickDraft, draft_from_text
+from tests.telegram_fake import FakeTelegram, callback_update, feed, message_update
 
 KYIV = ZoneInfo("Europe/Kyiv")
 NOW = datetime(2026, 12, 14, 10, 0, tzinfo=KYIV)
@@ -178,3 +181,142 @@ async def test_concurrent_creates_make_one_task(sessions, db_engine, user):
         await second.commit()
 
     assert await _count(sessions, Task) == 1
+
+
+# --- in the bot ----------------------------------------------------------------
+
+
+@pytest.fixture
+async def linked(sessions, client, user):
+    """The user, in Kyiv, linked to the Telegram user 777 (the fake's default)."""
+    r = await client.patch(
+        "/api/v1/users/me/settings", json={"timezone": "Europe/Kyiv"}, headers=user["headers"]
+    )
+    assert r.status_code == 200, r.text
+    async with sessions() as s:
+        s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
+        await s.commit()
+    return user
+
+
+def _buttons(telegram: FakeTelegram) -> list[list[tuple[str, str | None]]]:
+    markup = telegram.sent()[0].reply_markup
+    return [[(b.text, b.callback_data) for b in row] for row in markup.inline_keyboard]
+
+
+async def _draft_id(sessions) -> int:
+    async with sessions() as s:
+        return await s.scalar(select(TaskDraft.id))
+
+
+async def _drafted(sessions, text_: str | None = "Write report", **kwargs) -> int:
+    await feed(sessions, message_update(text_, **kwargs))
+    return await _draft_id(sessions)
+
+
+def _edits(telegram: FakeTelegram) -> list[str]:
+    return [c.text for c in telegram.calls if isinstance(c, EditMessageText)]
+
+
+async def test_text_gets_a_draft_and_creates_nothing(sessions, linked):
+    telegram = await feed(sessions, message_update("Write report !1 tomorrow 18:00"))
+
+    [reply] = telegram.sent()
+    assert "<b>Write report</b>" in reply.text
+    assert "P1 · due" in reply.text
+    draft_id = await _draft_id(sessions)
+    assert _buttons(telegram) == [
+        [("✅ Create", f"qd:{draft_id}:c"), ("Cancel", f"qd:{draft_id}:x")]
+    ]
+    assert reply.reply_parameters.message_id == 1
+    assert await _count(sessions, Task) == 0
+
+
+async def test_forwarded_message_gets_a_draft(sessions, linked):
+    telegram = await feed(sessions, message_update("Standup notes\nline 2", forwarded=True))
+
+    [reply] = telegram.sent()
+    assert "<b>Standup notes</b>" in reply.text
+    assert "with a description" in reply.text
+
+
+async def test_caption_gets_a_draft(sessions, linked):
+    telegram = await feed(sessions, message_update(None, caption="Receipt"))
+
+    assert "<b>Receipt</b>" in telegram.sent()[0].text
+    assert await _count(sessions, TaskDraft) == 1
+
+
+async def test_create_makes_the_task_reacts_and_edits_the_draft(sessions, linked):
+    draft_id = await _drafted(sessions)
+
+    telegram = await feed(sessions, callback_update(f"qd:{draft_id}:c"))
+
+    async with sessions() as s:
+        assert list(await s.scalars(select(Task.title))) == ["Write report"]
+    [reaction] = [c for c in telegram.calls if isinstance(c, SetMessageReaction)]
+    assert (reaction.chat_id, reaction.message_id) == (777, 1)
+    assert reaction.reaction == [ReactionTypeEmoji(emoji="👍")]
+    [edit] = _edits(telegram)
+    assert edit.startswith("✅ Created: <b>Write report</b>")
+    assert telegram.answered()[0].text == "Created"
+
+
+async def test_second_create_makes_no_duplicate(sessions, linked):
+    draft_id = await _drafted(sessions)
+    await feed(sessions, callback_update(f"qd:{draft_id}:c"))
+
+    telegram = await feed(sessions, callback_update(f"qd:{draft_id}:c"))
+
+    assert await _count(sessions, Task) == 1
+    assert telegram.answered()[0].text == bot.DRAFT_GONE
+    assert _edits(telegram) == []
+
+
+async def test_cancel_creates_nothing(sessions, linked):
+    draft_id = await _drafted(sessions)
+
+    telegram = await feed(sessions, callback_update(f"qd:{draft_id}:x"))
+
+    assert _edits(telegram) == [bot.CANCELLED]
+    telegram = await feed(sessions, callback_update(f"qd:{draft_id}:c"))
+    assert telegram.answered()[0].text == bot.DRAFT_GONE
+    assert await _count(sessions, Task) == 0
+
+
+async def test_a_failed_reaction_still_creates(sessions, linked):
+    draft_id = await _drafted(sessions)
+
+    telegram = await feed(
+        sessions, callback_update(f"qd:{draft_id}:c"), FakeTelegram(fail_reactions=True)
+    )
+
+    assert await _count(sessions, Task) == 1
+    assert _edits(telegram)[0].startswith("✅ Created:")
+
+
+async def test_bad_date_in_text_replies_the_parser_error(sessions, linked):
+    telegram = await feed(sessions, message_update("Pay rent 31.02"))
+
+    assert "31.02" in telegram.sent()[0].text
+    assert await _count(sessions, TaskDraft) == 0
+
+
+async def test_draft_escapes_html(sessions, linked):
+    telegram = await feed(sessions, message_update("<b>x</b> & y"))
+
+    assert "&lt;b&gt;x&lt;/b&gt; &amp; y" in telegram.sent()[0].text
+
+
+async def test_group_text_is_ignored(sessions, linked):
+    telegram = await feed(sessions, message_update("Write report", chat_type="group"))
+
+    assert telegram.sent() == []
+    assert await _count(sessions, TaskDraft) == 0
+
+
+async def test_text_needs_a_linked_account(sessions, user):
+    telegram = await feed(sessions, message_update("Write report"))
+
+    assert [m.text for m in telegram.sent()] == [bot.NOT_LINKED]
+    assert await _count(sessions, TaskDraft) == 0

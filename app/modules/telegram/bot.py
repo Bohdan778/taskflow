@@ -34,6 +34,8 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     MaybeInaccessibleMessageUnion,
     Message,
+    ReactionTypeEmoji,
+    ReplyParameters,
     Update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -44,6 +46,7 @@ from app.modules.tasks.models import Task
 from app.modules.tasks.service import TaskNotFound
 from app.modules.telegram import service
 from app.modules.telegram.add_command import AddCommandError, parse_add
+from app.modules.telegram.quick_add import QuickDraft, draft_from_text
 from app.modules.telegram.service import LinkResult
 
 if TYPE_CHECKING:  # reminders.service imports this module
@@ -134,6 +137,13 @@ _DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)|(r)))?")
 _PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
 # snz:<t|e>:<task or event id>:<deadline or start, epoch seconds>:<minutes> (#202)
 _SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)")
+# qd:<draft id>:<c|x> (#203): Create or Cancel under a task draft.
+_DRAFT_DATA = re.compile(r"qd:([1-9][0-9]{0,17}):([cx])")
+DRAFT_GONE = "Draft not found. Send the text again."
+CANCELLED = "Cancelled."
+# Not ✅ (#203 asks for it): a bot may react only with Telegram's standard
+# reactions, and ✅ is not one of them.
+CREATED_REACTION = "👍"
 NOOP = "noop"  # the page counter between ‹ and ›
 HTML = "HTML"  # every message the bot builds is HTML: user text is escaped
 
@@ -413,11 +423,59 @@ async def add_reply(session: AsyncSession, user_id: int, args: str | None) -> Re
         task = await service.add_task(session, user_id, new)
     except task_service.NoRoomAtEnd:
         return Reply(LIST_FULL)
-    details = [f"P{task.priority}"]
-    if new.due_at is not None:
-        details.append(f"due {_weekday(new.due_at.date())} {new.due_at:%H:%M}")
-    details.append(f"#{task.id}")
-    return Reply(f"✅ Added <b>{_esc(task.title)}</b>\n<i>{' · '.join(details)}</i>")
+    return Reply(
+        f"✅ Added <b>{_esc(task.title)}</b>\n<i>{_details(task.priority, new.due_at, task.id)}</i>"
+    )
+
+
+def _details(
+    priority: int, due_at: datetime | None, task_id: int | None = None, described: bool = False
+) -> str:
+    """'P1 · due Tue 15 Dec 18:00 · #42' (not escaped: nothing in it is the
+    user's text); `due_at` in the user's zone."""
+    details = [f"P{priority}"]
+    if due_at is not None:
+        details.append(f"due {_weekday(due_at.date())} {due_at:%H:%M}")
+    if described:
+        details.append("with a description")
+    if task_id is not None:
+        details.append(f"#{task_id}")
+    return " · ".join(details)
+
+
+# --- quick add (#203) ----------------------------------------------------------
+# A message that is no command, sent or forwarded, is offered as a task: a
+# draft with Create and Cancel, created only on Create.
+
+
+def draft_text(draft: QuickDraft) -> str:
+    """The draft as offered; its deadline in the user's zone, as parsed."""
+    details = _details(draft.priority, draft.due_at, described=draft.description is not None)
+    return f"📝 <b>New task?</b>\n<b>{_esc(draft.title)}</b>\n<i>{details}</i>"
+
+
+def draft_markup(draft_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Create", callback_data=f"qd:{draft_id}:c"),
+                InlineKeyboardButton(text="Cancel", callback_data=f"qd:{draft_id}:x"),
+            ]
+        ]
+    )
+
+
+async def draft_reply(session: AsyncSession, user_id: int, message: Message) -> Reply:
+    """The draft of the message (its text, or a photo's caption), stored; or
+    the parser's error for a bad date in the user's own text. Does not commit."""
+    text = message.text or message.caption or ""
+    now = await service.user_now(session, user_id)
+    try:
+        draft = draft_from_text(text, now, forwarded=message.forward_origin is not None)
+    except AddCommandError as error:
+        return Reply(_esc(str(error)))
+    saved = await service.save_draft(session, user_id, message.chat.id, message.message_id, draft)
+    return Reply(draft_text(draft), draft_markup(saved.id))
 
 
 async def complete(session: AsyncSession, user_id: int, task_id: int) -> tuple[str, str]:
@@ -932,10 +990,14 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     private = F.chat.type == ChatType.PRIVATE
 
     async def answer(
-        message: Message, build: Callable[[AsyncSession, int], Awaitable[Reply]]
+        message: Message,
+        build: Callable[[AsyncSession, int], Awaitable[Reply]],
+        *,
+        as_reply: bool = False,
     ) -> None:
         """Answer with what `build` replies for the sender's linked user, then
-        commit (a write, or user settings created on first read)."""
+        commit (a write, or user settings created on first read). `as_reply`
+        quotes the message, if it still exists."""
         if message.from_user is None:  # a channel post; not in a private chat, but typed so
             return
         async with sessions() as session:
@@ -945,7 +1007,14 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             else:
                 reply = await build(session, user_id)
                 await session.commit()
-        await message.answer(reply.text, parse_mode=HTML, reply_markup=reply.markup)
+        quote = (
+            ReplyParameters(message_id=message.message_id, allow_sending_without_reply=True)
+            if as_reply
+            else None
+        )
+        await message.answer(
+            reply.text, parse_mode=HTML, reply_markup=reply.markup, reply_parameters=quote
+        )
 
     @router.message(CommandStart(), private)
     async def on_start(message: Message, command: CommandObject) -> None:
@@ -992,11 +1061,22 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
 
     @router.message(private)  # last: anything the handlers above did not take
     async def on_other(message: Message) -> None:
-        await answer(message, unknown_reply)
+        text = message.text or message.caption
+        if not text or not text.strip() or (message.text or "").startswith("/"):
+            # A command the bot does not know, or a sticker, a voice message...
+            await answer(message, unknown_reply)
+            return
+        await answer(
+            message, lambda session, user_id: draft_reply(session, user_id, message), as_reply=True
+        )
 
     @router.callback_query(F.message.chat.type == ChatType.PRIVATE)
     async def on_button(callback: CallbackQuery, bot: Bot) -> None:
         data = callback.data or ""
+        draft = _DRAFT_DATA.fullmatch(data)
+        if draft is not None and callback.message is not None:
+            await on_draft(callback, bot, int(draft[1]), create=draft[2] == "c")
+            return
         snooze = _SNOOZE_DATA.fullmatch(data)
         if snooze is not None and int(snooze[4]) in SNOOZE_MINUTES[snooze[1]]:
             await on_snooze(callback, bot, snooze)
@@ -1040,6 +1120,54 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         elif text is not None:
             # A list sent before #200 (done:<id>): a new message, the list stays.
             await bot.send_message(callback.message.chat.id, text, parse_mode=HTML)
+
+    async def on_draft(callback: CallbackQuery, bot: Bot, draft_id: int, *, create: bool) -> None:
+        """Create or Cancel under a draft (#203). The draft is gone after
+        either: a second press, or one under a draft a week old, answers
+        DRAFT_GONE and changes nothing."""
+        assert callback.message is not None
+        short: str | None = NOT_LINKED
+        view: Reply | None = None
+        new_message: str | None = None
+        reaction: tuple[int, int] | None = None
+        async with sessions() as session:
+            user_id = await service.linked_user_id(session, callback.from_user.id)
+            if user_id is not None and not create:
+                dropped = await service.drop_draft(session, user_id, draft_id)
+                await session.commit()
+                short, view = (None, Reply(CANCELLED)) if dropped else (DRAFT_GONE, None)
+            elif user_id is not None:
+                try:
+                    created = await service.create_from_draft(session, user_id, draft_id)
+                except task_service.NoRoomAtEnd:
+                    short, new_message = None, LIST_FULL
+                else:
+                    await session.commit()
+                    if created is None:
+                        short = DRAFT_GONE
+                    else:
+                        task, draft = created
+                        zone = (await service.user_now(session, user_id)).tzinfo
+                        due = task.due_at.astimezone(zone) if task.due_at is not None else None
+                        details = _details(task.priority, due, task.id)
+                        short = "Created"
+                        view = Reply(f"✅ Created: <b>{_esc(task.title)}</b>\n<i>{details}</i>")
+                        reaction = (draft.chat_id, draft.source_message_id)
+        with suppress(TelegramAPIError):  # stored already: see on_button
+            await callback.answer(short)
+        if view is not None:
+            await _edit(bot, callback.message, view)
+        if new_message is not None:
+            await bot.send_message(callback.message.chat.id, new_message, parse_mode=HTML)
+        if reaction is not None:
+            # The task is created: a message deleted meanwhile, or reactions
+            # turned off, leave it without the mark, nothing more.
+            with suppress(TelegramAPIError):
+                await bot.set_message_reaction(
+                    chat_id=reaction[0],
+                    message_id=reaction[1],
+                    reaction=[ReactionTypeEmoji(emoji=CREATED_REACTION)],
+                )
 
     async def on_snooze(callback: CallbackQuery, bot: Bot, data: re.Match[str]) -> None:
         assert callback.message is not None
