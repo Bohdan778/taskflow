@@ -65,16 +65,22 @@ async def verify_password(password_hash: str, password: str) -> bool:
 _nobody_hash: tuple[PasswordHasher, str] | None = None
 
 
+async def make_hash_of_nobody() -> str:
+    """The hash verify_password_of_nobody checks against, made when there is
+    none yet or the hasher has changed. The API makes it at startup, so the
+    first unknown email does not wait for a hash on top of the verify."""
+    global _nobody_hash
+    if _nobody_hash is None or _nobody_hash[0] is not ph:
+        _nobody_hash = (ph, await hash_password(secrets.token_urlsafe(32)))
+    return _nobody_hash[1]
+
+
 async def verify_password_of_nobody(password: str) -> None:
     """Spend the time verify_password spends, for a login whose email has no
     user: otherwise an unknown email would answer at once and a wrong password
     only after Argon2, and the time would tell which emails are registered
-    (#254). The hash is made on first use (that one login takes a hash longer)
-    and again when the hasher changes."""
-    global _nobody_hash
-    if _nobody_hash is None or _nobody_hash[0] is not ph:
-        _nobody_hash = (ph, await hash_password(secrets.token_urlsafe(32)))
-    await verify_password(_nobody_hash[1], password)
+    (#254)."""
+    await verify_password(await make_hash_of_nobody(), password)
 
 
 def create_access_token(user_id: int) -> str:

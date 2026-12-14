@@ -135,3 +135,24 @@ async def test_unknown_emails_reuse_one_hash(client, monkeypatch):
 
     assert hasher.hashed == 1
     assert len(hasher.verified) == 2
+
+
+async def test_the_hash_for_unknown_emails_is_made_at_startup(client, monkeypatch):
+    """Made on the first unknown email, that login would take a hash and a
+    verify, twice as long as a wrong password, after every start and in every
+    worker (#254)."""
+    import app.core.security as security
+    from app.main import app
+
+    hasher = _CountingHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+
+    async with app.router.lifespan_context(app):
+        made_at_startup = hasher.hashed
+        r = await client.post(
+            "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+        )
+
+    assert r.status_code == 401
+    assert made_at_startup == 1
+    assert hasher.hashed == 1
