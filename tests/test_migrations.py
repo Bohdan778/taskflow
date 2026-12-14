@@ -975,7 +975,7 @@ def _emails() -> list[str]:
     return [r["email"] for r in run_sql("SELECT email FROM users ORDER BY id")]
 
 
-def test_email_case_migration_refuses_an_email_that_differs_only_in_case(scratch_db):
+def test_email_case_migration_keeps_stored_emails_and_makes_case_variants_unique(scratch_db):
     assert alembic("upgrade", BEFORE_EMAIL_CASE).returncode == 0
     run_sql(_USER, "Bob@example.com")
 
