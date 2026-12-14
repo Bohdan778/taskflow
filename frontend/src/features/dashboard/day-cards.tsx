@@ -92,7 +92,9 @@ export function ProgressCard({ data }: { data: Dashboard }) {
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Done today">
           {planned === 0 ? (
-            <Nothing>Nothing planned for today</Nothing>
+            <span className="block pt-1 text-sm font-normal text-muted-foreground">
+              Nothing planned for today
+            </span>
           ) : (
             <Progress
               value={completed}
