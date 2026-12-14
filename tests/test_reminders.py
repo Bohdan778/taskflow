@@ -322,7 +322,9 @@ async def test_candidates_read_only_the_next_day_through_an_index(
     """Every minute: not all the future tasks or events, only those of the
     next MAX_LEAD_MINUTES, found through the index on their time. Seq scans
     are off, as tables this small would otherwise be read whole. The rows and
-    their statistics are rolled back with the transaction."""
+    the column statistics are rolled back with the transaction; the table
+    sizes ANALYZE writes to pg_class are not, which changes the plans of later
+    tests but not their results."""
     query = candidates(reminders.BATCH).compile(
         dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
     )
