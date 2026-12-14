@@ -1,9 +1,13 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
+from app.core.security import make_hash_of_nobody
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
 from app.modules.dashboard.router import router as dashboard_router
@@ -32,7 +36,15 @@ class TaskFlowAPI(FastAPI):
         )
 
 
-app = TaskFlowAPI(title="TaskFlow", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Before the first request, so an unknown email at login takes no longer
+    # than a wrong password from the start (#254).
+    await make_hash_of_nobody()
+    yield
+
+
+app = TaskFlowAPI(title="TaskFlow", version="1.0.0", lifespan=lifespan)
 register_exception_handlers(app)
 
 api_v1 = APIRouter(prefix="/api/v1")

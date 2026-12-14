@@ -70,3 +70,89 @@ async def test_protected_endpoint_requires_valid_token(client):
     bad_token = await client.get("/api/v1/tasks", headers={"Authorization": "Bearer garbage"})
     assert no_token.status_code in (401, 403)
     assert bad_token.status_code == 401
+
+
+class _CountingHasher:
+    """Delegates to the real hasher, counts hashes and records the hash each
+    verify got."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.hashed = 0
+        self.verified: list[str] = []
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def hash(self, password):
+        self.hashed += 1
+        return self.inner.hash(password)
+
+    def verify(self, password_hash, password):
+        self.verified.append(password_hash)
+        return self.inner.verify(password_hash, password)
+
+
+async def test_login_with_an_unknown_email_verifies_a_password_too(client, user, monkeypatch):
+    """Without a hash to check, a wrong email would answer at once and a wrong
+    password only after Argon2: the time would tell which emails are
+    registered (#254). An unknown email checks the password against a hash
+    with the same parameters as a real one."""
+    import app.core.security as security
+
+    hasher = _CountingHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+
+    unknown = await client.post(
+        "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+    )
+
+    assert unknown.status_code == 401
+    assert len(hasher.verified) == 1
+    assert not hasher.inner.check_needs_rehash(hasher.verified[0])
+
+    wrong = await client.post(
+        "/api/v1/auth/login", json={"email": user["email"], "password": "wrong-password"}
+    )
+    assert wrong.status_code == 401
+    assert len(hasher.verified) == 2
+
+
+async def test_unknown_emails_reuse_one_hash(client, monkeypatch):
+    """Making the hash takes as long as verifying it: made on every unknown
+    email, it would make those logins twice as slow as a wrong password, and
+    the time would tell again (#254)."""
+    import app.core.security as security
+
+    hasher = _CountingHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+
+    for email in ("nobody@example.com", "nobody-else@example.com"):
+        r = await client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "password123"}
+        )
+        assert r.status_code == 401
+
+    assert hasher.hashed == 1
+    assert len(hasher.verified) == 2
+
+
+async def test_the_hash_for_unknown_emails_is_made_at_startup(client, monkeypatch):
+    """Made on the first unknown email, that login would take a hash and a
+    verify, twice as long as a wrong password, after every start and in every
+    worker (#254)."""
+    import app.core.security as security
+    from app.main import app
+
+    hasher = _CountingHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+
+    async with app.router.lifespan_context(app):
+        made_at_startup = hasher.hashed
+        r = await client.post(
+            "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+        )
+
+    assert r.status_code == 401
+    assert made_at_startup == 1
+    assert hasher.hashed == 1
