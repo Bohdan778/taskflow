@@ -756,6 +756,32 @@ async def habits_reply(session: AsyncSession, user_id: int, day: date | None = N
     return Reply(text, _markup([*_rows(buttons), [week]]))
 
 
+def _week_line(habit: "HabitWithLogs", days: Sequence[date]) -> str:
+    """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first."""
+    from app.modules.habits.schedule import HabitSchedule
+
+    schedule = HabitSchedule(habit.frequency_type, habit.frequency_value)
+    done = {log.log_date for log in habit.logs if log.count >= habit.target}
+    marks = "".join("✅" if d in done else "⬜" if schedule.is_scheduled(d) else "▫️" for d in days)
+    streak = streak_text(habit.current_streak, habit.streak_unit)
+    return f"{marks}  {_esc(_short(habit.name))}" + (f" · {streak}" if streak else "")
+
+
+async def habits_week_reply(session: AsyncSession, user_id: int) -> Reply:
+    """Each habit's last 7 days, ending the user's today, and a button back."""
+    from app.modules.habits import service as habits_service
+
+    habits = await habits_service.habits_for_day(session, user_id)
+    back = _markup([[InlineKeyboardButton(text="← Today", callback_data="habv:l")]])
+    if not habits:
+        return Reply(NO_HABITS, back)
+    today = habits[0].day.date
+    days = [today - timedelta(days=back) for back in range(6, -1, -1)]
+    head = f"<b>📅 Habits, last 7 days</b>\n<code>{' '.join(f'{d:%a}'[:2] for d in days)}</code>"
+    lines, _ = _fit([_week_line(h, days) for h in habits], MAX_REPLY - _visible_len(head) - 1)
+    return Reply("\n".join([head, *lines]), back)
+
+
 async def tap_reply(
     session: AsyncSession, user_id: int, habit_id: int, day: date
 ) -> tuple[str, "Tap | None"]:
@@ -954,6 +980,8 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                     short, _ = await tap_reply(session, user_id, int(habit[1]), day)
                     await session.commit()
                     view = await habits_reply(session, user_id, day)
+                elif habit_view is not None and habit_view[1] == "w":
+                    view = await habits_week_reply(session, user_id)
                 else:
                     view = await habits_reply(session, user_id)
                 await session.commit()

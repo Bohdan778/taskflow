@@ -250,3 +250,57 @@ async def test_tap_not_linked(sessions, user):
 async def test_habits_in_commands_and_help():
     assert "habits" in [c.command for c in bot.COMMANDS]
     assert "/habits" in bot.HELP
+
+
+# --- the last 7 days ---------------------------------------------------------
+
+
+async def _week(sessions, user) -> str:
+    async with sessions() as s:
+        return (await bot.habits_week_reply(s, user["id"])).text
+
+
+async def test_week_view_marks_the_last_seven_days(sessions, client, linked):
+    read = await _habit(client, linked, "Read")
+    await _mark(client, linked, read)
+    await _mark(client, linked, read, TODAY - timedelta(days=2))
+
+    text = await _week(sessions, linked)
+
+    assert "<b>📅 Habits, last 7 days</b>" in text
+    assert "<code>Mo Tu We Th Fr Sa Su</code>" in text  # Monday 9 to Sunday 15 March
+    assert "⬜⬜⬜⬜✅⬜✅  Read · 🔥 1 day" in text
+
+
+async def test_week_view_shows_days_off_for_weekday_habits(sessions, client, linked):
+    await _habit(client, linked, "Swim", frequency_type="weekdays", frequency_value=WEEKDAYS)
+
+    assert "⬜⬜⬜⬜⬜▫️▫️  Swim" in await _week(sessions, linked)
+
+
+async def test_week_view_quantity_day_counts_only_at_target(sessions, client, linked):
+    water = await _habit(client, linked, "Water", target=3)
+    await _mark(client, linked, water, times=2)
+    await _mark(client, linked, water, TODAY - timedelta(days=1), times=3)
+
+    assert "⬜⬜⬜⬜⬜✅⬜  Water" in await _week(sessions, linked)
+
+
+async def test_week_button_switches_and_back(sessions, client, linked):
+    await _habit(client, linked, "Read")
+
+    telegram = await _press(sessions, "habv:w")
+    [edit] = _edits(telegram)
+    assert "📅 Habits, last 7 days" in edit.text
+    assert _buttons(edit.reply_markup) == [("← Today", "habv:l")]
+
+    telegram = await _press(sessions, "habv:l")
+    [edit] = _edits(telegram)
+    assert "🔁 Habits, Sun 15 Mar" in edit.text
+
+
+async def test_week_view_fits_with_many_long_habits(sessions, client, linked):
+    for i in range(60):
+        await _habit(client, linked, f"{i:02d} " + "x" * 97)
+
+    assert bot._visible_len(await _week(sessions, linked)) <= bot.MAX_REPLY
