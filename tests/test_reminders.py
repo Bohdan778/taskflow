@@ -670,3 +670,85 @@ async def test_evening_summary_lists_unmarked_habits_with_buttons(client, sessio
     assert [(b.text, b.callback_data) for row in markup.inline_keyboard for b in row] == [
         ("⬜ Water", f"hab:{water}:20261207:k")
     ]
+
+
+# --- #201: the habit reminder -------------------------------------------------
+
+
+async def test_habit_reminder_at_the_chosen_time(client, sessions, linked):
+    await _settings(client, linked, morning_plan=False, evening_summary=False)
+    water = await _habit(client, linked, "Water")
+
+    assert await _run(sessions, _digests(_utc(7, 17, 59))) == 0  # 19:59 in Kyiv
+    assert await _run(sessions, _digests(_utc(7, 18, 0))) == 1  # 20:00
+    assert await _run(sessions, _digests(_utc(7, 18, 1))) == 0
+
+    [n] = await _stored(sessions, reminders.HABIT_REMINDER)
+    assert n.dedup_key == "habit_reminder:2026-12-07"
+    assert n.payload["text"] == "<b>🔁 Habits left for today (1)</b>\n⬜ Water"
+    assert n.payload["parse_mode"] == "HTML"
+    assert n.payload["habits"] == [{"id": water, "name": "Water", "count": 0, "target": 1}]
+    markup = bot.reminder_markup(reminders.HABIT_REMINDER, n.payload, _utc(7, 18, 0))
+    assert markup is not None
+    assert [b.callback_data for row in markup.inline_keyboard for b in row] == [
+        f"hab:{water}:20261207:k"
+    ]
+
+
+async def test_habit_reminder_at_another_time(client, sessions, linked):
+    await _settings(
+        client, linked, morning_plan=False, evening_summary=False, habit_reminder_time="07:30"
+    )
+    await _habit(client, linked, "Water")
+
+    assert await _run(sessions, _digests(_utc(7, 18, 0))) == 0
+    assert await _run(sessions, _digests(_utc(7, 5, 30))) == 1  # 07:30 in Kyiv
+
+
+async def test_habit_reminder_every_day_not_only_work_days(client, sessions, linked):
+    await _habit(client, linked, "Water")
+
+    assert await _run(sessions, _digests(_utc(13, 18, 0))) == 1  # Sunday
+    assert await _keys(sessions, reminders.HABIT_REMINDER) == ["habit_reminder:2026-12-13"]
+
+
+async def test_no_habit_reminder_when_all_marked_or_none_due(client, sessions, linked):
+    read = await _habit(client, linked, "Read")
+    await _habit(client, linked, "Hike", frequency_type="weekdays", frequency_value=WEEKENDS)
+    r = await client.post(
+        f"{HABITS}/{read}/logs", params={"log_date": "2026-12-07"}, headers=linked["headers"]
+    )
+    assert r.status_code == 201, r.text
+
+    assert await _run(sessions, _digests(_utc(7, 18, 0))) == 0  # Monday: Hike is not due
+    assert await _keys(sessions, reminders.HABIT_REMINDER) == []
+
+
+async def test_no_habit_reminder_without_habits(client, sessions, linked):
+    assert await _run(sessions, _digests(_utc(7, 18, 0))) == 0
+
+
+async def test_no_habit_reminder_when_switched_off(client, sessions, linked):
+    await _settings(client, linked, remind_habits=False)
+    await _habit(client, linked, "Water")
+
+    assert await _run(sessions, _digests(_utc(7, 18, 0))) == 0
+
+
+async def test_no_habit_reminder_when_not_linked(client, sessions, user):
+    await _habit(client, user, "Water")
+
+    assert await _run(sessions, _digests(_utc(7, 18, 0))) == 0
+
+
+async def test_habit_reminder_late_within_grace_after_midnight_is_for_its_day(
+    client, sessions, linked
+):
+    await _settings(
+        client, linked, morning_plan=False, evening_summary=False, habit_reminder_time="23:30"
+    )
+    await _habit(client, linked, "Water")
+
+    assert await _run(sessions, _digests(_utc(7, 22, 31))) == 0  # 00:31 Tuesday: too late
+    assert await _run(sessions, _digests(_utc(7, 22, 10))) == 1  # 00:10 Tuesday
+    assert await _keys(sessions, reminders.HABIT_REMINDER) == ["habit_reminder:2026-12-07"]

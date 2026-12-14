@@ -84,6 +84,13 @@ class UserSettingsRead(BaseModel):
         description="What was done and what is left, in Telegram at work_day_end, on work days. "
         "Default on."
     )
+    remind_habits: bool = Field(
+        description="The habits due today and not yet marked, in Telegram at "
+        "habit_reminder_time, every day. Default on."
+    )
+    habit_reminder_time: time = Field(
+        description="When the habit reminder is sent, local time. Default 20:00."
+    )
     updated_at: datetime
 
 
@@ -103,6 +110,8 @@ class UserSettingsUpdate(BaseModel):
     event_start_lead_minutes: LeadMinutes | NotSent = None
     morning_plan: bool | NotSent = None
     evening_summary: bool | NotSent = None
+    remind_habits: bool | NotSent = None
+    habit_reminder_time: LocalTime | NotSent = None
 
     @field_validator(
         "timezone",
@@ -115,6 +124,8 @@ class UserSettingsUpdate(BaseModel):
         "event_start_lead_minutes",
         "morning_plan",
         "evening_summary",
+        "remind_habits",
+        "habit_reminder_time",
     )
     @classmethod
     def not_null(cls, v):

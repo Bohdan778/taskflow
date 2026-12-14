@@ -777,6 +777,11 @@ async def habits_section(
     return "\n".join([head, *lines])
 
 
+async def habit_reminder_text(session: AsyncSession, user_id: int, day: date) -> str:
+    """The habits due on `day` and not yet marked: the habit reminder. HTML."""
+    return await habits_section(session, user_id, day, "🔁 Habits left for today", counted=True)
+
+
 def _habit_markup(payload: dict[str, Any]) -> InlineKeyboardMarkup | None:
     try:
         day = date.fromisoformat(payload["day"])
