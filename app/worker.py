@@ -207,7 +207,11 @@ async def _deliver(notification_id: int) -> service.DeliveryOutcome:
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     bot = make_bot() if settings.telegram_enabled else None
     try:
-        send = channels.send if bot is None else channels.telegram_channel(sessions, bot)
+        send = (
+            channels.send
+            if bot is None
+            else channels.telegram_channel(sessions, bot, is_current=reminders.still_current)
+        )
         async with sessions() as session:
             return await service.deliver(session, notification_id, send)
     finally:

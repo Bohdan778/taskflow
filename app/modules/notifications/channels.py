@@ -8,7 +8,7 @@ out, so the notification fails and is not repeated."""
 
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
@@ -16,6 +16,7 @@ from aiohttp import ClientConnectorError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.notifications.models import Notification
+from app.modules.telegram import bot as telegram_bot
 from app.modules.telegram import service as telegram_service
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,17 @@ class RecipientNotLinked(Exception):
     """The user has no Telegram account linked now; trying again will not help."""
 
 
+class ReminderOutdated(Exception):
+    """What the reminder is about changed since it was stored (the task was
+    closed or deleted, the deadline or start moved): not sent, not retried."""
+
+
+# Whether a notification still says something true, checked at sending time:
+# reminders.service.still_current, passed in by the worker (that module
+# imports notifications.service, which imports this one).
+IsCurrent = Callable[[AsyncSession, Notification], Awaitable[bool]]
+
+
 async def send(notification: Notification) -> None:
     # Not the payload: it carries the user's content (task titles and the
     # like), which stays in the table and out of the logs.
@@ -46,7 +58,7 @@ async def send(notification: Notification) -> None:
 
 
 def telegram_channel(
-    sessions: async_sessionmaker[AsyncSession], bot: Bot
+    sessions: async_sessionmaker[AsyncSession], bot: Bot, *, is_current: IsCurrent
 ) -> Callable[[Notification], Awaitable[None]]:
     """Sends payload["text"] to the chat of the user's linked Telegram account,
     looked up at sending time: an account unlinked since the notification
@@ -59,12 +71,22 @@ def telegram_channel(
         # stays open while Telegram answers.
         async with sessions() as session:
             account = await telegram_service.get_account(session, notification.user_id)
+            current = await is_current(session, notification)
+        if not current:
+            # A snoozed reminder waits up to an hour (#202): long enough for
+            # the task or event to change.
+            raise ReminderOutdated(f"notification {notification.id} is out of date")
         if account is None:
             raise RecipientNotLinked(f"user {notification.user_id} has no Telegram linked")
         text = notification.payload.get("text") or notification.type
         try:
             await bot.send_message(
-                account.chat_id, text, parse_mode=notification.payload.get("parse_mode")
+                account.chat_id,
+                text,
+                parse_mode=notification.payload.get("parse_mode"),
+                reply_markup=telegram_bot.reminder_markup(
+                    notification.type, notification.payload, datetime.now(UTC)
+                ),
             )
         except TelegramRetryAfter as e:
             # Telegram refused it before sending: flood control.

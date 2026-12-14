@@ -62,6 +62,15 @@ export const kyivSettings = {
   work_day_start: "09:00:00",
   work_day_end: "18:00:00",
   work_days: [1, 2, 3, 4, 5],
+  // The reminders as the server gives a new user (#32, #201).
+  remind_task_due: true,
+  task_due_lead_minutes: 60,
+  remind_event_start: true,
+  event_start_lead_minutes: 15,
+  morning_plan: true,
+  evening_summary: true,
+  remind_habits: true,
+  habit_reminder_time: "20:00:00",
 }
 
 export type TestEvent = {

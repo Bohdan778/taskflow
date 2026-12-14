@@ -4,6 +4,7 @@ Writes do not commit: the router does. What a write answers with is flushed
 and loaded before the commit, so a DELETE committed right after it cannot
 turn the answer into a 500 (#81)."""
 
+import enum
 from dataclasses import dataclass
 from datetime import date
 from zoneinfo import ZoneInfo
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.history import done_rate, period
-from app.modules.habits.models import Habit, HabitLog
+from app.modules.habits.models import Habit, HabitFrequency, HabitLog
 from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, StreakUnit, day_progress
 from app.modules.habits.schemas import (
     HabitCreate,
@@ -50,6 +51,10 @@ class AlreadyLogged(ValueError):
 
 class MarkNotFound(LookupError):
     """The habit is not marked for that day."""
+
+
+class HabitArchived(LookupError):
+    """The habit is in the archive: the bot does not mark it (#201)."""
 
 
 class StaleOrder(ValueError):
@@ -169,6 +174,22 @@ async def habits_for_day(
             )
         )
     return habits
+
+
+async def unmarked_for_day(session: AsyncSession, user_id: int, day: date) -> list[HabitWithLogs]:
+    """The habits in the list still to do on `day`, in the user's order, for
+    the bot's digests and habit reminder (#201): due that day and not done,
+    and for a weekly_count habit, its week not yet done either: three gym
+    days of three leave nothing to remind of on the fourth."""
+    return [
+        h
+        for h in await habits_for_day(session, user_id, day)
+        if h.day.scheduled
+        and not h.day.done
+        and not (
+            h.frequency_type is HabitFrequency.WEEKLY_COUNT and h.day.week_done >= h.day.week_target
+        )
+    ]
 
 
 async def habit_history(
@@ -388,3 +409,43 @@ async def best_current_streak(session: AsyncSession, user_id: int) -> int:
     today = await user_service.today(session, user_id)
     streaks = await habit_streaks(session, user_id, today, archived=False)
     return max((s.current for s in streaks if s.unit is StreakUnit.DAY), default=0)
+
+
+class TapOutcome(enum.StrEnum):
+    MARKED = "marked"  # one mark added
+    UNMARKED = "unmarked"  # one mark taken back
+    ALREADY = "already"  # a concurrent tap reached the target first
+    NOTHING = "nothing"  # a concurrent tap took the last mark first
+
+
+@dataclass(frozen=True)
+class Tap:
+    outcome: TapOutcome
+    name: str
+    count: int  # the day's marks after the tap
+    target: int
+
+
+async def tap_habit(session: AsyncSession, user_id: int, habit_id: int, day: date) -> Tap:
+    """A tap on the habit's button in the bot (#201): one more mark while the
+    day is below its target, one taken back once it reaches it, so a plain
+    habit toggles. The same marks as POST and DELETE /logs. Raises
+    HabitNotFound, HabitArchived (nothing is written), FutureDate, TooEarly."""
+    habit = await _locked_habit(session, user_id, habit_id, for_delete=False)
+    if habit.archived_at is not None:
+        raise HabitArchived(habit_id)
+    of_the_day = (HabitLog.habit_id == habit.id, HabitLog.log_date == day)
+    count = await session.scalar(select(HabitLog.count).where(*of_the_day)) or 0
+    try:
+        if count < habit.target:
+            await log_habit(session, user_id, habit_id, day)
+            outcome = TapOutcome.MARKED
+        else:
+            await unlog_habit(session, user_id, habit_id, day)
+            outcome = TapOutcome.UNMARKED
+    except AlreadyLogged:
+        outcome = TapOutcome.ALREADY
+    except MarkNotFound:
+        outcome = TapOutcome.NOTHING
+    after = await session.scalar(select(HabitLog.count).where(*of_the_day)) or 0
+    return Tap(outcome, habit.name, after, habit.target)

@@ -18,7 +18,8 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, datetime, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING, Any
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
@@ -44,6 +45,12 @@ from app.modules.tasks.service import TaskNotFound
 from app.modules.telegram import service
 from app.modules.telegram.add_command import AddCommandError, parse_add
 from app.modules.telegram.service import LinkResult
+
+if TYPE_CHECKING:  # reminders.service imports this module
+    from app.modules.habits.schedule import StreakUnit
+    from app.modules.habits.schemas import HabitWithLogs
+    from app.modules.habits.service import Tap
+    from app.modules.reminders.service import Snooze
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +89,7 @@ HELP = "\n".join(
         "e.g. <code>/add Write report !1 tomorrow 18:00</code>",
         "/done &lt;task id&gt; - mark a task done; or press ✓ under a list",
         "/schedule - your events in the next 7 days",
+        "/habits - today's habits and streaks; tap one to mark it",
         "/help - this list",
     ]
 )
@@ -91,6 +99,7 @@ COMMANDS = [
     BotCommand(command="add", description="Add a task: /add <title> [!1-!5] [date] [time]"),
     BotCommand(command="done", description="Mark a task done: /done <task id>"),
     BotCommand(command="schedule", description="Events in the next 7 days"),
+    BotCommand(command="habits", description="Today's habits: mark them in one tap"),
     BotCommand(command="help", description="What the bot can do"),
 ]
 
@@ -120,8 +129,11 @@ _DONE_ARG = re.compile(r"#?([0-9]+)")
 # done:<id> under lists sent before #200: the result is a new message. Since
 # #200 done:<id>:t:<page> (a /tasks page) and done:<id>:d (/today): the list
 # is edited in place. A page beyond 6 digits is no page anyone was shown.
-_DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)))?")
+# done:<id>:r (#202) is under a reminder, which is edited to the result.
+_DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)|(r)))?")
 _PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
+# snz:<t|e>:<task or event id>:<deadline or start, epoch seconds>:<minutes> (#202)
+_SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)")
 NOOP = "noop"  # the page counter between ‹ and ›
 HTML = "HTML"  # every message the bot builds is HTML: user text is escaped
 
@@ -314,7 +326,10 @@ async def start_reply(
     return template.format(account=_esc(mask_email(outcome.email)))
 
 
-async def today_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
+async def today_reply(
+    session: AsyncSession, user_id: int, day: date | None = None, room: int = MAX_REPLY
+) -> Reply:
+    """Tasks due on `day` (today) and its events, in `room` visible units."""
     now = await service.user_now(session, user_id)
     today = await service.today(session, user_id, limit=MAX_TASKS, day=day)
     projects = await _projects(session, user_id, today.tasks)
@@ -323,11 +338,11 @@ async def today_reply(session: AsyncSession, user_id: int, day: date | None = No
     # then events whatever the tasks left. Tasks are cut in the order the
     # service gives (due today first), so a long overdue list does not push
     # out today's; the kept ones are then shown by group.
-    events_room = min(_visible_len("\n".join(event_lines)), MAX_REPLY // 2)
+    events_room = min(_visible_len("\n".join(event_lines)), room // 2)
     blocks = [task_block(t, now, projects.get(t.project_id or 0)) for t in today.tasks]
     _, shown = _fit(
         blocks,
-        MAX_REPLY - 150 - events_room,  # 150: the title and group and event headers
+        room - 150 - events_room,  # 150: the title and group and event headers
         total=today.total_tasks,
     )
     kept = today.tasks[:shown]
@@ -335,7 +350,7 @@ async def today_reply(session: AsyncSession, user_id: int, day: date | None = No
     if shown < today.total_tasks:
         tasks += "\n\n" + _more(today.total_tasks - shown)
     head = f"<b>Today, {_weekday(today.day)}</b>\n\n{tasks}\n\n<b>🗓 Events</b>\n"
-    events, _ = _fit(event_lines, MAX_REPLY - _visible_len(head))
+    events, _ = _fit(event_lines, room - _visible_len(head))
     text = head + "\n".join(events or ["No events today."])
     return Reply(text, _markup(done_buttons(_in_shown_order(kept, now), "d")))
 
@@ -471,10 +486,90 @@ def event_start_text(event: ScheduleEvent, now: datetime) -> str:
     )
 
 
+# --- reminder buttons (#202) --------------------------------------------------
+# Built when the reminder is sent, not stored: a snooze that would land past
+# the deadline or the start is left out by the time it goes out.
+
+# Snooze lengths, in minutes, by kind: t a task deadline, e an event start.
+# Five minutes for events only: their reminder comes 15 minutes before by
+# default, and neither 15 minutes nor an hour would then be before the start.
+SNOOZE_MINUTES = {"t": (15, 60), "e": (5, 15, 60)}
+_REMINDED = {"task_due": ("t", "task_id", "due_at"), "event_start": ("e", "event_id", "start_time")}
+
+
+def _snooze_label(minutes: int) -> str:
+    return f"⏰ {minutes // 60} h" if minutes % 60 == 0 else f"⏰ {minutes} min"
+
+
+def reminder_markup(
+    type_: str, payload: dict[str, Any], now: datetime
+) -> InlineKeyboardMarkup | None:
+    """The buttons under a reminder: ✓ Done (tasks only) and a snooze for each
+    length that ends before the deadline or start. None for other
+    notifications, or a payload without the item and its time."""
+    if type_ in _HABIT_DIGESTS:
+        return _habit_markup(payload)
+    if type_ not in _REMINDED:
+        return None
+    kind, id_field, time_field = _REMINDED[type_]
+    try:
+        item_id = int(payload[id_field])
+        target = datetime.fromisoformat(payload[time_field])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if target.tzinfo is None:
+        return None
+    epoch = int(target.timestamp())
+    row = [
+        InlineKeyboardButton(
+            text=_snooze_label(m), callback_data=f"snz:{kind}:{item_id}:{epoch}:{m}"
+        )
+        for m in SNOOZE_MINUTES[kind]
+        if now + timedelta(minutes=m) < target
+    ]
+    if kind == "t":
+        row.insert(0, InlineKeyboardButton(text="✓ Done", callback_data=f"done:{item_id}:r"))
+    return _markup([row] if row else [])
+
+
+def _plain(text: str) -> str:
+    """An HTML text as plain text, for a button's popup answer."""
+    return html.unescape(_TAG.sub("", text))
+
+
+def snooze_texts(result: "Snooze", kind: str, now: datetime) -> tuple[str | None, str]:
+    """What the reminder becomes (HTML; None: it stays) and the popup answer,
+    for a snooze press; `now` in the user's zone."""
+    title = f"<b>{_esc(_short(result.title or ''))}</b>"
+    if result.outcome == "snoozed":
+        assert result.at is not None
+        until = f"⏰ Snoozed until {_when(result.at, now)}"
+        return f"{until}: {title}", until
+    if result.outcome == "too_late":
+        assert result.target is not None
+        return None, f"Too late to snooze: it's at {_when(result.target, now)}"
+    if result.outcome == "closed":
+        text = f"Already done: {title}"
+    elif result.outcome == "moved":
+        text = (
+            f"The deadline of {title} has moved: a reminder for the new one will come."
+            if kind == "t"
+            else f"{title} has moved: a reminder for the new time will come."
+        )
+    else:
+        text = f"This {'task' if kind == 't' else 'event'} no longer exists."
+    return text, _plain(text)
+
+
 async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
-    """The /today list of `day`, greeted: the morning plan. Of its own day even
-    when it comes after midnight (#173). HTML."""
-    return "<b>☀️ Good morning!</b>\n\n" + (await today_reply(session, user_id, day)).text
+    """The /today list of `day`, greeted, and the habits due that day not yet
+    marked (#201): the morning plan. Of its own day even when it comes after
+    midnight (#173). HTML."""
+    habits = await habits_section(session, user_id, day, "🔁 Habits")
+    greeting = "<b>☀️ Good morning!</b>\n\n"
+    room = MAX_REPLY - _visible_len(greeting) - _visible_len(habits) - 2
+    text = greeting + (await today_reply(session, user_id, day, room)).text
+    return f"{text}\n\n{habits}" if habits else text
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -496,8 +591,9 @@ async def evening_summary_text(
         if summary.tomorrow_events
         else f"No events {next_day}."
     )
-    # Two lists, each with half of the room the headers leave.
-    room = (MAX_REPLY - 200) // 2
+    habits = await habits_section(session, user_id, day, "🔁 Habits not marked", counted=True)
+    # Two lists, each with half of the room the headers and habits leave.
+    room = (MAX_REPLY - 200 - _visible_len(habits)) // 2
     done, _ = _fit(
         [f"✓ {_esc(_short(t.title))}" for t in summary.done], room, total=summary.done_total
     )
@@ -515,6 +611,7 @@ async def evening_summary_text(
             "",
             f"<b>⏳ Still open ({summary.open_total})</b>",
             *(left or ["Nothing left from the day." if after else "Nothing left for today."]),
+            *([habits, ""] if habits else []),
             "",
             f"<i>{tomorrow}</i>",
         ]
@@ -567,12 +664,259 @@ async def _edit(bot: Bot, message: MaybeInaccessibleMessageUnion, reply: Reply) 
             parse_mode=HTML,
             reply_markup=reply.markup,
         )
-    except TelegramBadRequest as error:
-        if "message is not modified" in str(error):
+    except TelegramAPIError as error:
+        if isinstance(error, TelegramBadRequest) and "message is not modified" in str(error):
             return
-        logger.warning("Could not update the list in message %s", message.message_id, exc_info=True)
-    except TelegramAPIError:
-        logger.warning("Could not update the list in message %s", message.message_id, exc_info=True)
+        logger.warning("Could not update message %s", message.message_id, exc_info=True)
+
+
+# --- habits (#201) -------------------------------------------------------------
+# hab:<habit id>:<YYYYMMDD>:<l|k>: a tap on a habit for that day, the day of
+# the message it is under (yesterday's evening summary marks yesterday). l
+# redraws the /habits list, k only the button (under a digest or a reminder).
+# habv:<l|w>: the /habits list or its last 7 days, for the user's today.
+
+MAX_HABIT_BUTTONS = 40
+_HABIT_DATA = re.compile(r"hab:([1-9][0-9]{0,9}):([0-9]{8}):([lk])")
+_HABIT_VIEW = re.compile(r"habv:([lw])")
+NO_HABITS = "No habits yet. Add them on the Habits page in TaskFlow."
+HABIT_GONE = "This habit no longer exists."
+HABIT_ARCHIVED = "This habit is archived."
+MAX_NOT_TODAY = 300  # characters of the "Not today" line
+
+
+def _day_data(day: date) -> str:
+    return f"{day:%Y%m%d}"
+
+
+def _data_day(text: str) -> date | None:
+    try:
+        return datetime.strptime(text, "%Y%m%d").date()
+    except ValueError:
+        return None
+
+
+def _amount(count: int, target: int) -> str:
+    return f" {count}/{target}" if target > 1 else ""
+
+
+def habit_label(name: str, count: int, target: int) -> str:
+    """'✅ Read', '⬜ Water 3/8': a habit's button. Not HTML."""
+    mark = "✅" if count >= target else "⬜"
+    return f"{mark} {_cut(name, MAX_BUTTON_TITLE)}{_amount(count, target)}"
+
+
+def habit_button(
+    habit_id: int, name: str, count: int, target: int, day: date, view: str
+) -> InlineKeyboardButton:
+    return InlineKeyboardButton(
+        text=habit_label(name, count, target),
+        callback_data=f"hab:{habit_id}:{_day_data(day)}:{view}",
+    )
+
+
+def _rows(buttons: Sequence[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
+    return [list(buttons[i : i + BUTTONS_PER_ROW]) for i in range(0, len(buttons), BUTTONS_PER_ROW)]
+
+
+def streak_text(current: int, unit: "StreakUnit") -> str | None:
+    """'🔥 5 days', '🔥 1 week'; None without a streak."""
+    if current <= 0:
+        return None
+    return f"🔥 {_count(current, unit.value, unit.value + 's')}"
+
+
+def _habit_line(habit: "HabitWithLogs") -> str:
+    day = habit.day
+    parts = [
+        f"{'✅' if day.done else '⬜'} {_esc(_short(habit.name))}{_amount(day.count, habit.target)}"
+    ]
+    if habit.frequency_type == "weekly_count":
+        parts.append(f"{day.week_done}/{day.week_target} this week")
+    streak = streak_text(habit.current_streak, habit.streak_unit)
+    if streak:
+        parts.append(streak)
+    return " · ".join(parts)
+
+
+HABITS_ROOM = 1000  # visible units of the habits in a digest
+# Notifications with a button per unmarked habit (#201).
+_HABIT_DIGESTS = ("evening_summary", "habit_reminder")
+
+
+async def _unmarked(session: AsyncSession, user_id: int, day: date) -> list["HabitWithLogs"]:
+    """The habits still to do on `day` (habits_service.unmarked_for_day)."""
+    from app.modules.habits import service as habits_service
+
+    return await habits_service.unmarked_for_day(session, user_id, day)
+
+
+async def digest_habits(session: AsyncSession, user_id: int, day: date) -> list[dict[str, Any]]:
+    """The habits a digest's buttons mark, as stored in its payload: due on
+    `day`, not done, at most MAX_HABIT_BUTTONS."""
+    return [
+        {"id": h.id, "name": h.name, "count": h.day.count, "target": h.target}
+        for h in (await _unmarked(session, user_id, day))[:MAX_HABIT_BUTTONS]
+    ]
+
+
+async def habits_section(
+    session: AsyncSession, user_id: int, day: date, title: str, *, counted: bool = False
+) -> str:
+    """'<b>title</b>' ('<b>title (2)</b>' if counted), then a line a habit due
+    on `day` and not done; "" without any. Within HABITS_ROOM. HTML."""
+    habits = await _unmarked(session, user_id, day)
+    if not habits:
+        return ""
+    head = f"<b>{title} ({len(habits)})</b>" if counted else f"<b>{title}</b>"
+    lines, _ = _fit(
+        [f"⬜ {_esc(_short(h.name))}{_amount(h.day.count, h.target)}" for h in habits],
+        HABITS_ROOM - _visible_len(head) - 1,
+    )
+    return "\n".join([head, *lines])
+
+
+async def habit_reminder_text(session: AsyncSession, user_id: int, day: date) -> str:
+    """The habits due on `day` and not yet marked: the habit reminder. HTML."""
+    return await habits_section(session, user_id, day, "🔁 Habits left for today", counted=True)
+
+
+def _habit_markup(payload: dict[str, Any]) -> InlineKeyboardMarkup | None:
+    try:
+        day = date.fromisoformat(payload["day"])
+        buttons = [
+            habit_button(int(h["id"]), str(h["name"]), int(h["count"]), int(h["target"]), day, "k")
+            for h in (payload.get("habits") or [])[:MAX_HABIT_BUTTONS]
+        ]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return _markup(_rows(buttons))
+
+
+async def _redrawn(
+    session: AsyncSession, user_id: int, markup: InlineKeyboardMarkup, day: date
+) -> InlineKeyboardMarkup | None:
+    """The habit buttons of `day` under a digest, each drawn from the
+    database: a quick earlier tap whose edit has not reached this message
+    yet shows too, so the next tap does not undo it. A habit that can no
+    longer be marked (deleted, archived) loses its button; others stay."""
+    from app.modules.habits import service as habits_service
+
+    current = {h.id: h for h in await habits_service.habits_for_day(session, user_id, day)}
+    rows = []
+    for row in markup.inline_keyboard:
+        kept = []
+        for button in row:
+            found = _HABIT_DATA.fullmatch(button.callback_data or "")
+            if found is None or found[3] != "k" or _data_day(found[2]) != day:
+                kept.append(button)
+            elif (habit := current.get(int(found[1]))) is not None:
+                kept.append(
+                    habit_button(habit.id, habit.name, habit.day.count, habit.target, day, "k")
+                )
+        if kept:
+            rows.append(kept)
+    return _markup(rows)
+
+
+async def habits_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
+    """The habits of `day` (the user's today if not given): each due one with
+    its marks and streak and a button that marks it, those not due that day
+    on one line, and a button to the last 7 days."""
+    from app.modules.habits import service as habits_service
+
+    habits = await habits_service.habits_for_day(session, user_id, day)
+    if not habits:
+        return Reply(NO_HABITS)
+    day = habits[0].day.date
+    due = [h for h in habits if h.day.scheduled]
+    off = [h.name for h in habits if not h.day.scheduled]
+    head = f"<b>🔁 Habits, {_weekday(day)}</b>"
+    foot = (
+        f"<i>Not today: {_esc(_cut(', '.join(_one_line(n) for n in off), MAX_NOT_TODAY))}</i>"
+        if off
+        else ""
+    )
+    lines, shown = _fit(
+        [_habit_line(h) for h in due],
+        MAX_REPLY - _visible_len(head) - _visible_len(foot) - 4,
+    )
+    text = "\n\n".join(part for part in (head, "\n".join(lines), foot) if part)
+    kept = due[: min(shown, MAX_HABIT_BUTTONS)]
+    buttons = [habit_button(h.id, h.name, h.day.count, h.target, day, "l") for h in kept]
+    week = InlineKeyboardButton(text="📅 Week", callback_data="habv:w")
+    return Reply(text, _markup([*_rows(buttons), [week]]))
+
+
+def _week_line(habit: "HabitWithLogs", days: Sequence[date]) -> str:
+    """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first."""
+    from app.modules.habits.schedule import HabitSchedule
+
+    schedule = HabitSchedule(habit.frequency_type, habit.frequency_value)
+    done = {log.log_date for log in habit.logs if log.count >= habit.target}
+    marks = "".join("✅" if d in done else "⬜" if schedule.is_scheduled(d) else "▫️" for d in days)
+    streak = streak_text(habit.current_streak, habit.streak_unit)
+    return f"{marks}  {_esc(_short(habit.name))}" + (f" · {streak}" if streak else "")
+
+
+async def habits_week_reply(session: AsyncSession, user_id: int) -> Reply:
+    """Each habit's last 7 days, ending the user's today, and a button back."""
+    from app.modules.habits import service as habits_service
+
+    habits = await habits_service.habits_for_day(session, user_id)
+    back = _markup([[InlineKeyboardButton(text="← Today", callback_data="habv:l")]])
+    if not habits:
+        return Reply(NO_HABITS, back)
+    today = habits[0].day.date
+    days = [today - timedelta(days=back) for back in range(6, -1, -1)]
+    head = f"<b>📅 Habits, last 7 days</b>\n<code>{' '.join(f'{d:%a}'[:2] for d in days)}</code>"
+    lines, _ = _fit([_week_line(h, days) for h in habits], MAX_REPLY - _visible_len(head) - 1)
+    return Reply("\n".join([head, *lines]), back)
+
+
+async def tap_reply(
+    session: AsyncSession, user_id: int, habit_id: int, day: date
+) -> tuple[str, "Tap | None"]:
+    """Tap the habit on `day`: the popup answer, and the tap (None when it
+    was refused). Plain text."""
+    from app.modules.habits import service as habits_service
+    from app.modules.habits.service import TapOutcome
+
+    if habit_id > _MAX_TASK_ID:
+        return HABIT_GONE, None
+    try:
+        tap = await habits_service.tap_habit(session, user_id, habit_id, day)
+    except habits_service.HabitNotFound:
+        return HABIT_GONE, None
+    except habits_service.HabitArchived:
+        return HABIT_ARCHIVED, None
+    except (habits_service.FutureDate, habits_service.TooEarly):
+        return "That day can't be marked.", None
+    name = _cut(tap.name, MAX_BUTTON_TITLE)
+    if tap.outcome is TapOutcome.ALREADY:
+        return f"Already marked: {name}", tap
+    if tap.outcome is TapOutcome.NOTHING:
+        return f"Not marked: {name}", tap
+    if tap.count >= tap.target:
+        return f"✓ {name}", tap
+    if tap.target > 1:
+        return f"{name}: {tap.count}/{tap.target}", tap
+    return f"Unmarked: {name}", tap
+
+
+async def _edit_buttons(
+    bot: Bot, message: MaybeInaccessibleMessageUnion, markup: InlineKeyboardMarkup | None
+) -> None:
+    """Show `markup` under the message a button was under; its text stays.
+    A refusal is logged, as in _edit."""
+    try:
+        await bot.edit_message_reply_markup(
+            chat_id=message.chat.id, message_id=message.message_id, reply_markup=markup
+        )
+    except TelegramAPIError as error:
+        if isinstance(error, TelegramBadRequest) and "message is not modified" in str(error):
+            return
+        logger.warning("Could not update the buttons of %s", message.message_id, exc_info=True)
 
 
 # --- dispatcher --------------------------------------------------------------
@@ -581,6 +925,9 @@ async def _edit(bot: Bot, message: MaybeInaccessibleMessageUnion, reply: Reply) 
 def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     """A dispatcher with the bot's handlers; `sessions` opens a database
     session per update."""
+    # Here, not at the top: reminders.service imports this module.
+    from app.modules.reminders import service as reminders
+
     router = Router(name="telegram")
     private = F.chat.type == ChatType.PRIVATE
 
@@ -631,6 +978,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     async def on_schedule(message: Message) -> None:
         await answer(message, schedule_reply)
 
+    @router.message(Command("habits"), private)
+    async def on_habits(message: Message) -> None:
+        await answer(message, habits_reply)
+
     @router.message(Command("add"), private)
     async def on_add(message: Message, command: CommandObject) -> None:
         await answer(message, lambda session, user_id: add_reply(session, user_id, command.args))
@@ -646,6 +997,15 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     @router.callback_query(F.message.chat.type == ChatType.PRIVATE)
     async def on_button(callback: CallbackQuery, bot: Bot) -> None:
         data = callback.data or ""
+        snooze = _SNOOZE_DATA.fullmatch(data)
+        if snooze is not None and int(snooze[4]) in SNOOZE_MINUTES[snooze[1]]:
+            await on_snooze(callback, bot, snooze)
+            return
+        habit = _HABIT_DATA.fullmatch(data)
+        habit_view = _HABIT_VIEW.fullmatch(data)
+        if (habit is not None or habit_view is not None) and callback.message is not None:
+            await on_habit(callback, bot, habit, habit_view)
+            return
         done = _DONE_DATA.fullmatch(data)
         page = _PAGE_DATA.fullmatch(data)
         if (done is None and page is None) or callback.message is None:
@@ -667,6 +1027,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                     view = await tasks_reply(session, user_id, int(done[2]))
                 elif done[3] is not None:
                     view = await today_reply(session, user_id)
+                elif done[4] is not None:
+                    # Under a reminder (#202): it now says what happened,
+                    # without the buttons.
+                    view = Reply(text)
         # The change is committed: a refused answer (the query is too old) must
         # not turn the result below into "Something went wrong".
         with suppress(TelegramAPIError):
@@ -676,6 +1040,70 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         elif text is not None:
             # A list sent before #200 (done:<id>): a new message, the list stays.
             await bot.send_message(callback.message.chat.id, text, parse_mode=HTML)
+
+    async def on_snooze(callback: CallbackQuery, bot: Bot, data: re.Match[str]) -> None:
+        assert callback.message is not None
+        kind = data[1]
+        edit, short = None, NOT_LINKED
+        async with sessions() as session:
+            user_id = await service.linked_user_id(session, callback.from_user.id)
+            if user_id is not None:
+                result = await reminders.snooze(
+                    session,
+                    user_id,
+                    kind,
+                    int(data[2]),
+                    datetime.fromtimestamp(int(data[3]), UTC),
+                    int(data[4]),
+                    callback.message.message_id,
+                )
+                await session.commit()
+                now = await service.user_now(session, user_id)
+                edit, short = snooze_texts(result, kind, now)
+        with suppress(TelegramAPIError):  # stored already: see on_button
+            await callback.answer(short)
+        if edit is not None:
+            await _edit(bot, callback.message, Reply(edit))
+
+    async def on_habit(
+        callback: CallbackQuery,
+        bot: Bot,
+        habit: re.Match[str] | None,
+        habit_view: re.Match[str] | None,
+    ) -> None:
+        assert callback.message is not None
+        day = _data_day(habit[2]) if habit is not None else None
+        if habit is not None and day is None:
+            await callback.answer()  # no day anyone was shown
+            return
+        short: str | None = NOT_LINKED
+        view = None
+        buttons, edit_buttons = None, False
+        async with sessions() as session:
+            user_id = await service.linked_user_id(session, callback.from_user.id)
+            if user_id is not None:
+                short = None
+                if habit is not None:
+                    assert day is not None
+                    short, _ = await tap_reply(session, user_id, int(habit[1]), day)
+                    await session.commit()
+                    markup = getattr(callback.message, "reply_markup", None)
+                    if habit[3] == "l":
+                        view = await habits_reply(session, user_id, day)
+                    elif isinstance(markup, InlineKeyboardMarkup):
+                        buttons = await _redrawn(session, user_id, markup, day)
+                        edit_buttons = True
+                elif habit_view is not None and habit_view[1] == "w":
+                    view = await habits_week_reply(session, user_id)
+                else:
+                    view = await habits_reply(session, user_id)
+                await session.commit()
+        with suppress(TelegramAPIError):  # stored already: see on_button
+            await callback.answer(short)
+        if view is not None:
+            await _edit(bot, callback.message, view)
+        elif edit_buttons:
+            await _edit_buttons(bot, callback.message, buttons)
 
     @router.errors()
     async def on_error(event: ErrorEvent, bot: Bot) -> bool:

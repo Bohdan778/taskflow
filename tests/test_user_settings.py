@@ -215,6 +215,8 @@ REMINDER_DEFAULTS = {
     "event_start_lead_minutes": 15,
     "morning_plan": True,
     "evening_summary": True,
+    "remind_habits": True,
+    "habit_reminder_time": "20:00:00",
 }
 
 
@@ -250,4 +252,19 @@ async def test_reminder_lead_bounds(client, user, field, value, status):
 @pytest.mark.parametrize("field", list(REMINDER_DEFAULTS))
 async def test_reminder_fields_not_null(client, user, field):
     r = await client.patch(URL, json={field: None}, headers=user["headers"])
+    assert r.status_code == 422, r.text
+
+
+async def test_patch_habit_reminder_time(client, user):
+    r = await client.patch(URL, json={"habit_reminder_time": "07:30"}, headers=user["headers"])
+    assert r.status_code == 200, r.text
+
+    assert (await client.get(URL, headers=user["headers"])).json()["habit_reminder_time"] == (
+        "07:30:00"
+    )
+
+
+@pytest.mark.parametrize("value", ["25:00", "07:30+02:00", "soon"])
+async def test_habit_reminder_time_must_be_a_minute_of_the_day(client, user, value):
+    r = await client.patch(URL, json={"habit_reminder_time": value}, headers=user["headers"])
     assert r.status_code == 422, r.text
