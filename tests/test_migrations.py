@@ -917,3 +917,49 @@ def test_habit_targets_migration_downgrade_keeps_only_the_days_done(scratch_db):
     }
     assert ("habits", "target") not in columns
     assert ("habit_logs", "count") not in columns
+
+
+# --- #253: description length checks --------------------------------------------
+
+BEFORE_DESCRIPTION_CHECKS = "e5a7c9b1d3f6"
+_TASK_WITH = (
+    "INSERT INTO tasks (title, priority, status, position, user_id, description) "
+    "VALUES ('t', 3, 'todo', 1, 1, repeat('d', $1::int))"
+)
+
+
+def test_description_migration_adds_checks(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(_TASK_WITH, 5000)
+
+    with pytest.raises(asyncpg.exceptions.CheckViolationError, match="ck_tasks_description"):
+        run_sql(_TASK_WITH, 5001)
+    with pytest.raises(asyncpg.exceptions.CheckViolationError, match="ck_projects_description"):
+        run_sql(
+            "INSERT INTO projects (user_id, name, status, description) "
+            "VALUES (1, 'p', 'active', repeat('d', 5001))"
+        )
+
+    down = alembic("downgrade", "-1")
+    assert down.returncode == 0, down.stderr
+    run_sql(_TASK_WITH, 5001)
+
+
+def test_description_migration_stops_on_existing_long_descriptions(scratch_db):
+    """A description over the limit is the user's text: the migration names
+    the tables that hold such rows and stops, rather than cut it."""
+    assert alembic("upgrade", BEFORE_DESCRIPTION_CHECKS).returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('u@x.com', 'h')")
+    run_sql(_TASK_WITH, 5001)
+    run_sql(_TASK_WITH, 6000)
+
+    up = alembic("upgrade", "head")
+
+    assert up.returncode != 0
+    assert "tasks: 2" in up.stderr, up.stderr
+    assert "5000" in up.stderr
+    lengths = run_sql("SELECT char_length(description) AS n FROM tasks ORDER BY id")
+    assert [r["n"] for r in lengths] == [5001, 6000]
+    version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
+    assert version == BEFORE_DESCRIPTION_CHECKS

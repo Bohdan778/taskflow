@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.limits import description_check
 
 EXTERNAL_ID_MAX = 255  # an id from an external calendar (Phase 6)
 # Constraint names. The service recognizes NO_OVERLAP in database errors.
@@ -15,6 +16,7 @@ END_AFTER_START = "ck_schedule_events_end_after_start"
 class ScheduleEvent(Base):
     __tablename__ = "schedule_events"
     __table_args__ = (
+        description_check("schedule_events"),
         CheckConstraint("end_time > start_time", name=END_AFTER_START),
         # Two events of one user never overlap, whoever writes them (#23).
         # '[)': an event ending at 11:00 and one starting at 11:00 do not.

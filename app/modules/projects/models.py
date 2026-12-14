@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.limits import description_check
 
 
 class ProjectStatus(enum.StrEnum):
@@ -14,6 +15,7 @@ class ProjectStatus(enum.StrEnum):
 
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = (description_check("projects"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

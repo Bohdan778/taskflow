@@ -16,6 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.core.limits import description_check
 
 
 class HabitFrequency(enum.StrEnum):
@@ -85,6 +86,7 @@ def _enum(cls: type[enum.StrEnum], name: str) -> Enum:
 class Habit(Base):
     __tablename__ = "habits"
     __table_args__ = (
+        description_check("habits"),
         CheckConstraint(
             "(frequency_type = 'daily' AND frequency_value IS NULL)"
             # IS NOT NULL: a NULL BETWEEN makes the check NULL, which passes.

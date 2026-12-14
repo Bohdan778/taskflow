@@ -3,6 +3,12 @@ DESCRIPTION_MAX characters (#253): the API refuses a longer one with 422,
 and the database holds the same limit for writes that skip the API."""
 
 import pytest
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.modules.tasks import service as task_service
+from app.modules.tasks.models import Task
 
 LIMIT = 5000
 START = "2026-12-20T10:00:00Z"
@@ -75,3 +81,16 @@ async def test_update_of_other_fields_keeps_a_description_at_the_limit(client, a
     r = await client.patch(url, json={"description": None}, headers=auth_headers)
     assert r.status_code == 200, r.text
     assert r.json()["description"] is None
+
+
+async def test_description_check_rejects_a_write_past_the_schemas(db_engine, user):
+    """The bot creates tasks through the service, not the API schemas (#203):
+    the database holds the limit for it."""
+
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with sessions() as s:
+        with pytest.raises(IntegrityError, match="ck_tasks_description"):
+            await task_service.create_task(s, user["id"], title="T", description="d" * (LIMIT + 1))
+            await s.commit()
+    async with sessions() as s:
+        assert await s.scalar(select(func.count()).select_from(Task)) == 0
