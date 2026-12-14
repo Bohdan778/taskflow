@@ -53,6 +53,7 @@ import {
 import { eventLabel } from "@/features/calendar/event-chip"
 import { formErrorFrom } from "@/features/auth/validation"
 import { ApiError } from "@/lib/api"
+import { descriptionError } from "@/lib/limits"
 
 const TITLE_MAX = 200 // schedule_events.title is String(200)
 const DEFAULT_LENGTH_MS = 3600_000
@@ -67,7 +68,7 @@ type Values = {
   description: string
   taskId: string // "" = no task
 }
-type FieldName = "title" | "start" | "end" | "task"
+type FieldName = "title" | "description" | "start" | "end" | "task"
 type Errors = Partial<Record<FieldName, string>>
 
 function initialValues(mode: EventDialogMode, tz: string): Values {
@@ -98,6 +99,8 @@ function validate(values: Values, tz: string): Errors {
   else if (title.length > TITLE_MAX) {
     errors.title = `Keep the title to ${TITLE_MAX} characters.`
   }
+  const description = descriptionError(values.description.trim())
+  if (description) errors.description = description
   const start = fromLocalInput(values.start, tz)
   const end = fromLocalInput(values.end, tz)
   if (!start) errors.start = "Enter a start date and time."
@@ -185,6 +188,7 @@ export function EventDialog({
   const [refused, setRefused] = useState<CalendarEvent[] | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const startRef = useRef<HTMLInputElement>(null)
   const endRef = useRef<HTMLInputElement>(null)
   const taskRef = useRef<HTMLSelectElement>(null)
@@ -217,9 +221,16 @@ export function EventDialog({
     setFormError(null)
     const found = validate(values, tz)
     setErrors(found)
-    const first = (["title", "start", "end"] as const).find((n) => found[n])
+    const first = (["title", "start", "end", "description"] as const).find(
+      (n) => found[n]
+    )
     if (first) {
-      const refs = { title: titleRef, start: startRef, end: endRef }
+      const refs = {
+        title: titleRef,
+        description: descriptionRef,
+        start: startRef,
+        end: endRef,
+      }
       refs[first].current?.focus()
       return
     }
@@ -397,13 +408,24 @@ export function EventDialog({
               )}
               <FieldError id="event-task-error">{errors.task}</FieldError>
             </Field>
-            <Field>
+            <Field data-invalid={!!errors.description || undefined}>
               <FieldLabel htmlFor="event-description">Description</FieldLabel>
               <Textarea
                 id="event-description"
+                // Grows with the text up to 16rem, then scrolls: a long description
+                // would push the save button off the screen (#253).
+                className="max-h-64"
+                ref={descriptionRef}
                 value={values.description}
+                aria-invalid={!!errors.description || undefined}
+                aria-describedby={
+                  errors.description ? "event-description-error" : undefined
+                }
                 onChange={(e) => set("description", e.target.value)}
               />
+              <FieldError id="event-description-error">
+                {errors.description}
+              </FieldError>
             </Field>
           </FieldGroup>
           <DialogFooter className="sm:justify-between">

@@ -1,6 +1,7 @@
 import type { TaskStatus, TaskUpdate } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
 import { fromLocalInput, toLocalInput } from "@/features/calendar/dates"
+import { descriptionError } from "@/lib/limits"
 
 /*
  * The task details form without React: what the fields show for a task,
@@ -41,7 +42,7 @@ export type FormValues = {
 }
 
 export type FormErrors = Partial<
-  Record<"title" | "due" | "estimate" | "project", string>
+  Record<"title" | "description" | "due" | "estimate" | "project", string>
 >
 
 export function formValues(task: Task, tz: string): FormValues {
@@ -70,6 +71,8 @@ export function validate(values: FormValues, tz: string): FormErrors {
   else if (title.length > TITLE_MAX) {
     errors.title = `Keep the title to ${TITLE_MAX} characters.`
   }
+  const description = descriptionError(values.description.trim())
+  if (description) errors.description = description
   if (values.due && !fromLocalInput(values.due, tz)) {
     errors.due = "Enter a valid date and time."
   }
