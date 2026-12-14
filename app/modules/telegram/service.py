@@ -291,8 +291,10 @@ async def open_tasks(
 
     Ordered by the bot's groups, Overdue → Today → Later → No date, so each
     group is contiguous across pages (#271); within a group the most important
-    (priority 1) first, ties by id. `now` is aware, in the user's zone: its
-    date is the local today, the same one the caller draws the headers with."""
+    (priority 1) first, ties by id. Filters, page and total come from
+    task_service.list_user_tasks, like the task list (#295). `now` is aware,
+    in the user's zone: its date is the local today, the same one the caller
+    draws the headers with."""
     zone = now.tzinfo
     assert isinstance(zone, ZoneInfo)
     start = user_service.midnight(now.date(), zone)
@@ -303,22 +305,12 @@ async def open_tasks(
         (Task.due_at < end, 1),
         else_=2,
     )
-    where = (Task.user_id == user_id, Task.status.in_(OPEN_STATUSES))
-    rows = (
-        await session.execute(
-            select(Task, func.count().over())
-            .where(*where)
-            .order_by(group, Task.priority, Task.id)
-            .limit(limit)
-            .offset(offset)
-        )
-    ).all()
-    if rows:
-        return [task for task, _ in rows], rows[0][1]
-    if offset == 0:
-        return [], 0
-    total = await session.scalar(select(func.count()).select_from(Task).where(*where))
-    return [], total or 0
+    return await task_service.list_user_tasks(
+        session,
+        user_id,
+        TaskListQuery(status=list(OPEN_STATUSES), limit=limit, offset=offset),
+        order_by=(group, Task.priority),
+    )
 
 
 async def project_names(session: AsyncSession, user_id: int, ids: set[int]) -> dict[int, str]:
