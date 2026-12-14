@@ -69,7 +69,11 @@
   --accent-foreground: oklch(0.208 0.04 265.8);
   --destructive: oklch(0.577 0.215 27.3); /* #dc2626 */
   --border: oklch(0.929 0.013 255.5); /* #e2e8f0 */
-  /* Field edges: 3:1 on the card and the page (WCAG 1.4.11, #282). */
+  /* Field edges: 3:1 on the card and the page (WCAG 1.4.11, #282).
+     Fills that use this token run at lower opacities so they look as they
+     did with the old, lighter border: /20, and in dark /12, /21, /33 and
+     border /40, in button, input, input-group, native-select and textarea.
+     Keep them if those components are added again with the shadcn CLI. */
   --input: oklch(0.642 0.037 257.9); /* #7f8ea4 */
   --ring: oklch(0.511 0.086 186.4);
   /* Chart series in a fixed order (blue, orange, aqua, yellow, magenta),
