@@ -367,17 +367,18 @@ async def today_reply(
 
 
 async def tasks_reply(session: AsyncSession, user_id: int, page: int = 0) -> Reply:
-    """A page of TASKS_PAGE open tasks, the most important first, grouped;
-    a page past the last (its tasks done since) shows the last."""
+    """A page of TASKS_PAGE open tasks, grouped, groups in order across pages,
+    by priority within a group (#271); a page past the last (its tasks done
+    since) shows the last. One `now` serves the query and the headers."""
     now = await service.user_now(session, user_id)
     tasks, total = await service.open_tasks(
-        session, user_id, limit=TASKS_PAGE, offset=page * TASKS_PAGE
+        session, user_id, now, limit=TASKS_PAGE, offset=page * TASKS_PAGE
     )
     pages = max(1, -(-total // TASKS_PAGE))
     if page >= pages:
         page = pages - 1
         tasks, total = await service.open_tasks(
-            session, user_id, limit=TASKS_PAGE, offset=page * TASKS_PAGE
+            session, user_id, now, limit=TASKS_PAGE, offset=page * TASKS_PAGE
         )
     if not tasks:
         return Reply("No open tasks.")

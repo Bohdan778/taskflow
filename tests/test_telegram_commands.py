@@ -532,6 +532,26 @@ async def test_tasks_buttons_name_the_task(sessions, linked):
     ]
 
 
+async def test_tasks_low_priority_overdue_is_on_page_one(sessions, linked):
+    """#271: Overdue is complete on page 1, whatever the priority."""
+    uid = linked["id"]
+    day = _kyiv_today()
+    for n in range(8):
+        await _task(sessions, uid, f"Task {n}", priority=1)
+    late = await _task(
+        sessions, uid, "Old bill", priority=5, due_at=_local(day - timedelta(days=4), time(9))
+    )
+
+    telegram = await feed(sessions, _says("/tasks"))
+
+    [message] = telegram.sent()
+    assert message.text is not None
+    assert message.text.startswith("<b>🔴 Overdue</b>\n<b>Old bill</b>  ·  P5")
+    assert "Task 7" not in message.text  # pushed to page 2
+    assert _buttons(message)[0][0] == ("✓ Old bill", f"done:{late}:t:0")
+    assert _buttons(message)[-1] == [("1/2", "noop"), ("›", "tasks:1")]
+
+
 async def test_tasks_pages_of_eight(sessions, linked):
     uid = linked["id"]
     ids = [await _task(sessions, uid, f"Task {n}") for n in range(10)]
