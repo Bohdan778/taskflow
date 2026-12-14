@@ -1353,6 +1353,7 @@ async def test_help_and_start_without_token_when_linked(sessions, user):
     for command in ["/today", "/tasks", "/add", "/done", "/schedule", "/habits", "/help"]:
         assert command in bot.HELP
     assert "/add Write report !1 tomorrow 18:00" in bot.HELP
+    assert "Send or forward any text" in bot.HELP
     assert [c.command for c in bot.COMMANDS] == [
         "today",
         "tasks",
@@ -1369,8 +1370,13 @@ async def test_unknown_text(sessions, user):
 
     await _link(sessions, user["id"])
 
-    assert _texts(await feed(sessions, _says("hello"))) == [bot.UNKNOWN]
     assert _texts(await feed(sessions, _says("/nope"))) == [bot.UNKNOWN]
+    # A sticker: no text, no caption.
+    sticker = message_update(None, user_id=TELEGRAM_ID)
+    assert _texts(await feed(sessions, sticker)) == [bot.UNKNOWN]
+    # Any other text is offered as a task (#203).
+    [draft] = _texts(await feed(sessions, _says("hello")))
+    assert draft is not None and "<b>hello</b>" in draft
 
 
 async def test_failure_answers_something_went_wrong(sessions, linked, monkeypatch, caplog):

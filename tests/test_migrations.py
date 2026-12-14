@@ -941,7 +941,7 @@ def test_description_migration_adds_checks(scratch_db):
             "VALUES (1, 'p', 'active', repeat('d', 5001))"
         )
 
-    down = alembic("downgrade", "-1")
+    down = alembic("downgrade", BEFORE_DESCRIPTION_CHECKS)
     assert down.returncode == 0, down.stderr
     run_sql(_TASK_WITH, 5001)
 
