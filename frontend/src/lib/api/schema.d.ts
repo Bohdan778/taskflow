@@ -1496,6 +1496,17 @@ export interface components {
              */
             evening_summary: boolean;
             /**
+             * Remind Habits
+             * @description The habits due today and not yet marked, in Telegram at habit_reminder_time, every day. Default on.
+             */
+            remind_habits: boolean;
+            /**
+             * Habit Reminder Time
+             * Format: time
+             * @description When the habit reminder is sent, local time. Default 20:00.
+             */
+            habit_reminder_time: string;
+            /**
              * Updated At
              * Format: date-time
              */
@@ -1535,6 +1546,13 @@ export interface components {
             morning_plan?: boolean;
             /** Evening Summary */
             evening_summary?: boolean;
+            /** Remind Habits */
+            remind_habits?: boolean;
+            /**
+             * Habit Reminder Time
+             * Format: time
+             */
+            habit_reminder_time?: string;
         };
         /** ValidationError */
         ValidationError: {

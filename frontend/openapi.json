@@ -4675,6 +4675,17 @@
             "title": "Evening Summary",
             "description": "What was done and what is left, in Telegram at work_day_end, on work days. Default on."
           },
+          "remind_habits": {
+            "type": "boolean",
+            "title": "Remind Habits",
+            "description": "The habits due today and not yet marked, in Telegram at habit_reminder_time, every day. Default on."
+          },
+          "habit_reminder_time": {
+            "type": "string",
+            "format": "time",
+            "title": "Habit Reminder Time",
+            "description": "When the habit reminder is sent, local time. Default 20:00."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -4693,6 +4704,8 @@
           "event_start_lead_minutes",
           "morning_plan",
           "evening_summary",
+          "remind_habits",
+          "habit_reminder_time",
           "updated_at"
         ],
         "title": "UserSettingsRead"
@@ -4752,6 +4765,15 @@
           "evening_summary": {
             "type": "boolean",
             "title": "Evening Summary"
+          },
+          "remind_habits": {
+            "type": "boolean",
+            "title": "Remind Habits"
+          },
+          "habit_reminder_time": {
+            "type": "string",
+            "format": "time",
+            "title": "Habit Reminder Time"
           }
         },
         "type": "object",

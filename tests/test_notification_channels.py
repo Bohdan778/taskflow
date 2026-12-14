@@ -264,3 +264,28 @@ async def test_blocked_bot_fails(sessions, user):
     row = await _row(sessions, nid)
     assert row.status == NotificationStatus.FAILED
     assert row.last_error is not None and "blocked" in row.last_error
+
+
+# --- #201: habit buttons under the evening summary --------------------------------
+
+
+async def test_evening_summary_has_a_button_per_unmarked_habit(sessions, user):
+    habits = [
+        {"id": 3, "name": "Read", "count": 0, "target": 1},
+        {"id": 4, "name": "Water", "count": 2, "target": 8},
+    ]
+
+    message = await _sent_for(
+        sessions, user, {"day": "2026-12-14", "habits": habits}, "evening_summary"
+    )
+
+    assert _buttons(message) == [
+        ("⬜ Read", "hab:3:20261214:k"),
+        ("⬜ Water 2/8", "hab:4:20261214:k"),
+    ]
+
+
+async def test_evening_summary_without_habits_has_no_buttons(sessions, user):
+    message = await _sent_for(sessions, user, {"day": "2026-12-14"}, "evening_summary")
+
+    assert message.reply_markup is None

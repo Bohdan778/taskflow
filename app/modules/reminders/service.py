@@ -16,7 +16,9 @@ The morning plan goes out at work_day_start and the evening summary at
 work_day_end (00:00 as the end is the midnight after the day), local time,
 on work_days only, within DIGEST_GRACE: a digest the worker missed by more
 is dropped, since a morning plan at noon helps nobody. Their key is the
-local day they are about."""
+local day they are about. The habit reminder (#201) is one more such
+digest, at habit_reminder_time every day, and only when some habit due
+that day is not yet marked."""
 
 import enum
 import logging
@@ -58,6 +60,7 @@ TASK_DUE = "task_due"
 EVENT_START = "event_start"
 MORNING_PLAN = "morning_plan"
 EVENING_SUMMARY = "evening_summary"
+HABIT_REMINDER = "habit_reminder"
 
 # Reminders one run stores at most, of each kind; the rest wait a minute.
 BATCH = 500
@@ -249,18 +252,39 @@ async def _digest(
     day: date,
     now: datetime,
     text: Callable[[], Awaitable[str]],
+    habits: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None,
+    *,
+    only_with_habits: bool = False,
 ) -> int:
     """Store the digest of `day` unless it is stored already; 1 if it was not.
-    The text is built only for a digest not stored yet."""
+    The text is built only for a digest not stored yet. `habits`: the habits
+    its buttons mark (#201), stored for the channel to draw them; with
+    only_with_habits, nothing is stored without any."""
     key = f"{type_}:{day.isoformat()}"
     stored = await session.scalar(
         select(exists().where(Notification.user_id == user_id, Notification.dedup_key == key))
     )
     if stored:
         return 0
+    marked: list[dict[str, Any]] | None = None
+    if habits is not None:
+        try:
+            marked = await habits()
+        except Exception:
+            logger.exception("%s for user %s failed", key, user_id)
+            return 0
+    if only_with_habits and not marked:
+        return 0
 
     async def payload() -> dict[str, Any]:
-        return {"text": await text(), "parse_mode": bot.HTML, "day": day.isoformat()}
+        payload: dict[str, Any] = {
+            "text": await text(),
+            "parse_mode": bot.HTML,
+            "day": day.isoformat(),
+        }
+        if marked is not None:
+            payload["habits"] = marked
+        return payload
 
     return await _store(session, type_, user_id, key, now, payload)
 
@@ -272,7 +296,13 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
     users = await session.scalars(
         select(UserSettings)
         .join(TelegramAccount, TelegramAccount.user_id == UserSettings.user_id)
-        .where(or_(UserSettings.morning_plan, UserSettings.evening_summary))
+        .where(
+            or_(
+                UserSettings.morning_plan,
+                UserSettings.evening_summary,
+                UserSettings.remind_habits,
+            )
+        )
     )
     for prefs in users.all():
         user_id = prefs.user_id
@@ -297,10 +327,23 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     now,
                     partial(bot.morning_plan_text, session, user_id, day),
                 )
-        if not prefs.evening_summary:
-            continue
+        # Every day, and yesterday's too, as the morning plan: a time after
+        # 23:00 has part of its grace on the next local day.
+        for day in (today, today - timedelta(days=1)) if prefs.remind_habits else ():
+            at = _at(day, prefs.habit_reminder_time, zone)
+            if at <= now < at + DIGEST_GRACE:
+                found += await _digest(
+                    session,
+                    HABIT_REMINDER,
+                    user_id,
+                    day,
+                    now,
+                    partial(bot.habit_reminder_text, session, user_id, day),
+                    partial(bot.digest_habits, session, user_id, day),
+                    only_with_habits=True,
+                )
         # A midnight end is on the next local day: yesterday's summary.
-        for day in (today, today - timedelta(days=1)):
+        for day in (today, today - timedelta(days=1)) if prefs.evening_summary else ():
             end = _day_end(day, prefs.work_day_end, zone)
             if day.isoweekday() in work_days and end <= now < end + DIGEST_GRACE:
                 found += await _digest(
@@ -310,6 +353,7 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     day,
                     now,
                     partial(bot.evening_summary_text, session, user_id, day, local_now),
+                    partial(bot.digest_habits, session, user_id, day),
                 )
     return found
 

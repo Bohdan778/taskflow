@@ -26,6 +26,8 @@ DEFAULT_WORK_DAYS = (1, 2, 3, 4, 5)  # Monday to Friday
 DEFAULT_TASK_DUE_LEAD = 60
 DEFAULT_EVENT_START_LEAD = 15
 MAX_LEAD_MINUTES = 1440
+# When the list of habits not yet marked goes out, local time (#201).
+DEFAULT_HABIT_REMINDER_TIME = time(20, 0)
 
 
 class User(Base):
@@ -101,6 +103,12 @@ class UserSettings(Base):
     )
     morning_plan: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     evening_summary: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    # The habits due today and not yet marked (#201), every day, not only on
+    # work_days: habits keep no working hours.
+    remind_habits: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    habit_reminder_time: Mapped[time] = mapped_column(
+        Time, default=DEFAULT_HABIT_REMINDER_TIME, server_default=text("'20:00'")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

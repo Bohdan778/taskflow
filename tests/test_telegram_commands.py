@@ -1350,7 +1350,7 @@ async def test_help_and_start_without_token_when_linked(sessions, user):
 
     assert _texts(await feed(sessions, _says("/help"))) == [bot.HELP]
     assert _texts(await feed(sessions, _says("/start"))) == [bot.HELP]
-    for command in ["/today", "/tasks", "/add", "/done", "/schedule", "/help"]:
+    for command in ["/today", "/tasks", "/add", "/done", "/schedule", "/habits", "/help"]:
         assert command in bot.HELP
     assert "/add Write report !1 tomorrow 18:00" in bot.HELP
     assert [c.command for c in bot.COMMANDS] == [
@@ -1359,6 +1359,7 @@ async def test_help_and_start_without_token_when_linked(sessions, user):
         "add",
         "done",
         "schedule",
+        "habits",
         "help",
     ]
 
