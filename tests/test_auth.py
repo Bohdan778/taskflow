@@ -70,3 +70,43 @@ async def test_protected_endpoint_requires_valid_token(client):
     bad_token = await client.get("/api/v1/tasks", headers={"Authorization": "Bearer garbage"})
     assert no_token.status_code in (401, 403)
     assert bad_token.status_code == 401
+
+
+class _CountingHasher:
+    """Delegates to the real hasher and records the hash each verify got."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.verified: list[str] = []
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def verify(self, password_hash, password):
+        self.verified.append(password_hash)
+        return self.inner.verify(password_hash, password)
+
+
+async def test_login_with_an_unknown_email_verifies_a_password_too(client, user, monkeypatch):
+    """Without a hash to check, a wrong email would answer at once and a wrong
+    password only after Argon2: the time would tell which emails are
+    registered (#254). An unknown email checks the password against a hash
+    with the same parameters as a real one."""
+    import app.core.security as security
+
+    hasher = _CountingHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+
+    unknown = await client.post(
+        "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+    )
+
+    assert unknown.status_code == 401
+    assert len(hasher.verified) == 1
+    assert not hasher.inner.check_needs_rehash(hasher.verified[0])
+
+    wrong = await client.post(
+        "/api/v1/auth/login", json={"email": user["email"], "password": "wrong-password"}
+    )
+    assert wrong.status_code == 401
+    assert len(hasher.verified) == 2

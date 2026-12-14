@@ -5,7 +5,12 @@ router depends on this service only."""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    hash_password,
+    verify_password,
+    verify_password_of_nobody,
+)
 from app.modules.users import service as user_service
 from app.modules.users.models import User
 
@@ -25,6 +30,10 @@ async def register(session: AsyncSession, email: str, password: str) -> User:
 async def login(session: AsyncSession, email: str, password: str) -> str:
     """An access token for the user. Raises InvalidCredentials."""
     user = await user_service.get_by_email(session, email)
-    if user is None or not await verify_password(user.password_hash, password):
+    if user is None:
+        # As long as a wrong password takes, so the time does not tell (#254).
+        await verify_password_of_nobody(password)
+        raise InvalidCredentials
+    if not await verify_password(user.password_hash, password):
         raise InvalidCredentials
     return create_access_token(user.id)
