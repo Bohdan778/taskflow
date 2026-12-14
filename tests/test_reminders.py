@@ -597,10 +597,31 @@ async def test_nothing_is_scheduled_without_a_bot(client, sessions, linked):
         assert await s.scalar(select(func.count()).select_from(Notification)) == 0
 
 
-async def test_schedule_reminders_runs_every_kind(client, sessions, linked, bot_configured):
+async def test_schedule_reminders_runs_every_kind(
+    client, sessions, linked, bot_configured, monkeypatch
+):
+    # The digests are stood in for: the real ones are due at the user's
+    # local hours (the morning plan from 9:00, the summary from 18:00, each
+    # for an hour), and would add one more at those times of day (#286).
+    # They have tests of their own; this one checks that each kind runs.
+    seen: list[datetime] = []
+
+    async def digests(session, now):
+        seen.append(now)
+        return 1
+
+    monkeypatch.setattr(reminders, "schedule_digests", digests)
     await _task(client, linked, timedelta(minutes=30))
     await _event(client, linked, timedelta(minutes=10))
-    assert await _run(sessions, reminders.schedule_reminders) == 2
+
+    assert await _run(sessions, reminders.schedule_reminders) == 3
+    # One of each: a sum of 3 would also come from one kind run twice.
+    assert len(await _stored(sessions, reminders.TASK_DUE)) == 1
+    assert len(await _stored(sessions, reminders.EVENT_START)) == 1
+    # The digests get the database clock, as an aware moment.
+    assert len(seen) == 1
+    assert seen[0].tzinfo is not None
+    assert abs(seen[0] - datetime.now(UTC)) < timedelta(minutes=1)
 
 
 # --- #201: habits in the digests ----------------------------------------------
