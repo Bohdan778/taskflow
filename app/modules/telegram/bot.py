@@ -90,6 +90,7 @@ HELP = "\n".join(
         "/tasks - your open tasks, the most important first",
         "/add &lt;title&gt; [!1-!5] [today|tomorrow|DD.MM|YYYY-MM-DD] [HH:MM] - add a task, "
         "e.g. <code>/add Write report !1 tomorrow 18:00</code>",
+        "Send or forward any text - I'll offer it as a task, with Create and Cancel",
         "/done &lt;task id&gt; - mark a task done; or press ✓ under a list",
         "/schedule - your events in the next 7 days",
         "/habits - today's habits and streaks; tap one to mark it",

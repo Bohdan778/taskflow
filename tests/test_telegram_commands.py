@@ -1353,6 +1353,7 @@ async def test_help_and_start_without_token_when_linked(sessions, user):
     for command in ["/today", "/tasks", "/add", "/done", "/schedule", "/habits", "/help"]:
         assert command in bot.HELP
     assert "/add Write report !1 tomorrow 18:00" in bot.HELP
+    assert "Send or forward any text" in bot.HELP
     assert [c.command for c in bot.COMMANDS] == [
         "today",
         "tasks",
