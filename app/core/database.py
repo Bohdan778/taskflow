@@ -1,6 +1,7 @@
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -24,6 +25,21 @@ ID_MAX = INT_MAX
 # database runs in Europe/Kiev, the Docker image in UTC, a hosted one in
 # anything. Stored moments do not depend on it: every time column has a zone.
 UTC_SESSION = {"server_settings": {"timezone": "UTC"}}
+
+# SQLSTATEs of the constraint violations a service turns into its own error.
+UNIQUE_VIOLATION = "23505"
+EXCLUSION_VIOLATION = "23P01"
+
+
+def violates(e: IntegrityError, sqlstate: str, constraint: str) -> bool:
+    """Whether the database refused the write because of this constraint or
+    unique index, not some other one. e.orig is the driver adapter's error;
+    asyncpg's own, with the constraint name, is its cause."""
+    driver_error = e.orig.__cause__ if e.orig is not None else None
+    return (
+        getattr(e.orig, "sqlstate", None) == sqlstate
+        and getattr(driver_error, "constraint_name", None) == constraint
+    )
 
 
 def make_engine(**kwargs: Any) -> AsyncEngine:

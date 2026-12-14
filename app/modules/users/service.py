@@ -8,9 +8,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import UNIQUE_VIOLATION, violates
 from app.modules.users.models import EMAIL_UNIQUE, User, UserSettings
-
-_UNIQUE_VIOLATION = "23505"  # SQLSTATE
 
 
 class EmailTaken(ValueError):
@@ -34,7 +33,7 @@ async def register_user(session: AsyncSession, email: str, password_hash: str) -
             session.add(user)
             await session.flush()
     except IntegrityError as e:
-        if not _is_email_taken(e):
+        if not violates(e, UNIQUE_VIOLATION, EMAIL_UNIQUE):
             raise
         raise EmailTaken(email) from e
     session.add(UserSettings(user_id=user.id))
@@ -52,17 +51,6 @@ def _same_email(email: str) -> ColumnElement[bool]:
     address stored before #251 may keep upper-case letters, and the unique
     index ix_users_email_lower serves this condition."""
     return func.lower(User.email) == email.lower()
-
-
-def _is_email_taken(e: IntegrityError) -> bool:
-    """Whether the database refused the write because of EMAIL_UNIQUE, not
-    some other constraint. e.orig is the driver adapter's error; asyncpg's
-    own, with the constraint name, is its cause."""
-    driver_error = e.orig.__cause__ if e.orig is not None else None
-    return (
-        getattr(e.orig, "sqlstate", None) == _UNIQUE_VIOLATION
-        and getattr(driver_error, "constraint_name", None) == EMAIL_UNIQUE
-    )
 
 
 async def get_settings(session: AsyncSession, user_id: int) -> UserSettings:
