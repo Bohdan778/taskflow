@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import text
+
 
 async def test_register_returns_user_without_password(client):
     r = await client.post(
@@ -32,6 +34,53 @@ async def test_register_duplicate_email_conflicts(client, user):
         "/api/v1/auth/register", json={"email": user["email"], "password": "password123"}
     )
     assert r.status_code == 409
+
+
+async def test_register_conflicts_with_an_email_that_differs_only_in_case(client):
+    """bob@ and Bob@ are one mailbox, so they are one account (#251)."""
+    credentials = {"email": "bob@example.com", "password": "password123"}
+    assert (await client.post("/api/v1/auth/register", json=credentials)).status_code == 201
+
+    again = await client.post(
+        "/api/v1/auth/register", json={**credentials, "email": "Bob@Example.com"}
+    )
+
+    assert again.status_code == 409
+
+
+async def test_register_stores_the_email_in_lower_case(client):
+    r = await client.post(
+        "/api/v1/auth/register", json={"email": " Bob@Example.COM ", "password": "password123"}
+    )
+
+    assert r.status_code == 201
+    assert r.json()["email"] == "bob@example.com"
+
+
+async def test_login_accepts_the_email_in_any_case(client, user):
+    r = await client.post(
+        "/api/v1/auth/login", json={"email": "USER@Example.com", "password": user["password"]}
+    )
+
+    assert r.status_code == 200, r.text
+
+
+async def test_login_finds_an_account_stored_before_emails_were_lower_cased(client, db_engine):
+    """A user registered before #251 may have upper-case letters stored: the
+    migration keeps the address as it was, and login still finds it."""
+    from app.core.security import hash_password
+
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO users (email, password_hash) VALUES (:email, :hash)"),
+            {"email": "Old@example.com", "hash": await hash_password("password123")},
+        )
+
+    r = await client.post(
+        "/api/v1/auth/login", json={"email": "old@example.com", "password": "password123"}
+    )
+
+    assert r.status_code == 200, r.text
 
 
 async def test_register_validates_input(client):

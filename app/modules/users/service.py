@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +17,8 @@ class EmailTaken(ValueError):
 async def register_user(session: AsyncSession, email: str, password_hash: str) -> User:
     """Add a user together with its default settings row.
 
-    Raises EmailTaken if the email is already registered."""
-    existing = await session.scalar(select(User.id).where(User.email == email))
+    Raises EmailTaken if the email is already registered, in any case."""
+    existing = await session.scalar(select(User.id).where(_same_email(email)))
     if existing is not None:
         raise EmailTaken(email)
     user = User(email=email, password_hash=password_hash)
@@ -30,7 +30,15 @@ async def register_user(session: AsyncSession, email: str, password_hash: str) -
 
 
 async def get_by_email(session: AsyncSession, email: str) -> User | None:
-    return await session.scalar(select(User).where(User.email == email))
+    """The user with this email, in any case."""
+    return await session.scalar(select(User).where(_same_email(email)))
+
+
+def _same_email(email: str) -> ColumnElement[bool]:
+    """Bob@ and bob@ are one mailbox (#251). lower(email), not email: an
+    address stored before #251 may keep upper-case letters, and the unique
+    index ix_users_email_lower serves this condition."""
+    return func.lower(User.email) == email.lower()
 
 
 async def get_settings(session: AsyncSession, user_id: int) -> UserSettings:
