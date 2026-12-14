@@ -38,7 +38,8 @@ from app.modules.tasks import service as task_service
 from app.modules.tasks.models import OPEN_STATUSES, Task, TaskStatus
 from app.modules.tasks.schemas import TaskListQuery
 from app.modules.telegram.add_command import NewTask
-from app.modules.telegram.models import TelegramAccount, TelegramLinkToken
+from app.modules.telegram.models import TaskDraft, TelegramAccount, TelegramLinkToken
+from app.modules.telegram.quick_add import QuickDraft
 from app.modules.users import service as user_service
 from app.modules.users.models import User
 
@@ -335,3 +336,76 @@ async def complete_task(session: AsyncSession, user_id: int, task_id: int) -> tu
     status = (await task_service.get_task(session, user_id, task_id)).status
     task = await task_service.set_status(session, user_id, task_id, TaskStatus.DONE)
     return task, status != TaskStatus.DONE
+
+
+# --- quick add (#203) ------------------------------------------------------------
+
+DRAFT_TTL = timedelta(days=7)
+
+
+async def save_draft(
+    session: AsyncSession, user_id: int, chat_id: int, source_message_id: int, draft: QuickDraft
+) -> TaskDraft:
+    """Store the draft (its deadline in UTC), and delete this user's drafts
+    older than DRAFT_TTL, left without an answer. Does not commit."""
+    await session.execute(
+        delete(TaskDraft).where(
+            TaskDraft.user_id == user_id, TaskDraft.created_at < func.now() - DRAFT_TTL
+        )
+    )
+    row = TaskDraft(
+        user_id=user_id,
+        chat_id=chat_id,
+        source_message_id=source_message_id,
+        title=draft.title,
+        description=draft.description,
+        priority=draft.priority,
+        due_at=draft.due_at.astimezone(UTC) if draft.due_at is not None else None,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def _locked_draft(session: AsyncSession, user_id: int, draft_id: int) -> TaskDraft | None:
+    return await session.scalar(
+        select(TaskDraft)
+        .where(TaskDraft.id == draft_id, TaskDraft.user_id == user_id)
+        .with_for_update()
+    )
+
+
+async def create_from_draft(
+    session: AsyncSession, user_id: int, draft_id: int
+) -> tuple[Task, TaskDraft] | None:
+    """Create the task of the user's draft and delete the draft; None if
+    there is no such draft (created, cancelled, expired, or not theirs).
+
+    The draft is locked first: a second press waits for the first, then
+    finds it deleted, so one draft makes one task. Raises
+    task_service.NoRoomAtEnd as add_task does; the draft then stays. Does
+    not commit."""
+    draft = await _locked_draft(session, user_id, draft_id)
+    if draft is None:
+        return None
+    task = await task_service.create_task(
+        session,
+        user_id,
+        title=draft.title,
+        description=draft.description,
+        priority=draft.priority,
+        due_at=draft.due_at,
+    )
+    await session.delete(draft)
+    await session.flush()
+    return task, draft
+
+
+async def drop_draft(session: AsyncSession, user_id: int, draft_id: int) -> bool:
+    """Delete the user's draft; False if there was none. Does not commit."""
+    draft = await _locked_draft(session, user_id, draft_id)
+    if draft is None:
+        return False
+    await session.delete(draft)
+    await session.flush()
+    return True
