@@ -620,6 +620,7 @@ async def test_schedule_reminders_runs_every_kind(
     assert len(await _stored(sessions, reminders.EVENT_START)) == 1
     # The digests get the database clock, as an aware moment.
     assert len(seen) == 1
+    assert seen[0].tzinfo is not None
     assert abs(seen[0] - datetime.now(UTC)) < timedelta(minutes=1)
 
 
