@@ -326,7 +326,10 @@ async def start_reply(
     return template.format(account=_esc(mask_email(outcome.email)))
 
 
-async def today_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
+async def today_reply(
+    session: AsyncSession, user_id: int, day: date | None = None, room: int = MAX_REPLY
+) -> Reply:
+    """Tasks due on `day` (today) and its events, in `room` visible units."""
     now = await service.user_now(session, user_id)
     today = await service.today(session, user_id, limit=MAX_TASKS, day=day)
     projects = await _projects(session, user_id, today.tasks)
@@ -335,11 +338,11 @@ async def today_reply(session: AsyncSession, user_id: int, day: date | None = No
     # then events whatever the tasks left. Tasks are cut in the order the
     # service gives (due today first), so a long overdue list does not push
     # out today's; the kept ones are then shown by group.
-    events_room = min(_visible_len("\n".join(event_lines)), MAX_REPLY // 2)
+    events_room = min(_visible_len("\n".join(event_lines)), room // 2)
     blocks = [task_block(t, now, projects.get(t.project_id or 0)) for t in today.tasks]
     _, shown = _fit(
         blocks,
-        MAX_REPLY - 150 - events_room,  # 150: the title and group and event headers
+        room - 150 - events_room,  # 150: the title and group and event headers
         total=today.total_tasks,
     )
     kept = today.tasks[:shown]
@@ -347,7 +350,7 @@ async def today_reply(session: AsyncSession, user_id: int, day: date | None = No
     if shown < today.total_tasks:
         tasks += "\n\n" + _more(today.total_tasks - shown)
     head = f"<b>Today, {_weekday(today.day)}</b>\n\n{tasks}\n\n<b>🗓 Events</b>\n"
-    events, _ = _fit(event_lines, MAX_REPLY - _visible_len(head))
+    events, _ = _fit(event_lines, room - _visible_len(head))
     text = head + "\n".join(events or ["No events today."])
     return Reply(text, _markup(done_buttons(_in_shown_order(kept, now), "d")))
 
@@ -504,6 +507,8 @@ def reminder_markup(
     """The buttons under a reminder: ✓ Done (tasks only) and a snooze for each
     length that ends before the deadline or start. None for other
     notifications, or a payload without the item and its time."""
+    if type_ in _HABIT_DIGESTS:
+        return _habit_markup(payload)
     if type_ not in _REMINDED:
         return None
     kind, id_field, time_field = _REMINDED[type_]
@@ -557,9 +562,14 @@ def snooze_texts(result: "Snooze", kind: str, now: datetime) -> tuple[str | None
 
 
 async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
-    """The /today list of `day`, greeted: the morning plan. Of its own day even
-    when it comes after midnight (#173). HTML."""
-    return "<b>☀️ Good morning!</b>\n\n" + (await today_reply(session, user_id, day)).text
+    """The /today list of `day`, greeted, and the habits due that day not yet
+    marked (#201): the morning plan. Of its own day even when it comes after
+    midnight (#173). HTML."""
+    habits = await habits_section(session, user_id, day, "🔁 Habits")
+    greeting = "<b>☀️ Good morning!</b>\n\n"
+    room = MAX_REPLY - _visible_len(greeting) - _visible_len(habits) - 2
+    text = greeting + (await today_reply(session, user_id, day, room)).text
+    return f"{text}\n\n{habits}" if habits else text
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -581,8 +591,9 @@ async def evening_summary_text(
         if summary.tomorrow_events
         else f"No events {next_day}."
     )
-    # Two lists, each with half of the room the headers leave.
-    room = (MAX_REPLY - 200) // 2
+    habits = await habits_section(session, user_id, day, "🔁 Habits not marked", counted=True)
+    # Two lists, each with half of the room the headers and habits leave.
+    room = (MAX_REPLY - 200 - _visible_len(habits)) // 2
     done, _ = _fit(
         [f"✓ {_esc(_short(t.title))}" for t in summary.done], room, total=summary.done_total
     )
@@ -600,6 +611,7 @@ async def evening_summary_text(
             "",
             f"<b>⏳ Still open ({summary.open_total})</b>",
             *(left or ["Nothing left from the day." if after else "Nothing left for today."]),
+            *([habits, ""] if habits else []),
             "",
             f"<i>{tomorrow}</i>",
         ]
@@ -727,6 +739,74 @@ def _habit_line(habit: "HabitWithLogs") -> str:
     return " · ".join(parts)
 
 
+HABITS_ROOM = 1000  # visible units of the habits in a digest
+# Notifications with a button per unmarked habit (#201).
+_HABIT_DIGESTS = ("evening_summary", "habit_reminder")
+
+
+async def _unmarked(session: AsyncSession, user_id: int, day: date) -> list["HabitWithLogs"]:
+    """The habits due on `day` and not yet done, in the user's order."""
+    from app.modules.habits import service as habits_service
+
+    habits = await habits_service.habits_for_day(session, user_id, day)
+    return [h for h in habits if h.day.scheduled and not h.day.done]
+
+
+async def digest_habits(session: AsyncSession, user_id: int, day: date) -> list[dict[str, Any]]:
+    """The habits a digest's buttons mark, as stored in its payload: due on
+    `day`, not done, at most MAX_HABIT_BUTTONS."""
+    return [
+        {"id": h.id, "name": h.name, "count": h.day.count, "target": h.target}
+        for h in (await _unmarked(session, user_id, day))[:MAX_HABIT_BUTTONS]
+    ]
+
+
+async def habits_section(
+    session: AsyncSession, user_id: int, day: date, title: str, *, counted: bool = False
+) -> str:
+    """'<b>title</b>' ('<b>title (2)</b>' if counted), then a line a habit due
+    on `day` and not done; "" without any. Within HABITS_ROOM. HTML."""
+    habits = await _unmarked(session, user_id, day)
+    if not habits:
+        return ""
+    head = f"<b>{title} ({len(habits)})</b>" if counted else f"<b>{title}</b>"
+    lines, _ = _fit(
+        [f"⬜ {_esc(_short(h.name))}{_amount(h.day.count, h.target)}" for h in habits],
+        HABITS_ROOM - _visible_len(head) - 1,
+    )
+    return "\n".join([head, *lines])
+
+
+def _habit_markup(payload: dict[str, Any]) -> InlineKeyboardMarkup | None:
+    try:
+        day = date.fromisoformat(payload["day"])
+        buttons = [
+            habit_button(int(h["id"]), str(h["name"]), int(h["count"]), int(h["target"]), day, "k")
+            for h in (payload.get("habits") or [])[:MAX_HABIT_BUTTONS]
+        ]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return _markup(_rows(buttons))
+
+
+def _retapped(
+    markup: InlineKeyboardMarkup, data: str, tap: "Tap | None", habit_id: int, day: date
+) -> InlineKeyboardMarkup | None:
+    """The buttons with the pressed one showing the tap, or without it if the
+    habit can no longer be marked."""
+    rows = []
+    for row in markup.inline_keyboard:
+        kept = []
+        for button in row:
+            if button.callback_data != data:
+                kept.append(button)
+            elif tap is not None:
+                kept.append(habit_button(habit_id, tap.name, tap.count, tap.target, day, "k"))
+        if kept:
+            rows.append(kept)
+    return _markup(rows)
+
+
 async def habits_reply(session: AsyncSession, user_id: int, day: date | None = None) -> Reply:
     """The habits of `day` (the user's today if not given): each due one with
     its marks and streak and a button that marks it, those not due that day
@@ -810,6 +890,21 @@ async def tap_reply(
     if tap.target > 1:
         return f"{name}: {tap.count}/{tap.target}", tap
     return f"Unmarked: {name}", tap
+
+
+async def _edit_buttons(
+    bot: Bot, message: MaybeInaccessibleMessageUnion, markup: InlineKeyboardMarkup | None
+) -> None:
+    """Show `markup` under the message a button was under; its text stays.
+    A refusal is logged, as in _edit."""
+    try:
+        await bot.edit_message_reply_markup(
+            chat_id=message.chat.id, message_id=message.message_id, reply_markup=markup
+        )
+    except TelegramAPIError as error:
+        if isinstance(error, TelegramBadRequest) and "message is not modified" in str(error):
+            return
+        logger.warning("Could not update the buttons of %s", message.message_id, exc_info=True)
 
 
 # --- dispatcher --------------------------------------------------------------
@@ -971,15 +1066,21 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             return
         short: str | None = NOT_LINKED
         view = None
+        buttons, edit_buttons = None, False
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
             if user_id is not None:
                 short = None
                 if habit is not None:
                     assert day is not None
-                    short, _ = await tap_reply(session, user_id, int(habit[1]), day)
+                    short, tap = await tap_reply(session, user_id, int(habit[1]), day)
                     await session.commit()
-                    view = await habits_reply(session, user_id, day)
+                    markup = getattr(callback.message, "reply_markup", None)
+                    if habit[3] == "l":
+                        view = await habits_reply(session, user_id, day)
+                    elif isinstance(markup, InlineKeyboardMarkup):
+                        buttons = _retapped(markup, habit[0], tap, int(habit[1]), day)
+                        edit_buttons = True
                 elif habit_view is not None and habit_view[1] == "w":
                     view = await habits_week_reply(session, user_id)
                 else:
@@ -989,6 +1090,8 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             await callback.answer(short)
         if view is not None:
             await _edit(bot, callback.message, view)
+        elif edit_buttons:
+            await _edit_buttons(bot, callback.message, buttons)
 
     @router.errors()
     async def on_error(event: ErrorEvent, bot: Bot) -> bool:

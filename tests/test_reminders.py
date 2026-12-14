@@ -601,3 +601,72 @@ async def test_schedule_reminders_runs_every_kind(client, sessions, linked, bot_
     await _task(client, linked, timedelta(minutes=30))
     await _event(client, linked, timedelta(minutes=10))
     assert await _run(sessions, reminders.schedule_reminders) == 2
+
+
+# --- #201: habits in the digests ----------------------------------------------
+
+HABITS = "/api/v1/habits"
+WEEKENDS = 0b1100000
+
+
+async def _habit(client, user, name: str, **fields) -> int:
+    r = await client.post(HABITS, json={"name": name, **fields}, headers=user["headers"])
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_morning_plan_lists_todays_habits(client, sessions, linked):
+    await _settings(client, linked, evening_summary=False)
+    await _habit(client, linked, "Read")
+    await _habit(client, linked, "Water", target=8)
+    await _habit(client, linked, "Hike", frequency_type="weekdays", frequency_value=WEEKENDS)
+
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 1  # Monday
+
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert "<b>🔁 Habits</b>\n⬜ Read\n⬜ Water 0/8" in n.payload["text"]
+    assert "Hike" not in n.payload["text"]
+    assert "habits" not in n.payload  # no buttons in the morning
+
+
+async def test_morning_plan_without_habits_has_no_habits_section(client, sessions, linked):
+    await _settings(client, linked, evening_summary=False)
+
+    assert await _run(sessions, _digests(_utc(7, 7, 0))) == 1
+
+    [n] = await _stored(sessions, reminders.MORNING_PLAN)
+    assert "Habits" not in n.payload["text"]
+
+
+async def test_morning_plan_fits_with_long_tasks_and_habits(client, sessions, linked):
+    for i in range(25):
+        await _task(client, linked, timedelta(hours=-1 - i), title=f"{i:02d} " + "t" * 97)
+    for i in range(40):
+        await _habit(client, linked, f"{i:02d} " + "h" * 97)
+
+    async with sessions() as s:
+        text = await bot.morning_plan_text(s, linked["id"], datetime.now(KYIV).date())
+
+    assert "<b>🔁 Habits</b>" in text
+    assert bot._visible_len(text) <= bot.MAX_REPLY
+
+
+async def test_evening_summary_lists_unmarked_habits_with_buttons(client, sessions, linked):
+    read = await _habit(client, linked, "Read")
+    water = await _habit(client, linked, "Water")
+    r = await client.post(
+        f"{HABITS}/{read}/logs", params={"log_date": "2026-12-07"}, headers=linked["headers"]
+    )
+    assert r.status_code == 201, r.text
+
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 1  # 18:00 Monday in Kyiv
+
+    [n] = await _stored(sessions, reminders.EVENING_SUMMARY)
+    assert "<b>🔁 Habits not marked (1)</b>\n⬜ Water" in n.payload["text"]
+    assert "Read" not in n.payload["text"]
+    assert n.payload["habits"] == [{"id": water, "name": "Water", "count": 0, "target": 1}]
+    markup = bot.reminder_markup(reminders.EVENING_SUMMARY, n.payload, _utc(7, 16, 0))
+    assert markup is not None
+    assert [(b.text, b.callback_data) for row in markup.inline_keyboard for b in row] == [
+        ("⬜ Water", f"hab:{water}:20261207:k")
+    ]

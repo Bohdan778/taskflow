@@ -249,9 +249,11 @@ async def _digest(
     day: date,
     now: datetime,
     text: Callable[[], Awaitable[str]],
+    habits: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None,
 ) -> int:
     """Store the digest of `day` unless it is stored already; 1 if it was not.
-    The text is built only for a digest not stored yet."""
+    The text is built only for a digest not stored yet. `habits`: the habits
+    its buttons mark (#201), stored for the channel to draw them."""
     key = f"{type_}:{day.isoformat()}"
     stored = await session.scalar(
         select(exists().where(Notification.user_id == user_id, Notification.dedup_key == key))
@@ -260,7 +262,14 @@ async def _digest(
         return 0
 
     async def payload() -> dict[str, Any]:
-        return {"text": await text(), "parse_mode": bot.HTML, "day": day.isoformat()}
+        payload: dict[str, Any] = {
+            "text": await text(),
+            "parse_mode": bot.HTML,
+            "day": day.isoformat(),
+        }
+        if habits is not None:
+            payload["habits"] = await habits()
+        return payload
 
     return await _store(session, type_, user_id, key, now, payload)
 
@@ -310,6 +319,7 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     day,
                     now,
                     partial(bot.evening_summary_text, session, user_id, day, local_now),
+                    partial(bot.digest_habits, session, user_id, day),
                 )
     return found
 

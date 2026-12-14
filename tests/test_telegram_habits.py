@@ -5,8 +5,8 @@ Sunday 15 March 2026, 12:00 in Kyiv."""
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from aiogram.methods import EditMessageText
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.methods import EditMessageReplyMarkup, EditMessageText
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -304,3 +304,73 @@ async def test_week_view_fits_with_many_long_habits(sessions, client, linked):
         await _habit(client, linked, f"{i:02d} " + "x" * 97)
 
     assert bot._visible_len(await _week(sessions, linked)) <= bot.MAX_REPLY
+
+
+# --- under a digest or a reminder: only the button changes ----------------------
+
+
+def _keyboard(*buttons: tuple[str, str]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=t, callback_data=d) for t, d in buttons]]
+    )
+
+
+def _markup_edits(telegram: FakeTelegram) -> list[EditMessageReplyMarkup]:
+    return [c for c in telegram.calls if isinstance(c, EditMessageReplyMarkup)]
+
+
+async def test_tap_under_a_summary_changes_only_that_button(sessions, client, linked):
+    read = await _habit(client, linked, "Read")
+    water = await _habit(client, linked, "Water", target=2)
+    keyboard = _keyboard(
+        ("⬜ Read", f"hab:{read}:{DAY}:k"), ("⬜ Water 0/2", f"hab:{water}:{DAY}:k")
+    )
+
+    telegram = await feed(
+        sessions, callback_update(f"hab:{water}:{DAY}:k", user_id=TELEGRAM_ID, markup=keyboard)
+    )
+
+    assert await _days(sessions, water) == {TODAY: 1}
+    assert _edits(telegram) == []  # the text stays
+    [edit] = _markup_edits(telegram)
+    assert edit.message_id == 5
+    assert _buttons(edit.reply_markup) == [
+        ("⬜ Read", f"hab:{read}:{DAY}:k"),
+        ("⬜ Water 1/2", f"hab:{water}:{DAY}:k"),
+    ]
+    assert [a.text for a in telegram.answered()] == ["Water: 1/2"]
+
+
+async def test_tap_under_a_summary_on_a_deleted_habit_drops_its_button(sessions, client, linked):
+    read = await _habit(client, linked, "Read")
+    water = await _habit(client, linked, "Water")
+    keyboard = _keyboard(("⬜ Read", f"hab:{read}:{DAY}:k"), ("⬜ Water", f"hab:{water}:{DAY}:k"))
+    r = await client.delete(f"{URL}/{read}", headers=linked["headers"])
+    assert r.status_code == 204, r.text
+
+    telegram = await feed(
+        sessions, callback_update(f"hab:{read}:{DAY}:k", user_id=TELEGRAM_ID, markup=keyboard)
+    )
+
+    [edit] = _markup_edits(telegram)
+    assert _buttons(edit.reply_markup) == [("⬜ Water", f"hab:{water}:{DAY}:k")]
+    assert [a.text for a in telegram.answered()] == [bot.HABIT_GONE]
+    assert telegram.sent() == []
+
+
+async def test_summary_sent_after_midnight_marks_the_summed_day(sessions, client, linked):
+    read = await _habit(client, linked, "Read")
+    markup = bot.reminder_markup(
+        "evening_summary",
+        {
+            "day": "2026-03-14",
+            "habits": [{"id": read, "name": "Read", "count": 0, "target": 1}],
+        },
+        NOW,
+    )
+    [(_, data)] = _buttons(markup)
+    assert data == f"hab:{read}:20260314:k"
+
+    await feed(sessions, callback_update(data, user_id=TELEGRAM_ID, markup=markup))
+
+    assert await _days(sessions, read) == {date(2026, 3, 14): 1}

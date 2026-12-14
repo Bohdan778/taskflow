@@ -7,6 +7,7 @@ from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.methods import (
     AnswerCallbackQuery,
+    EditMessageReplyMarkup,
     GetMe,
     SendMessage,
     SetMyCommands,
@@ -14,7 +15,7 @@ from aiogram.methods import (
     SetMyShortDescription,
     TelegramMethod,
 )
-from aiogram.types import CallbackQuery, Chat, Update
+from aiogram.types import CallbackQuery, Chat, InlineKeyboardMarkup, Update
 from aiogram.types import Message as TgMessage
 from aiogram.types import User as TgUser
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,7 +38,12 @@ class FakeTelegram(BaseSession):
         if isinstance(method, GetMe):
             return BOT_USER
         if isinstance(
-            method, AnswerCallbackQuery | SetMyCommands | SetMyDescription | SetMyShortDescription
+            method,
+            AnswerCallbackQuery
+            | EditMessageReplyMarkup
+            | SetMyCommands
+            | SetMyDescription
+            | SetMyShortDescription,
         ):
             return True
         return TgMessage(
@@ -85,8 +91,15 @@ def message_update(text: str, *, user_id: int = 777, chat_type: str = "private")
     )
 
 
-def callback_update(data: str, *, user_id: int = 777, chat_type: str = "private") -> Update:
-    """A press of an inline button with callback data `data` under a bot message."""
+def callback_update(
+    data: str,
+    *,
+    user_id: int = 777,
+    chat_type: str = "private",
+    markup: InlineKeyboardMarkup | None = None,
+) -> Update:
+    """A press of an inline button with callback data `data` under a bot
+    message, which has the buttons `markup`."""
     return Update(
         update_id=1,
         callback_query=CallbackQuery(
@@ -100,6 +113,7 @@ def callback_update(data: str, *, user_id: int = 777, chat_type: str = "private"
                 chat=_chat(user_id, chat_type),
                 from_user=BOT_USER,
                 text="a list",
+                reply_markup=markup,
             ),
         ),
     )
