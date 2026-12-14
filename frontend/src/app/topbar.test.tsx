@@ -81,6 +81,28 @@ describe("topbar", () => {
       )
     })
 
+    it("tells finished and started tasks from open ones", async () => {
+      stubTasks([
+        task({ id: 1, title: "Plan the week", status: "todo" }),
+        task({ id: 2, title: "Plan the trip", status: "in_progress" }),
+        task({ id: 3, title: "Plan the move", status: "done" }),
+      ])
+      renderAt("/settings")
+      await topbar()
+
+      await userEvent.keyboard("{Control>}k{/Control}")
+      const dialog = await screen.findByRole("dialog", { name: "Search" })
+      await userEvent.type(within(dialog).getByRole("combobox"), "plan")
+
+      const option = (name: string) =>
+        within(dialog).findByRole("option", { name })
+      expect(await option("Plan the week")).not.toHaveAccessibleDescription()
+      expect(await option("Plan the trip")).toHaveAccessibleDescription(
+        "In progress"
+      )
+      expect(await option("Plan the move")).toHaveAccessibleDescription("Done")
+    })
+
     it("says so when nothing matches", async () => {
       stubTasks([task({ id: 1, title: "Buy milk" })])
       renderAt("/settings")

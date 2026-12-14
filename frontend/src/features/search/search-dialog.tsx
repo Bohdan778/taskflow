@@ -1,10 +1,15 @@
-import { CheckSquareIcon, SearchIcon } from "lucide-react"
+import {
+  CircleCheckIcon,
+  CircleDotIcon,
+  CircleIcon,
+  SearchIcon,
+} from "lucide-react"
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react"
 import { useNavigate } from "react-router"
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { search } from "@/features/search/search"
-import { useBoardTasks } from "@/features/tasks/api"
+import { useBoardTasks, type TaskStatus } from "@/features/tasks/api"
 import { cn } from "@/lib/utils"
 
 type SearchDialogProps = {
@@ -32,7 +37,23 @@ export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
   )
 }
 
-type Result = { id: string; label: string; icon: ReactNode; to: string }
+type Result = {
+  id: string
+  label: string
+  /** Said after the label, e.g. that a task is done. */
+  note?: string
+  icon: ReactNode
+  to: string
+}
+
+/** A task's status at a glance, as icon and words; open tasks need none. */
+const STATUS: Partial<Record<TaskStatus, { icon: ReactNode; note: string }>> = {
+  in_progress: {
+    icon: <CircleDotIcon aria-hidden="true" />,
+    note: "In progress",
+  },
+  done: { icon: <CircleCheckIcon aria-hidden="true" />, note: "Done" },
+}
 
 function SearchBox({ onDone }: { onDone(): void }) {
   const [query, setQuery] = useState("")
@@ -53,7 +74,8 @@ function SearchBox({ onDone }: { onDone(): void }) {
     id: `task-${task.id}`,
     label: task.title,
     to: `/tasks/${task.id}`,
-    icon: <CheckSquareIcon aria-hidden="true" />,
+    note: STATUS[task.status]?.note,
+    icon: STATUS[task.status]?.icon ?? <CircleIcon aria-hidden="true" />,
   }))
   const results = [...pages, ...tasks]
   const current = Math.min(active, results.length - 1)
@@ -93,12 +115,15 @@ function SearchBox({ onDone }: { onDone(): void }) {
         </div>
         {items.map((item, index) => {
           const selected = offset + index === current
+          const id = `${optionId}-${offset + index}`
           return (
             <div
               key={item.id}
-              id={`${optionId}-${offset + index}`}
+              id={id}
               role="option"
               aria-selected={selected}
+              aria-labelledby={`${id}-label`}
+              aria-describedby={item.note ? `${id}-note` : undefined}
               onMouseMove={() => setActive(offset + index)}
               onClick={() => choose(item)}
               className={cn(
@@ -107,7 +132,17 @@ function SearchBox({ onDone }: { onDone(): void }) {
               )}
             >
               {item.icon}
-              <span className="truncate">{item.label}</span>
+              <span id={`${id}-label`} className="truncate">
+                {item.label}
+              </span>
+              {item.note && (
+                <span
+                  id={`${id}-note`}
+                  className="ml-auto shrink-0 text-xs text-muted-foreground"
+                >
+                  {item.note}
+                </span>
+              )}
             </div>
           )
         })}
