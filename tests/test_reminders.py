@@ -283,6 +283,32 @@ def _index_conds(plan: dict, index: str) -> list[str]:
     return found
 
 
+# Users with Telegram linked and their tasks and events, one every 7 hours
+# over the next week: a day's window holds a few of each user's rows. On
+# empty, never analysed tables the planner has no statistics to weigh the
+# indexes by, and PostgreSQL 19 then reached the events of each linked user
+# through the overlap constraint's (user_id, ...) index instead (#274).
+_PLAN_USERS = 20
+_PLAN_ROWS_PER_USER = 25
+# Only the users seeded here, should the test ever get a user fixture too.
+_PLAN_OWN = "email LIKE 'plan%@example.com'"
+_PLAN_SEED = [
+    "INSERT INTO users (email, password_hash)"
+    " SELECT 'plan' || g || '@example.com', 'x' FROM generate_series(1, :users) g",
+    f"INSERT INTO user_settings (user_id) SELECT id FROM users WHERE {_PLAN_OWN}",
+    "INSERT INTO telegram_accounts (user_id, telegram_user_id, chat_id)"
+    f" SELECT id, id, id FROM users WHERE {_PLAN_OWN}",
+    "INSERT INTO tasks (user_id, title, priority, status, position, due_at)"
+    " SELECT u.id, 't', 3, 'todo', r, now() + make_interval(hours => r * 7 + u.id % 7)"
+    f" FROM users u, generate_series(0, :rows - 1) r WHERE {_PLAN_OWN}",
+    "INSERT INTO schedule_events (user_id, title, start_time, end_time)"
+    " SELECT u.id, 'e', now() + make_interval(hours => r * 7 + u.id % 7),"
+    " now() + make_interval(hours => r * 7 + u.id % 7, mins => 30)"
+    f" FROM users u, generate_series(0, :rows - 1) r WHERE {_PLAN_OWN}",
+    "ANALYZE users, user_settings, telegram_accounts, tasks, schedule_events, notifications",
+]
+
+
 @pytest.mark.parametrize(
     ("candidates", "index", "column"),
     [
@@ -295,13 +321,21 @@ async def test_candidates_read_only_the_next_day_through_an_index(
 ):
     """Every minute: not all the future tasks or events, only those of the
     next MAX_LEAD_MINUTES, found through the index on their time. Seq scans
-    are off, as a table this small would otherwise be read whole."""
+    are off, as tables this small would otherwise be read whole. The rows and
+    the column statistics are rolled back with the transaction; the table
+    sizes ANALYZE writes to pg_class are not, which changes the plans of later
+    tests but not their results."""
     query = candidates(reminders.BATCH).compile(
         dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
     )
-    async with sessions() as session, session.begin():
+    async with sessions() as session:
+        for statement in _PLAN_SEED:
+            await session.execute(
+                text(statement), {"users": _PLAN_USERS, "rows": _PLAN_ROWS_PER_USER}
+            )
         await session.execute(text("SET LOCAL enable_seqscan = off"))
         plan = (await session.execute(text(f"EXPLAIN (FORMAT JSON) {query}"))).scalar_one()
+        await session.rollback()
 
     conds = _index_conds(plan[0]["Plan"], index)
     assert conds, f"{index} is not used"
