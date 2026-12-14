@@ -70,9 +70,10 @@ async def test_update_over_the_limit_is_refused(client, auth_headers, kind):
     assert r.json()["description"] == "after"
 
 
-async def test_update_of_other_fields_keeps_a_description_at_the_limit(client, auth_headers):
-    task = (await _create(client, auth_headers, "task", "d" * LIMIT)).json()
-    url = f"/api/v1/tasks/{task['id']}"
+@pytest.mark.parametrize("kind", ["task", "event"])
+async def test_update_of_other_fields_keeps_a_description_at_the_limit(client, auth_headers, kind):
+    created = (await _create(client, auth_headers, kind, "d" * LIMIT)).json()
+    url = f"{RESOURCES[kind][0]}/{created['id']}"
 
     r = await client.patch(url, json={"title": "New"}, headers=auth_headers)
     assert r.status_code == 200, r.text
