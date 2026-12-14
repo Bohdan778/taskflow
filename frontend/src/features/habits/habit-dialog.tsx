@@ -59,6 +59,7 @@ import {
 } from "@/features/habits/habit-look"
 import { MONDAY_TO_FRIDAY, WEEKDAYS } from "@/features/habits/schedule"
 import type { components } from "@/lib/api"
+import { descriptionError } from "@/lib/limits"
 
 // The same limit as HabitCreate in app/modules/habits/schemas.py.
 const NAME_MAX = 100
@@ -274,10 +275,12 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
   const [color, setColor] = useState<HabitColor | null>(habit?.color ?? null)
   const [icon, setIcon] = useState<HabitIcon | null>(habit?.icon ?? null)
   const [nameError, setNameError] = useState<string>()
+  const [descriptionErr, setDescriptionErr] = useState<string>()
   const [daysError, setDaysError] = useState<string>()
   const [targetError, setTargetError] = useState<string>()
   const [formError, setFormError] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const daysRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLInputElement>(null)
   const create = useCreateHabit()
@@ -293,11 +296,17 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
         ? "Pick at least one day."
         : undefined
     const badTarget = targetErrorOf(target)
+    const longDescription = descriptionError(description.trim())
     setNameError(error)
+    setDescriptionErr(longDescription)
     setDaysError(noDays)
     setTargetError(badTarget)
     if (error) {
       nameRef.current?.focus()
+      return
+    }
+    if (longDescription) {
+      descriptionRef.current?.focus()
       return
     }
     if (noDays) {
@@ -375,13 +384,24 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
               />
               <FieldError id="habit-name-error">{nameError}</FieldError>
             </Field>
-            <Field>
+            <Field data-invalid={!!descriptionErr || undefined}>
               <FieldLabel htmlFor="habit-description">Description</FieldLabel>
               <Textarea
                 id="habit-description"
+                // Grows with the text up to 16rem, then scrolls: a long description
+                // would push the save button off the screen (#253).
+                className="max-h-64"
+                ref={descriptionRef}
                 value={description}
+                aria-invalid={!!descriptionErr || undefined}
+                aria-describedby={
+                  descriptionErr ? "habit-description-error" : undefined
+                }
                 onChange={(e) => setDescription(e.target.value)}
               />
+              <FieldError id="habit-description-error">
+                {descriptionErr}
+              </FieldError>
             </Field>
             <div className="flex flex-wrap gap-4">
               <Field className="w-auto">

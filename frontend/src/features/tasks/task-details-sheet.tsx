@@ -61,7 +61,7 @@ import {
   type FormValues,
 } from "@/features/tasks/task-form"
 import { ApiError } from "@/lib/api"
-import { describeError } from "@/lib/api/errors"
+import { bodyFieldError, describeError } from "@/lib/api/errors"
 import { parseRouteId } from "@/lib/route-id"
 
 // The window grows in from the middle of the screen and fades its backdrop;
@@ -350,6 +350,10 @@ function refusalOf(
   error: unknown
 ): { field: FieldName; message: string } | null {
   if (!(error instanceof ApiError)) return null
+  const description = bodyFieldError(error, "description")
+  if (error.status === 422 && description) {
+    return { field: "description", message: description }
+  }
   if (error.status === 422 && error.message.includes("start_at")) {
     return {
       field: "due",
@@ -390,6 +394,7 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
   const update = useUpdateTask(task.id)
   const setStatus = useSetTaskStatus(task.id)
   const titleRef = useRef<HTMLInputElement>(null)
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const dueRef = useRef<HTMLInputElement>(null)
   const estimateRef = useRef<HTMLInputElement>(null)
   const projectRef = useRef<HTMLSelectElement>(null)
@@ -427,6 +432,7 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
   function focusField(field: FieldName) {
     const refs = {
       title: titleRef,
+      description: descriptionRef,
       due: dueRef,
       estimate: estimateRef,
       project: projectRef,
@@ -442,7 +448,9 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
     setNotice("")
     const found = validate(values, tz)
     setErrors(found)
-    const first = (["title", "due", "estimate"] as const).find((n) => found[n])
+    const first = (["title", "description", "due", "estimate"] as const).find(
+      (n) => found[n]
+    )
     if (first) {
       focusField(first)
       return
@@ -571,14 +579,23 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
             />
             <FieldError id="task-title-error">{errors.title}</FieldError>
           </Field>
-          <Field>
+          <Field data-invalid={!!errors.description || undefined}>
             <FieldLabel htmlFor="task-description">Description</FieldLabel>
             <Textarea
               id="task-description"
+              // Grows with the text up to 16rem, then scrolls: a long description
+              // would push the save button off the screen (#253).
+              className="max-h-64"
+              ref={descriptionRef}
               rows={4}
               value={values.description}
+              aria-invalid={!!errors.description || undefined}
+              aria-describedby={describedBy("description")}
               onChange={(e) => set("description", e.target.value)}
             />
+            <FieldError id="task-description-error">
+              {errors.description}
+            </FieldError>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>

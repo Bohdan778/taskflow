@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.limits import Description
 from app.modules.users.schemas import LocalTime
 from app.schemas.common import BodyId, NotSent, UtcDatetime
 
@@ -19,7 +20,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 class ScheduleEventCreate(BaseModel):
     title: Title
-    description: str | None = None
+    description: Description | None = None
     start_time: UtcDatetime
     end_time: UtcDatetime
     task_id: BodyId | None = None  # one of the user's tasks; an event may have none
@@ -48,7 +49,7 @@ class ScheduleEventUpdate(BaseModel):
     start_time, the stored value standing in for the one not sent."""
 
     title: Title | NotSent = None
-    description: str | None = None
+    description: Description | None = None
     start_time: UtcDatetime | NotSent = None
     end_time: UtcDatetime | NotSent = None
     task_id: BodyId | None = None

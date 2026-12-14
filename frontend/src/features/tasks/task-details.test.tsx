@@ -470,6 +470,84 @@ describe("task details panel", () => {
     expect(deadline).toHaveValue("2026-12-08T10:00")
   })
 
+  describe("description limit (#253)", () => {
+    async function pasteDescription(text: string) {
+      const panel = within(await openFromBoard())
+      const description = panel.getByLabelText("Description")
+      await userEvent.clear(description)
+      await userEvent.click(description)
+      await userEvent.paste(text)
+      await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+      return { panel, description }
+    }
+
+    it("refuses a description over 5000 characters", async () => {
+      const { requests } = serve([milk()])
+      renderTasks()
+
+      const { description } = await pasteDescription("d".repeat(5001))
+
+      expect(description).toHaveAttribute("aria-invalid", "true")
+      expect(description).toHaveAccessibleDescription(
+        "Keep the description to 5000 characters."
+      )
+      expect(description).toHaveFocus()
+      expect(requests.some((r) => r.method === "PATCH")).toBe(false)
+    })
+
+    it("counts an emoji as one character, as the server does", async () => {
+      const { requests } = serve([milk()])
+      renderTasks()
+
+      const { panel } = await pasteDescription("😀".repeat(5000))
+
+      await panel.findByText("Changes saved")
+      expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
+        description: "😀".repeat(5000),
+      })
+    })
+
+    it("saves a description of exactly 5000 characters", async () => {
+      const { requests } = serve([milk()])
+      renderTasks()
+
+      const { panel } = await pasteDescription("d".repeat(5000))
+
+      await panel.findByText("Changes saved")
+      expect(await lastBody(requests, "PATCH", "/api/v1/tasks/5")).toEqual({
+        description: "d".repeat(5000),
+      })
+    })
+
+    it("shows the server's description error next to the field", async () => {
+      serve([milk()], {
+        patch: () =>
+          json(422, {
+            error: {
+              code: "validation_error",
+              message: "Request validation failed",
+              details: [
+                {
+                  loc: ["body", "description"],
+                  msg: "String should have at most 5000 characters",
+                },
+              ],
+            },
+          }),
+      })
+      renderTasks()
+
+      const { description } = await pasteDescription("A shorter note")
+
+      await waitFor(() =>
+        expect(description).toHaveAccessibleDescription(
+          "String should have at most 5000 characters"
+        )
+      )
+      expect(description).toHaveAttribute("aria-invalid", "true")
+    })
+  })
+
   it("keeps the archived project of a task and offers no other archived one", async () => {
     const { requests } = serve([milk({ project_id: 3 })])
     renderTasks()

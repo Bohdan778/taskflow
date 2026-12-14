@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from app.core.database import INT_MAX
+from app.core.limits import Description
 from app.modules.projects.schemas import ProjectId
 from app.modules.tasks.models import TaskStatus
 from app.schemas.common import BodyId, NotSent, UtcDatetime
@@ -44,7 +45,7 @@ def _check_range(start_at: datetime | None, due_at: datetime | None) -> None:
 
 class TaskCreate(BaseModel):
     title: Title
-    description: str | None = None
+    description: Description | None = None
     start_at: UtcDatetime | None = None
     due_at: UtcDatetime | None = None
     estimated_duration: Minutes | None = None
@@ -80,7 +81,7 @@ class TaskRead(BaseModel):
 
 class TaskUpdate(BaseModel):
     title: Title | NotSent = None
-    description: str | None = None
+    description: Description | None = None
     start_at: UtcDatetime | None = None
     due_at: UtcDatetime | None = None
     estimated_duration: Minutes | None = None

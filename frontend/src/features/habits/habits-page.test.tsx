@@ -648,6 +648,48 @@ describe("adding and deleting habits", () => {
     expect(within(dialog).getByLabelText("Name")).toHaveValue("Stretch")
   })
 
+  describe("description limit (#253)", () => {
+    async function createWithDescription(text: string) {
+      renderWeek()
+      await screen.findByRole("heading", { name: "No habits yet" })
+      await userEvent.click(screen.getByRole("button", { name: "New habit" }))
+      const dialog = within(await screen.findByRole("dialog"))
+      await userEvent.type(dialog.getByLabelText("Name"), "Journal")
+      await userEvent.click(dialog.getByLabelText("Description"))
+      await userEvent.paste(text)
+      await userEvent.click(
+        dialog.getByRole("button", { name: "Create habit" })
+      )
+      return dialog
+    }
+
+    it("refuses a description over 5000 characters", async () => {
+      const { writes } = stubHabits([])
+
+      const dialog = await createWithDescription("d".repeat(5001))
+
+      const description = dialog.getByLabelText("Description")
+      expect(description).toHaveAttribute("aria-invalid", "true")
+      expect(description).toHaveAccessibleDescription(
+        "Keep the description to 5000 characters."
+      )
+      expect(description).toHaveFocus()
+      expect(writes).toEqual([])
+    })
+
+    it("saves a description of exactly 5000 characters", async () => {
+      const { bodies } = stubHabits([])
+
+      await createWithDescription("d".repeat(5000))
+
+      await waitFor(() =>
+        expect(bodies).toEqual([
+          expect.objectContaining({ description: "d".repeat(5000) }),
+        ])
+      )
+    })
+  })
+
   it("deletes a habit once confirmed and moves focus to the heading", async () => {
     const { writes } = stubHabits([read, run])
     renderWeek()

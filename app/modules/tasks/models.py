@@ -17,6 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.limits import description_check
 
 
 class TaskStatus(enum.StrEnum):
@@ -40,6 +41,7 @@ def _status_enum() -> Enum:
 
 class Task(Base):
     __tablename__ = "tasks"
+    __table_args__ = (description_check("tasks"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))

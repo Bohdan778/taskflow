@@ -30,10 +30,10 @@ import {
 import { ColorPicker } from "@/features/projects/color-picker"
 import type { Project } from "@/features/tasks/api"
 import { ApiError } from "@/lib/api"
+import { descriptionError } from "@/lib/limits"
 
 // The same limits as ProjectCreate in app/modules/projects/schemas.py.
 const NAME_MAX = 100
-const DESCRIPTION_MAX = 5000
 
 type Values = { name: string; description: string; color: string | null }
 type Errors = Partial<Record<"name" | "description", string>>
@@ -45,9 +45,8 @@ function validate(values: Values): Errors {
   else if (name.length > NAME_MAX) {
     errors.name = `Keep the name to ${NAME_MAX} characters.`
   }
-  if (values.description.trim().length > DESCRIPTION_MAX) {
-    errors.description = `Keep the description to ${DESCRIPTION_MAX} characters.`
-  }
+  const description = descriptionError(values.description.trim())
+  if (description) errors.description = description
   return errors
 }
 
@@ -203,6 +202,9 @@ export function ProjectDialog({
               <FieldLabel htmlFor="project-description">Description</FieldLabel>
               <Textarea
                 id="project-description"
+                // Grows with the text up to 16rem, then scrolls: a long description
+                // would push the save button off the screen (#253).
+                className="max-h-64"
                 ref={descriptionRef}
                 value={values.description}
                 aria-invalid={!!errors.description || undefined}

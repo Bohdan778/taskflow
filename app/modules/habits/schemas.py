@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.limits import Description
 from app.modules.habits.models import (
     TARGET_MAX,
     WEEKDAYS_MASK_MAX,
@@ -47,7 +48,7 @@ def check_frequency(kind: HabitFrequency, value: int | None) -> None:
 
 class HabitCreate(BaseModel):
     name: Name
-    description: str | None = None
+    description: Description | None = None
     color: HabitColor | None = None
     icon: HabitIcon | None = None
     frequency_type: HabitFrequency = HabitFrequency.DAILY
@@ -66,7 +67,7 @@ class HabitUpdate(BaseModel):
     as a pair, frequency_type with frequency_value (null for daily)."""
 
     name: Name | NotSent = None
-    description: str | None = None
+    description: Description | None = None
     color: HabitColor | None = None
     icon: HabitIcon | None = None
     frequency_type: HabitFrequency | NotSent = None

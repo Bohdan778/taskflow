@@ -140,6 +140,47 @@ describe("EventDialog", () => {
     ).toBeInTheDocument()
   })
 
+  describe("description limit (#253)", () => {
+    async function saveWithDescription(text: string) {
+      const user = userEvent.setup()
+      const form = await openAt("New event at 10:00, Mon 7 Dec")
+      await user.type(screen.getByLabelText("Title"), "Review")
+      await user.click(screen.getByLabelText("Description"))
+      await user.paste(text)
+      await user.click(within(form).getByRole("button", { name: "Save" }))
+      return form
+    }
+
+    it("refuses a description over 5000 characters", async () => {
+      const { sent } = stubServer([])
+      renderCalendar()
+
+      await saveWithDescription("d".repeat(5001))
+
+      const description = screen.getByLabelText("Description")
+      expect(description).toHaveAttribute("aria-invalid", "true")
+      expect(description).toHaveAccessibleDescription(
+        "Keep the description to 5000 characters."
+      )
+      expect(description).toHaveFocus()
+      expect(sent).toEqual([])
+    })
+
+    it("saves a description of exactly 5000 characters", async () => {
+      const { sent } = stubServer([])
+      renderCalendar()
+
+      await saveWithDescription("d".repeat(5000))
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(sent).toEqual([
+        expect.objectContaining({
+          body: expect.objectContaining({ description: "d".repeat(5000) }),
+        }),
+      ])
+    })
+  })
+
   it("checks the fields before sending anything", async () => {
     const { sent } = stubServer([])
     renderCalendar()

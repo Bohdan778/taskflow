@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   ApiError,
+  bodyFieldError,
   describeError,
   NetworkError,
   toApiError,
@@ -57,5 +58,35 @@ describe("describeError", () => {
   it("hides a programming error's own message from the user", () => {
     const error = new TypeError("Cannot read properties of undefined")
     expect(describeError(error)).toBe("Something went wrong. Try again.")
+  })
+})
+
+describe("bodyFieldError", () => {
+  const refused = (details: unknown) =>
+    new ApiError(422, "validation_error", "Request validation failed", details)
+
+  it("gives the server's message for the field", () => {
+    const error = refused([
+      { loc: ["body", "title"], msg: "Field required" },
+      { loc: ["body", "description"], msg: "Too long" },
+    ])
+    expect(bodyFieldError(error, "description")).toBe("Too long")
+  })
+
+  it("gives nothing for another field or a query parameter", () => {
+    const error = refused([{ loc: ["query", "description"], msg: "Too long" }])
+    expect(bodyFieldError(error, "title")).toBeUndefined()
+    expect(bodyFieldError(error, "description")).toBeUndefined()
+  })
+
+  it("skips details it cannot read", () => {
+    expect(bodyFieldError(refused(null), "description")).toBeUndefined()
+    expect(
+      bodyFieldError(
+        refused([null, "x", { loc: ["body", "description"], msg: 5 }]),
+        "description"
+      )
+    ).toBeUndefined()
+    expect(bodyFieldError(new Error("Too long"), "description")).toBeUndefined()
   })
 })

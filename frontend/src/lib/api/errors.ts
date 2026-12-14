@@ -69,3 +69,29 @@ export function describeError(error: unknown): string {
   }
   return "Something went wrong. Try again."
 }
+
+/**
+ * The server's message for one field of the request body, from a 422's
+ * details (`[{"loc": ["body", field], "msg"}]`), or undefined.
+ */
+export function bodyFieldError(
+  error: unknown,
+  field: string
+): string | undefined {
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) {
+    return undefined
+  }
+  for (const detail of error.details as unknown[]) {
+    if (typeof detail !== "object" || detail === null) continue
+    const { loc, msg } = detail as { loc?: unknown; msg?: unknown }
+    if (
+      Array.isArray(loc) &&
+      loc[0] === "body" &&
+      loc[1] === field &&
+      typeof msg === "string"
+    ) {
+      return msg
+    }
+  }
+  return undefined
+}
