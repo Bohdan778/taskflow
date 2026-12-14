@@ -69,7 +69,8 @@
   --accent-foreground: oklch(0.208 0.04 265.8);
   --destructive: oklch(0.577 0.215 27.3); /* #dc2626 */
   --border: oklch(0.929 0.013 255.5); /* #e2e8f0 */
-  --input: oklch(0.869 0.02 252.9); /* #cbd5e1 */
+  /* Field edges: 3:1 on the card and the page (WCAG 1.4.11, #282). */
+  --input: oklch(0.642 0.037 257.9); /* #7f8ea4 */
   --ring: oklch(0.511 0.086 186.4);
   /* Chart series in a fixed order (blue, orange, aqua, yellow, magenta),
      checked for colour-blind separation against the card (#ffffff). Slots
@@ -112,7 +113,8 @@
   --accent-foreground: oklch(0.968 0.007 247.9);
   --destructive: oklch(0.711 0.166 22.2); /* #f87171 */
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  /* White at 36%: 3.3:1 on the card and the page (#282). */
+  --input: oklch(1 0 0 / 36%);
   --ring: oklch(0.785 0.133 181.9);
   /* The same hues stepped for a dark card, all over 3:1 on the card
      (#111a2e: 4.7:1 and up). */
