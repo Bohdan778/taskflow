@@ -90,6 +90,7 @@ def message_update(
     chat_type: str = "private",
     forwarded: bool = False,
     caption: str | None = None,
+    media_group_id: str | None = None,
 ) -> Update:
     """A text message from the Telegram user `user_id`; in a private chat its
     chat id is the user id, as in Telegram. `forwarded` makes it forwarded
@@ -103,6 +104,7 @@ def message_update(
             from_user=_sender(user_id),
             text=text,
             caption=caption,
+            media_group_id=media_group_id,
             forward_origin=(
                 MessageOriginHiddenUser(date=datetime.now(UTC), sender_user_name="Ann")
                 if forwarded

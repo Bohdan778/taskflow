@@ -1063,6 +1063,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     @router.message(private)  # last: anything the handlers above did not take
     async def on_other(message: Message) -> None:
         text = message.text or message.caption
+        if not text and message.media_group_id is not None:
+            # A photo of an album without the caption: the album's draft
+            # comes from the one that has it.
+            return
         if not text or not text.strip() or (message.text or "").startswith("/"):
             # A command the bot does not know, or a sticker, a voice message...
             await answer(message, unknown_reply)
