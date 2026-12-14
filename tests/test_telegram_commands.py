@@ -185,10 +185,79 @@ async def test_open_tasks_by_priority_and_total(sessions, kyiv_user, other_user)
         await s.commit()
 
     async with sessions() as s:
-        tasks, total = await service.open_tasks(s, uid, limit=2)
+        tasks, total = await service.open_tasks(s, uid, datetime.now(KYIV), limit=2)
 
     assert [t.id for t in tasks] == [first, second]
     assert total == 3
+
+
+async def test_open_tasks_by_group_then_priority(sessions, kyiv_user):
+    uid = kyiv_user["id"]
+    day = _kyiv_today()
+    nodate_p1 = await _task(sessions, uid, "no date", priority=1)
+    later_p2 = await _task(
+        sessions, uid, "later", priority=2, due_at=_local(day + timedelta(days=2), time(9))
+    )
+    today_p3 = await _task(sessions, uid, "today p3", priority=3, due_at=_local(day, time(18)))
+    overdue_p5 = await _task(
+        sessions, uid, "overdue", priority=5, due_at=_local(day - timedelta(days=3), time(9))
+    )
+    today_p1 = await _task(sessions, uid, "today p1", priority=1, due_at=_local(day, time(20)))
+    now = datetime.now(KYIV)
+
+    async with sessions() as s:
+        tasks, total = await service.open_tasks(s, uid, now, limit=10)
+        past_end, past_total = await service.open_tasks(s, uid, now, limit=2, offset=10)
+
+    assert [t.id for t in tasks] == [overdue_p5, today_p1, today_p3, later_p2, nodate_p1]
+    assert total == 5
+    assert (past_end, past_total) == ([], 5)
+
+
+async def test_open_tasks_groups_by_the_day_of_now(sessions, kyiv_user):
+    """The buckets follow the `now` passed in, at local midnight bounds."""
+    uid = kyiv_user["id"]
+    day = _kyiv_today() + timedelta(days=10)  # a day the clock is not on
+    at_start = await _task(sessions, uid, "at start", priority=3, due_at=_local(day, time(0)))
+    at_end = await _task(
+        sessions, uid, "at end", priority=1, due_at=_local(day + timedelta(days=1), time(0))
+    )
+    before = await _task(
+        sessions, uid, "before", priority=4, due_at=_local(day, time(0)) - timedelta(minutes=1)
+    )
+    now = datetime.combine(day, time(12), tzinfo=KYIV)
+
+    async with sessions() as s:
+        tasks, _ = await service.open_tasks(s, uid, now)
+
+    # before → Overdue, at start → Today, at end (next midnight) → Later.
+    assert [t.id for t in tasks] == [before, at_start, at_end]
+
+
+@pytest.mark.parametrize(
+    "day",
+    [date(2027, 3, 28), date(2027, 10, 31)],
+    ids=["summer-time-23h", "winter-time-25h"],
+)
+async def test_open_tasks_groups_on_a_dst_change_day(sessions, kyiv_user, day):
+    """#296: on a 23 or 25 hour day the buckets end at the next local
+    midnight, not 24 hours after this one, and match the bot's headers."""
+    uid = kyiv_user["id"]
+    before = await _task(
+        sessions, uid, "before", priority=5, due_at=_local(day, time(0)) - timedelta(minutes=1)
+    )
+    at_start = await _task(sessions, uid, "at start", priority=3, due_at=_local(day, time(0)))
+    late = await _task(sessions, uid, "late", priority=4, due_at=_local(day, time(23, 30)))
+    at_end = await _task(
+        sessions, uid, "at end", priority=1, due_at=_local(day + timedelta(days=1), time(0))
+    )
+    now = datetime.combine(day, time(12), tzinfo=KYIV)
+
+    async with sessions() as s:
+        tasks, _ = await service.open_tasks(s, uid, now)
+
+    assert [t.id for t in tasks] == [before, at_start, late, at_end]
+    assert [bot._group_of(t, now) for t in tasks] == [0, 1, 1, 2]
 
 
 async def test_upcoming_events_seven_days(sessions, kyiv_user):
@@ -487,6 +556,26 @@ async def test_tasks_buttons_name_the_task(sessions, linked):
             ("✓ A rather long task titl…", f"done:{long}:t:0"),
         ]
     ]
+
+
+async def test_tasks_low_priority_overdue_is_on_page_one(sessions, linked):
+    """#271: Overdue is complete on page 1, whatever the priority."""
+    uid = linked["id"]
+    day = _kyiv_today()
+    for n in range(8):
+        await _task(sessions, uid, f"Task {n}", priority=1)
+    late = await _task(
+        sessions, uid, "Old bill", priority=5, due_at=_local(day - timedelta(days=4), time(9))
+    )
+
+    telegram = await feed(sessions, _says("/tasks"))
+
+    [message] = telegram.sent()
+    assert message.text is not None
+    assert message.text.startswith("<b>🔴 Overdue</b>\n<b>Old bill</b>  ·  P5")
+    assert "Task 7" not in message.text  # pushed to page 2
+    assert _buttons(message)[0][0] == ("✓ Old bill", f"done:{late}:t:0")
+    assert _buttons(message)[-1] == [("1/2", "noop"), ("›", "tasks:1")]
 
 
 async def test_tasks_pages_of_eight(sessions, linked):
