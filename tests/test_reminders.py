@@ -284,7 +284,7 @@ def _index_conds(plan: dict, index: str) -> list[str]:
 
 
 # Users with Telegram linked and their tasks and events, one every 7 hours
-# over the next weeks: a day's window holds a few of each user's rows. On
+# over the next week: a day's window holds a few of each user's rows. On
 # empty, never analysed tables the planner has no statistics to weigh the
 # indexes by, and PostgreSQL 19 then reached the events of each linked user
 # through the overlap constraint's (user_id, ...) index instead (#274).
