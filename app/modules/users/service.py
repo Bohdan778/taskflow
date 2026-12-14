@@ -49,7 +49,7 @@ async def get_by_email(session: AsyncSession, email: str) -> User | None:
 def _same_email(email: str) -> ColumnElement[bool]:
     """Bob@ and bob@ are one mailbox (#251). lower(email), not email: an
     address stored before #251 may keep upper-case letters, and the unique
-    index ix_users_email_lower serves this condition."""
+    index EMAIL_UNIQUE serves this condition."""
     return func.lower(User.email) == email.lower()
 
 
