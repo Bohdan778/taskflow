@@ -376,9 +376,7 @@ async def test_summary_sent_after_midnight_marks_the_summed_day(sessions, client
     assert await _days(sessions, read) == {date(2026, 3, 14): 1}
 
 
-async def test_tap_under_a_summary_redraws_every_button_from_the_database(
-    sessions, client, linked
-):
+async def test_tap_under_a_summary_redraws_every_button_from_the_database(sessions, client, linked):
     # Read was marked by a quick earlier tap whose edit has not reached this
     # message yet: the keyboard that comes with the press still says ⬜ Read.
     read = await _habit(client, linked, "Read")
