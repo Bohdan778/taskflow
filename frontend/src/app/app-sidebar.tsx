@@ -83,8 +83,9 @@ function NavLinkItem({ item: { to, label, icon: Icon } }: { item: NavItem }) {
       <SidebarMenuButton
         isActive={active}
         tooltip={label}
-        // 44 px rows on phones, where the list is tapped, not clicked.
-        className="max-md:h-11"
+        // 44 px rows on phones, where the list is tapped, not clicked. The
+        // page you are on is in the brand colour; hover stays neutral.
+        className="max-md:h-11 data-active:bg-primary/10 data-active:font-semibold data-active:text-primary"
         render={<Link to={to} aria-current={active ? "page" : undefined} />}
       >
         <Icon aria-hidden="true" />
