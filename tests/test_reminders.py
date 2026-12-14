@@ -290,19 +290,21 @@ def _index_conds(plan: dict, index: str) -> list[str]:
 # through the overlap constraint's (user_id, ...) index instead (#274).
 _PLAN_USERS = 20
 _PLAN_ROWS_PER_USER = 25
+# Only the users seeded here, should the test ever get a user fixture too.
+_PLAN_OWN = "email LIKE 'plan%@example.com'"
 _PLAN_SEED = [
     "INSERT INTO users (email, password_hash)"
     " SELECT 'plan' || g || '@example.com', 'x' FROM generate_series(1, :users) g",
-    "INSERT INTO user_settings (user_id) SELECT id FROM users",
+    f"INSERT INTO user_settings (user_id) SELECT id FROM users WHERE {_PLAN_OWN}",
     "INSERT INTO telegram_accounts (user_id, telegram_user_id, chat_id)"
-    " SELECT id, id, id FROM users",
+    f" SELECT id, id, id FROM users WHERE {_PLAN_OWN}",
     "INSERT INTO tasks (user_id, title, priority, status, position, due_at)"
     " SELECT u.id, 't', 3, 'todo', r, now() + make_interval(hours => r * 7 + u.id % 7)"
-    " FROM users u, generate_series(0, :rows - 1) r",
+    f" FROM users u, generate_series(0, :rows - 1) r WHERE {_PLAN_OWN}",
     "INSERT INTO schedule_events (user_id, title, start_time, end_time)"
     " SELECT u.id, 'e', now() + make_interval(hours => r * 7 + u.id % 7),"
     " now() + make_interval(hours => r * 7 + u.id % 7, mins => 30)"
-    " FROM users u, generate_series(0, :rows - 1) r",
+    f" FROM users u, generate_series(0, :rows - 1) r WHERE {_PLAN_OWN}",
     "ANALYZE users, user_settings, telegram_accounts, tasks, schedule_events, notifications",
 ]
 
