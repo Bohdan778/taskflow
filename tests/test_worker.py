@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app import worker
 from app.modules.notifications import service
 from app.modules.notifications.models import Notification, NotificationStatus
+from app.modules.reminders import service as reminders
 from app.modules.telegram.models import TelegramAccount
 from tests.telegram_fake import FakeTelegram
 
@@ -130,6 +131,14 @@ def test_beat_schedules_reminders():
 async def test_schedule_task_stores_and_commits(sessions, user, monkeypatch):
     monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
     monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+
+    # No digests: the user's morning plan and evening summary are due at
+    # 9:00 and 18:00 UTC on weekdays, each for an hour, and would add one
+    # more at those times of day (#286).
+    async def no_digests(session, now):
+        return 0
+
+    monkeypatch.setattr(reminders, "schedule_digests", no_digests)
     async with sessions() as s:
         s.add(TelegramAccount(user_id=user["id"], telegram_user_id=777, chat_id=777))
         await s.execute(
