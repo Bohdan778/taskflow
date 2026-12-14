@@ -73,14 +73,20 @@ async def test_protected_endpoint_requires_valid_token(client):
 
 
 class _CountingHasher:
-    """Delegates to the real hasher and records the hash each verify got."""
+    """Delegates to the real hasher, counts hashes and records the hash each
+    verify got."""
 
     def __init__(self, inner):
         self.inner = inner
+        self.hashed = 0
         self.verified: list[str] = []
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
+
+    def hash(self, password):
+        self.hashed += 1
+        return self.inner.hash(password)
 
     def verify(self, password_hash, password):
         self.verified.append(password_hash)
@@ -109,4 +115,23 @@ async def test_login_with_an_unknown_email_verifies_a_password_too(client, user,
         "/api/v1/auth/login", json={"email": user["email"], "password": "wrong-password"}
     )
     assert wrong.status_code == 401
+    assert len(hasher.verified) == 2
+
+
+async def test_unknown_emails_reuse_one_hash(client, monkeypatch):
+    """Making the hash takes as long as verifying it: made on every unknown
+    email, it would make those logins twice as slow as a wrong password, and
+    the time would tell again (#254)."""
+    import app.core.security as security
+
+    hasher = _CountingHasher(security.ph)
+    monkeypatch.setattr(security, "ph", hasher)
+
+    for email in ("nobody@example.com", "nobody-else@example.com"):
+        r = await client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "password123"}
+        )
+        assert r.status_code == 401
+
+    assert hasher.hashed == 1
     assert len(hasher.verified) == 2
