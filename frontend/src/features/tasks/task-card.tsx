@@ -1,11 +1,11 @@
 import { TZDate } from "@date-fns/tz"
 import { cn } from "cn"
 import { format } from "date-fns/format"
-import { CalendarIcon } from "lucide-react"
+import { CalendarClockIcon, CalendarIcon, FlagIcon } from "lucide-react"
 import type { ComponentProps, ReactNode } from "react"
 import { Link, useLocation } from "react-router"
 
-import { Badge } from "@/components/ui/badge"
+import { dayStart, today } from "@/features/calendar/dates"
 import type { Project } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
 import { browserTimezone } from "@/lib/timezone"
@@ -44,18 +44,31 @@ export function shortDate(at: string, tz: string, now = new Date()): string {
   return format(day, sameYear ? "d MMM" : "d MMM yyyy")
 }
 
-export function priorityVariant(
-  priority: number
-): ComponentProps<typeof Badge>["variant"] {
-  if (priority <= 2) return "default"
-  return priority === 3 ? "secondary" : "outline"
+/**
+ * The priority's colour: red for P1, orange for P2, grey for the rest, all
+ * AA on a card. The P number and the filled flag say it without colour.
+ */
+export function priorityTone(priority: number): string {
+  if (priority === 1) return "text-destructive"
+  if (priority === 2) return "text-orange-700 dark:text-orange-400"
+  return "text-muted-foreground"
 }
 
 export function PriorityBadge({ priority }: { priority: number }) {
   return (
-    <Badge variant={priorityVariant(priority)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap tabular-nums",
+        priorityTone(priority)
+      )}
+    >
+      <FlagIcon
+        aria-hidden="true"
+        className="size-3.5"
+        fill={priority <= 2 ? "currentColor" : "none"}
+      />
       <span className="sr-only">Priority </span>P{priority}
-    </Badge>
+    </span>
   )
 }
 
@@ -64,7 +77,7 @@ export function ProjectLabel({ project }: { project: Project }) {
     <span className="flex min-w-0 items-center gap-1.5">
       <span
         aria-hidden="true"
-        className="size-2 shrink-0 rounded-full bg-muted-foreground"
+        className="size-2 shrink-0 rounded-[3px] bg-muted-foreground"
         // The project's own colour, chosen by the user.
         style={project.color ? { backgroundColor: project.color } : undefined}
       />
@@ -87,6 +100,16 @@ type TaskCardProps = {
   className?: string
 } & Omit<ComponentProps<"article">, "children">
 
+/**
+ * Whether an open task is overdue: due before the start of the user's today
+ * (todayStart), as the Overdue filter and the dashboard count it. A task due
+ * earlier today is not overdue yet; a done one never is.
+ */
+export function isOverdue(task: Task, todayStart: Date): boolean {
+  const open = task.status === "todo" || task.status === "in_progress"
+  return open && task.due_at !== null && new Date(task.due_at) < todayStart
+}
+
 /** A task on the board: title (a link to its details), priority, project, deadline. */
 export function TaskCard({
   task,
@@ -98,11 +121,14 @@ export function TaskCard({
   className,
   ...props
 }: TaskCardProps) {
+  const zone = tz ?? browserTimezone()
+  const overdue = isOverdue(task, dayStart(today(zone), zone))
+  const done = task.status === "done"
   return (
     <article
       aria-labelledby={titleId}
       className={cn(
-        "flex flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-xs",
+        "flex flex-col gap-2.5 rounded-xl border bg-card p-3.5 text-card-foreground shadow-xs transition-shadow hover:shadow-sm",
         className
       )}
       {...props}
@@ -111,7 +137,10 @@ export function TaskCard({
         {handle}
         <h3
           id={titleId}
-          className="min-w-0 flex-1 py-0.5 text-sm leading-snug font-medium wrap-break-word"
+          className={cn(
+            "min-w-0 flex-1 py-0.5 text-sm leading-snug font-semibold wrap-break-word",
+            done && "font-medium text-muted-foreground line-through"
+          )}
         >
           <TaskLink
             task={task}
@@ -121,12 +150,22 @@ export function TaskCard({
         {actions}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-        <PriorityBadge priority={task.priority} />
         {project && <ProjectLabel project={project} />}
+        <PriorityBadge priority={task.priority} />
         {task.due_at && (
-          <span className="flex items-center gap-1">
-            <CalendarIcon aria-hidden="true" className="size-3.5" />
-            Due {shortDate(task.due_at, tz ?? browserTimezone())}
+          <span
+            className={cn(
+              "ml-auto flex items-center gap-1 whitespace-nowrap",
+              overdue && "font-semibold text-destructive"
+            )}
+          >
+            {overdue ? (
+              <CalendarClockIcon aria-hidden="true" className="size-3.5" />
+            ) : (
+              <CalendarIcon aria-hidden="true" className="size-3.5" />
+            )}
+            {overdue && <span className="sr-only">Overdue,</span>}
+            <span>{`Due ${shortDate(task.due_at, zone)}`}</span>
           </span>
         )}
       </div>
