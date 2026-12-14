@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <!--
-    The sidebar logo: lucide square-check on a primary tile. Colours are
-    the primary and primary-foreground variables of src/index.css; the tile
-    follows the browser's theme so it stays visible on a light or a dark tab
-    strip. No double hyphen in this comment: XML forbids it, and the icon
+    The sidebar logo: lucide square-check on a teal primary tile. Colours
+    are the primary and primary-foreground variables of src/index.css (theme
+    "Clean focus"); the tile follows the browser's theme so it matches the
+    logo and stays visible on a light or a dark tab strip. No double hyphen in this comment: XML forbids it, and the icon
     would not render.
   -->
   <style>
-    .tile { fill: #171717 }
-    .icon { stroke: #fafafa }
+    .tile { fill: #0f766e }
+    .icon { stroke: #ffffff }
     @media (prefers-color-scheme: dark) {
-      .tile { fill: #e5e5e5 }
-      .icon { stroke: #171717 }
+      .tile { fill: #2dd4bf }
+      .icon { stroke: #042f2e }
     }
   </style>
   <rect class="tile" width="32" height="32" rx="7" />
