@@ -610,6 +610,12 @@ def snooze_texts(result: "Snooze", kind: str, now: datetime) -> tuple[str | None
         return None, f"Too late to snooze: it's at {_when(result.target, now)}"
     if result.outcome == "closed":
         text = f"Already done: {title}"
+    elif result.outcome == "removed":
+        text = f"The deadline of {title} was removed."
+    elif result.outcome == "moved_past":
+        assert result.target is not None
+        what = f"The deadline of {title}" if kind == "t" else title
+        text = f"{what} has moved to {_when(result.target, now)}."
     elif result.outcome == "moved":
         text = (
             f"The deadline of {title} has moved: a reminder for the new one will come."

@@ -1027,6 +1027,50 @@ async def test_snooze_event_by_five_minutes(sessions, linked):
     )
 
 
+async def test_snooze_after_the_deadline_was_removed_says_so(sessions, linked):
+    """Review of #202 (#277): no reminder comes for a removed deadline, so
+    the reminder does not promise one."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    async with sessions() as s:
+        (await task_service.get_task(s, uid, task)).due_at = None
+        await s.commit()
+
+    telegram = await feed(sessions, _snooze("t", task, due, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    assert edit.text == "The deadline of <b>Report</b> was removed."
+    assert _answers(telegram) == ["The deadline of Report was removed."]
+
+
+@pytest.mark.parametrize("kind", ["t", "e"])
+async def test_snooze_after_a_move_into_the_past_promises_no_reminder(sessions, linked, kind):
+    """#277: a deadline or start moved to a time already past gets no reminder."""
+    uid = linked["id"]
+    target = _now() + timedelta(hours=2)
+    moved = _now() - timedelta(hours=1)
+    async with sessions() as s:
+        if kind == "t":
+            item = await task_service.create_task(s, uid, title="Report", due_at=moved)
+        else:
+            item = await schedule_service.create_event(
+                s, uid, title="Report", start_time=moved, end_time=moved + timedelta(minutes=30)
+            )
+        await s.commit()
+        item_id = item.id
+
+    telegram = await feed(sessions, _snooze(kind, item_id, target, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    when = bot._when(moved, datetime.now(KYIV))
+    what = "The deadline of <b>Report</b>" if kind == "t" else "<b>Report</b>"
+    assert edit.text == f"{what} has moved to {when}."
+    assert "will come" not in (edit.text or "")
+
+
 async def _send_now(sessions, row: Notification, telegram: FakeTelegram) -> None:
     """Send the stored reminder the way the worker does."""
     bot_ = Bot(token="42:test-token", session=telegram)
