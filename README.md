@@ -195,7 +195,15 @@ docker compose up -d --build
 docker compose ps        # worker: healthy
 ```
 
-Health check worker: `celery inspect ping` через Redis (у `docker-compose.yml`). PostgreSQL з compose слухає `127.0.0.1:5433`, Redis `127.0.0.1:6379` (змінні `COMPOSE_POSTGRES_PORT`, `COMPOSE_REDIS_PORT`). Паролі в compose лише для локальної роботи. API і frontend у контейнерах, а також production-конфігурацію додасть #40.
+Health check worker: `celery inspect ping` через Redis (у `docker-compose.yml`). PostgreSQL з compose слухає `127.0.0.1:5433`, Redis `127.0.0.1:6379` (змінні `COMPOSE_POSTGRES_PORT`, `COMPOSE_REDIS_PORT`). Паролі в compose лише для локальної роботи. Сервіси `api` і frontend у compose, а також production-конфігурацію додасть #40 (#234).
+
+**Образ backend (#232).** Один `Dockerfile` для API, worker, бота й міграцій; сервіси в compose задають свою `command`. Без неї образ запускає API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`, від користувача `taskflow` (uid 1000), під `linux/amd64`. Health check образу щопівхвилини запитує `GET /health` (лише liveness, не `/health/ready`). У `migrate` і `bot` HTTP-сервера немає, тож там він вимкнений, а worker має свій. Кількість процесів API задає `WEB_CONCURRENCY` (типово 1), адресу reverse proxy, чиїм заголовкам `X-Forwarded-*` довіряти, `FORWARDED_ALLOW_IPS` (типово `127.0.0.1,::1`, для Caddy див. #235). Обидві змінні uvicorn читає сам. Перевірити образ локально, без бази (`/health` її не потребує):
+
+```bash
+docker build --platform linux/amd64 -t taskflow-backend .
+docker run -d --name tf-api -p 127.0.0.1:8000:8000 -e SECRET_KEY=local-check-not-for-production -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x taskflow-backend
+docker inspect tf-api --format '{{.State.Health.Status}}'    # healthy
+```
 
 **Часовий пояс бази (#189).** Сесії застосунку, worker, бота й Alembic працюють в UTC незалежно від `TimeZone` сервера (`app/core/database.py`): SQL, що бере дату чи час без поясу від `timestamptz` (`::date`, `date_trunc`, приведення до `timestamp`), рахує їх в UTC. PostgreSQL з compose запущено з `-c timezone=UTC`, щоб і `psql`, і дампи бачили UTC; production-конфігурація (#40) має зберегти цей прапорець або задати `ALTER DATABASE taskflow SET TimeZone = 'UTC'`. Локальна PostgreSQL може працювати в іншому поясі (на Windows зазвичай `Europe/Kiev`), застосунку це не заважає. Усі колонки з часом мають `DateTime(timezone=True)`, а `tests/test_database_timezone.py` не пропустить колонку без поясу. Старі міграції `c4d8e1f0a9b2` і `a8c2e4f6b0d1` переводять колонки без поясу в `timestamptz` і читають їх у поясі самої бази: `now()` заповнював їх саме в ньому, тож Alembic запам'ятовує цей пояс, перш ніж перемкнути сесію на UTC. SQL-скрипт з `alembic upgrade --sql` з'єднання не має: він виконується в поясі сесії того, хто його запускає, і старі міграції в ньому читають значення саме в цьому поясі, тож запускай його в поясі, в якому працювала база. Базу, що ще нижче `a8c2e4f6b0d1`, спершу мігруй (`alembic upgrade head`), а вже потім запускай новий код і міняй `TimeZone` бази: новий код пише `now()` в UTC, і такі рядки, як і всі старі після зміни поясу, міграція прочитала б не в тому поясі.
 
