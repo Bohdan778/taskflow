@@ -838,3 +838,30 @@ async def test_weekly_habit_short_of_its_week_is_reminded(client, sessions, link
     assert r.status_code == 201, r.text
 
     assert await _run(sessions, _digests(_utc(9, 18, 0))) == 1  # Wednesday, 1 of 2
+
+
+# --- #279: review follow-ups of #278 ------------------------------------------
+
+
+async def test_digest_counts_its_habits_once(client, sessions, linked, monkeypatch):
+    """The text and the buttons of a digest come from one list of habits."""
+    from app.modules.habits import service as habits_service
+
+    await _settings(client, linked, morning_plan=False, remind_habits=False)
+    await _habit(client, linked, "Water")
+    calls = 0
+    real = habits_service.habits_for_day
+
+    async def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(habits_service, "habits_for_day", counted)
+
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 1  # the evening summary
+
+    [n] = await _stored(sessions, reminders.EVENING_SUMMARY)
+    assert "⬜ Water" in n.payload["text"]
+    assert [h["name"] for h in n.payload["habits"]] == ["Water"]
+    assert calls == 1
