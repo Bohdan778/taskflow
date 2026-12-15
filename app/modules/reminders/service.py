@@ -50,6 +50,7 @@ from app.modules.habits.schemas import HabitWithLogs
 from app.modules.notifications.models import Notification
 from app.modules.notifications.service import create_notification
 from app.modules.schedule.models import ScheduleEvent
+from app.modules.tasks import service as task_service
 from app.modules.tasks.models import OPEN_STATUSES, Task
 from app.modules.telegram import bot
 from app.modules.telegram.models import TelegramAccount
@@ -181,7 +182,11 @@ async def _event_payload(event: ScheduleEvent, zone: str, now: datetime) -> dict
 def task_due_candidates(limit: int) -> Select:
     """The open tasks whose deadline reminder is due and not yet stored."""
     return _due(
-        select(Task).where(Task.status.in_(OPEN_STATUSES), UserSettings.remind_task_due),
+        select(Task).where(
+            Task.status.in_(OPEN_STATUSES),
+            task_service.visible_tasks(),
+            UserSettings.remind_task_due,
+        ),
         TASK_DUE,
         Task.user_id,
         Task.id,

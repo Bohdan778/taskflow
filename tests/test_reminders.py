@@ -111,6 +111,19 @@ async def test_task_due_within_lead_creates_one(client, sessions, linked):
     assert f"{due.astimezone(KYIV):%H:%M}" in text  # the user's local time
 
 
+async def test_task_due_skips_tasks_hidden_by_the_visible_predicate(
+    client, sessions, linked, monkeypatch
+):
+    """#300: a hidden task gets no deadline reminder."""
+    shown = await _task(client, linked, timedelta(minutes=30), title="shown")
+    await _task(client, linked, timedelta(minutes=30), title="hidden")
+    monkeypatch.setattr(task_service, "visible_tasks", lambda: Task.title != "hidden")
+
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+    [n] = await _stored(sessions, reminders.TASK_DUE)
+    assert n.payload["task_id"] == shown
+
+
 async def test_task_due_outside_lead_creates_none(client, sessions, linked):
     await _task(client, linked, timedelta(hours=2))
     assert await _run(sessions, reminders.schedule_task_due) == 0
