@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import QueryableAttribute, undefer
 
@@ -60,8 +60,18 @@ _SORT_COLUMNS = {
 }
 
 
+def visible_tasks() -> ColumnElement[bool]:
+    """The condition for a task that reads show: the task list, the bot and
+    the deadline reminders (#300). Ownership is not part of it, as reminders
+    read every user's tasks. No task is hidden yet, so it is always true (and
+    drops out of the SQL); a hidden state such as a soft delete goes here.
+    Callers in other modules use it through the module, `task_service.
+    visible_tasks()`, so that a test can replace it."""
+    return true()
+
+
 def _filtered(user_id: int, params: TaskListQuery) -> Select:
-    query = select(Task).where(Task.user_id == user_id)
+    query = select(Task).where(Task.user_id == user_id, visible_tasks())
     if params.status:
         query = query.where(Task.status.in_(params.status))
     if params.priority:

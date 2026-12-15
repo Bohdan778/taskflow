@@ -18,7 +18,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import settings
 from app.modules.notifications.models import Notification
 from app.modules.reminders import service as reminders
+from app.modules.tasks import service as task_service
+from app.modules.tasks.models import Task
 from app.modules.telegram import bot
+from app.modules.telegram import service as telegram_service
 from app.modules.telegram.models import TelegramAccount
 
 SETTINGS = "/api/v1/users/me/settings"
@@ -471,6 +474,32 @@ async def test_evening_summary_text(client, sessions, linked):
     assert lines[7].startswith("<i>") and lines[7].endswith("</i>")
     assert "Someday" not in text
     assert lines[-1] == "<i>No events tomorrow.</i>"
+
+
+async def test_day_summary_follows_the_visible_tasks_predicate(
+    client, sessions, linked, monkeypatch
+):
+    """#300: a task hidden by the shared predicate is neither in the done
+    list nor in its count, nor among the still-open ones."""
+    for title in ("shown", "hidden"):
+        task_id = await _task(client, linked, None, title=title)
+        r = await client.patch(
+            f"{TASKS}/{task_id}/status", json={"status": "done"}, headers=linked["headers"]
+        )
+        assert r.status_code == 200, r.text
+    await _task(client, linked, timedelta(hours=-1), title="hidden")  # overdue, open
+    # raising=False: before #300 the name is missing, and the test then fails
+    # on what the summary shows rather than on the patch.
+    monkeypatch.setattr(
+        task_service, "visible_tasks", lambda: Task.title != "hidden", raising=False
+    )
+
+    async with sessions() as s:
+        summary = await telegram_service.day_summary(s, linked["id"], datetime.now(KYIV).date())
+
+    assert [t.title for t in summary.done] == ["shown"]
+    assert summary.done_total == 1
+    assert (summary.open, summary.open_total) == ([], 0)
 
 
 async def _event_at(client, user, start: datetime) -> None:

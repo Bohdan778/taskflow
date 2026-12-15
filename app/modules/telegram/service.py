@@ -268,6 +268,7 @@ async def day_summary(
         Task.status == TaskStatus.DONE,
         Task.completed_at >= start,
         Task.completed_at < end,
+        task_service.visible_tasks(),
     )
     done = await session.scalars(
         select(Task).where(*done_in_day).order_by(Task.completed_at, Task.id).limit(limit)
