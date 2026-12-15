@@ -99,7 +99,10 @@ async def test_ready_when_database_redis_and_worker_are_up(client, fake_redis):
 async def test_not_ready_without_worker_heartbeat(client, fake_redis):
     r = await client.get("/health/ready")
     assert r.status_code == 503
-    assert r.json() == {"status": "fail", "checks": {"database": "ok", "redis": "ok", "worker": "fail"}}
+    assert r.json() == {
+        "status": "fail",
+        "checks": {"database": "ok", "redis": "ok", "worker": "fail"},
+    }
 
 
 async def test_not_ready_when_redis_is_down(client, monkeypatch, caplog):
@@ -219,13 +222,24 @@ git commit -m "Worker: heartbeat in Redis every 30 s for /health/ready (#229)"
 ```python
 @pytest.mark.parametrize(
     ("path", "logged"),
-    [("/health", False), ("/health/ready", False), ("/health?probe=1", False),
-     ("/healthy", True), ("/api/v1/tasks", True), ("/api/v1/health", True)],
+    [
+        ("/health", False),
+        ("/health/ready", False),
+        ("/health?probe=1", False),
+        ("/healthy", True),
+        ("/api/v1/tasks", True),
+        ("/api/v1/health", True),
+    ],
 )
 def test_access_log_skips_only_health_requests(path, logged):
     record = logging.LogRecord(
-        "uvicorn.access", logging.INFO, __file__, 0,
-        '%s - "%s %s HTTP/%s" %d', ("127.0.0.1:5000", "GET", path, "1.1", 200), None,
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", path, "1.1", 200),
+        None,
     )
     assert HealthAccessFilter().filter(record) is logged
 
