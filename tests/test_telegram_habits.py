@@ -312,6 +312,16 @@ async def test_week_view_days_before_the_habit_are_not_missed(sessions, client, 
     assert "▫️▫️▫️▫️⬜⬜✅  Read" in await _week(sessions, linked)
 
 
+async def test_week_view_counts_from_a_mark_made_before_the_habit(sessions, client, linked):
+    """#279: as in History, a habit's days start at its first mark when that
+    is earlier than the habit: a later day without a mark is a miss."""
+    read = await _habit(client, linked, "Read")
+    await _mark(client, linked, read, TODAY - timedelta(days=4))  # Wednesday 11 March
+    await _created(sessions, TODAY - timedelta(days=2), read)  # Friday 13 March
+
+    assert "▫️▫️✅⬜⬜⬜⬜  Read" in await _week(sessions, linked)
+
+
 async def test_week_view_of_a_weekly_habit_counts_its_week(sessions, client, linked):
     """#279: an "N times a week" habit is due on no day in particular: a day
     without a mark is no miss, and the week shows its count instead."""

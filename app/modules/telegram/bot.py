@@ -941,20 +941,23 @@ async def habits_reply(session: AsyncSession, user_id: int, day: date | None = N
 
 def _week_line(habit: "HabitWithLogs", days: Sequence[date], zone: tzinfo) -> str:
     """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first.
-    A day before the habit was created (in `zone`, the user's) is not due,
-    and neither is any day of an "N times a week" habit: its week shows
-    its count instead, '▫️✅▫️▫️✅▫️▫️  Gym · 2/3 this week' (#279)."""
+    A day before the habit was created (in `zone`, the user's) or first
+    marked, whichever is earlier, is not due, and neither is any day of an
+    "N times a week" habit: its week shows its count instead,
+    '▫️✅▫️▫️✅▫️▫️  Gym · 2/3 this week' (#279)."""
     from app.modules.habits.schedule import HabitSchedule
 
     schedule = HabitSchedule(habit.frequency_type, habit.frequency_value)
     weekly = habit.frequency_type == "weekly_count"
-    created = habit.created_at.astimezone(zone).date()
+    # As in History: the days start when the habit was made, or at a mark
+    # backdated before that.
+    start = min([habit.created_at.astimezone(zone).date(), *(log.log_date for log in habit.logs)])
     done = {log.log_date for log in habit.logs if log.count >= habit.target}
     marks = "".join(
         "✅"
         if d in done
         else "⬜"
-        if not weekly and d >= created and schedule.is_scheduled(d)
+        if not weekly and d >= start and schedule.is_scheduled(d)
         else "▫️"
         for d in days
     )
