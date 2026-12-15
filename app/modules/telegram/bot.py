@@ -1183,20 +1183,23 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
 
     async def on_snooze(callback: CallbackQuery, bot: Bot, data: re.Match[str]) -> None:
         assert callback.message is not None
-        kind = data[1]
+        kind, item_id = data[1], int(data[2])
         edit, short = None, NOT_LINKED
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
             if user_id is not None:
-                result = await reminders.snooze(
-                    session,
-                    user_id,
-                    kind,
-                    int(data[2]),
-                    datetime.fromtimestamp(int(data[3]), UTC),
-                    int(data[4]),
-                    callback.message.message_id,
-                )
+                if item_id > _MAX_TASK_ID:  # a forged id: no task or event has it
+                    result = reminders.Snooze(reminders.SnoozeOutcome.GONE)
+                else:
+                    result = await reminders.snooze(
+                        session,
+                        user_id,
+                        kind,
+                        item_id,
+                        datetime.fromtimestamp(int(data[3]), UTC),
+                        int(data[4]),
+                        callback.message.message_id,
+                    )
                 await session.commit()
                 now = await service.user_now(session, user_id)
                 edit, short = snooze_texts(result, kind, now)

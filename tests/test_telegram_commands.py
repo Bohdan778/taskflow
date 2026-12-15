@@ -1071,6 +1071,15 @@ async def test_snooze_after_a_move_into_the_past_promises_no_reminder(sessions, 
     assert "will come" not in (edit.text or "")
 
 
+async def test_snooze_with_a_forged_id_beyond_int4_is_gone(sessions, linked):
+    """#277: tasks.id is a 4-byte integer; a larger id is no task, as in
+    complete(), not "Something went wrong"."""
+    telegram = await feed(sessions, _press("snz:t:9999999999:1:15"))
+
+    assert [e.text for e in _edits(telegram)] == ["This task no longer exists."]
+    assert telegram.sent() == []
+
+
 async def _send_now(sessions, row: Notification, telegram: FakeTelegram) -> None:
     """Send the stored reminder the way the worker does."""
     bot_ = Bot(token="42:test-token", session=telegram)
