@@ -991,6 +991,9 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
 
     router = Router(name="telegram")
     private = F.chat.type == ChatType.PRIVATE
+    # A command is the user's own message: a forwarded text is someone
+    # else's, even when it starts with a command, and gets a draft (#290).
+    own = private & F.forward_origin.is_(None)
 
     async def answer(
         message: Message,
@@ -1019,7 +1022,7 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             reply.text, parse_mode=HTML, reply_markup=reply.markup, reply_parameters=quote
         )
 
-    @router.message(CommandStart(), private)
+    @router.message(CommandStart(), own)
     async def on_start(message: Message, command: CommandObject) -> None:
         user = message.from_user
         if user is None:
@@ -1034,31 +1037,31 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             )
         await message.answer(reply, parse_mode=HTML)
 
-    @router.message(Command("help"), private)
+    @router.message(Command("help"), own)
     async def on_help(message: Message) -> None:
         await answer(message, help_reply)
 
-    @router.message(Command("today"), private)
+    @router.message(Command("today"), own)
     async def on_today(message: Message) -> None:
         await answer(message, today_reply)
 
-    @router.message(Command("tasks"), private)
+    @router.message(Command("tasks"), own)
     async def on_tasks(message: Message) -> None:
         await answer(message, tasks_reply)
 
-    @router.message(Command("schedule"), private)
+    @router.message(Command("schedule"), own)
     async def on_schedule(message: Message) -> None:
         await answer(message, schedule_reply)
 
-    @router.message(Command("habits"), private)
+    @router.message(Command("habits"), own)
     async def on_habits(message: Message) -> None:
         await answer(message, habits_reply)
 
-    @router.message(Command("add"), private)
+    @router.message(Command("add"), own)
     async def on_add(message: Message, command: CommandObject) -> None:
         await answer(message, lambda session, user_id: add_reply(session, user_id, command.args))
 
-    @router.message(Command("done"), private)
+    @router.message(Command("done"), own)
     async def on_done(message: Message, command: CommandObject) -> None:
         await answer(message, lambda session, user_id: done_reply(session, user_id, command.args))
 
@@ -1072,7 +1075,8 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         command = message.forward_origin is None and (message.text or "").startswith("/")
         if not text or not text.strip() or command:
             # A command the bot does not know, or a sticker, a voice message...
-            # A forwarded text is someone else's, never a command (#290).
+            # A forwarded text is someone else's, never a command (#290):
+            # the command handlers above take only the user's own messages.
             await answer(message, unknown_reply)
             return
         await answer(

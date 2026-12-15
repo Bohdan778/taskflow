@@ -11,7 +11,7 @@ from aiogram.types import ReactionTypeEmoji
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.modules.tasks.models import Task
+from app.modules.tasks.models import Task, TaskStatus
 from app.modules.telegram import bot, service
 from app.modules.telegram.add_command import AddCommandError
 from app.modules.telegram.models import TaskDraft, TelegramAccount
@@ -375,6 +375,30 @@ async def test_forwarded_text_starting_with_a_slash_gets_a_draft(sessions, linke
     [reply] = telegram.sent()
     assert "<b>/var/log fills the disk</b>" in reply.text
     assert await _count(sessions, TaskDraft) == 1
+
+
+@pytest.mark.parametrize("text_", ["/tasks are piling up", "/add Call Bob", "/help"])
+async def test_forwarded_text_starting_with_a_command_gets_a_draft(sessions, linked, text_):
+    """A forwarded text that starts with one of the bot's own commands is
+    someone else's text too: a draft, not that command."""
+    telegram = await feed(sessions, message_update(text_, forwarded=True))
+
+    [reply] = telegram.sent()
+    assert f"<b>{text_}</b>" in reply.text
+    assert await _count(sessions, TaskDraft) == 1
+    assert await _count(sessions, Task) == 0
+
+
+async def test_forwarded_done_leaves_the_task_open(sessions, linked, client):
+    r = await client.post("/api/v1/tasks", json={"title": "Ship"}, headers=linked["headers"])
+    assert r.status_code == 200, r.text
+    task_id = r.json()["id"]
+
+    await feed(sessions, message_update(f"/done {task_id}", forwarded=True))
+
+    async with sessions() as s:
+        task = await s.get(Task, task_id)
+        assert task is not None and task.status is TaskStatus.TODO
 
 
 async def test_own_text_starting_with_a_slash_is_still_an_unknown_command(sessions, linked):
