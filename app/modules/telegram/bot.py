@@ -945,10 +945,11 @@ def _week_line(habit: "HabitWithLogs", days: Sequence[date], zone: tzinfo) -> st
     marked, whichever is earlier, is not due, and neither is any day of an
     "N times a week" habit: its week shows its count instead,
     '▫️✅▫️▫️✅▫️▫️  Gym · 2/3 this week' (#279)."""
+    from app.modules.habits.models import HabitFrequency
     from app.modules.habits.schedule import HabitSchedule
 
     schedule = HabitSchedule(habit.frequency_type, habit.frequency_value)
-    weekly = habit.frequency_type == "weekly_count"
+    weekly = habit.frequency_type is HabitFrequency.WEEKLY_COUNT
     # As in History: the days start when the habit was made, or at a mark
     # backdated before that.
     start = min([habit.created_at.astimezone(zone).date(), *(log.log_date for log in habit.logs)])
