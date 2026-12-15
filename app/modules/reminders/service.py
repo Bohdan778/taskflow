@@ -412,6 +412,14 @@ class Snooze:
     # at and target in the user's zone.
 
 
+async def _visible_task(session: AsyncSession, task_id: int) -> Task | None:
+    """The task by id, or None if it is gone or hidden from task reads (#300):
+    a reminder of a hidden task is treated like one of a deleted task."""
+    return await session.scalar(
+        select(Task).where(Task.id == task_id, task_service.visible_tasks())
+    )
+
+
 async def snooze(
     session: AsyncSession,
     user_id: int,
@@ -426,7 +434,7 @@ async def snooze(
     snooze ends before `target`. Does not commit."""
     item: Task | ScheduleEvent | None
     if kind == "t":
-        item = await session.get(Task, item_id)
+        item = await _visible_task(session, item_id)
         type_ = TASK_DUE
     else:
         item = await session.get(ScheduleEvent, item_id)
@@ -499,7 +507,7 @@ async def still_current(session: AsyncSession, notification: Notification) -> bo
         return True
     item: Task | ScheduleEvent | None
     if notification.type == TASK_DUE:
-        item = await session.get(Task, item_id)
+        item = await _visible_task(session, item_id)
         if item is not None and item.status not in OPEN_STATUSES:
             return False
     else:
