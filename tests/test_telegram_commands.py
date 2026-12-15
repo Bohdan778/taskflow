@@ -1071,6 +1071,38 @@ async def test_snooze_after_a_move_into_the_past_promises_no_reminder(sessions, 
     assert "will come" not in (edit.text or "")
 
 
+@pytest.mark.parametrize("kind", ["t", "e"])
+async def test_snooze_after_a_move_with_reminders_off_promises_no_reminder(
+    sessions, linked, kind
+):
+    """#277: a deadline or start moved ahead gets no reminder while the user
+    has that kind of reminder turned off, so none is promised."""
+    uid = linked["id"]
+    target = _now() + timedelta(hours=2)
+    moved = _now() + timedelta(hours=5)
+    setting = "remind_task_due" if kind == "t" else "remind_event_start"
+    async with sessions() as s:
+        await s.execute(
+            text(f"UPDATE user_settings SET {setting} = false WHERE user_id = :u"), {"u": uid}
+        )
+        if kind == "t":
+            item = await task_service.create_task(s, uid, title="Report", due_at=moved)
+        else:
+            item = await schedule_service.create_event(
+                s, uid, title="Report", start_time=moved, end_time=moved + timedelta(minutes=30)
+            )
+        await s.commit()
+        item_id = item.id
+
+    telegram = await feed(sessions, _snooze(kind, item_id, target, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    when = bot._when(moved, datetime.now(KYIV))
+    what = "The deadline of <b>Report</b>" if kind == "t" else "<b>Report</b>"
+    assert edit.text == f"{what} has moved to {when}."
+
+
 async def test_snooze_with_a_forged_id_beyond_int4_is_gone(sessions, linked):
     """#277: tasks.id is a 4-byte integer; a larger id is no task, as in
     complete(), not "Something went wrong"."""
