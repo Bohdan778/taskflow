@@ -138,8 +138,9 @@ _DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)|(r)))?")
 _PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
 # snz:<t|e>:<task or event id>:<deadline or start, epoch seconds>:<minutes> (#202)
 _SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)")
-# qd:<draft id>:<c|x> (#203): Create or Cancel under a task draft.
-_DRAFT_DATA = re.compile(r"qd:([1-9][0-9]{0,17}):([cx])")
+# qd:<draft id>:<c|x> (#203): Create or Cancel under a task draft. The id is
+# a 4-byte integer: a 10-digit one beyond _MAX_TASK_ID is a draft gone (#290).
+_DRAFT_DATA = re.compile(r"qd:([1-9][0-9]{0,9}):([cx])")
 DRAFT_GONE = "Draft not found. Send the text again."
 CANCELLED = "Cancelled."
 # Not ✅ (#203 asks for it): a bot may react only with Telegram's standard
@@ -990,6 +991,9 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
 
     router = Router(name="telegram")
     private = F.chat.type == ChatType.PRIVATE
+    # A command is the user's own message: a forwarded text is someone
+    # else's, even when it starts with a command, and gets a draft (#290).
+    own = private & F.forward_origin.is_(None)
 
     async def answer(
         message: Message,
@@ -1018,7 +1022,7 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             reply.text, parse_mode=HTML, reply_markup=reply.markup, reply_parameters=quote
         )
 
-    @router.message(CommandStart(), private)
+    @router.message(CommandStart(), own)
     async def on_start(message: Message, command: CommandObject) -> None:
         user = message.from_user
         if user is None:
@@ -1033,31 +1037,31 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             )
         await message.answer(reply, parse_mode=HTML)
 
-    @router.message(Command("help"), private)
+    @router.message(Command("help"), own)
     async def on_help(message: Message) -> None:
         await answer(message, help_reply)
 
-    @router.message(Command("today"), private)
+    @router.message(Command("today"), own)
     async def on_today(message: Message) -> None:
         await answer(message, today_reply)
 
-    @router.message(Command("tasks"), private)
+    @router.message(Command("tasks"), own)
     async def on_tasks(message: Message) -> None:
         await answer(message, tasks_reply)
 
-    @router.message(Command("schedule"), private)
+    @router.message(Command("schedule"), own)
     async def on_schedule(message: Message) -> None:
         await answer(message, schedule_reply)
 
-    @router.message(Command("habits"), private)
+    @router.message(Command("habits"), own)
     async def on_habits(message: Message) -> None:
         await answer(message, habits_reply)
 
-    @router.message(Command("add"), private)
+    @router.message(Command("add"), own)
     async def on_add(message: Message, command: CommandObject) -> None:
         await answer(message, lambda session, user_id: add_reply(session, user_id, command.args))
 
-    @router.message(Command("done"), private)
+    @router.message(Command("done"), own)
     async def on_done(message: Message, command: CommandObject) -> None:
         await answer(message, lambda session, user_id: done_reply(session, user_id, command.args))
 
@@ -1068,8 +1072,11 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             # A photo of an album without the caption: the album's draft
             # comes from the one that has it.
             return
-        if not text or not text.strip() or (message.text or "").startswith("/"):
+        command = message.forward_origin is None and (message.text or "").startswith("/")
+        if not text or not text.strip() or command:
             # A command the bot does not know, or a sticker, a voice message...
+            # A forwarded text is someone else's, never a command (#290):
+            # the command handlers above take only the user's own messages.
             await answer(message, unknown_reply)
             return
         await answer(
@@ -1138,7 +1145,9 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         reaction: tuple[int, int] | None = None
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
-            if user_id is not None and not create:
+            if user_id is not None and draft_id > _MAX_TASK_ID:
+                short = DRAFT_GONE  # a forged id: no draft has it (#290)
+            elif user_id is not None and not create:
                 dropped = await service.drop_draft(session, user_id, draft_id)
                 await session.commit()
                 short, view = (None, Reply(CANCELLED)) if dropped else (DRAFT_GONE, None)
@@ -1148,12 +1157,13 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                 except task_service.NoRoomAtEnd:
                     short, new_message = None, LIST_FULL
                 else:
+                    # Before the commit: get_settings may create the row (#290).
+                    zone = (await service.user_now(session, user_id)).tzinfo
                     await session.commit()
                     if created is None:
                         short = DRAFT_GONE
                     else:
                         task, draft = created
-                        zone = (await service.user_now(session, user_id)).tzinfo
                         due = task.due_at.astimezone(zone) if task.due_at is not None else None
                         details = _details(task.priority, due, task.id)
                         short = "Created"
