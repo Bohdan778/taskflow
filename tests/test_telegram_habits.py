@@ -430,3 +430,55 @@ async def test_tap_under_a_summary_redraws_every_button_from_the_database(sessio
         ("✅ Read", f"hab:{read}:{DAY}:k"),
         ("✅ Water", f"hab:{water}:{DAY}:k"),
     ]
+
+
+# --- #279: a concurrent tap got there first ----------------------------------------
+
+
+async def test_tap_after_a_concurrent_mark_says_already_marked(
+    sessions, client, linked, monkeypatch
+):
+    """The other tap reached the target first: log_habit finds it marked."""
+    from app.modules.habits import service as habits_service
+
+    read = await _habit(client, linked, "Read")
+    real = habits_service.log_habit
+
+    async def marked_first(session, user_id, habit_id, day=None):
+        await real(session, user_id, habit_id, day)  # the concurrent tap
+        raise habits_service.AlreadyLogged(habit_id)
+
+    monkeypatch.setattr(habits_service, "log_habit", marked_first)
+
+    telegram = await _press(sessions, f"hab:{read}:{DAY}:l")
+
+    assert [a.text for a in telegram.answered()] == ["Already marked: Read"]
+    assert await _days(sessions, read) == {TODAY: 1}
+    [edit] = _edits(telegram)
+    assert "✅ Read" in edit.text
+    assert _buttons(edit.reply_markup)[0] == ("✅ Read", f"hab:{read}:{DAY}:l")
+
+
+async def test_tap_after_a_concurrent_unmark_says_not_marked(sessions, client, linked, monkeypatch):
+    """The other tap took the last mark first: unlog_habit finds none."""
+    from app.modules.habits import service as habits_service
+
+    read = await _habit(client, linked, "Read")
+    await _mark(client, linked, read)
+    keyboard = _keyboard(("✅ Read", f"hab:{read}:{DAY}:k"))
+    real = habits_service.unlog_habit
+
+    async def unmarked_first(session, user_id, habit_id, day=None):
+        await real(session, user_id, habit_id, day)  # the concurrent tap
+        raise habits_service.MarkNotFound(habit_id)
+
+    monkeypatch.setattr(habits_service, "unlog_habit", unmarked_first)
+
+    telegram = await feed(
+        sessions, callback_update(f"hab:{read}:{DAY}:k", user_id=TELEGRAM_ID, markup=keyboard)
+    )
+
+    assert [a.text for a in telegram.answered()] == ["Not marked: Read"]
+    assert await _days(sessions, read) == {}
+    [edit] = _markup_edits(telegram)
+    assert _buttons(edit.reply_markup) == [("⬜ Read", f"hab:{read}:{DAY}:k")]
