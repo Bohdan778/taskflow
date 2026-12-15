@@ -207,6 +207,20 @@ celery -A app.worker:celery_app worker -B --loglevel=INFO    # Windows: дода
 celery -A app.worker:celery_app inspect ping                 # перевірка
 ```
 
+## Health checks
+
+Два ендпоінти без авторизації, у корені застосунку, не під `/api/v1` (#229). У відповіді лише статус і назви перевірок: без версій, адрес і тексту помилок.
+
+- **`GET /health`.** Процес API живий: `200 {"status": "ok"}`. Нічого більше не перевіряє, тож саме його бере health check контейнера API (#232, #234): збій бази чи worker не має прибирати API з роботи.
+- **`GET /health/ready`.** Чи можна користуватися базою, Redis і фоновим worker: `200`, якщо всі три в порядку, інакше `503`. Тіло однакове: `{"status": "ok" | "fail", "checks": {"database": …, "redis": …, "worker": …}}`, кожна перевірка `"ok"` або `"fail"`. Для моніторингу, не для health check контейнера.
+  - база: `SELECT 1`; Redis: `PING`; worker: є ключ heartbeat у Redis;
+  - перевірки йдуть одночасно, на кожну щонайбільше 2 с, тож залежність, що прийняла з'єднання й мовчить, не підвісить запит;
+  - невдала перевірка пише в лог `readiness check <назва> failed: <клас помилки>`, без тексту помилки (там може бути URL з паролем).
+- **Heartbeat worker.** Beat-задача `worker.heartbeat` раз на 30 с записує в Redis ключ `taskflow:worker:heartbeat`, що живе 90 с. Задача йде через чергу, як і решта, тож ключ є, лише поки worker бере задачі. Після зупинки worker `/health/ready` покаже `worker: "fail"` щонайпізніше за 90 с; після старту `ok` з'явиться з першим heartbeat (до 30 с).
+- **Логи.** Запити до `/health` і `/health/ready` (з query string чи без) не пишуться в access-лог uvicorn (`app/modules/health/logging.py`).
+
+Логіка в `app/modules/health/service.py`, ендпоінти в `router.py`. Тести (`tests/test_health.py`) підміняють Redis на fakeredis.
+
 ## Telegram-бот
 
 Бот (aiogram, `app/bot.py`) — окремий процес, який сам питає Telegram про нові повідомлення (long polling), тож публічна адреса йому не потрібна. Він уміє прив'язати акаунт (#30) і виконувати команди (#31); нагадування (#32) надсилає worker, див. [Нагадування](#нагадування).
