@@ -1103,12 +1103,15 @@ async def test_snooze_after_a_move_with_reminders_off_promises_no_reminder(
     assert edit.text == f"{what} has moved to {when}."
 
 
-async def test_snooze_with_a_forged_id_beyond_int4_is_gone(sessions, linked):
-    """#277: tasks.id is a 4-byte integer; a larger id is no task, as in
-    complete(), not "Something went wrong"."""
-    telegram = await feed(sessions, _press("snz:t:9999999999:1:15"))
+@pytest.mark.parametrize(
+    ("kind", "gone"), [("t", "This task no longer exists."), ("e", "This event no longer exists.")]
+)
+async def test_snooze_with_a_forged_id_beyond_int4_is_gone(sessions, linked, kind, gone):
+    """#277: tasks.id and schedule_events.id are 4-byte integers; a larger id
+    is no task or event, as in complete(), not "Something went wrong"."""
+    telegram = await feed(sessions, _press(f"snz:{kind}:9999999999:1:15"))
 
-    assert [e.text for e in _edits(telegram)] == ["This task no longer exists."]
+    assert [e.text for e in _edits(telegram)] == [gone]
     assert telegram.sent() == []
 
 
