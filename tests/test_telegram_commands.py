@@ -1072,9 +1072,7 @@ async def test_snooze_after_a_move_into_the_past_promises_no_reminder(sessions, 
 
 
 @pytest.mark.parametrize("kind", ["t", "e"])
-async def test_snooze_after_a_move_with_reminders_off_promises_no_reminder(
-    sessions, linked, kind
-):
+async def test_snooze_after_a_move_with_reminders_off_promises_no_reminder(sessions, linked, kind):
     """#277: a deadline or start moved ahead gets no reminder while the user
     has that kind of reminder turned off, so none is promised."""
     uid = linked["id"]
