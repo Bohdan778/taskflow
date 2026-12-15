@@ -12,6 +12,7 @@ from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.habits.router import router as habits_router
+from app.modules.health import logging as health_logging
 from app.modules.health.router import router as health_router
 from app.modules.integrations.router import router as integrations_router
 from app.modules.projects.router import router as projects_router
@@ -64,6 +65,7 @@ for _router in (
     api_v1.include_router(_router)
 app.include_router(api_v1)
 app.include_router(health_router)
+health_logging.install()
 
 
 @app.get("/")

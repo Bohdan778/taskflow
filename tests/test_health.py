@@ -2,10 +2,12 @@
 /health/ready whether the database, Redis and the worker are usable."""
 
 import asyncio
+import logging
 import re
 import time
 
 import fakeredis
+import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -14,6 +16,7 @@ from app.core.config import settings
 from app.core.database import get_session
 from app.main import app
 from app.modules.health import service as health_service
+from app.modules.health.logging import HealthAccessFilter
 
 READY = "/health/ready"
 
@@ -134,3 +137,41 @@ def test_heartbeat_runs_more_often_than_it_expires():
     assert entry["schedule"] == health_service.HEARTBEAT_INTERVAL.total_seconds()
     assert entry["options"] == {"expires": health_service.HEARTBEAT_INTERVAL.total_seconds()}
     assert 2 * entry["schedule"] < health_service.HEARTBEAT_TTL
+
+
+# --- the access log -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "logged"),
+    [
+        ("/health", False),
+        ("/health/ready", False),
+        ("/health?probe=1", False),
+        ("/healthy", True),
+        ("/health/ready/x", True),
+        ("/api/v1/tasks", True),
+        ("/api/v1/health", True),
+    ],
+)
+def test_access_log_skips_only_health_requests(path, logged):
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", path, "1.1", 200),
+        None,
+    )
+    assert HealthAccessFilter().filter(record) is logged
+
+
+def test_other_records_on_the_access_logger_pass():
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 0, "plain", None, None)
+    assert HealthAccessFilter().filter(record) is True
+
+
+def test_the_filter_is_on_the_uvicorn_access_logger():
+    filters = logging.getLogger("uvicorn.access").filters
+    assert sum(isinstance(f, HealthAccessFilter) for f in filters) == 1
