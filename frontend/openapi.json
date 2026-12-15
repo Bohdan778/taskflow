@@ -11,6 +11,7 @@
           "auth"
         ],
         "summary": "Register",
+        "description": "Every attempt counts against the client address's limit (#236).",
         "operationId": "register_api_v1_auth_register_post",
         "requestBody": {
           "content": {
@@ -29,6 +30,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
                 }
               }
             }
@@ -52,6 +63,7 @@
           "auth"
         ],
         "summary": "Login",
+        "description": "Limited per email from the client's address, per email from all\naddresses (higher, against guessing spread over addresses) and per\naddress (#236). All count before the password is checked, so parallel\nguesses cannot slip past a limit, and a successful login starts the\nemail's counts again. A stranger's wrong passwords from elsewhere stop\nthem, not the owner, until the higher limit. Once a limit is reached even\nthe right password waits, and an unknown email is counted the same way,\nso the 429 does not tell whether it is registered.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -70,6 +82,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
                 }
               }
             }
@@ -2386,7 +2408,7 @@
           "integrations"
         ],
         "summary": "Authorize Google Calendar",
-        "description": "The address of Google's consent page. From there Google sends the\nbrowser to the frontend's callback page, within 10 minutes.",
+        "description": "The address of Google's consent page. From there Google sends the\nbrowser to the frontend's callback page, within 10 minutes. Counts\nagainst the user's limit for connecting (#236).",
         "operationId": "authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post",
         "responses": {
           "200": {
@@ -2401,6 +2423,16 @@
           },
           "503": {
             "description": "This server has no Google client configured"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2416,7 +2448,7 @@
           "integrations"
         ],
         "summary": "Finish Google Calendar",
-        "description": "Finish connecting with the code and the state Google sent the browser\nback with. Only the user who started can, and once.",
+        "description": "Finish connecting with the code and the state Google sent the browser\nback with. Only the user who started can, and once. Not rate limited:\na 429 here would waste the consent just given, and the state it needs\ncomes only from authorize, which is (#236).",
         "operationId": "finish_google_calendar_api_v1_integrations_google_calendar_callback_post",
         "requestBody": {
           "content": {

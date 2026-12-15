@@ -118,6 +118,23 @@ def no_real_google(monkeypatch):
         monkeypatch.setattr(settings, name, None)
 
 
+@pytest.fixture(autouse=True)
+def rate_limit_redis(monkeypatch):
+    """Rate limits (#236) count in an empty fake Redis of each test's own,
+    never a real one, and are off: a test that registers or logs in many
+    times is not a test of limits. tests/test_rate_limit.py turns them on.
+    The fixture's value is a client of that fake Redis, to look inside."""
+    import fakeredis
+
+    from app.core import rate_limit
+    from app.core.config import settings
+
+    server = fakeredis.FakeServer()
+    monkeypatch.setattr(rate_limit, "redis_client", lambda: fakeredis.FakeAsyncRedis(server=server))
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    return fakeredis.FakeAsyncRedis(server=server)
+
+
 @pytest.fixture
 def google_configured(monkeypatch):
     from app.core.config import settings
