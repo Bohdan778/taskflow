@@ -45,6 +45,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.modules.habits import service as habits_service
+from app.modules.habits.schemas import HabitWithLogs
 from app.modules.notifications.models import Notification
 from app.modules.notifications.service import create_notification
 from app.modules.schedule.models import ScheduleEvent
@@ -251,24 +253,29 @@ async def _digest(
     user_id: int,
     day: date,
     now: datetime,
-    text: Callable[[], Awaitable[str]],
-    habits: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None,
+    text: Callable[..., Awaitable[str]],
+    habits: Callable[[], Awaitable[list[HabitWithLogs]]] | None = None,
     *,
     only_with_habits: bool = False,
+    any_habits: Callable[[], Awaitable[bool]] | None = None,
 ) -> int:
     """Store the digest of `day` unless it is stored already; 1 if it was not.
     The text is built only for a digest not stored yet. `habits`: the habits
-    its buttons mark (#201), stored for the channel to draw them; with
-    only_with_habits, nothing is stored without any."""
+    its buttons mark (#201), stored for the channel to draw them; the text
+    gets the same list as unmarked=, so it is read once (#279). With
+    only_with_habits, nothing is stored without any; `any_habits`, a cheap
+    check that there are some, runs first (#279)."""
     key = f"{type_}:{day.isoformat()}"
     stored = await session.scalar(
         select(exists().where(Notification.user_id == user_id, Notification.dedup_key == key))
     )
     if stored:
         return 0
-    marked: list[dict[str, Any]] | None = None
+    marked: list[HabitWithLogs] | None = None
     if habits is not None:
         try:
+            if only_with_habits and any_habits is not None and not await any_habits():
+                return 0
             marked = await habits()
         except Exception:
             logger.exception("%s for user %s failed", key, user_id)
@@ -278,12 +285,12 @@ async def _digest(
 
     async def payload() -> dict[str, Any]:
         payload: dict[str, Any] = {
-            "text": await text(),
+            "text": await (text() if marked is None else text(unmarked=marked)),
             "parse_mode": bot.HTML,
             "day": day.isoformat(),
         }
         if marked is not None:
-            payload["habits"] = marked
+            payload["habits"] = bot.digest_habits(marked)
         return payload
 
     return await _store(session, type_, user_id, key, now, payload)
@@ -338,9 +345,10 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     user_id,
                     day,
                     now,
-                    partial(bot.habit_reminder_text, session, user_id, day),
-                    partial(bot.digest_habits, session, user_id, day),
+                    partial(bot.habit_reminder_text, session, user_id, day, local_now),
+                    partial(bot.unmarked_habits, session, user_id, day),
                     only_with_habits=True,
+                    any_habits=partial(habits_service.any_unmarked, session, user_id, day),
                 )
         # A midnight end is on the next local day: yesterday's summary.
         for day in (today, today - timedelta(days=1)) if prefs.evening_summary else ():
@@ -353,7 +361,7 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     day,
                     now,
                     partial(bot.evening_summary_text, session, user_id, day, local_now),
-                    partial(bot.digest_habits, session, user_id, day),
+                    partial(bot.unmarked_habits, session, user_id, day),
                 )
     return found
 

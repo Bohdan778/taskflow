@@ -628,11 +628,17 @@ def snooze_texts(result: "Snooze", kind: str, now: datetime) -> tuple[str | None
     return text, _plain(text)
 
 
-async def morning_plan_text(session: AsyncSession, user_id: int, day: date) -> str:
+async def morning_plan_text(
+    session: AsyncSession,
+    user_id: int,
+    day: date,
+    *,
+    unmarked: Sequence["HabitWithLogs"] | None = None,
+) -> str:
     """The /today list of `day`, greeted, and the habits due that day not yet
     marked (#201): the morning plan. Of its own day even when it comes after
     midnight (#173). HTML."""
-    habits = await habits_section(session, user_id, day, "🔁 Habits")
+    habits = await habits_section(session, user_id, day, "🔁 Habits", unmarked=unmarked)
     greeting = "<b>☀️ Good morning!</b>\n\n"
     room = MAX_REPLY - _visible_len(greeting) - _visible_len(habits) - 2
     text = greeting + (await today_reply(session, user_id, day, room)).text
@@ -644,7 +650,12 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 async def evening_summary_text(
-    session: AsyncSession, user_id: int, day: date, now: datetime
+    session: AsyncSession,
+    user_id: int,
+    day: date,
+    now: datetime,
+    *,
+    unmarked: Sequence["HabitWithLogs"] | None = None,
 ) -> str:
     """What was done on `day` and what is left; `now` in the user's zone. HTML."""
     summary = await service.day_summary(session, user_id, day, limit=MAX_TASKS)
@@ -658,7 +669,9 @@ async def evening_summary_text(
         if summary.tomorrow_events
         else f"No events {next_day}."
     )
-    habits = await habits_section(session, user_id, day, "🔁 Habits not marked", counted=True)
+    habits = await habits_section(
+        session, user_id, day, "🔁 Habits not marked", counted=True, unmarked=unmarked
+    )
     # Two lists, each with half of the room the headers and habits leave.
     room = (MAX_REPLY - 200 - _visible_len(habits)) // 2
     done, _ = _fit(
@@ -811,28 +824,36 @@ HABITS_ROOM = 1000  # visible units of the habits in a digest
 _HABIT_DIGESTS = ("evening_summary", "habit_reminder")
 
 
-async def _unmarked(session: AsyncSession, user_id: int, day: date) -> list["HabitWithLogs"]:
-    """The habits still to do on `day` (habits_service.unmarked_for_day)."""
+async def unmarked_habits(session: AsyncSession, user_id: int, day: date) -> list["HabitWithLogs"]:
+    """The habits still to do on `day` (habits_service.unmarked_for_day). A
+    digest gets them once and builds its text and its buttons from them (#279)."""
     from app.modules.habits import service as habits_service
 
     return await habits_service.unmarked_for_day(session, user_id, day)
 
 
-async def digest_habits(session: AsyncSession, user_id: int, day: date) -> list[dict[str, Any]]:
-    """The habits a digest's buttons mark, as stored in its payload: due on
-    `day`, not done, at most MAX_HABIT_BUTTONS."""
+def digest_habits(habits: Sequence["HabitWithLogs"]) -> list[dict[str, Any]]:
+    """The habits a digest's buttons mark, as stored in its payload: the
+    unmarked ones, at most MAX_HABIT_BUTTONS."""
     return [
         {"id": h.id, "name": h.name, "count": h.day.count, "target": h.target}
-        for h in (await _unmarked(session, user_id, day))[:MAX_HABIT_BUTTONS]
+        for h in habits[:MAX_HABIT_BUTTONS]
     ]
 
 
 async def habits_section(
-    session: AsyncSession, user_id: int, day: date, title: str, *, counted: bool = False
+    session: AsyncSession,
+    user_id: int,
+    day: date,
+    title: str,
+    *,
+    counted: bool = False,
+    unmarked: Sequence["HabitWithLogs"] | None = None,
 ) -> str:
     """'<b>title</b>' ('<b>title (2)</b>' if counted), then a line a habit due
-    on `day` and not done; "" without any. Within HABITS_ROOM. HTML."""
-    habits = await _unmarked(session, user_id, day)
+    on `day` and not done (`unmarked`, read if not given); "" without any.
+    Within HABITS_ROOM. HTML."""
+    habits = unmarked if unmarked is not None else await unmarked_habits(session, user_id, day)
     if not habits:
         return ""
     head = f"<b>{title} ({len(habits)})</b>" if counted else f"<b>{title}</b>"
@@ -843,9 +864,19 @@ async def habits_section(
     return "\n".join([head, *lines])
 
 
-async def habit_reminder_text(session: AsyncSession, user_id: int, day: date) -> str:
-    """The habits due on `day` and not yet marked: the habit reminder. HTML."""
-    return await habits_section(session, user_id, day, "🔁 Habits left for today", counted=True)
+async def habit_reminder_text(
+    session: AsyncSession,
+    user_id: int,
+    day: date,
+    now: datetime,
+    *,
+    unmarked: Sequence["HabitWithLogs"] | None = None,
+) -> str:
+    """The habits due on `day` and not yet marked: the habit reminder; `now`
+    in the user's zone. Sent within the grace after midnight, it is about
+    the day before, and names it (#279). HTML."""
+    title = "🔁 Habits left for " + ("today" if now.date() == day else _weekday(day))
+    return await habits_section(session, user_id, day, title, counted=True, unmarked=unmarked)
 
 
 def _habit_markup(payload: dict[str, Any]) -> InlineKeyboardMarkup | None:
@@ -915,15 +946,36 @@ async def habits_reply(session: AsyncSession, user_id: int, day: date | None = N
     return Reply(text, _markup([*_rows(buttons), [week]]))
 
 
-def _week_line(habit: "HabitWithLogs", days: Sequence[date]) -> str:
-    """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first."""
+def _week_line(habit: "HabitWithLogs", days: Sequence[date], zone: tzinfo) -> str:
+    """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first.
+    A day before the habit was created (in `zone`, the user's) or first
+    marked, whichever is earlier, is not due, and neither is any day of an
+    "N times a week" habit: its week shows its count instead,
+    '▫️✅▫️▫️✅▫️▫️  Gym · 2/3 this week' (#279)."""
+    from app.modules.habits.models import HabitFrequency
     from app.modules.habits.schedule import HabitSchedule
 
     schedule = HabitSchedule(habit.frequency_type, habit.frequency_value)
+    weekly = habit.frequency_type is HabitFrequency.WEEKLY_COUNT
+    # As in History: the days start when the habit was made, or at a mark
+    # backdated before that.
+    start = min([habit.created_at.astimezone(zone).date(), *(log.log_date for log in habit.logs)])
     done = {log.log_date for log in habit.logs if log.count >= habit.target}
-    marks = "".join("✅" if d in done else "⬜" if schedule.is_scheduled(d) else "▫️" for d in days)
+    marks = "".join(
+        "✅"
+        if d in done
+        else "⬜"
+        if not weekly and d >= start and schedule.is_scheduled(d)
+        else "▫️"
+        for d in days
+    )
+    parts = [f"{marks}  {_esc(_short(habit.name))}"]
+    if weekly:
+        parts.append(f"{habit.day.week_done}/{habit.day.week_target} this week")
     streak = streak_text(habit.current_streak, habit.streak_unit)
-    return f"{marks}  {_esc(_short(habit.name))}" + (f" · {streak}" if streak else "")
+    if streak:
+        parts.append(streak)
+    return " · ".join(parts)
 
 
 async def habits_week_reply(session: AsyncSession, user_id: int) -> Reply:
@@ -935,9 +987,11 @@ async def habits_week_reply(session: AsyncSession, user_id: int) -> Reply:
     if not habits:
         return Reply(NO_HABITS, back)
     today = habits[0].day.date
+    zone = (await service.user_now(session, user_id)).tzinfo
+    assert zone is not None
     days = [today - timedelta(days=back) for back in range(6, -1, -1)]
     head = f"<b>📅 Habits, last 7 days</b>\n<code>{' '.join(f'{d:%a}'[:2] for d in days)}</code>"
-    lines, _ = _fit([_week_line(h, days) for h in habits], MAX_REPLY - _visible_len(head) - 1)
+    lines, _ = _fit([_week_line(h, days, zone) for h in habits], MAX_REPLY - _visible_len(head) - 1)
     return Reply("\n".join([head, *lines]), back)
 
 

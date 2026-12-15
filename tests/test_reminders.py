@@ -807,6 +807,9 @@ async def test_habit_reminder_late_within_grace_after_midnight_is_for_its_day(
     assert await _run(sessions, _digests(_utc(7, 22, 31))) == 0  # 00:31 Tuesday: too late
     assert await _run(sessions, _digests(_utc(7, 22, 10))) == 1  # 00:10 Tuesday
     assert await _keys(sessions, reminders.HABIT_REMINDER) == ["habit_reminder:2026-12-07"]
+    # Review of #278 (#279): sent on Tuesday, it is not about "today".
+    [n] = await _stored(sessions, reminders.HABIT_REMINDER)
+    assert n.payload["text"] == "<b>🔁 Habits left for Mon 7 Dec (1)</b>\n⬜ Water"
 
 
 async def test_weekly_habit_with_its_week_done_is_not_reminded(client, sessions, linked):
@@ -835,3 +838,127 @@ async def test_weekly_habit_short_of_its_week_is_reminded(client, sessions, link
     assert r.status_code == 201, r.text
 
     assert await _run(sessions, _digests(_utc(9, 18, 0))) == 1  # Wednesday, 1 of 2
+
+
+# --- #279: review follow-ups of #278 ------------------------------------------
+
+
+async def test_habit_reminder_with_nothing_to_send_does_not_recount_habits(
+    client, sessions, linked, monkeypatch
+):
+    """Every habit is marked: for each minute of the grace, nothing is stored,
+    and the habits are not loaded and counted again each time."""
+    from app.modules.habits import service as habits_service
+
+    await _settings(client, linked, morning_plan=False, evening_summary=False)
+    read = await _habit(client, linked, "Read")
+    r = await client.post(
+        f"{HABITS}/{read}/logs", params={"log_date": "2026-12-07"}, headers=linked["headers"]
+    )
+    assert r.status_code == 201, r.text
+    calls = 0
+    real = habits_service.habits_for_day
+
+    async def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(habits_service, "habits_for_day", counted)
+
+    for minute in range(3):  # 20:00, 20:01, 20:02 in Kyiv
+        assert await _run(sessions, _digests(_utc(7, 18, minute))) == 0
+    assert calls == 0
+    assert await _keys(sessions, reminders.HABIT_REMINDER) == []
+
+
+async def test_digest_counts_its_habits_once(client, sessions, linked, monkeypatch):
+    """The text and the buttons of a digest come from one list of habits."""
+    from app.modules.habits import service as habits_service
+
+    await _settings(client, linked, morning_plan=False, remind_habits=False)
+    await _habit(client, linked, "Water")
+    calls = 0
+    real = habits_service.habits_for_day
+
+    async def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(habits_service, "habits_for_day", counted)
+
+    assert await _run(sessions, _digests(_utc(7, 16, 0))) == 1  # the evening summary
+
+    [n] = await _stored(sessions, reminders.EVENING_SUMMARY)
+    assert "⬜ Water" in n.payload["text"]
+    assert [h["name"] for h in n.payload["habits"]] == ["Water"]
+    assert calls == 1
+
+
+@pytest.mark.parametrize(
+    "case, due",
+    [
+        ("none", False),
+        ("marked", False),
+        ("partly marked", True),
+        ("not due that weekday", False),
+        ("due that weekday", True),
+        ("weekly, week done", False),
+        ("weekly, week short", True),
+        ("weekly, last week done", True),
+        ("archived", False),
+        ("another user's", False),
+    ],
+)
+async def test_any_unmarked_agrees_with_unmarked_for_day(
+    client, sessions, linked, other_user, case, due
+):
+    """The cheap check before a habit reminder never misses a habit that
+    unmarked_for_day lists, nor finds one it does not."""
+    from app.modules.habits import service as habits_service
+
+    monday = date(2026, 12, 7)
+
+    async def log(user, habit_id: int, day: date, times: int = 1) -> None:
+        for _ in range(times):
+            r = await client.post(
+                f"{HABITS}/{habit_id}/logs",
+                params={"log_date": day.isoformat()},
+                headers=user["headers"],
+            )
+            assert r.status_code == 201, r.text
+
+    if case == "marked":
+        await log(linked, await _habit(client, linked, "Read"), monday)
+    elif case == "partly marked":
+        await log(linked, await _habit(client, linked, "Water", target=3), monday, times=2)
+    elif case == "not due that weekday":
+        await _habit(client, linked, "Hike", frequency_type="weekdays", frequency_value=WEEKENDS)
+    elif case == "due that weekday":
+        await _habit(client, linked, "Gym", frequency_type="weekdays", frequency_value=0b1)
+    elif case.startswith("weekly"):
+        gym = await _habit(client, linked, "Gym", frequency_type="weekly_count", frequency_value=2)
+        week = monday - timedelta(days=7) if case == "weekly, last week done" else monday
+        await log(linked, gym, week + timedelta(days=2))
+        if case != "weekly, week short":
+            await log(linked, gym, week + timedelta(days=3))
+    elif case == "archived":
+        read = await _habit(client, linked, "Read")
+        r = await client.patch(
+            f"{HABITS}/{read}", json={"archived": True}, headers=linked["headers"]
+        )
+        assert r.status_code == 200, r.text
+    elif case == "another user's":
+        await _habit(client, other_user, "Read")
+    # Friday for this week's marks on Wednesday and Thursday.
+    day = (
+        monday + timedelta(days=4)
+        if case in ("weekly, week done", "weekly, week short")
+        else monday
+    )
+
+    async with sessions() as s:
+        listed = await habits_service.unmarked_for_day(s, linked["id"], day)
+        assert await habits_service.any_unmarked(s, linked["id"], day) is due
+    assert bool(listed) is due
