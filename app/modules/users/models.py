@@ -42,8 +42,10 @@ class User(Base):
 
 # One account per email, whatever its case (#251): Bob@ and bob@ are one
 # mailbox. The API stores emails in lower case; an address stored earlier
-# keeps its case and is found by lower(email), which this index serves.
-Index("ix_users_email_lower", func.lower(User.email), unique=True)
+# keeps its case and is found by lower(email), which this index serves. The
+# service recognizes EMAIL_UNIQUE in database errors (#302).
+EMAIL_UNIQUE = "ix_users_email_lower"
+Index(EMAIL_UNIQUE, func.lower(User.email), unique=True)
 
 
 class UserSettings(Base):

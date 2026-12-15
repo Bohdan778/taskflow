@@ -18,6 +18,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import EXCLUSION_VIOLATION, violates
 from app.modules.integrations import sync as calendar_sync
 from app.modules.schedule.free_slots import Interval, free_intervals, working_windows
 from app.modules.schedule.models import NO_OVERLAP, ScheduleEvent
@@ -28,7 +29,6 @@ from app.modules.users import service as user_service
 SCHEDULE_LOCK = 23
 # At most this many conflicting events are reported in an EventOverlap.
 CONFLICTS_SHOWN = 10
-_EXCLUSION_VIOLATION = "23P01"  # SQLSTATE
 # What the Google Calendar copy of an event shows: a change of anything else
 # (the linked task) is not sent there.
 _SYNCED_FIELDS = frozenset({"title", "description", "start_time", "end_time"})
@@ -183,17 +183,6 @@ async def _check_slot(
         raise EventOverlap(conflicts)
 
 
-def _is_overlap_violation(e: IntegrityError) -> bool:
-    """Whether the database refused the write because of NO_OVERLAP, not
-    some other exclusion constraint. e.orig is the driver adapter's error;
-    asyncpg's own, with the constraint name, is its cause."""
-    driver_error = e.orig.__cause__ if e.orig is not None else None
-    return (
-        getattr(e.orig, "sqlstate", None) == _EXCLUSION_VIOLATION
-        and getattr(driver_error, "constraint_name", None) == NO_OVERLAP
-    )
-
-
 @asynccontextmanager
 async def _written_in_savepoint(
     session: AsyncSession,
@@ -218,7 +207,7 @@ async def _written_in_savepoint(
             yield
             await session.flush()
     except IntegrityError as e:
-        if not _is_overlap_violation(e):
+        if not violates(e, EXCLUSION_VIOLATION, NO_OVERLAP):
             raise
         conflicts = await conflicting_events(session, user_id, start_time, end_time, exclude_id)
         raise EventOverlap(conflicts) from e
