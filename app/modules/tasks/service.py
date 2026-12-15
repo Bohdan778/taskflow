@@ -65,6 +65,10 @@ def visible_tasks() -> ColumnElement[bool]:
     the deadline reminders (#300). Ownership is not part of it, as reminders
     read every user's tasks. No task is hidden yet, so it is always true (and
     drops out of the SQL); a hidden state such as a soft delete goes here.
+    Not every read applies it: lookups by id (get_task, _user_task and so
+    every edit, the move_task anchor, ensure_linkable), the archive job
+    (users_to_archive, archive_user_tasks), _rest_of_column and analytics
+    read tasks without it; a soft delete decides what each of them does.
     Callers in other modules use it through the module,
     `task_service.visible_tasks()`, so that a test can replace it."""
     return true()
