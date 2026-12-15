@@ -1184,10 +1184,14 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     async def on_snooze(callback: CallbackQuery, bot: Bot, data: re.Match[str]) -> None:
         assert callback.message is not None
         kind, item_id = data[1], int(data[2])
-        edit, short = None, NOT_LINKED
+        edit: str | None = None
+        short: str | None = None
+        not_linked = False
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
-            if user_id is not None:
+            if user_id is None:
+                not_linked = True  # a message, as Done under a reminder (#277)
+            else:
                 if item_id > _MAX_TASK_ID:  # a forged id: no task or event has it
                     result = reminders.Snooze(reminders.SnoozeOutcome.GONE)
                 else:
@@ -1207,6 +1211,8 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             await callback.answer(short)
         if edit is not None:
             await _edit(bot, callback.message, Reply(edit))
+        if not_linked:
+            await bot.send_message(callback.message.chat.id, NOT_LINKED, parse_mode=HTML)
 
     async def on_habit(
         callback: CallbackQuery,

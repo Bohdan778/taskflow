@@ -1080,6 +1080,26 @@ async def test_snooze_with_a_forged_id_beyond_int4_is_gone(sessions, linked):
     assert telegram.sent() == []
 
 
+async def test_snooze_after_unlink_says_not_linked_as_done_does(sessions, linked):
+    """#277: under a reminder, Done and snooze answer an unlinked account the
+    same way: a message that says how to connect again."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    async with sessions() as s:
+        await service.unlink(s, uid)
+        await s.commit()
+
+    on_snooze = await feed(sessions, _snooze("t", task, due, 15))
+    on_done = await feed(sessions, _press(f"done:{task}:r"))
+
+    for telegram in (on_snooze, on_done):
+        assert _answers(telegram) == [None]
+        assert _texts(telegram) == [bot.NOT_LINKED]
+        assert _edits(telegram) == []
+    assert await _snoozed(sessions, uid) == []
+
+
 async def _send_now(sessions, row: Notification, telegram: FakeTelegram) -> None:
     """Send the stored reminder the way the worker does."""
     bot_ = Bot(token="42:test-token", session=telegram)
