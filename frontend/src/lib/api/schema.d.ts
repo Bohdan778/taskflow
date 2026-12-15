@@ -637,6 +637,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health
+         * @description The API process is alive. Checks nothing else, so a database or
+         *     worker outage does not mark it down: for a container health check.
+         */
+        get: operations["health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ready
+         * @description Whether the database, Redis and the background worker are usable: 200
+         *     when all are, 503 when any is not, with each check as "ok" or "fail".
+         *     For monitoring, not for a container health check: a worker outage
+         *     should not take the API out of service.
+         */
+        get: operations["ready_health_ready_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -1084,6 +1128,14 @@ export interface components {
          * @enum {string}
          */
         IntegrationStatus: "connected" | "reconnect_required";
+        /** Liveness */
+        Liveness: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "ok";
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -1145,6 +1197,33 @@ export interface components {
             color?: string | null;
             /** Status */
             status?: components["schemas"]["ProjectStatus"];
+        };
+        /** Readiness */
+        Readiness: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "fail";
+            checks: components["schemas"]["ReadinessChecks"];
+        };
+        /** ReadinessChecks */
+        ReadinessChecks: {
+            /**
+             * Database
+             * @enum {string}
+             */
+            database: "ok" | "fail";
+            /**
+             * Redis
+             * @enum {string}
+             */
+            redis: "ok" | "fail";
+            /**
+             * Worker
+             * @enum {string}
+             */
+            worker: "ok" | "fail";
         };
         /** ScheduleEventCreate */
         ScheduleEventCreate: {
@@ -2987,6 +3066,55 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    health_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Liveness"];
+                };
+            };
+        };
+    };
+    ready_health_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
+                };
+            };
+            /** @description A check failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
+                };
             };
         };
     };

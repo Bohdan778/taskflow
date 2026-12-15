@@ -112,7 +112,9 @@ async def test_openapi_declares_bearer_auth_and_v1_paths(client):
     spec = r.json()
     assert "/api/v1/users/me" in spec["paths"]
     assert "/api/v1/auth/login" in spec["paths"]
-    assert all(p.startswith("/api/v1") or p == "/" for p in spec["paths"])
+    # Health probes stay at the root, outside the API version (#229).
+    unversioned = {"/", "/health", "/health/ready"}
+    assert all(p.startswith("/api/v1") or p in unversioned for p in spec["paths"])
     schemes = spec["components"]["securitySchemes"]
     assert any(s.get("scheme") == "bearer" for s in schemes.values())
 
