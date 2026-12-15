@@ -18,7 +18,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import settings
 from app.modules.notifications.models import Notification
 from app.modules.reminders import service as reminders
+from app.modules.tasks import service as task_service
+from app.modules.tasks.models import Task
 from app.modules.telegram import bot
+from app.modules.telegram import service as telegram_service
 from app.modules.telegram.models import TelegramAccount
 
 SETTINGS = "/api/v1/users/me/settings"
@@ -106,6 +109,49 @@ async def test_task_due_within_lead_creates_one(client, sessions, linked):
     text = n.payload["text"]
     assert "Write report" in text and f"#{task_id}" in text
     assert f"{due.astimezone(KYIV):%H:%M}" in text  # the user's local time
+
+
+async def test_task_due_skips_tasks_hidden_by_the_visible_predicate(
+    client, sessions, linked, monkeypatch
+):
+    """#300: a hidden task gets no deadline reminder."""
+    shown = await _task(client, linked, timedelta(minutes=30), title="shown")
+    await _task(client, linked, timedelta(minutes=30), title="hidden")
+    monkeypatch.setattr(task_service, "visible_tasks", lambda: Task.title != "hidden")
+
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+    [n] = await _stored(sessions, reminders.TASK_DUE)
+    assert n.payload["task_id"] == shown
+
+
+async def test_stored_reminder_of_a_task_hidden_later_is_not_current(
+    client, sessions, linked, monkeypatch
+):
+    """#300: a deadline reminder stored before its task was hidden is not
+    sent, like one whose task was deleted."""
+    await _task(client, linked, timedelta(minutes=30), title="hidden")
+    assert await _run(sessions, reminders.schedule_task_due) == 1
+    [n] = await _stored(sessions, reminders.TASK_DUE)
+    async with sessions() as s:
+        assert await reminders.still_current(s, n)
+
+    monkeypatch.setattr(task_service, "visible_tasks", lambda: Task.title != "hidden")
+    async with sessions() as s:
+        assert not await reminders.still_current(s, n)
+
+
+async def test_snooze_of_a_hidden_task_is_gone(client, sessions, linked, monkeypatch):
+    """#300: Snooze under an older reminder does not store one for a task
+    hidden since."""
+    task_id = await _task(client, linked, timedelta(hours=2), title="hidden")
+    async with sessions() as s:
+        due = (await s.get(Task, task_id)).due_at
+    monkeypatch.setattr(task_service, "visible_tasks", lambda: Task.title != "hidden")
+
+    async with sessions() as s:
+        result = await reminders.snooze(s, linked["id"], "t", task_id, due, 10, 1)
+
+    assert result.outcome == reminders.SnoozeOutcome.GONE
 
 
 async def test_task_due_outside_lead_creates_none(client, sessions, linked):
@@ -471,6 +517,28 @@ async def test_evening_summary_text(client, sessions, linked):
     assert lines[7].startswith("<i>") and lines[7].endswith("</i>")
     assert "Someday" not in text
     assert lines[-1] == "<i>No events tomorrow.</i>"
+
+
+async def test_day_summary_follows_the_visible_tasks_predicate(
+    client, sessions, linked, monkeypatch
+):
+    """#300: a task hidden by the shared predicate is neither in the done
+    list nor in its count, nor among the still-open ones."""
+    for title in ("shown", "hidden"):
+        task_id = await _task(client, linked, None, title=title)
+        r = await client.patch(
+            f"{TASKS}/{task_id}/status", json={"status": "done"}, headers=linked["headers"]
+        )
+        assert r.status_code == 200, r.text
+    await _task(client, linked, timedelta(hours=-1), title="hidden")  # overdue, open
+    monkeypatch.setattr(task_service, "visible_tasks", lambda: Task.title != "hidden")
+
+    async with sessions() as s:
+        summary = await telegram_service.day_summary(s, linked["id"], datetime.now(KYIV).date())
+
+    assert [t.title for t in summary.done] == ["shown"]
+    assert summary.done_total == 1
+    assert (summary.open, summary.open_total) == ([], 0)
 
 
 async def _event_at(client, user, start: datetime) -> None:
