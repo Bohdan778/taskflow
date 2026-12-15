@@ -1069,8 +1069,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             # A photo of an album without the caption: the album's draft
             # comes from the one that has it.
             return
-        if not text or not text.strip() or (message.text or "").startswith("/"):
+        command = message.forward_origin is None and (message.text or "").startswith("/")
+        if not text or not text.strip() or command:
             # A command the bot does not know, or a sticker, a voice message...
+            # A forwarded text is someone else's, never a command (#290).
             await answer(message, unknown_reply)
             return
         await answer(

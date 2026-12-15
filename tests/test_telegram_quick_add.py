@@ -365,3 +365,19 @@ async def test_a_forged_id_of_more_digits_is_no_button_of_ours(sessions, linked)
 
     assert [a.text for a in telegram.answered()] == [None]
     assert telegram.sent() == []
+
+
+async def test_forwarded_text_starting_with_a_slash_gets_a_draft(sessions, linked):
+    """Someone else's text is no command to the bot, even when it starts with /."""
+    telegram = await feed(sessions, message_update("/var/log fills the disk", forwarded=True))
+
+    [reply] = telegram.sent()
+    assert "<b>/var/log fills the disk</b>" in reply.text
+    assert await _count(sessions, TaskDraft) == 1
+
+
+async def test_own_text_starting_with_a_slash_is_still_an_unknown_command(sessions, linked):
+    telegram = await feed(sessions, message_update("/var/log fills the disk"))
+
+    assert [m.text for m in telegram.sent()] == [bot.UNKNOWN]
+    assert await _count(sessions, TaskDraft) == 0
