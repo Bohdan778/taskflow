@@ -9,6 +9,7 @@ import time
 import fakeredis
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import worker
@@ -116,6 +117,32 @@ async def test_a_hung_check_fails_within_the_timeout(client, monkeypatch):
     assert r.status_code == 503
     assert r.json()["checks"] == {"database": "ok", "redis": "fail", "worker": "fail"}
     assert time.monotonic() - started < 1.5
+
+
+async def test_a_hung_database_query_fails_and_leaves_the_pool_usable(
+    client, fake_redis, monkeypatch
+):
+    """A query the database never finishes in time (pg_sleep) fails the
+    database check within CHECK_TIMEOUT plus asyncpg's 2 s close of the
+    cancelled connection; the next probe gets a working connection."""
+    await _beat(fake_redis)
+    monkeypatch.setattr(health_service, "CHECK_TIMEOUT", 0.5)
+
+    async def hung(session):
+        await session.execute(text("SELECT pg_sleep(10)"))
+        return True
+
+    real = health_service._database
+    monkeypatch.setattr(health_service, "_database", hung)
+    started = time.monotonic()
+    r = await client.get(READY)
+    elapsed = time.monotonic() - started
+    assert r.status_code == 503
+    assert r.json()["checks"] == {"database": "fail", "redis": "ok", "worker": "ok"}
+    assert elapsed < health_service.CHECK_TIMEOUT + 2.5
+
+    monkeypatch.setattr(health_service, "_database", real)
+    assert (await client.get(READY)).status_code == 200
 
 
 # --- the worker's heartbeat ------------------------------------------------
