@@ -19,7 +19,7 @@ from aiogram.methods import (
     SetMyShortDescription,
 )
 from aiogram.types import BotCommandScopeAllPrivateChats, InlineKeyboardMarkup, Update
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.notifications import channels
@@ -288,6 +288,15 @@ async def test_list_user_tasks_order_by_replaces_the_sort(sessions, kyiv_user):
     a = await _task(sessions, uid, "b", priority=1)
     b = await _task(sessions, uid, "a", priority=2)
     c = await _task(sessions, uid, "a", priority=1)
+    # The update writes a new row version after c's, and since due_at is
+    # indexed (no HOT update) the user_id index points there too: b and c
+    # (equal titles) are no longer in id order in the heap or in that index,
+    # so only the id tie-break gives b, c.
+    async with sessions() as s:
+        await s.execute(
+            update(Task).where(Task.id == b).values(due_at=datetime.now(UTC) + timedelta(days=1))
+        )
+        await s.commit()
 
     async with sessions() as s:
         tasks, total = await task_service.list_user_tasks(

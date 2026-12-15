@@ -86,10 +86,11 @@ async def list_user_tasks(
 ) -> tuple[list[Task], int]:
     """One page of the user's tasks matching the filters (all of them without
     limit), plus the total number of matching tasks. Ties in the sort column
-    are broken by id; tasks without the sort value (only due_at can be NULL)
-    go last in both directions. `order_by`, for a caller that needs an order
-    `sort` cannot express (the bot's /tasks groups), replaces `sort`; ties are
-    still broken by id.
+    are broken by id; with `sort`, tasks without the sort value (only due_at
+    can be NULL) go last in both directions. `order_by`, for a caller that
+    needs an order `sort` cannot express (the bot's /tasks groups), replaces
+    `sort`; ties are still broken by id, but NULL placement is the caller's
+    (PostgreSQL puts NULLs first in a descending order).
 
     The total is counted by a window function in the same query as the page,
     so both come from one snapshot. Only a page past the end has no row to
