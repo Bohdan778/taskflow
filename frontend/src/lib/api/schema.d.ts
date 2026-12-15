@@ -35,11 +35,14 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Limited per client address and per email (#236). Both count before
-         *     the password is checked, so parallel guesses cannot slip past the limit,
-         *     and a successful login starts the email's count again. Once the email's
-         *     limit is reached even the right password waits, and an unknown email is
-         *     counted the same way, so the 429 does not tell whether it is registered.
+         * @description Limited per email from the client's address, per email from all
+         *     addresses (higher, against guessing spread over addresses) and per
+         *     address (#236). All count before the password is checked, so parallel
+         *     guesses cannot slip past a limit, and a successful login starts the
+         *     email's counts again. A stranger's wrong passwords from elsewhere stop
+         *     them, not the owner, until the higher limit. Once a limit is reached even
+         *     the right password waits, and an unknown email is counted the same way,
+         *     so the 429 does not tell whether it is registered.
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;

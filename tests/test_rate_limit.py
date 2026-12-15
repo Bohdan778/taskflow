@@ -17,7 +17,8 @@ LOGIN = "/api/v1/auth/login"
 REGISTER = "/api/v1/auth/register"
 GOOGLE = "/api/v1/integrations/google-calendar"
 
-FAILURES = 3  # failed logins allowed per email in the tests
+FAILURES = 3  # failed logins allowed per email from one address in the tests
+ACCOUNT_FAILURES = 6  # failed logins allowed per email from all addresses
 WINDOW = 15  # minutes
 
 
@@ -26,7 +27,8 @@ def limits(monkeypatch):
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
-    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_EMAIL", FAILURES)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP", FAILURES)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_EMAIL", ACCOUNT_FAILURES)
     monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_IP", 100)
     monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_WINDOW_MINUTES", WINDOW)
     monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_PER_IP", 2)
@@ -124,6 +126,30 @@ async def test_one_users_failures_do_not_lock_another_user(client, user, other_u
     )
 
     assert r.status_code == 200
+
+
+async def test_failures_from_another_address_do_not_lock_the_owner_out(client, user, limits):
+    """Someone who knows the email and types wrong passwords from their own
+    address is stopped there; the owner at theirs still logs in."""
+    async with _from("203.0.113.7") as stranger:
+        codes = [(await _fail(stranger)).status_code for _ in range(FAILURES + 2)]
+    assert codes == [401] * FAILURES + [429] * 2
+
+    r = await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+
+    assert r.status_code == 200, r.text
+
+
+async def test_guessing_one_email_from_many_addresses_is_stopped(client, user, limits):
+    """Spreading the guesses over addresses stays under the limit per
+    address, so all addresses together have a higher limit of their own."""
+    for i in range(ACCOUNT_FAILURES // 2):
+        async with _from(f"203.0.113.{i + 1}") as guesser:
+            for _ in range(2):
+                assert (await _fail(guesser)).status_code == 401
+
+    async with _from("198.51.100.1") as guesser:
+        assert (await _fail(guesser)).status_code == 429
 
 
 async def test_one_address_trying_many_emails_is_stopped(client, limits):

@@ -47,9 +47,13 @@ class Settings(BaseSettings):
     # Over a limit the API answers 429 with Retry-After. If Redis is down the
     # limits are skipped, so an outage does not lock everyone out.
     RATE_LIMIT_ENABLED: bool = True
-    # Login: attempts per email that did not end in a login (a success starts
-    # the count again), and all attempts from one address, per window.
-    RATE_LIMIT_LOGIN_PER_EMAIL: int = Field(default=5, gt=0)
+    # Login, per window. Attempts that did not end in a login (a success
+    # starts these counts again): per email from one address, and per email
+    # from all addresses together, against guessing spread over addresses.
+    # A stranger's wrong passwords from elsewhere do not lock the owner out
+    # until the second, higher limit. Then all attempts from one address.
+    RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP: int = Field(default=5, gt=0)
+    RATE_LIMIT_LOGIN_PER_EMAIL: int = Field(default=50, gt=0)
     RATE_LIMIT_LOGIN_PER_IP: int = Field(default=30, gt=0)
     RATE_LIMIT_LOGIN_WINDOW_MINUTES: int = Field(default=15, gt=0)
     # Registration attempts from one address.

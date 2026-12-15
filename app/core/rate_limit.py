@@ -53,6 +53,14 @@ class Rule:
     window_seconds: int
 
 
+def login_per_email_and_ip() -> Rule:
+    return Rule(
+        "login-email-ip",
+        settings.RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP,
+        settings.RATE_LIMIT_LOGIN_WINDOW_MINUTES * 60,
+    )
+
+
 def login_per_email() -> Rule:
     return Rule(
         "login-email",
@@ -158,11 +166,13 @@ async def hit(*checks: tuple[Rule, str]) -> None:
         raise RateLimited(max(waits))
 
 
-async def clear(rule: Rule, identity: str) -> None:
-    """Start the count for `identity` again, e.g. after a successful login."""
-    if not settings.RATE_LIMIT_ENABLED:
+async def clear(*checks: tuple[Rule, str]) -> None:
+    """Start the counts of each (rule, identity) again, in one round trip,
+    e.g. after a successful login."""
+    if not settings.RATE_LIMIT_ENABLED or not checks:
         return
     try:
-        await redis_client().delete(_key(rule, identity))
-    except Exception as e:  # the count then ends with its window
-        logger.warning("rate limit %s not cleared, Redis failed: %s", rule.name, type(e).__name__)
+        await redis_client().delete(*(_key(rule, identity) for rule, identity in checks))
+    except Exception as e:  # the counts then end with their windows
+        names = ", ".join(rule.name for rule, _ in checks)
+        logger.warning("rate limit %s not cleared, Redis failed: %s", names, type(e).__name__)

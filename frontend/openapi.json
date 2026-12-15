@@ -63,7 +63,7 @@
           "auth"
         ],
         "summary": "Login",
-        "description": "Limited per client address and per email (#236). Both count before\nthe password is checked, so parallel guesses cannot slip past the limit,\nand a successful login starts the email's count again. Once the email's\nlimit is reached even the right password waits, and an unknown email is\ncounted the same way, so the 429 does not tell whether it is registered.",
+        "description": "Limited per email from the client's address, per email from all\naddresses (higher, against guessing spread over addresses) and per\naddress (#236). All count before the password is checked, so parallel\nguesses cannot slip past a limit, and a successful login starts the\nemail's counts again. A stranger's wrong passwords from elsewhere stop\nthem, not the owner, until the higher limit. Once a limit is reached even\nthe right password waits, and an unknown email is counted the same way,\nso the 429 does not tell whether it is registered.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
