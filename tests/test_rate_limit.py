@@ -1,0 +1,208 @@
+"""Rate limits on login, registration and connecting Google Calendar (#236).
+
+Every test gets an empty fake Redis of its own (conftest.py), and limits are
+off unless the test turns them on with the `limits` fixture below."""
+
+import asyncio
+import logging
+
+import httpx
+import pytest
+import redis.exceptions
+
+from app.core import rate_limit
+from app.main import app
+
+LOGIN = "/api/v1/auth/login"
+REGISTER = "/api/v1/auth/register"
+GOOGLE = "/api/v1/integrations/google-calendar"
+
+FAILURES = 3  # failed logins allowed per email in the tests
+WINDOW = 15  # minutes
+
+
+@pytest.fixture
+def limits(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_EMAIL", FAILURES)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_IP", 100)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_WINDOW_MINUTES", WINDOW)
+    monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_PER_IP", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_WINDOW_MINUTES", 60)
+    monkeypatch.setattr(settings, "RATE_LIMIT_GOOGLE_PER_USER", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_GOOGLE_WINDOW_MINUTES", 60)
+    return settings
+
+
+def _from(ip: str) -> httpx.AsyncClient:
+    """A client whose requests come from another address. Use it inside a
+    test that has `client`, which points the app at the test database."""
+    transport = httpx.ASGITransport(app=app, client=(ip, 50000))
+    return httpx.AsyncClient(transport=transport, base_url="http://test")
+
+
+async def _fail(client, email: str = "user@example.com"):
+    return await client.post(LOGIN, json={"email": email, "password": "wrong-password"})
+
+
+async def test_login_is_refused_with_429_after_n_failed_attempts(client, user, limits):
+    for _ in range(FAILURES):
+        assert (await _fail(client)).status_code == 401
+
+    r = await _fail(client)
+
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "too_many_requests"
+    retry_after = int(r.headers["Retry-After"])
+    assert 0 < retry_after <= WINDOW * 60
+    assert r.json()["error"]["details"] == {"retry_after": retry_after}
+
+
+async def test_the_right_password_waits_too_once_the_limit_is_reached(client, user, limits):
+    """Otherwise the 429 would only slow the guessing down, not stop it."""
+    for _ in range(FAILURES):
+        await _fail(client)
+
+    r = await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+
+    assert r.status_code == 429
+
+
+async def test_an_unknown_email_is_limited_like_a_known_one(client, user, limits):
+    """The 429 comes after as many attempts either way, so it does not tell
+    whether the email is registered (#254)."""
+    known = [(await _fail(client)).status_code for _ in range(FAILURES + 1)]
+    unknown = [(await _fail(client, "nobody@example.com")).status_code for _ in range(FAILURES + 1)]
+
+    assert known == unknown == [401] * FAILURES + [429]
+
+
+async def test_the_limit_counts_an_email_in_any_case(client, user, limits):
+    """bob@ and Bob@ are one account (#251), so one count."""
+    for email in ("user@example.com", "USER@example.com", "User@Example.com"):
+        assert (await _fail(client, email)).status_code == 401
+
+    assert (await _fail(client, "uSeR@example.com")).status_code == 429
+
+
+async def test_a_successful_login_starts_the_count_again(client, user, limits):
+    for _ in range(FAILURES - 1):
+        await _fail(client)
+    ok = await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+    assert ok.status_code == 200
+
+    for _ in range(FAILURES):
+        assert (await _fail(client)).status_code == 401
+
+
+async def test_the_limit_resets_when_its_window_ends(client, user, limits, rate_limit_redis):
+    for _ in range(FAILURES):
+        await _fail(client)
+    assert (await _fail(client)).status_code == 429
+
+    redis = rate_limit_redis
+    keys = await redis.keys(f"{rate_limit.KEY_PREFIX}*")
+    assert keys, "the count is kept in Redis"
+    for key in keys:
+        ttl = await redis.ttl(key)
+        assert 0 < ttl <= WINDOW * 60, "every count expires with its window"
+        await redis.pexpire(key, 1)  # the window ends now
+    await asyncio.sleep(0.01)
+
+    r = await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+    assert r.status_code == 200, r.text
+
+
+async def test_one_users_failures_do_not_lock_another_user(client, user, other_user, limits):
+    for _ in range(FAILURES + 2):
+        await _fail(client)
+
+    r = await client.post(
+        LOGIN, json={"email": other_user["email"], "password": other_user["password"]}
+    )
+
+    assert r.status_code == 200
+
+
+async def test_one_address_trying_many_emails_is_stopped(client, limits):
+    """Guessing one password across many emails stays under the per-email
+    limit, so attempts from one address are limited too."""
+    limits.RATE_LIMIT_LOGIN_PER_IP = 4
+    codes = [(await _fail(client, f"u{i}@example.com")).status_code for i in range(5)]
+
+    assert codes == [401] * 4 + [429]
+
+    async with _from("203.0.113.7") as elsewhere:
+        assert (await _fail(elsewhere, "u0@example.com")).status_code == 401
+
+
+async def test_registration_is_limited_per_address(client, limits):
+    def body(i: int) -> dict:
+        return {"email": f"new{i}@example.com", "password": "password123"}
+
+    assert (await client.post(REGISTER, json=body(1))).status_code == 201
+    assert (await client.post(REGISTER, json=body(2))).status_code == 201
+
+    r = await client.post(REGISTER, json=body(3))
+    assert r.status_code == 429
+    assert int(r.headers["Retry-After"]) > 0
+
+    async with _from("203.0.113.7") as elsewhere:
+        assert (await elsewhere.post(REGISTER, json=body(3))).status_code == 201
+
+
+async def test_connecting_google_calendar_is_limited_per_user(
+    client, user, other_user, limits, google_configured
+):
+    for _ in range(2):
+        r = await client.post(f"{GOOGLE}/authorize", headers=user["headers"])
+        assert r.status_code == 200, r.text
+
+    assert (await client.post(f"{GOOGLE}/authorize", headers=user["headers"])).status_code == 429
+    callback = await client.post(
+        f"{GOOGLE}/callback", headers=user["headers"], json={"code": "c", "state": "s"}
+    )
+    assert callback.status_code == 429, "the callback counts in the same limit"
+
+    r = await client.post(f"{GOOGLE}/authorize", headers=other_user["headers"])
+    assert r.status_code == 200
+
+
+async def test_redis_keeps_no_email_in_plain_text(client, user, limits, rate_limit_redis):
+    await _fail(client)
+
+    keys = [k.decode() for k in await rate_limit_redis.keys("*")]
+    assert keys
+    assert not any("example.com" in k for k in keys)
+
+
+async def test_nothing_is_counted_when_limits_are_off(client, user, limits, rate_limit_redis):
+    limits.RATE_LIMIT_ENABLED = False
+    for _ in range(FAILURES + 2):
+        assert (await _fail(client)).status_code == 401
+
+    assert await rate_limit_redis.keys("*") == []
+
+
+async def test_without_redis_login_still_works(client, user, limits, monkeypatch, caplog):
+    """A Redis outage must not lock everyone out: the limit is skipped and
+    the failure is logged without the connection error's text, which can
+    carry the Redis password."""
+
+    class Down:
+        def pipeline(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis://:secret@redis:6379 refused")
+
+        async def delete(self, *args):
+            raise redis.exceptions.ConnectionError("redis://:secret@redis:6379 refused")
+
+    monkeypatch.setattr(rate_limit, "redis_client", lambda: Down())
+
+    with caplog.at_level(logging.WARNING, logger="app.core.rate_limit"):
+        r = await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+
+    assert r.status_code == 200, r.text
+    assert "ConnectionError" in caplog.text
+    assert "secret" not in caplog.text

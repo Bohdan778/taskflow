@@ -104,6 +104,22 @@ describe("formErrorFrom", () => {
     ).toBe("Too many attempts. Wait a minute and try again.")
   })
 
+  it("says how long a rate limit lasts when the API tells", () => {
+    const limited = (retryAfter: unknown) =>
+      formErrorFrom(
+        new ApiError(429, "too_many_requests", "x", {
+          retry_after: retryAfter,
+        })
+      )
+
+    expect(limited(840)).toBe("Too many attempts. Try again in 14 minutes.")
+    expect(limited(61)).toBe("Too many attempts. Try again in 2 minutes.")
+    expect(limited(30)).toBe("Too many attempts. Try again in 1 minute.")
+    expect(limited("soon")).toBe(
+      "Too many attempts. Wait a minute and try again."
+    )
+  })
+
   it("falls back to a generic message", () => {
     expect(formErrorFrom(new ApiError(500, "internal_error", "x", null))).toBe(
       "Something went wrong. Try again."

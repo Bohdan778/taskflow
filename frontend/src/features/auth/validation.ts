@@ -63,7 +63,18 @@ export function fieldErrorsFrom(
 export function formErrorFrom(error: unknown): string {
   if (error instanceof NetworkError) return error.message
   if (error instanceof ApiError && error.status === 429) {
-    return "Too many attempts. Wait a minute and try again."
+    const minutes = retryMinutes(error.details)
+    return minutes === null
+      ? "Too many attempts. Wait a minute and try again."
+      : `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`
   }
   return "Something went wrong. Try again."
+}
+
+/** Whole minutes, rounded up, from a 429's details.retry_after (#236). */
+function retryMinutes(details: unknown): number | null {
+  if (typeof details !== "object" || details === null) return null
+  const seconds = (details as { retry_after?: unknown }).retry_after
+  if (typeof seconds !== "number" || !(seconds > 0)) return null
+  return Math.ceil(seconds / 60)
 }

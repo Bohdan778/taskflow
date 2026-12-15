@@ -43,6 +43,21 @@ class Settings(BaseSettings):
     # The frontend page Google sends the browser back to; the client in
     # Google Cloud must list exactly this address.
     GOOGLE_REDIRECT_URI: str = GOOGLE_REDIRECT_DEFAULT
+    # Rate limits (#236, app/core/rate_limit.py), counted in Redis per window.
+    # Over a limit the API answers 429 with Retry-After. If Redis is down the
+    # limits are skipped, so an outage does not lock everyone out.
+    RATE_LIMIT_ENABLED: bool = True
+    # Login: attempts per email that did not end in a login (a success starts
+    # the count again), and all attempts from one address, per window.
+    RATE_LIMIT_LOGIN_PER_EMAIL: int = Field(default=5, gt=0)
+    RATE_LIMIT_LOGIN_PER_IP: int = Field(default=30, gt=0)
+    RATE_LIMIT_LOGIN_WINDOW_MINUTES: int = Field(default=15, gt=0)
+    # Registration attempts from one address.
+    RATE_LIMIT_REGISTER_PER_IP: int = Field(default=10, gt=0)
+    RATE_LIMIT_REGISTER_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Connecting Google Calendar (authorize and callback together), per user.
+    RATE_LIMIT_GOOGLE_PER_USER: int = Field(default=20, gt=0)
+    RATE_LIMIT_GOOGLE_WINDOW_MINUTES: int = Field(default=60, gt=0)
 
     @field_validator("DATABASE_URL")
     @classmethod
