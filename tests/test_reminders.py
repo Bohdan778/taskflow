@@ -531,11 +531,7 @@ async def test_day_summary_follows_the_visible_tasks_predicate(
         )
         assert r.status_code == 200, r.text
     await _task(client, linked, timedelta(hours=-1), title="hidden")  # overdue, open
-    # raising=False: before #300 the name is missing, and the test then fails
-    # on what the summary shows rather than on the patch.
-    monkeypatch.setattr(
-        task_service, "visible_tasks", lambda: Task.title != "hidden", raising=False
-    )
+    monkeypatch.setattr(task_service, "visible_tasks", lambda: Task.title != "hidden")
 
     async with sessions() as s:
         summary = await telegram_service.day_summary(s, linked["id"], datetime.now(KYIV).date())
