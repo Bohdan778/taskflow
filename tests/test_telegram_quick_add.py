@@ -16,6 +16,7 @@ from app.modules.telegram import bot, service
 from app.modules.telegram.add_command import AddCommandError
 from app.modules.telegram.models import TaskDraft, TelegramAccount
 from app.modules.telegram.quick_add import QuickDraft, draft_from_text
+from app.modules.users.models import UserSettings
 from tests.telegram_fake import FakeTelegram, callback_update, feed, message_update
 
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -381,3 +382,17 @@ async def test_own_text_starting_with_a_slash_is_still_an_unknown_command(sessio
 
     assert [m.text for m in telegram.sent()] == [bot.UNKNOWN]
     assert await _count(sessions, TaskDraft) == 0
+
+
+async def test_create_commits_the_settings_it_reads(sessions, linked):
+    """The timezone for the reply is read before the commit: a settings row
+    that get_settings creates is stored, not left uncommitted."""
+    draft_id = await _drafted(sessions)
+    async with sessions() as s:
+        await s.execute(text("DELETE FROM user_settings"))
+        await s.commit()
+
+    telegram = await feed(sessions, callback_update(f"qd:{draft_id}:c"))
+
+    assert telegram.answered()[0].text == "Created"
+    assert await _count(sessions, UserSettings) == 1

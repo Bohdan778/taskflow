@@ -1153,12 +1153,13 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
                 except task_service.NoRoomAtEnd:
                     short, new_message = None, LIST_FULL
                 else:
+                    # Before the commit: get_settings may create the row (#290).
+                    zone = (await service.user_now(session, user_id)).tzinfo
                     await session.commit()
                     if created is None:
                         short = DRAFT_GONE
                     else:
                         task, draft = created
-                        zone = (await service.user_now(session, user_id)).tzinfo
                         due = task.due_at.astimezone(zone) if task.due_at is not None else None
                         details = _details(task.priority, due, task.id)
                         short = "Created"
