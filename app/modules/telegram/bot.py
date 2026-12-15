@@ -611,6 +611,12 @@ def snooze_texts(result: "Snooze", kind: str, now: datetime) -> tuple[str | None
         return None, f"Too late to snooze: it's at {_when(result.target, now)}"
     if result.outcome == "closed":
         text = f"Already done: {title}"
+    elif result.outcome == "removed":
+        text = f"The deadline of {title} was removed."
+    elif result.outcome == "moved_past":
+        assert result.target is not None
+        what = f"The deadline of {title}" if kind == "t" else title
+        text = f"{what} has moved to {_when(result.target, now)}."
     elif result.outcome == "moved":
         text = (
             f"The deadline of {title} has moved: a reminder for the new one will come."
@@ -1187,20 +1193,27 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
 
     async def on_snooze(callback: CallbackQuery, bot: Bot, data: re.Match[str]) -> None:
         assert callback.message is not None
-        kind = data[1]
-        edit, short = None, NOT_LINKED
+        kind, item_id = data[1], int(data[2])
+        edit: str | None = None
+        short: str | None = None
+        not_linked = False
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
-            if user_id is not None:
-                result = await reminders.snooze(
-                    session,
-                    user_id,
-                    kind,
-                    int(data[2]),
-                    datetime.fromtimestamp(int(data[3]), UTC),
-                    int(data[4]),
-                    callback.message.message_id,
-                )
+            if user_id is None:
+                not_linked = True  # a message, as Done under a reminder (#277)
+            else:
+                if item_id > _MAX_TASK_ID:  # a forged id: no task or event has it
+                    result = reminders.Snooze(reminders.SnoozeOutcome.GONE)
+                else:
+                    result = await reminders.snooze(
+                        session,
+                        user_id,
+                        kind,
+                        item_id,
+                        datetime.fromtimestamp(int(data[3]), UTC),
+                        int(data[4]),
+                        callback.message.message_id,
+                    )
                 await session.commit()
                 now = await service.user_now(session, user_id)
                 edit, short = snooze_texts(result, kind, now)
@@ -1208,6 +1221,8 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
             await callback.answer(short)
         if edit is not None:
             await _edit(bot, callback.message, Reply(edit))
+        if not_linked:
+            await bot.send_message(callback.message.chat.id, NOT_LINKED, parse_mode=HTML)
 
     async def on_habit(
         callback: CallbackQuery,

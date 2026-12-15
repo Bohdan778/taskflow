@@ -1027,6 +1027,167 @@ async def test_snooze_event_by_five_minutes(sessions, linked):
     )
 
 
+async def test_snooze_after_the_deadline_was_removed_says_so(sessions, linked):
+    """Review of #202 (#277): no reminder comes for a removed deadline, so
+    the reminder does not promise one."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    async with sessions() as s:
+        (await task_service.get_task(s, uid, task)).due_at = None
+        await s.commit()
+
+    telegram = await feed(sessions, _snooze("t", task, due, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    assert edit.text == "The deadline of <b>Report</b> was removed."
+    assert _answers(telegram) == ["The deadline of Report was removed."]
+
+
+@pytest.mark.parametrize("kind", ["t", "e"])
+async def test_snooze_after_a_move_into_the_past_promises_no_reminder(sessions, linked, kind):
+    """#277: a deadline or start moved to a time already past gets no reminder."""
+    uid = linked["id"]
+    target = _now() + timedelta(hours=2)
+    moved = _now() - timedelta(hours=1)
+    async with sessions() as s:
+        if kind == "t":
+            item = await task_service.create_task(s, uid, title="Report", due_at=moved)
+        else:
+            item = await schedule_service.create_event(
+                s, uid, title="Report", start_time=moved, end_time=moved + timedelta(minutes=30)
+            )
+        await s.commit()
+        item_id = item.id
+
+    telegram = await feed(sessions, _snooze(kind, item_id, target, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    when = bot._when(moved, datetime.now(KYIV))
+    what = "The deadline of <b>Report</b>" if kind == "t" else "<b>Report</b>"
+    assert edit.text == f"{what} has moved to {when}."
+    assert "will come" not in (edit.text or "")
+
+
+@pytest.mark.parametrize("kind", ["t", "e"])
+async def test_snooze_after_a_move_with_reminders_off_promises_no_reminder(sessions, linked, kind):
+    """#277: a deadline or start moved ahead gets no reminder while the user
+    has that kind of reminder turned off, so none is promised."""
+    uid = linked["id"]
+    target = _now() + timedelta(hours=2)
+    moved = _now() + timedelta(hours=5)
+    setting = "remind_task_due" if kind == "t" else "remind_event_start"
+    async with sessions() as s:
+        await s.execute(
+            text(f"UPDATE user_settings SET {setting} = false WHERE user_id = :u"), {"u": uid}
+        )
+        if kind == "t":
+            item = await task_service.create_task(s, uid, title="Report", due_at=moved)
+        else:
+            item = await schedule_service.create_event(
+                s, uid, title="Report", start_time=moved, end_time=moved + timedelta(minutes=30)
+            )
+        await s.commit()
+        item_id = item.id
+
+    telegram = await feed(sessions, _snooze(kind, item_id, target, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    when = bot._when(moved, datetime.now(KYIV))
+    what = "The deadline of <b>Report</b>" if kind == "t" else "<b>Report</b>"
+    assert edit.text == f"{what} has moved to {when}."
+
+
+@pytest.mark.parametrize(
+    ("kind", "gone"), [("t", "This task no longer exists."), ("e", "This event no longer exists.")]
+)
+async def test_snooze_with_a_forged_id_beyond_int4_is_gone(sessions, linked, kind, gone):
+    """#277: tasks.id and schedule_events.id are 4-byte integers; a larger id
+    is no task or event, as in complete(), not "Something went wrong"."""
+    telegram = await feed(sessions, _press(f"snz:{kind}:9999999999:1:15"))
+
+    assert [e.text for e in _edits(telegram)] == [gone]
+    assert telegram.sent() == []
+
+
+async def test_snooze_after_unlink_says_not_linked_as_done_does(sessions, linked):
+    """#277: under a reminder, Done and snooze answer an unlinked account the
+    same way: a message that says how to connect again."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    async with sessions() as s:
+        await service.unlink(s, uid)
+        await s.commit()
+
+    on_snooze = await feed(sessions, _snooze("t", task, due, 15))
+    on_done = await feed(sessions, _press(f"done:{task}:r"))
+
+    for telegram in (on_snooze, on_done):
+        assert _answers(telegram) == [None]
+        assert _texts(telegram) == [bot.NOT_LINKED]
+        assert _edits(telegram) == []
+    assert await _snoozed(sessions, uid) == []
+
+
+@pytest.mark.parametrize("change", ["moved", "deleted"])
+async def test_snooze_on_an_event_changed_before_the_press(sessions, linked, change):
+    """#277: the event was moved or deleted after its reminder was sent."""
+    uid = linked["id"]
+    start = _now() + timedelta(hours=2)
+    event = await _event(sessions, uid, "Standup", start, start + timedelta(minutes=30))
+    async with sessions() as s:
+        if change == "moved":
+            later = start + timedelta(hours=1)
+            await schedule_service.update_event(
+                s, uid, event, {"start_time": later, "end_time": later + timedelta(minutes=30)}
+            )
+        else:
+            await schedule_service.delete_event(s, uid, event)
+        await s.commit()
+
+    telegram = await feed(sessions, _snooze("e", event, start, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    assert edit.text == (
+        "<b>Standup</b> has moved: a reminder for the new time will come."
+        if change == "moved"
+        else "This event no longer exists."
+    )
+    assert bot.SOMETHING_WRONG not in _texts(telegram)
+
+
+async def test_two_simultaneous_snoozes_under_one_message_store_one_row(
+    sessions, linked, monkeypatch
+):
+    """#277: both presses pass the "pressed before" check before either
+    stores the row; the unique dedup key keeps one, and both answer with it."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    both_checked = asyncio.Barrier(2)
+    original = reminders.create_notification
+
+    async def create_after_both_checked(*args, **kwargs):
+        await asyncio.wait_for(both_checked.wait(), timeout=5)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(reminders, "create_notification", create_after_both_checked)
+
+    first, second = await asyncio.gather(
+        feed(sessions, _snooze("t", task, due, 15)), feed(sessions, _snooze("t", task, due, 60))
+    )
+
+    [row] = await _snoozed(sessions, uid)
+    at = bot._when(row.scheduled_at, datetime.now(KYIV))
+    assert _answers(first) == _answers(second) == [f"⏰ Snoozed until {at}"]
+    assert bot.SOMETHING_WRONG not in _texts(first) + _texts(second)
+
+
 async def _send_now(sessions, row: Notification, telegram: FakeTelegram) -> None:
     """Send the stored reminder the way the worker does."""
     bot_ = Bot(token="42:test-token", session=telegram)

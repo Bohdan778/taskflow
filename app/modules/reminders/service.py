@@ -385,6 +385,8 @@ class SnoozeOutcome(enum.StrEnum):
     GONE = "gone"  # no such task or event of this user
     CLOSED = "closed"  # the task is no longer open
     MOVED = "moved"  # the deadline or start is not the one reminded of
+    MOVED_PAST = "moved_past"  # moved, and no reminder comes: past, or reminders off
+    REMOVED = "removed"  # the task's deadline was removed: no reminder comes
     TOO_LATE = "too_late"  # the snooze would end at or after it
 
 
@@ -393,7 +395,7 @@ class Snooze:
     outcome: SnoozeOutcome
     title: str | None = None
     at: datetime | None = None  # when the snoozed reminder comes (SNOOZED)
-    target: datetime | None = None  # the deadline or start
+    target: datetime | None = None  # the deadline or start (MOVED_PAST: the new one)
     # at and target in the user's zone.
 
 
@@ -418,16 +420,32 @@ async def snooze(
         type_ = EVENT_START
     if item is None or item.user_id != user_id:
         return Snooze(SnoozeOutcome.GONE)
-    zone_name = await session.scalar(
-        select(UserSettings.timezone).where(UserSettings.user_id == user_id)
+    prefs = (
+        await session.execute(
+            select(
+                UserSettings.timezone, UserSettings.remind_task_due, UserSettings.remind_event_start
+            ).where(UserSettings.user_id == user_id)
+        )
+    ).one_or_none()
+    zone = ZoneInfo((prefs.timezone if prefs else None) or "UTC")
+    # The worker schedules a reminder only with a settings row that has it on.
+    reminding = prefs is not None and (
+        prefs.remind_task_due if kind == "t" else prefs.remind_event_start
     )
-    zone = ZoneInfo(zone_name or "UTC")
     actual = item.due_at if isinstance(item, Task) else item.start_time
     if isinstance(item, Task) and item.status not in OPEN_STATUSES:
         return Snooze(SnoozeOutcome.CLOSED, item.title)
-    if actual is None or int(actual.timestamp()) != int(target.timestamp()):
-        return Snooze(SnoozeOutcome.MOVED, item.title)
+    if actual is None:
+        return Snooze(SnoozeOutcome.REMOVED, item.title)
     local_target = actual.astimezone(zone)
+    now = await session.scalar(select(func.now()))
+    assert now is not None
+    if int(actual.timestamp()) != int(target.timestamp()):
+        # A reminder comes for the new time only while it is ahead and that
+        # kind of reminder is on (#277).
+        if actual <= now or not reminding:
+            return Snooze(SnoozeOutcome.MOVED_PAST, item.title, target=local_target)
+        return Snooze(SnoozeOutcome.MOVED, item.title)
     key = f"{target_key(type_, item_id, actual)}:snooze:{message_id}"
     stored = await session.scalar(
         select(Notification.scheduled_at).where(
@@ -436,8 +454,6 @@ async def snooze(
     )
     if stored is not None:  # pressed before under this message
         return Snooze(SnoozeOutcome.SNOOZED, item.title, stored.astimezone(zone), local_target)
-    now = await session.scalar(select(func.now()))
-    assert now is not None
     at = now + timedelta(minutes=minutes)
     if at >= actual:
         return Snooze(SnoozeOutcome.TOO_LATE, item.title, target=local_target)
