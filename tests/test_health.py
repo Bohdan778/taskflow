@@ -9,6 +9,7 @@ import fakeredis
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app import worker
 from app.core.config import settings
 from app.core.database import get_session
 from app.main import app
@@ -112,3 +113,24 @@ async def test_a_hung_check_fails_within_the_timeout(client, monkeypatch):
     assert r.status_code == 503
     assert r.json()["checks"] == {"database": "ok", "redis": "fail", "worker": "fail"}
     assert time.monotonic() - started < 1.5
+
+
+# --- the worker's heartbeat ------------------------------------------------
+
+
+async def test_worker_heartbeat_makes_the_worker_ready(client, fake_redis, monkeypatch):
+    monkeypatch.setattr(
+        health_service, "sync_redis_client", lambda: fakeredis.FakeRedis(server=fake_redis.server)
+    )
+    worker.heartbeat()
+    assert 0 < await fake_redis.ttl(health_service.HEARTBEAT_KEY) <= health_service.HEARTBEAT_TTL
+    r = await client.get(READY)
+    assert r.json()["checks"]["worker"] == "ok"
+
+
+def test_heartbeat_runs_more_often_than_it_expires():
+    entry = worker.celery_app.conf.beat_schedule["worker-heartbeat"]
+    assert entry["task"] == "worker.heartbeat"
+    assert entry["schedule"] == health_service.HEARTBEAT_INTERVAL.total_seconds()
+    assert entry["options"] == {"expires": health_service.HEARTBEAT_INTERVAL.total_seconds()}
+    assert 2 * entry["schedule"] < health_service.HEARTBEAT_TTL

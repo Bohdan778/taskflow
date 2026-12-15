@@ -18,6 +18,10 @@ what is sent and when (see its docstring). Each task runs its coroutine in
 its own event loop with its own engine: Celery tasks are synchronous, and a
 pooled connection must not outlive the loop that opened it.
 
+Every HEARTBEAT_INTERVAL a heartbeat task writes a Redis key that lives
+HEARTBEAT_TTL (app/modules/health/service.py): GET /health/ready reports the
+worker as down when no worker has taken that task for a while (#229).
+
 Health check: celery -A app.worker:celery_app inspect ping -d <node>, where
 <node> is the worker's --hostname: worker@$HOSTNAME in docker-compose.yml
 (--hostname=worker@%h), celery@<host> by default. Without -d any worker
@@ -38,6 +42,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.database import make_engine
+from app.modules.health import service as health_service
 from app.modules.integrations import sync as calendar_sync
 from app.modules.notifications import channels, service
 from app.modules.reminders import service as reminders
@@ -93,6 +98,11 @@ celery_app.conf.update(
             "schedule": ARCHIVE_INTERVAL.total_seconds(),
             "options": {"expires": ARCHIVE_INTERVAL.total_seconds()},
         },
+        "worker-heartbeat": {
+            "task": "worker.heartbeat",
+            "schedule": health_service.HEARTBEAT_INTERVAL.total_seconds(),
+            "options": {"expires": health_service.HEARTBEAT_INTERVAL.total_seconds()},
+        },
         "sync-google-calendar": {
             "task": "calendar.sync",
             "schedule": CALENDAR_SYNC_INTERVAL.total_seconds(),
@@ -120,6 +130,16 @@ async def _dispatch_batch(session: AsyncSession) -> list[int]:
 
 def enqueue_delivery(notification_id: int) -> None:
     deliver_notification.delay(notification_id)
+
+
+@celery_app.task(name="worker.heartbeat")
+def heartbeat() -> None:
+    """Tell /health/ready that a worker is taking tasks off the queue."""
+    client = health_service.sync_redis_client()
+    try:
+        health_service.record_heartbeat(client)
+    finally:
+        client.close()
 
 
 @celery_app.task(name="notifications.dispatch_due")

@@ -12,6 +12,7 @@ text of a connection error can carry the URL, and with it a password."""
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable
 from datetime import timedelta
 
@@ -78,3 +79,8 @@ async def readiness(session: AsyncSession) -> dict[str, bool]:
     finally:
         await client.aclose()
     return {"database": database, "redis": redis_ok, "worker": worker}
+
+
+def record_heartbeat(client: redis.Redis) -> None:
+    """Say that the worker is taking tasks: the key lives HEARTBEAT_TTL."""
+    client.set(HEARTBEAT_KEY, int(time.time()), ex=HEARTBEAT_TTL)
