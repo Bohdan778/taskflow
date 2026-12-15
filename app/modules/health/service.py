@@ -2,7 +2,11 @@
 
 Readiness runs three checks at once, each bounded by CHECK_TIMEOUT, so a
 dependency that accepts a connection and never answers cannot hang the
-probe: the database answers SELECT 1, Redis answers PING, and the worker's
+probe. One exception: when a database query is cancelled, SQLAlchemy closes
+its connection with asyncpg's graceful close, which waits up to 2 s more, so
+against a database that keeps the connection open and never answers, the
+probe takes up to CHECK_TIMEOUT + 2 s (still a 503). The checks: the
+database answers SELECT 1, Redis answers PING, and the worker's
 heartbeat key exists. The worker writes that key every HEARTBEAT_INTERVAL
 from a beat task (app/worker.py) with a TTL of HEARTBEAT_TTL, so it is there
 only while the worker keeps taking tasks off the queue.
