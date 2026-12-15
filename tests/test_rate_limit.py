@@ -173,7 +173,13 @@ async def test_registration_is_limited_per_address(client, limits):
 
     r = await client.post(REGISTER, json=body(3))
     assert r.status_code == 429
-    assert int(r.headers["Retry-After"]) > 0
+    retry_after = int(r.headers["Retry-After"])
+    assert 0 < retry_after <= 60 * 60
+    assert r.json()["error"] == {
+        "code": "too_many_requests",
+        "message": "Too many attempts. Try again in 60 minutes.",
+        "details": {"retry_after": retry_after},
+    }
 
     async with _from("203.0.113.7") as elsewhere:
         assert (await elsewhere.post(REGISTER, json=body(3))).status_code == 201
