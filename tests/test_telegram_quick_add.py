@@ -344,3 +344,24 @@ async def test_an_album_gets_one_draft_and_no_unknown(sessions, linked):
 
     assert "<b>Receipts</b>" in captioned.sent()[0].text
     assert other.sent() == []
+
+
+# --- review follow-ups of #289 (#290) ------------------------------------------
+
+
+@pytest.mark.parametrize("data", ["qd:2147483648:c", "qd:9999999999:x"])
+async def test_a_forged_id_beyond_int4_is_a_gone_draft(sessions, linked, data):
+    """telegram_task_drafts.id is a 4-byte integer: a larger id in a forged
+    button is no draft, not "Something went wrong"."""
+    telegram = await feed(sessions, callback_update(data))
+
+    assert [a.text for a in telegram.answered()] == [bot.DRAFT_GONE]
+    assert telegram.sent() == []
+    assert _edits(telegram) == []
+
+
+async def test_a_forged_id_of_more_digits_is_no_button_of_ours(sessions, linked):
+    telegram = await feed(sessions, callback_update("qd:99999999999:c"))
+
+    assert [a.text for a in telegram.answered()] == [None]
+    assert telegram.sent() == []

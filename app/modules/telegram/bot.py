@@ -138,8 +138,9 @@ _DONE_DATA = re.compile(r"done:([1-9][0-9]*)(?::(?:t:([0-9]{1,6})|(d)|(r)))?")
 _PAGE_DATA = re.compile(r"tasks:([0-9]{1,6})")
 # snz:<t|e>:<task or event id>:<deadline or start, epoch seconds>:<minutes> (#202)
 _SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)")
-# qd:<draft id>:<c|x> (#203): Create or Cancel under a task draft.
-_DRAFT_DATA = re.compile(r"qd:([1-9][0-9]{0,17}):([cx])")
+# qd:<draft id>:<c|x> (#203): Create or Cancel under a task draft. The id is
+# a 4-byte integer: a 10-digit one beyond _MAX_TASK_ID is a draft gone (#290).
+_DRAFT_DATA = re.compile(r"qd:([1-9][0-9]{0,9}):([cx])")
 DRAFT_GONE = "Draft not found. Send the text again."
 CANCELLED = "Cancelled."
 # Not ✅ (#203 asks for it): a bot may react only with Telegram's standard
@@ -1138,7 +1139,9 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         reaction: tuple[int, int] | None = None
         async with sessions() as session:
             user_id = await service.linked_user_id(session, callback.from_user.id)
-            if user_id is not None and not create:
+            if user_id is not None and draft_id > _MAX_TASK_ID:
+                short = DRAFT_GONE  # a forged id: no draft has it (#290)
+            elif user_id is not None and not create:
                 dropped = await service.drop_draft(session, user_id, draft_id)
                 await session.commit()
                 short, view = (None, Reply(CANCELLED)) if dropped else (DRAFT_GONE, None)
