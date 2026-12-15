@@ -836,9 +836,12 @@ async def habits_section(
     return "\n".join([head, *lines])
 
 
-async def habit_reminder_text(session: AsyncSession, user_id: int, day: date) -> str:
-    """The habits due on `day` and not yet marked: the habit reminder. HTML."""
-    return await habits_section(session, user_id, day, "🔁 Habits left for today", counted=True)
+async def habit_reminder_text(session: AsyncSession, user_id: int, day: date, now: datetime) -> str:
+    """The habits due on `day` and not yet marked: the habit reminder; `now`
+    in the user's zone. Sent within the grace after midnight, it is about
+    the day before, and names it (#279). HTML."""
+    title = "🔁 Habits left for " + ("today" if now.date() == day else _weekday(day))
+    return await habits_section(session, user_id, day, title, counted=True)
 
 
 def _habit_markup(payload: dict[str, Any]) -> InlineKeyboardMarkup | None:

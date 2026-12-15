@@ -338,7 +338,7 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     user_id,
                     day,
                     now,
-                    partial(bot.habit_reminder_text, session, user_id, day),
+                    partial(bot.habit_reminder_text, session, user_id, day, local_now),
                     partial(bot.digest_habits, session, user_id, day),
                     only_with_habits=True,
                 )

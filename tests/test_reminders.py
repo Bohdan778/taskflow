@@ -807,6 +807,9 @@ async def test_habit_reminder_late_within_grace_after_midnight_is_for_its_day(
     assert await _run(sessions, _digests(_utc(7, 22, 31))) == 0  # 00:31 Tuesday: too late
     assert await _run(sessions, _digests(_utc(7, 22, 10))) == 1  # 00:10 Tuesday
     assert await _keys(sessions, reminders.HABIT_REMINDER) == ["habit_reminder:2026-12-07"]
+    # Review of #278 (#279): sent on Tuesday, it is not about "today".
+    [n] = await _stored(sessions, reminders.HABIT_REMINDER)
+    assert n.payload["text"] == "<b>🔁 Habits left for Mon 7 Dec (1)</b>\n⬜ Water"
 
 
 async def test_weekly_habit_with_its_week_done_is_not_reminded(client, sessions, linked):
