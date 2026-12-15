@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from aiogram.methods import EditMessageReplyMarkup, EditMessageText
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.habits.models import HabitLog
@@ -260,20 +260,36 @@ async def _week(sessions, user) -> str:
         return (await bot.habits_week_reply(s, user["id"])).text
 
 
+async def _created(sessions, day: date, habit_id: int | None = None) -> None:
+    """Make the habit (every habit if None) created at noon of `day` in Kyiv:
+    the clock is fixed in March, while the database stamps today (#279)."""
+    async with sessions() as s:
+        await s.execute(
+            text(
+                "UPDATE habits SET created_at = :at"
+                + ("" if habit_id is None else " WHERE id = :id")
+            ),
+            {"at": datetime(day.year, day.month, day.day, 10, 0, tzinfo=UTC), "id": habit_id},
+        )
+        await s.commit()
+
+
 async def test_week_view_marks_the_last_seven_days(sessions, client, linked):
     read = await _habit(client, linked, "Read")
     await _mark(client, linked, read)
     await _mark(client, linked, read, TODAY - timedelta(days=2))
+    await _created(sessions, date(2026, 1, 1))
 
-    text = await _week(sessions, linked)
+    week = await _week(sessions, linked)
 
-    assert "<b>📅 Habits, last 7 days</b>" in text
-    assert "<code>Mo Tu We Th Fr Sa Su</code>" in text  # Monday 9 to Sunday 15 March
-    assert "⬜⬜⬜⬜✅⬜✅  Read · 🔥 1 day" in text
+    assert "<b>📅 Habits, last 7 days</b>" in week
+    assert "<code>Mo Tu We Th Fr Sa Su</code>" in week  # Monday 9 to Sunday 15 March
+    assert "⬜⬜⬜⬜✅⬜✅  Read · 🔥 1 day" in week
 
 
 async def test_week_view_shows_days_off_for_weekday_habits(sessions, client, linked):
     await _habit(client, linked, "Swim", frequency_type="weekdays", frequency_value=WEEKDAYS)
+    await _created(sessions, date(2026, 1, 1))
 
     assert "⬜⬜⬜⬜⬜▫️▫️  Swim" in await _week(sessions, linked)
 
@@ -282,8 +298,29 @@ async def test_week_view_quantity_day_counts_only_at_target(sessions, client, li
     water = await _habit(client, linked, "Water", target=3)
     await _mark(client, linked, water, times=2)
     await _mark(client, linked, water, TODAY - timedelta(days=1), times=3)
+    await _created(sessions, date(2026, 1, 1))
 
     assert "⬜⬜⬜⬜⬜✅⬜  Water" in await _week(sessions, linked)
+
+
+async def test_week_view_days_before_the_habit_are_not_missed(sessions, client, linked):
+    """Review of #278 (#279): a day before the habit existed is no miss."""
+    read = await _habit(client, linked, "Read")
+    await _mark(client, linked, read)
+    await _created(sessions, TODAY - timedelta(days=2), read)  # Friday 13 March
+
+    assert "▫️▫️▫️▫️⬜⬜✅  Read" in await _week(sessions, linked)
+
+
+async def test_week_view_of_a_weekly_habit_counts_its_week(sessions, client, linked):
+    """#279: an "N times a week" habit is due on no day in particular: a day
+    without a mark is no miss, and the week shows its count instead."""
+    gym = await _habit(client, linked, "Gym", frequency_type="weekly_count", frequency_value=3)
+    await _created(sessions, date(2026, 1, 1))
+    await _mark(client, linked, gym, TODAY - timedelta(days=2))
+    await _mark(client, linked, gym, TODAY - timedelta(days=1))
+
+    assert "▫️▫️▫️▫️✅✅▫️  Gym · 2/3 this week" in await _week(sessions, linked)
 
 
 async def test_week_button_switches_and_back(sessions, client, linked):

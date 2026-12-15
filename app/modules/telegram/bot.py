@@ -939,15 +939,32 @@ async def habits_reply(session: AsyncSession, user_id: int, day: date | None = N
     return Reply(text, _markup([*_rows(buttons), [week]]))
 
 
-def _week_line(habit: "HabitWithLogs", days: Sequence[date]) -> str:
-    """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first."""
+def _week_line(habit: "HabitWithLogs", days: Sequence[date], zone: tzinfo) -> str:
+    """'✅⬜✅✅✅▫️✅  Read · 🔥 3 days': done, missed, or not due, oldest first.
+    A day before the habit was created (in `zone`, the user's) is not due,
+    and neither is any day of an "N times a week" habit: its week shows
+    its count instead, '▫️✅▫️▫️✅▫️▫️  Gym · 2/3 this week' (#279)."""
     from app.modules.habits.schedule import HabitSchedule
 
     schedule = HabitSchedule(habit.frequency_type, habit.frequency_value)
+    weekly = habit.frequency_type == "weekly_count"
+    created = habit.created_at.astimezone(zone).date()
     done = {log.log_date for log in habit.logs if log.count >= habit.target}
-    marks = "".join("✅" if d in done else "⬜" if schedule.is_scheduled(d) else "▫️" for d in days)
+    marks = "".join(
+        "✅"
+        if d in done
+        else "⬜"
+        if not weekly and d >= created and schedule.is_scheduled(d)
+        else "▫️"
+        for d in days
+    )
+    parts = [f"{marks}  {_esc(_short(habit.name))}"]
+    if weekly:
+        parts.append(f"{habit.day.week_done}/{habit.day.week_target} this week")
     streak = streak_text(habit.current_streak, habit.streak_unit)
-    return f"{marks}  {_esc(_short(habit.name))}" + (f" · {streak}" if streak else "")
+    if streak:
+        parts.append(streak)
+    return " · ".join(parts)
 
 
 async def habits_week_reply(session: AsyncSession, user_id: int) -> Reply:
@@ -959,9 +976,11 @@ async def habits_week_reply(session: AsyncSession, user_id: int) -> Reply:
     if not habits:
         return Reply(NO_HABITS, back)
     today = habits[0].day.date
+    zone = (await service.user_now(session, user_id)).tzinfo
+    assert zone is not None
     days = [today - timedelta(days=back) for back in range(6, -1, -1)]
     head = f"<b>📅 Habits, last 7 days</b>\n<code>{' '.join(f'{d:%a}'[:2] for d in days)}</code>"
-    lines, _ = _fit([_week_line(h, days) for h in habits], MAX_REPLY - _visible_len(head) - 1)
+    lines, _ = _fit([_week_line(h, days, zone) for h in habits], MAX_REPLY - _visible_len(head) - 1)
     return Reply("\n".join([head, *lines]), back)
 
 
