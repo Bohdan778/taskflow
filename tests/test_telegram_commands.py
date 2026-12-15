@@ -1100,6 +1100,61 @@ async def test_snooze_after_unlink_says_not_linked_as_done_does(sessions, linked
     assert await _snoozed(sessions, uid) == []
 
 
+@pytest.mark.parametrize("change", ["moved", "deleted"])
+async def test_snooze_on_an_event_changed_before_the_press(sessions, linked, change):
+    """#277: the event was moved or deleted after its reminder was sent."""
+    uid = linked["id"]
+    start = _now() + timedelta(hours=2)
+    event = await _event(sessions, uid, "Standup", start, start + timedelta(minutes=30))
+    async with sessions() as s:
+        if change == "moved":
+            later = start + timedelta(hours=1)
+            await schedule_service.update_event(
+                s, uid, event, {"start_time": later, "end_time": later + timedelta(minutes=30)}
+            )
+        else:
+            await schedule_service.delete_event(s, uid, event)
+        await s.commit()
+
+    telegram = await feed(sessions, _snooze("e", event, start, 15))
+
+    assert await _snoozed(sessions, uid) == []
+    [edit] = _edits(telegram)
+    assert edit.text == (
+        "<b>Standup</b> has moved: a reminder for the new time will come."
+        if change == "moved"
+        else "This event no longer exists."
+    )
+    assert bot.SOMETHING_WRONG not in _texts(telegram)
+
+
+async def test_two_simultaneous_snoozes_under_one_message_store_one_row(
+    sessions, linked, monkeypatch
+):
+    """#277: both presses pass the "pressed before" check before either
+    stores the row; the unique dedup key keeps one, and both answer with it."""
+    uid = linked["id"]
+    due = _now() + timedelta(hours=2)
+    task = await _task(sessions, uid, "Report", due_at=due)
+    both_checked = asyncio.Barrier(2)
+    original = reminders.create_notification
+
+    async def create_after_both_checked(*args, **kwargs):
+        await asyncio.wait_for(both_checked.wait(), timeout=5)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(reminders, "create_notification", create_after_both_checked)
+
+    first, second = await asyncio.gather(
+        feed(sessions, _snooze("t", task, due, 15)), feed(sessions, _snooze("t", task, due, 60))
+    )
+
+    [row] = await _snoozed(sessions, uid)
+    at = bot._when(row.scheduled_at, datetime.now(KYIV))
+    assert _answers(first) == _answers(second) == [f"⏰ Snoozed until {at}"]
+    assert bot.SOMETHING_WRONG not in _texts(first) + _texts(second)
+
+
 async def _send_now(sessions, row: Notification, telegram: FakeTelegram) -> None:
     """Send the stored reminder the way the worker does."""
     bot_ = Bot(token="42:test-token", session=telegram)
