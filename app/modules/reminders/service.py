@@ -45,6 +45,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.modules.habits import service as habits_service
 from app.modules.habits.schemas import HabitWithLogs
 from app.modules.notifications.models import Notification
 from app.modules.notifications.service import create_notification
@@ -256,12 +257,14 @@ async def _digest(
     habits: Callable[[], Awaitable[list[HabitWithLogs]]] | None = None,
     *,
     only_with_habits: bool = False,
+    any_habits: Callable[[], Awaitable[bool]] | None = None,
 ) -> int:
     """Store the digest of `day` unless it is stored already; 1 if it was not.
     The text is built only for a digest not stored yet. `habits`: the habits
     its buttons mark (#201), stored for the channel to draw them; the text
     gets the same list as unmarked=, so it is read once (#279). With
-    only_with_habits, nothing is stored without any."""
+    only_with_habits, nothing is stored without any; `any_habits`, a cheap
+    check that there are some, runs first (#279)."""
     key = f"{type_}:{day.isoformat()}"
     stored = await session.scalar(
         select(exists().where(Notification.user_id == user_id, Notification.dedup_key == key))
@@ -271,6 +274,8 @@ async def _digest(
     marked: list[HabitWithLogs] | None = None
     if habits is not None:
         try:
+            if only_with_habits and any_habits is not None and not await any_habits():
+                return 0
             marked = await habits()
         except Exception:
             logger.exception("%s for user %s failed", key, user_id)
@@ -343,6 +348,7 @@ async def schedule_digests(session: AsyncSession, now: datetime) -> int:
                     partial(bot.habit_reminder_text, session, user_id, day, local_now),
                     partial(bot.unmarked_habits, session, user_id, day),
                     only_with_habits=True,
+                    any_habits=partial(habits_service.any_unmarked, session, user_id, day),
                 )
         # A midnight end is on the next local day: yesterday's summary.
         for day in (today, today - timedelta(days=1)) if prefs.evening_summary else ():

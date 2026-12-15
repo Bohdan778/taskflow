@@ -6,17 +6,23 @@ turn the answer into a 500 (#81)."""
 
 import enum
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.habits.history import done_rate, period
 from app.modules.habits.models import Habit, HabitFrequency, HabitLog
-from app.modules.habits.schedule import FIRST_DAY, HabitSchedule, StreakUnit, day_progress
+from app.modules.habits.schedule import (
+    FIRST_DAY,
+    HabitSchedule,
+    StreakUnit,
+    day_progress,
+    monday_of,
+)
 from app.modules.habits.schemas import (
     HabitCreate,
     HabitDay,
@@ -190,6 +196,36 @@ async def unmarked_for_day(session: AsyncSession, user_id: int, day: date) -> li
             h.frequency_type is HabitFrequency.WEEKLY_COUNT and h.day.week_done >= h.day.week_target
         )
     ]
+
+
+async def any_unmarked(session: AsyncSession, user_id: int, day: date) -> bool:
+    """Whether unmarked_for_day would list any habit, in one EXISTS query
+    that loads no marks and counts no streaks: the habit reminder asks it
+    each minute of its grace before it builds the list (#279). Keep it in
+    step with unmarked_for_day and day_progress."""
+    monday = monday_of(day)
+    done = (HabitLog.habit_id == Habit.id, HabitLog.count >= Habit.target)
+    done_that_day = exists().where(*done, HabitLog.log_date == day)
+    week_done = (
+        select(func.count())
+        .where(*done, HabitLog.log_date.between(monday, monday + timedelta(days=6)))
+        .scalar_subquery()
+    )
+    due = or_(
+        Habit.frequency_type == HabitFrequency.DAILY,
+        and_(
+            Habit.frequency_type == HabitFrequency.WEEKDAYS,
+            Habit.frequency_value.op("&")(1 << day.weekday()) != 0,
+        ),
+        and_(
+            Habit.frequency_type == HabitFrequency.WEEKLY_COUNT,
+            week_done < Habit.frequency_value,
+        ),
+    )
+    query = select(
+        exists().where(Habit.user_id == user_id, Habit.archived_at.is_(None), due, ~done_that_day)
+    )
+    return bool(await session.scalar(query))
 
 
 async def habit_history(
