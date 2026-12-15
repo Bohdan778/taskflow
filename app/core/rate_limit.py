@@ -6,20 +6,26 @@ to expire after the window, and every hit within it adds one. Over the limit
 the request gets a 429 in the API's error format, with Retry-After (and
 details.retry_after) saying in how many seconds the window ends.
 
+A fixed window lets up to twice a limit through around the moment one
+window ends and the next begins; for these limits that is acceptable.
+
 Identities are hashed before they become keys, so Redis keeps no emails.
 
-If Redis cannot be reached the limit is skipped and the failure logged with
-the exception's class only (its text can carry the Redis URL with its
-password): an outage of Redis must not lock every user out of logging in.
+If counting fails in any way (Redis down or slow, a timeout) the limit is
+skipped and the failure logged with the exception's class only (its text can
+carry the Redis URL with its password): an outage of Redis must not lock
+every user out of logging in. All the limits of one request are counted in
+one round trip, so a slow Redis delays a request by TIMEOUT at most.
 
 The limits and windows come from Settings (RATE_LIMIT_*), read at each
 request, and RATE_LIMIT_ENABLED=false turns them all off."""
 
+import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass
-from functools import cache
 from typing import Any
+from weakref import WeakKeyDictionary
 
 import redis.asyncio
 from fastapi import Request
@@ -87,12 +93,25 @@ class RateLimited(ApiError):
         self.headers = {"Retry-After": str(retry_after)}
 
 
-@cache
+_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, redis.asyncio.Redis] = WeakKeyDictionary()
+
+
+def _loop_client() -> redis.asyncio.Redis:
+    """The client of the running event loop: an asyncio client works only
+    in the loop it connected in, and uvicorn runs one per process."""
+    loop = asyncio.get_running_loop()
+    client = _clients.get(loop)
+    if client is None:
+        client = redis.asyncio.Redis.from_url(
+            settings.REDIS_URL, socket_connect_timeout=TIMEOUT, socket_timeout=TIMEOUT
+        )
+        _clients[loop] = client
+    return client
+
+
 def redis_client() -> redis.asyncio.Redis:
-    """One client per process; tests put a fake one in its place."""
-    return redis.asyncio.Redis.from_url(
-        settings.REDIS_URL, socket_connect_timeout=TIMEOUT, socket_timeout=TIMEOUT
-    )
+    """Tests put a fake Redis in its place."""
+    return _loop_client()
 
 
 def client_ip(request: Request) -> str:
@@ -106,25 +125,37 @@ def _key(rule: Rule, identity: str) -> str:
     return f"{KEY_PREFIX}{rule.name}:{digest}"
 
 
-async def hit(rule: Rule, identity: str) -> None:
-    """Count one more for `identity`. Raises RateLimited when this one goes
-    over the rule's limit within its window."""
-    if not settings.RATE_LIMIT_ENABLED:
+async def hit(*checks: tuple[Rule, str]) -> None:
+    """Count one more for each (rule, identity), all in one transaction.
+    Raises RateLimited when any of them goes over its rule's limit within its
+    window, with the longest wait among those that did."""
+    if not settings.RATE_LIMIT_ENABLED or not checks:
         return
-    key = _key(rule, identity)
+    keys = [(_key(rule, identity), rule) for rule, identity in checks]
     try:
-        # One transaction: start the window if there is none, count, and read
-        # how long the window has left. INCR keeps the key's TTL.
+        # Per key: start the window if there is none, count, and read how
+        # long the window has left. INCR keeps the key's TTL.
         async with redis_client().pipeline(transaction=True) as pipe:
-            pipe.set(key, 0, ex=rule.window_seconds, nx=True)
-            pipe.incr(key)
-            pipe.ttl(key)
-            _, count, ttl = await pipe.execute()
-    except (redis.RedisError, OSError) as e:
-        logger.warning("rate limit %s skipped, Redis failed: %s", rule.name, type(e).__name__)
+            for key, rule in keys:
+                pipe.set(key, 0, ex=rule.window_seconds, nx=True)
+                pipe.incr(key)
+                pipe.ttl(key)
+            replies = await pipe.execute()
+        waits = []
+        for i, (key, rule) in enumerate(keys):
+            count, ttl = replies[3 * i + 1], replies[3 * i + 2]
+            if ttl < 0:
+                # A key without an expiry would refuse its identity for ever.
+                await redis_client().expire(key, rule.window_seconds)
+                ttl = rule.window_seconds
+            if count > rule.limit:
+                waits.append(max(int(ttl), 1))
+    except Exception as e:  # any failure to count lets the request through
+        names = ", ".join(rule.name for rule, _ in checks)
+        logger.warning("rate limit %s skipped, Redis failed: %s", names, type(e).__name__)
         return
-    if count > rule.limit:
-        raise RateLimited(max(int(ttl), 1))
+    if waits:
+        raise RateLimited(max(waits))
 
 
 async def clear(rule: Rule, identity: str) -> None:
@@ -133,5 +164,5 @@ async def clear(rule: Rule, identity: str) -> None:
         return
     try:
         await redis_client().delete(_key(rule, identity))
-    except (redis.RedisError, OSError) as e:
+    except Exception as e:  # the count then ends with its window
         logger.warning("rate limit %s not cleared, Redis failed: %s", rule.name, type(e).__name__)

@@ -220,3 +220,97 @@ async def test_without_redis_login_still_works(client, user, limits, monkeypatch
     assert r.status_code == 200, r.text
     assert "ConnectionError" in caplog.text
     assert "secret" not in caplog.text
+
+
+async def test_a_count_left_without_an_expiry_gets_one(limits, rate_limit_redis):
+    """A key without a TTL (set by hand, restored from a dump) would refuse
+    its identity for ever; the next hit gives it the window."""
+    rule = rate_limit.Rule("test", 1, 60)
+    await rate_limit_redis.set(rate_limit._key(rule, "someone"), 5)
+
+    with pytest.raises(rate_limit.RateLimited) as refused:
+        await rate_limit.hit((rule, "someone"))
+
+    assert 0 < await rate_limit_redis.ttl(rate_limit._key(rule, "someone")) <= 60
+    assert 0 < refused.value.details["retry_after"] <= 60
+
+
+class _Pipeline:
+    def __init__(self, error: Exception):
+        self.error = error
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+    async def execute(self):
+        raise self.error
+
+
+class _Failing:
+    """A Redis client whose every command fails with `error` when sent."""
+
+    def __init__(self, error: Exception):
+        self.error = error
+
+    def pipeline(self, *args, **kwargs):
+        return _Pipeline(self.error)
+
+    async def delete(self, *args):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        redis.exceptions.TimeoutError("Timeout reading from redis:6379"),
+        RuntimeError("Event loop is closed"),
+    ],
+    ids=["timeout", "any-error"],
+)
+async def test_any_redis_failure_lets_the_login_through(client, user, limits, monkeypatch, error):
+    """Whatever goes wrong with the count, a timeout or a client bound to a
+    closed event loop, login answers as if there were no limit: a 500 would
+    lock everyone out."""
+    monkeypatch.setattr(rate_limit, "redis_client", lambda: _Failing(error))
+
+    r = await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+
+    assert r.status_code == 200, r.text
+
+
+async def test_a_login_counts_all_its_limits_in_one_round_trip(
+    client, user, limits, monkeypatch, rate_limit_redis
+):
+    """A slow Redis delays a login once, not once per limit."""
+    pipelines = 0
+    fake = rate_limit.redis_client()
+    real_pipeline = fake.pipeline
+
+    def counting_pipeline(*args, **kwargs):
+        nonlocal pipelines
+        pipelines += 1
+        return real_pipeline(*args, **kwargs)
+
+    monkeypatch.setattr(fake, "pipeline", counting_pipeline)
+    monkeypatch.setattr(rate_limit, "redis_client", lambda: fake)
+
+    assert (await _fail(client)).status_code == 401
+    assert pipelines == 1
+
+
+def test_each_event_loop_gets_a_client_of_its_own():
+    """An asyncio Redis client works only in the loop it first connected
+    in; a script or a worker task runs in another one."""
+
+    async def current():
+        return rate_limit._loop_client()
+
+    first, second = asyncio.run(current()), asyncio.run(current())
+
+    assert first is not second

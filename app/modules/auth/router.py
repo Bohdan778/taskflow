@@ -20,7 +20,7 @@ async def register(
     data: UserCreate, request: Request, session: AsyncSession = Depends(get_session)
 ):
     """Every attempt counts against the client address's limit (#236)."""
-    await rate_limit.hit(rate_limit.register_per_ip(), rate_limit.client_ip(request))
+    await rate_limit.hit((rate_limit.register_per_ip(), rate_limit.client_ip(request)))
     try:
         user = await auth_service.register(session, data.email, data.password)
     except auth_service.EmailTaken as e:
@@ -37,8 +37,10 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
     and a successful login starts the email's count again. Once the email's
     limit is reached even the right password waits, and an unknown email is
     counted the same way, so the 429 does not tell whether it is registered."""
-    await rate_limit.hit(rate_limit.login_per_ip(), rate_limit.client_ip(request))
-    await rate_limit.hit(rate_limit.login_per_email(), data.email)
+    await rate_limit.hit(
+        (rate_limit.login_per_ip(), rate_limit.client_ip(request)),
+        (rate_limit.login_per_email(), data.email),
+    )
     try:
         access_token = await auth_service.login(session, data.email, data.password)
     except auth_service.InvalidCredentials as e:

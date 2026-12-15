@@ -59,7 +59,7 @@ async def authorize_google_calendar(current_user: User = Depends(get_current_use
     browser to the frontend's callback page, within 10 minutes. Counts
     against the user's limit for connecting (#236)."""
     _require_google()
-    await rate_limit.hit(rate_limit.google_per_user(), str(current_user.id))
+    await rate_limit.hit((rate_limit.google_per_user(), str(current_user.id)))
     return GoogleAuthorization(url=service.start_google(current_user.id))
 
 
