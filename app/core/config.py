@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     # Registration attempts from one address.
     RATE_LIMIT_REGISTER_PER_IP: int = Field(default=10, gt=0)
     RATE_LIMIT_REGISTER_WINDOW_MINUTES: int = Field(default=60, gt=0)
-    # Connecting Google Calendar (authorize and callback together), per user.
+    # Starting to connect Google Calendar (authorize), per user.
     RATE_LIMIT_GOOGLE_PER_USER: int = Field(default=20, gt=0)
     RATE_LIMIT_GOOGLE_WINDOW_MINUTES: int = Field(default=60, gt=0)
 

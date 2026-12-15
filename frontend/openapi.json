@@ -2408,7 +2408,7 @@
           "integrations"
         ],
         "summary": "Authorize Google Calendar",
-        "description": "The address of Google's consent page. From there Google sends the\nbrowser to the frontend's callback page, within 10 minutes. Counts\nagainst the user's limit for connecting, with the callback (#236).",
+        "description": "The address of Google's consent page. From there Google sends the\nbrowser to the frontend's callback page, within 10 minutes. Counts\nagainst the user's limit for connecting (#236).",
         "operationId": "authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post",
         "responses": {
           "200": {
@@ -2448,7 +2448,7 @@
           "integrations"
         ],
         "summary": "Finish Google Calendar",
-        "description": "Finish connecting with the code and the state Google sent the browser\nback with. Only the user who started can, and once. Counts against the\nuser's limit for connecting, with authorize (#236).",
+        "description": "Finish connecting with the code and the state Google sent the browser\nback with. Only the user who started can, and once. Not rate limited:\na 429 here would waste the consent just given, and the state it needs\ncomes only from authorize, which is (#236).",
         "operationId": "finish_google_calendar_api_v1_integrations_google_calendar_callback_post",
         "requestBody": {
           "content": {
@@ -2479,16 +2479,6 @@
           },
           "503": {
             "description": "This server has no Google client configured"
-          },
-          "429": {
-            "description": "Too many attempts: wait the seconds in the Retry-After header",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
           },
           "422": {
             "description": "Validation Error",

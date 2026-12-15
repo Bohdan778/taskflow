@@ -618,7 +618,7 @@ export interface paths {
          * Authorize Google Calendar
          * @description The address of Google's consent page. From there Google sends the
          *     browser to the frontend's callback page, within 10 minutes. Counts
-         *     against the user's limit for connecting, with the callback (#236).
+         *     against the user's limit for connecting (#236).
          */
         post: operations["authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post"];
         delete?: never;
@@ -639,8 +639,9 @@ export interface paths {
         /**
          * Finish Google Calendar
          * @description Finish connecting with the code and the state Google sent the browser
-         *     back with. Only the user who started can, and once. Counts against the
-         *     user's limit for connecting, with authorize (#236).
+         *     back with. Only the user who started can, and once. Not rate limited:
+         *     a 429 here would waste the consent just given, and the state it needs
+         *     comes only from authorize, which is (#236).
          */
         post: operations["finish_google_calendar_api_v1_integrations_google_calendar_callback_post"];
         delete?: never;
@@ -3088,14 +3089,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
-            };
-            /** @description Too many attempts: wait the seconds in the Retry-After header */
-            429: {
-                headers: {
-                    "Retry-After"?: number;
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Google did not answer as expected */
             502: {

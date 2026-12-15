@@ -57,7 +57,7 @@ async def read_google_calendar(
 async def authorize_google_calendar(current_user: User = Depends(get_current_user)):
     """The address of Google's consent page. From there Google sends the
     browser to the frontend's callback page, within 10 minutes. Counts
-    against the user's limit for connecting, with the callback (#236)."""
+    against the user's limit for connecting (#236)."""
     _require_google()
     await rate_limit.hit(rate_limit.google_per_user(), str(current_user.id))
     return GoogleAuthorization(url=service.start_google(current_user.id))
@@ -70,7 +70,6 @@ async def authorize_google_calendar(current_user: User = Depends(get_current_use
         400: {"description": "Expired, started by another user, or no calendar permission"},
         502: {"description": "Google did not answer as expected"},
         **_NOT_CONFIGURED,
-        **rate_limit.TOO_MANY_REQUESTS,
     },
 )
 async def finish_google_calendar(
@@ -79,10 +78,10 @@ async def finish_google_calendar(
     current_user: User = Depends(get_current_user),
 ):
     """Finish connecting with the code and the state Google sent the browser
-    back with. Only the user who started can, and once. Counts against the
-    user's limit for connecting, with authorize (#236)."""
+    back with. Only the user who started can, and once. Not rate limited:
+    a 429 here would waste the consent just given, and the state it needs
+    comes only from authorize, which is (#236)."""
     _require_google()
-    await rate_limit.hit(rate_limit.google_per_user(), str(current_user.id))
     try:
         integration = await service.connect_google(
             session, current_user.id, code=payload.code, state=payload.state

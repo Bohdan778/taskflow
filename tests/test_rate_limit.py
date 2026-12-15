@@ -161,13 +161,27 @@ async def test_connecting_google_calendar_is_limited_per_user(
         assert r.status_code == 200, r.text
 
     assert (await client.post(f"{GOOGLE}/authorize", headers=user["headers"])).status_code == 429
-    callback = await client.post(
-        f"{GOOGLE}/callback", headers=user["headers"], json={"code": "c", "state": "s"}
-    )
-    assert callback.status_code == 429, "the callback counts in the same limit"
 
     r = await client.post(f"{GOOGLE}/authorize", headers=other_user["headers"])
     assert r.status_code == 200
+
+
+async def test_the_google_callback_is_not_refused_by_the_limit(client, user, limits, fake):
+    """The last authorize within the limit sends the user to Google; a 429
+    on the way back would waste the consent they just gave (Google's code
+    works once). The callback needs a state from authorize anyway."""
+    url = None
+    for _ in range(2):
+        r = await client.post(f"{GOOGLE}/authorize", headers=user["headers"])
+        assert r.status_code == 200, r.text
+        url = r.json()["url"]
+
+    code, state = fake.consent(url)
+    r = await client.post(
+        f"{GOOGLE}/callback", headers=user["headers"], json={"code": code, "state": state}
+    )
+
+    assert r.status_code == 200, r.text
 
 
 async def test_redis_keeps_no_email_in_plain_text(client, user, limits, rate_limit_redis):
