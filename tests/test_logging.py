@@ -180,13 +180,25 @@ def test_text_line_is_readable_and_masked():
     assert "abc123" not in line
 
 
+@pytest.fixture(autouse=True)
+def no_log_settings_from_the_environment(monkeypatch):
+    for name in ("LOG_FORMAT", "LOG_LEVEL"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _settings(**values) -> Settings:
+    """Settings from these values alone, not from .env."""
+    return Settings(
+        _env_file=None, DATABASE_URL=settings.DATABASE_URL, SECRET_KEY="x" * 16, **values
+    )
+
+
 def test_log_format_auto_is_json_only_in_prod():
-    base = {"DATABASE_URL": settings.DATABASE_URL, "SECRET_KEY": "x" * 16}
-    assert Settings(**base, ENV="prod").log_json
-    assert not Settings(**base, ENV="dev").log_json
-    assert Settings(**base, ENV="dev", LOG_FORMAT="JSON").log_json
-    assert not Settings(**base, ENV="prod", LOG_FORMAT="text").log_json
-    assert Settings(**base, LOG_LEVEL="debug").LOG_LEVEL == "DEBUG"
+    assert _settings(ENV="prod").log_json
+    assert not _settings(ENV="dev").log_json
+    assert _settings(ENV="dev", LOG_FORMAT="JSON").log_json
+    assert not _settings(ENV="prod", LOG_FORMAT="text").log_json
+    assert _settings(LOG_LEVEL="debug").LOG_LEVEL == "DEBUG"
 
 
 @pytest.fixture
@@ -214,14 +226,13 @@ def _ours(root: logging.Logger) -> list[logging.Handler]:
 
 
 def test_configure_logging_installs_one_handler_and_takes_uvicorn_over(restore_logging):
-    base = {"DATABASE_URL": settings.DATABASE_URL, "SECRET_KEY": "x" * 16}
     access = logging.getLogger("uvicorn.access")
     access.addHandler(logging.StreamHandler())
     access.propagate = False
     access.setLevel(logging.INFO)
 
-    configure_logging(Settings(**base, LOG_FORMAT="json", LOG_LEVEL="WARNING"))
-    configure_logging(Settings(**base, LOG_FORMAT="json", LOG_LEVEL="WARNING"))
+    configure_logging(_settings(LOG_FORMAT="json", LOG_LEVEL="WARNING"))
+    configure_logging(_settings(LOG_FORMAT="json", LOG_LEVEL="WARNING"))
 
     root = logging.getLogger()
     ours = _ours(root)
@@ -232,18 +243,17 @@ def test_configure_logging_installs_one_handler_and_takes_uvicorn_over(restore_l
     assert access.propagate
     assert access.level == logging.NOTSET  # LOG_LEVEL decides, not uvicorn's INFO
 
-    configure_logging(Settings(**base, LOG_FORMAT="text"))
+    configure_logging(_settings(LOG_FORMAT="text"))
     assert isinstance(_ours(root)[0].formatter, TextFormatter)
 
 
 def test_access_log_switched_off_in_uvicorn_stays_off(restore_logging):
-    base = {"DATABASE_URL": settings.DATABASE_URL, "SECRET_KEY": "x" * 16}
     access = logging.getLogger("uvicorn.access")
     # What uvicorn --no-access-log leaves.
     access.handlers.clear()
     access.propagate = False
 
-    configure_logging(Settings(**base))
+    configure_logging(_settings())
 
     assert not access.propagate
 
