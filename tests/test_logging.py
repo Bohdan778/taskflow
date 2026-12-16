@@ -5,6 +5,8 @@ import asyncio
 import io
 import json
 import logging
+import sys
+import threading
 
 import httpx
 import pytest
@@ -211,7 +213,9 @@ def restore_logging():
         for name in names
         for logger in [logging.getLogger(name)]
     }
+    hooks = sys.excepthook, threading.excepthook
     yield
+    sys.excepthook, threading.excepthook = hooks
     root.handlers[:] = handlers
     root.setLevel(level)
     for name, (h, propagate, logger_level) in saved.items():
@@ -443,3 +447,24 @@ async def test_ids_outlive_an_unhandled_error_for_the_servers_traceback_line():
 
     assert await asyncio.create_task(serve()) == "req-500"
     assert request_id_var.get() is None
+
+
+def test_uncaught_errors_are_logged_masked(restore_logging, captured):
+    configure_logging(_settings(LOG_FORMAT="json"))
+
+    try:
+        raise ValueError("login failed for password=hunter2")
+    except ValueError as error:
+        sys.excepthook(type(error), error, error.__traceback__)
+
+    def crash() -> None:
+        raise RuntimeError("token=abc123")
+
+    worker = threading.Thread(target=crash)
+    worker.start()
+    worker.join()
+
+    crashes = [e for e in captured.entries() if e["message"] == "Uncaught exception"]
+    assert [e["level"] for e in crashes] == ["CRITICAL", "CRITICAL"]
+    assert "hunter2" not in captured.text
+    assert "abc123" not in captured.text

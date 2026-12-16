@@ -18,8 +18,10 @@ import json
 import logging
 import re
 import sys
+import threading
 import traceback
 from datetime import UTC, datetime
+from types import TracebackType
 from typing import Any
 
 from app.core.config import Settings, settings
@@ -221,6 +223,22 @@ class TextFormatter(logging.Formatter):
 _HANDED_OVER = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "aiogram")
 
 
+def _log_uncaught(
+    kind: type[BaseException], error: BaseException, tb: TracebackType | None
+) -> None:
+    """Crash tracebacks go through logging, so they are masked like the rest."""
+    if issubclass(kind, KeyboardInterrupt):
+        sys.__excepthook__(kind, error, tb)
+        return
+    logging.getLogger("taskflow").critical("Uncaught exception", exc_info=(kind, error, tb))
+
+
+def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
+    if args.exc_value is None:
+        return
+    _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def configure_logging(config: Settings = settings) -> None:
     """Send every log to stderr in the configured format and level. Safe to
     call again: it replaces the handler it installed before."""
@@ -244,3 +262,8 @@ def configure_logging(config: Settings = settings) -> None:
         logger.propagate = True
         # Their level comes from LOG_LEVEL, not from the one uvicorn set.
         logger.setLevel(logging.NOTSET)
+
+    # Warnings and crashes otherwise print straight to stderr, unmasked.
+    logging.captureWarnings(True)
+    sys.excepthook = _log_uncaught
+    threading.excepthook = _log_uncaught_in_thread
