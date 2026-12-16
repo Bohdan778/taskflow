@@ -69,7 +69,7 @@ def _mask_named(match: re.Match[str]) -> str:
 
 _PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
     # Authorization: Bearer <token> or Basic <credentials>; a bearer token
-    # anywhere. "Basic" alone is an ordinary word.
+    # anywhere.
     (
         re.compile(
             r"(authorization[\"']?\s*[:=]\s*[\"']?)(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+",
@@ -82,28 +82,29 @@ _PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
     (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"), MASK),
     # A Telegram bot token, e.g. in an api.telegram.org/bot<token>/... address.
     (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), MASK),
+    # The password in an address: postgresql+asyncpg://user:pw@db, redis://:pw@host
+    (re.compile(r"(://[^/\s:@]*:)[^@\s/]+@"), rf"\1{MASK}@"),
     # ?code=...&refresh_token=... in an address.
     (
         re.compile(rf"([?&](?:{_query_names}|{_name})=)[^&#\s\"']*", re.IGNORECASE),
         rf"\1{MASK}",
     ),
-    # "password": "x", 'token': 'x', password=x, secret: x
+    # "password": "x", 'token': 'x', password=x, secret: x, and the same in
+    # JSON that was escaped into a string ({\"password\": \"x\"}).
     (
         re.compile(
-            rf"(?P<before>(?<![A-Za-z0-9_.-])[\"']?(?P<name>{_name})[\"']?\s*[:=]\s*)"
+            rf"(?P<before>(?<![A-Za-z0-9_.-])\\?[\"']?(?P<name>{_name})\\?[\"']?\s*[:=]\s*)"
             # Not a value masked above already.
-            rf"(?!{re.escape(MASK)})(?:\"[^\"]*\"|'[^']*'|[^\s,;&}}\])\"']+)",
+            rf"(?!{re.escape(MASK)})"
+            r"(?:\\\"(?:(?!\\\").)*\\\"|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\s,;&}\])\"'\\]+)",
             re.IGNORECASE,
         ),
         _mask_named,
     ),
     # An Argon2 password hash.
     (re.compile(r"\$argon2(?:id|i|d)\$[^\s'\")\]]+"), MASK),
-    # SQLAlchemy errors end with the statement's parameters.
-    (
-        re.compile(r"\[parameters: .*?\](?=\s*(?:\n|\(Background|$))", re.DOTALL),
-        f"[parameters: {MASK}]",
-    ),
+    # SQLAlchemy errors give the statement's parameters, to the end of the line.
+    (re.compile(r"\[parameters: [^\n]*"), f"[parameters: {MASK}]"),
 )
 
 

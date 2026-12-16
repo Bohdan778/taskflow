@@ -66,6 +66,12 @@ BOT_TOKEN = "123456789:AAH-abcdefghijklmnopqrstuvwxyz012345"
         ("x-api-key: abc555", "abc555"),
         ("secret = settings.SECRET_KEY", "SECRET_KEY"),
         ("GET /callback?refresh_token=rt1&x=1", "rt1"),
+        # Escaped quotes, addresses with a password, parameters mid-line.
+        ('{\\"password\\": \\"esc4pe\\"}', "esc4pe"),
+        ('{"password": "a\\"b c"}', "b c"),
+        ("connect to postgresql+asyncpg://u:dbpw9@db:5432/x failed", "dbpw9"),
+        ("redis://:rpw7@host:6379/0", "rpw7"),
+        ("x [parameters: ('a', 'secret9')] trailing", "secret9"),
     ],
 )
 def test_redact_masks_secrets(text, secret):
