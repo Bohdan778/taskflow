@@ -1,25 +1,72 @@
+import ipaddress
+import re
 import sys
 from functools import lru_cache
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173/settings/google-calendar/callback"
+CORS_ORIGINS_DEFAULT = "http://localhost:5173"
+GOOGLE_REDIRECT_PATH = "/settings/google-calendar/callback"
+GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173" + GOOGLE_REDIRECT_PATH
+# ENV=prod (#231): SECRET_KEY at least this long (secrets.token_urlsafe(48),
+# as in .env.example, gives 64), and none of the placeholders in this
+# repository (.env.example, docker-compose.yml, CI, tests) contain these.
+PROD_SECRET_KEY_MIN_LENGTH = 32
+SECRET_KEY_PLACEHOLDER_MARKERS = ("change-me", "not-for-production")
+# A host name, optionally with a port: taskflow.example.com, 1.2.3.4.sslip.io:8443
+_DOMAIN_PATTERN = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
+
+
+def _is_local_host(host: str | None) -> bool:
+    """localhost, *.localhost and loopback or unspecified addresses."""
+    if not host:
+        return False
+    host = host.strip("[]").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
+
+
+def _derived_addresses(domain: str | None) -> tuple[str, str]:
+    """CORS_ORIGINS and GOOGLE_REDIRECT_URI when they are not set."""
+    if domain:
+        return f"https://{domain}", f"https://{domain}{GOOGLE_REDIRECT_PATH}"
+    return CORS_ORIGINS_DEFAULT, GOOGLE_REDIRECT_DEFAULT
+
+
+def _origin_is_local(origin: str) -> bool:
+    try:
+        return _is_local_host(urlsplit(origin).hostname)
+    except ValueError:  # an unparsable origin, such as an unclosed "[::1"
+        return "localhost" in origin.lower()
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # ENV=prod refuses to start on a placeholder SECRET_KEY, local or "*" CORS
+    # origins, no CREDENTIALS_ENCRYPTION_KEY or no DOMAIN (#231, _prod_checks).
     ENV: Literal["dev", "test", "prod"] = "dev"
+    # The site's host name, without https:// (#231): taskflow.example.com.
+    # CORS_ORIGINS and GOOGLE_REDIRECT_URI follow from it unless set
+    # themselves. Required with ENV=prod.
+    DOMAIN: str | None = None
     DATABASE_URL: str
     SECRET_KEY: str = Field(min_length=16)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, gt=0)
     # Comma-separated list in .env: CORS_ORIGINS=http://localhost:5173,http://localhost:3000
-    CORS_ORIGINS: str = "http://localhost:5173"
+    # Unset: https://DOMAIN, or http://localhost:5173 without DOMAIN.
+    CORS_ORIGINS: str = ""
     # Broker of the background worker (Celery, app/worker.py).
     REDIS_URL: str = "redis://localhost:6379/0"
     # Telegram bot (#30). Without both, the API says linking is unavailable
@@ -41,8 +88,9 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: str | None = None
     # The frontend page Google sends the browser back to; the client in
-    # Google Cloud must list exactly this address.
-    GOOGLE_REDIRECT_URI: str = GOOGLE_REDIRECT_DEFAULT
+    # Google Cloud must list exactly this address. Unset: that page on
+    # https://DOMAIN, or on http://localhost:5173 without DOMAIN.
+    GOOGLE_REDIRECT_URI: str = ""
     # Rate limits (#236, app/core/rate_limit.py), counted in Redis per window.
     # Over a limit the API answers 429 with Retry-After. If Redis is down the
     # limits are skipped, so an outage does not lock everyone out.
@@ -72,6 +120,11 @@ class Settings(BaseSettings):
     # text otherwise. Secrets are masked in both.
     LOG_FORMAT: Literal["auto", "json", "text"] = "auto"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    # Threads hashing passwords at once (app/core/security.py). Unset: the
+    # cores this process may use / Argon2's parallelism. Set it when a CPU
+    # quota (docker --cpus, compose cpus limits) caps the container, which
+    # the process cannot see (review of #273).
+    PASSWORD_HASH_WORKERS: int | None = Field(default=None, gt=0)
 
     @field_validator("LOG_FORMAT", "LOG_LEVEL", mode="before")
     @classmethod
@@ -108,6 +161,8 @@ class Settings(BaseSettings):
         "CREDENTIALS_ENCRYPTION_KEY",
         "GOOGLE_CLIENT_ID",
         "GOOGLE_CLIENT_SECRET",
+        "DOMAIN",
+        "PASSWORD_HASH_WORKERS",
         mode="before",
     )
     @classmethod
@@ -121,11 +176,28 @@ class Settings(BaseSettings):
             return v or None
         return v
 
+    @field_validator("DOMAIN")
+    @classmethod
+    def _domain_is_a_host(cls, v: str | None) -> str | None:
+        if v is not None:
+            v = v.lower()
+            if not _DOMAIN_PATTERN.fullmatch(v):
+                raise ValueError("must be a host name only, like taskflow.example.com")
+            _, colon, port = v.partition(":")
+            if colon and not 1 <= int(port) <= 65535:
+                raise ValueError("port must be from 1 to 65535")
+        return v
+
+    @field_validator("CORS_ORIGINS")
+    @classmethod
+    def _cors_strip(cls, v: str) -> str:
+        return v.strip()  # CORS_ORIGINS= means unset
+
     @field_validator("GOOGLE_REDIRECT_URI")
     @classmethod
     def _redirect_address(cls, v: str) -> str:
-        v = v.strip() or GOOGLE_REDIRECT_DEFAULT  # GOOGLE_REDIRECT_URI= means unset
-        if not v.startswith(("http://", "https://")):
+        v = v.strip()  # GOOGLE_REDIRECT_URI= means unset
+        if v and not v.startswith(("http://", "https://")):
             raise ValueError("must start with 'http://' or 'https://'")
         return v
 
@@ -138,6 +210,53 @@ class Settings(BaseSettings):
             except ValueError as exc:
                 raise ValueError("must be a Fernet key, see .env.example") from exc
         return v
+
+    @model_validator(mode="after")
+    def _addresses_from_domain(self) -> Self:
+        cors, redirect = _derived_addresses(self.DOMAIN)
+        self.CORS_ORIGINS = self.CORS_ORIGINS or cors
+        self.GOOGLE_REDIRECT_URI = self.GOOGLE_REDIRECT_URI or redirect
+        return self
+
+    @model_validator(mode="after")
+    def _prod_checks(self) -> Self:
+        if self.ENV != "prod":
+            return self
+        problems = []
+        key = self.SECRET_KEY.lower()
+        if any(marker in key for marker in SECRET_KEY_PLACEHOLDER_MARKERS):
+            problems.append("SECRET_KEY is a placeholder, generate one (see .env.example)")
+        elif len(self.SECRET_KEY) < PROD_SECRET_KEY_MIN_LENGTH:
+            problems.append(f"SECRET_KEY must be at least {PROD_SECRET_KEY_MIN_LENGTH} characters")
+        domain_ok = False
+        if not self.DOMAIN:
+            problems.append("DOMAIN is required, like taskflow.example.com")
+        elif _is_local_host(self.DOMAIN.rsplit(":", 1)[0]):
+            problems.append("DOMAIN must not be a local address")
+        else:
+            domain_ok = True
+        # Addresses derived from a missing or local DOMAIN are local too: the
+        # DOMAIN problem alone names that cause. Ones set by hand are checked.
+        cors, redirect = _derived_addresses(self.DOMAIN)
+        origins = self.cors_origins_list
+        if "*" in origins:
+            problems.append("CORS_ORIGINS must not contain '*'")
+        if any(not o.startswith(("http://", "https://")) for o in origins if o != "*"):
+            # A browser always sends the scheme: such an entry never matches.
+            problems.append("CORS_ORIGINS entries must start with http:// or https://")
+        if (domain_ok or self.CORS_ORIGINS != cors) and any(
+            _origin_is_local(o) for o in origins if o != "*"
+        ):
+            problems.append("CORS_ORIGINS must not contain localhost or a loopback address")
+        if (domain_ok or self.GOOGLE_REDIRECT_URI != redirect) and _origin_is_local(
+            self.GOOGLE_REDIRECT_URI
+        ):
+            problems.append("GOOGLE_REDIRECT_URI must not point to localhost")
+        if not self.CREDENTIALS_ENCRYPTION_KEY:
+            problems.append("CREDENTIALS_ENCRYPTION_KEY is required (see .env.example)")
+        if problems:
+            raise ValueError("ENV=prod refuses to start: " + "; ".join(problems))
+        return self
 
     @model_validator(mode="after")
     def _google_is_complete(self) -> Self:
