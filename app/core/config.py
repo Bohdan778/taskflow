@@ -35,6 +35,13 @@ def _is_local_host(host: str | None) -> bool:
     return address.is_loopback or address.is_unspecified
 
 
+def _derived_addresses(domain: str | None) -> tuple[str, str]:
+    """CORS_ORIGINS and GOOGLE_REDIRECT_URI when they are not set."""
+    if domain:
+        return f"https://{domain}", f"https://{domain}{GOOGLE_REDIRECT_PATH}"
+    return CORS_ORIGINS_DEFAULT, GOOGLE_REDIRECT_DEFAULT
+
+
 def _origin_is_local(origin: str) -> bool:
     try:
         return _is_local_host(urlsplit(origin).hostname)
@@ -203,13 +210,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _addresses_from_domain(self) -> Self:
-        site = f"https://{self.DOMAIN}" if self.DOMAIN else None
-        if not self.CORS_ORIGINS:
-            self.CORS_ORIGINS = site or CORS_ORIGINS_DEFAULT
-        if not self.GOOGLE_REDIRECT_URI:
-            self.GOOGLE_REDIRECT_URI = (
-                site + GOOGLE_REDIRECT_PATH if site else GOOGLE_REDIRECT_DEFAULT
-            )
+        cors, redirect = _derived_addresses(self.DOMAIN)
+        self.CORS_ORIGINS = self.CORS_ORIGINS or cors
+        self.GOOGLE_REDIRECT_URI = self.GOOGLE_REDIRECT_URI or redirect
         return self
 
     @model_validator(mode="after")
@@ -222,16 +225,26 @@ class Settings(BaseSettings):
             problems.append("SECRET_KEY is a placeholder, generate one (see .env.example)")
         elif len(self.SECRET_KEY) < PROD_SECRET_KEY_MIN_LENGTH:
             problems.append(f"SECRET_KEY must be at least {PROD_SECRET_KEY_MIN_LENGTH} characters")
+        domain_ok = False
         if not self.DOMAIN:
             problems.append("DOMAIN is required, like taskflow.example.com")
         elif _is_local_host(self.DOMAIN.rsplit(":", 1)[0]):
             problems.append("DOMAIN must not be a local address")
+        else:
+            domain_ok = True
+        # Addresses derived from a missing or local DOMAIN are local too: the
+        # DOMAIN problem alone names that cause. Ones set by hand are checked.
+        cors, redirect = _derived_addresses(self.DOMAIN)
         origins = self.cors_origins_list
         if "*" in origins:
             problems.append("CORS_ORIGINS must not contain '*'")
-        if any(_origin_is_local(o) for o in origins if o != "*"):
+        if (domain_ok or self.CORS_ORIGINS != cors) and any(
+            _origin_is_local(o) for o in origins if o != "*"
+        ):
             problems.append("CORS_ORIGINS must not contain localhost or a loopback address")
-        if _origin_is_local(self.GOOGLE_REDIRECT_URI):
+        if (domain_ok or self.GOOGLE_REDIRECT_URI != redirect) and _origin_is_local(
+            self.GOOGLE_REDIRECT_URI
+        ):
             problems.append("GOOGLE_REDIRECT_URI must not point to localhost")
         if not self.CREDENTIALS_ENCRYPTION_KEY:
             problems.append("CREDENTIALS_ENCRYPTION_KEY is required (see .env.example)")

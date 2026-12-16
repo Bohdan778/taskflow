@@ -121,6 +121,26 @@ def test_prod_names_every_problem_at_once():
         assert name in message
 
 
+def test_a_missing_domain_is_one_problem_not_three():
+    """Without DOMAIN the derived addresses are localhost; only DOMAIN is named."""
+    with pytest.raises(ValidationError) as caught:
+        _prod(DOMAIN="")
+
+    message = str(caught.value)
+    assert "DOMAIN is required" in message
+    assert "CORS_ORIGINS" not in message
+    assert "GOOGLE_REDIRECT_URI" not in message
+
+
+def test_local_addresses_set_by_hand_are_named_even_without_domain():
+    with pytest.raises(ValidationError) as caught:
+        _prod(DOMAIN="", CORS_ORIGINS="http://localhost:5173")
+
+    message = str(caught.value)
+    assert "DOMAIN is required" in message
+    assert "CORS_ORIGINS" in message
+
+
 def test_prod_checks_do_not_apply_outside_prod():
     for env in ("dev", "test"):
         local = _settings(ENV=env, SECRET_KEY="change-me-to-a-long-random-string")
