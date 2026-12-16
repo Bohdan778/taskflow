@@ -6,6 +6,11 @@
 #   WEB_CONCURRENCY      number of API processes (default 1)
 #   FORWARDED_ALLOW_IPS  address of the reverse proxy whose X-Forwarded-*
 #                        headers are trusted (default 127.0.0.1,::1; Caddy, #235)
+#   UVICORN_TIMEOUT_KEEP_ALIVE  seconds an idle connection stays open (125
+#                        here, uvicorn's own default is 5): longer than
+#                        Caddy keeps idle upstream connections (2 min), or
+#                        Caddy may send a request on a connection uvicorn has
+#                        just closed and answer a POST with 502 (#235)
 #
 # Build for the x86 server: docker build --platform linux/amd64 .
 FROM python:3.11-slim
@@ -15,6 +20,7 @@ FROM python:3.11-slim
 # never logs SQL with its parameters (echo in dev). docker-compose.yml sets
 # ENV=dev for the local stack.
 ENV ENV=prod \
+    UVICORN_TIMEOUT_KEEP_ALIVE=125 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
