@@ -141,6 +141,34 @@ async def test_the_new_password_is_stored_hashed(client, user, db_engine):
     assert stored.startswith("$argon2")
 
 
+async def test_a_change_from_a_session_ended_meanwhile_changes_nothing(
+    client, user, db_engine, monkeypatch
+):
+    """The token is checked when the request starts. If another request ends
+    every session while this one checks the current password, this one must
+    not set its password after all."""
+    from app.core import security
+    from app.modules.auth import service
+
+    async def verify_while_another_change_lands(password_hash, password):
+        async with db_engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE users SET token_version = token_version + 1 WHERE id = :id"),
+                {"id": user["id"]},
+            )
+        return await security.verify_password(password_hash, password)
+
+    monkeypatch.setattr(service, "verify_password", verify_while_another_change_lands)
+
+    r = await _change(client, user["headers"], user["password"])
+
+    assert r.status_code == 401, r.text
+    assert r.json()["error"]["code"] == "unauthorized"
+    monkeypatch.undo()
+    assert (await _login(client, user["email"], user["password"])).status_code == 200
+    assert (await _login(client, user["email"], NEW_PASSWORD)).status_code == 401
+
+
 # --- log out everywhere ------------------------------------------------------
 
 

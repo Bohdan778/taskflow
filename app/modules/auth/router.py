@@ -87,6 +87,8 @@ async def change_password(
         )
     except auth_service.WrongPassword as e:
         raise ApiError(400, "Current password is incorrect", code="wrong_password") from e
+    except auth_service.SessionEnded as e:
+        raise _session_ended() from e
     await session.commit()
     await rate_limit.clear(limit)
     return Token(access_token=access_token)
@@ -98,5 +100,13 @@ async def logout_all(
 ):
     """End every session of the user, this one too: every token made so far
     stops working (#237). The password stays and logs in again."""
-    await auth_service.logout_everywhere(session, user)
+    try:
+        await auth_service.logout_everywhere(session, user)
+    except auth_service.SessionEnded as e:
+        raise _session_ended() from e
     await session.commit()
+
+
+def _session_ended() -> HTTPException:
+    """The same 401 as a token that get_current_user turns away (#237)."""
+    return HTTPException(status_code=401, detail="Invalid or expired token")

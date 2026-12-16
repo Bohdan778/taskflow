@@ -27,6 +27,11 @@ class WrongPassword(ValueError):
     """The current password given for a change is not the user's."""
 
 
+class SessionEnded(ValueError):
+    """Another request ended the user's sessions after this one's token was
+    checked: the token no longer authenticates, so nothing is changed."""
+
+
 async def register(session: AsyncSession, email: str, password: str) -> User:
     """Add a user with a hashed password and default settings.
     Raises EmailTaken."""
@@ -48,7 +53,7 @@ async def login(session: AsyncSession, email: str, password: str) -> str:
 async def change_password(session: AsyncSession, user: User, current: str, new: str) -> str:
     """Set a new password and end every session of the user (#237): their
     tokens stop working, on this device too. Returns a token for this device
-    to go on with. Raises WrongPassword."""
+    to go on with. Raises WrongPassword, or SessionEnded."""
     if not await verify_password(user.password_hash, current):
         raise WrongPassword
     return create_access_token(
@@ -57,22 +62,24 @@ async def change_password(session: AsyncSession, user: User, current: str, new: 
 
 
 async def logout_everywhere(session: AsyncSession, user: User) -> None:
-    """End every session of the user, this one too (#237)."""
+    """End every session of the user, this one too (#237). Raises
+    SessionEnded."""
     await _new_token_version(session, user)
 
 
 async def _new_token_version(session: AsyncSession, user: User, **changes: str) -> int:
     """Raise the user's token version, so every token made before no longer
-    authenticates, together with `changes` to the user's row. Counted by the
-    database, not from the version read earlier: of two requests at once
-    neither undoes the other's raise."""
+    authenticates, together with `changes` to the user's row. Only from the
+    version the request authenticated with: if another request raised it
+    meanwhile, this token was ended too and nothing changes (SessionEnded)."""
     version = await session.scalar(
         update(User)
-        .where(User.id == user.id)
+        .where(User.id == user.id, User.token_version == user.token_version)
         .values(token_version=User.token_version + 1, **changes)
         .returning(User.token_version)
         # The user object is the one get_current_user loaded: keep it current.
         .execution_options(synchronize_session="fetch")
     )
-    assert version is not None  # the user authenticated in this request
+    if version is None:
+        raise SessionEnded
     return version
