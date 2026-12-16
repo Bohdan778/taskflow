@@ -398,6 +398,21 @@ npm run dev               # http://localhost:5173
 | `npm test` | Vitest + Testing Library |
 | `npm run gen:api` | типи API з `openapi.json` у `src/lib/api/schema.d.ts` |
 
+### Production-образ frontend
+
+`frontend/Dockerfile` (#233) збирає застосунок (`npm ci`, `npm run build`) і віддає `dist/` через nginx на порту 8080 від користувача `nginx` (uid 101), без root. Будь-який шлях, що не є файлом (`/tasks/1` тощо), отримує `index.html`, тож після перезавантаження чи за посиланням відкривається застосунок. `index.html` не кешується, а файли з `/assets/` (з хешем у назві) кешуються на рік; відсутній файл з `/assets/` дає 404, а не `index.html`. Конфіг: `frontend/nginx/nginx.conf`. HTTPS, заголовки безпеки й маршрут `/api` на backend додасть Caddy перед ним (#235).
+
+Адреса API потрапляє в бандл під час збірки, тому її задає аргумент `VITE_API_URL` (як у `frontend/.env`: без `/api/v1`); без нього збірка падає. Файли `.env` в образ не потрапляють (`frontend/.dockerignore`). Перевірити локально:
+
+```bash
+docker build --platform linux/amd64 --build-arg VITE_API_URL=http://localhost:8000 -t taskflow-frontend frontend
+docker run -d --name tf-web -p 127.0.0.1:8080:8080 taskflow-frontend
+docker inspect tf-web --format '{{.State.Health.Status}}'    # healthy
+sh frontend/scripts/check-image.sh http://127.0.0.1:8080     # те саме перевіряє CI
+```
+
+Стадія збірки йде на платформі машини (її результат лише статичні файли), а образ nginx під `linux/amd64`, тож на ARM-ноутбуці збирається без емуляції Node.
+
 ### Перевірка в браузері (Claude Code)
 
 Скіл `playwright-cli` (`.claude/skills/playwright-cli/`, від Microsoft, Apache-2.0) дає Claude Code відкрити запущений `npm run dev` у браузері: пройти маршрути, клікнути, прочитати консоль, перемкнути тему і зробити скриншот. Скіл викликає команду `playwright-cli`, її треба встановити один раз:
@@ -521,7 +536,8 @@ GitHub Actions (`.github/workflows/ci.yml`) запускається на кож
 
 - **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`), а також відповідність `frontend/openapi.json` до API;
 - **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow);
-- **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка.
+- **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка;
+- **frontend-image**: збірка `frontend/Dockerfile` під `linux/amd64`, контейнер стає healthy, працює не від root і віддає застосунок, зокрема глибокі маршрути (`frontend/scripts/check-image.sh`).
 
 Окремий workflow **Windows** (`.github/workflows/windows.yml`) на `windows-latest` запускає лише `frontend/vitest.drive-letter.test.ts`: тест, що Vitest, запущений з теки з малою літерою диска (`c:\…`), завантажує себе один раз (#104). На Ubuntu цей тест пропускається. Workflow запускається не на кожен PR, а лише коли змінено те, від чого тест залежить: файли в корені `frontend/` (зокрема `package-lock.json` і `vite.config.ts`), `frontend/src/test/`, `frontend/src/lib/env*` або сам workflow. Крім того, щопонеділка о 06:00 UTC він запускається на `main`: так видно поломки, що приходять ззовні репозиторію (нова версія Node 24.x чи образу `windows-latest`). Про невдалий запуск за розкладом GitHub повідомляє того, хто останнім змінював рядок `cron`. Версія Node у `windows.yml` і `ci.yml` однакова: змінюйте її в обох. Вручну для будь-якої гілки, що містить цей workflow: `gh workflow run windows.yml --ref <гілка>`. Не робіть його обов'язковою перевіркою (required check) у захисті гілки: на PR без цих змін він не запускається, і обов'язкова перевірка чекала б на нього вічно.
 
