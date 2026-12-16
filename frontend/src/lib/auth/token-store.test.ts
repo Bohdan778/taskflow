@@ -64,6 +64,42 @@ describe("createTokenStore", () => {
     expect(store.getState()).toEqual({ token: "new", endedBy: null })
   })
 
+  it("renewToken saves the new token of the same session and says so", () => {
+    const store = createTokenStore(localStorage, KEY)
+    store.setToken("old")
+    expect(store.isRenewal("old")).toBe(false)
+
+    store.renewToken("new")
+
+    expect(store.getState()).toEqual({ token: "new", endedBy: null })
+    expect(localStorage.getItem(KEY)).toBe("new")
+    expect(store.isRenewal("new")).toBe(true)
+    expect(store.isRenewal("old")).toBe(false)
+  })
+
+  it("a later login or logout is no renewal", () => {
+    const store = createTokenStore(localStorage, KEY)
+    store.renewToken("renewed")
+
+    store.setToken("login")
+    expect(store.isRenewal("login")).toBe(false)
+    store.renewToken("renewed")
+    store.clearToken("logout")
+    expect(store.isRenewal("renewed")).toBe(false)
+  })
+
+  it("a token from another tab is no renewal", () => {
+    const store = createTokenStore(localStorage, KEY)
+    store.renewToken("renewed")
+    const unsubscribe = store.subscribe(() => {})
+
+    storageEvent(KEY, "elsewhere")
+
+    expect(store.getToken()).toBe("elsewhere")
+    expect(store.isRenewal("elsewhere")).toBe(false)
+    unsubscribe()
+  })
+
   it("getState returns the same object until the state changes", () => {
     const store = createTokenStore(localStorage, KEY)
     const first = store.getState()

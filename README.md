@@ -74,9 +74,11 @@ createdb -U postgres taskflow
 cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 ```
 
-Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` і `CREDENTIALS_ENCRYPTION_KEY` (див. [Google Calendar](#google-calendar)).
+Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `DOMAIN` (ім'я хоста сайту без `https://`, з нього виводяться `CORS_ORIGINS` і `GOOGLE_REDIRECT_URI`; локально порожнє), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `https://DOMAIN`, а без `DOMAIN` — `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` і `CREDENTIALS_ENCRYPTION_KEY` (див. [Google Calendar](#google-calendar)). Ліміти запитів (#236): `RATE_LIMIT_ENABLED` (`true`), `RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP` (5 невдалих спроб входу на email з однієї адреси), `RATE_LIMIT_LOGIN_PER_EMAIL` (50 на email з усіх адрес разом), `RATE_LIMIT_LOGIN_PER_IP` (30 спроб з однієї адреси), `RATE_LIMIT_LOGIN_WINDOW_MINUTES` (15), `RATE_LIMIT_REGISTER_PER_IP` (10), `RATE_LIMIT_REGISTER_WINDOW_MINUTES` (60), `RATE_LIMIT_GOOGLE_PER_USER` (20 початків підключення Google Calendar), `RATE_LIMIT_GOOGLE_WINDOW_MINUTES` (60), `RATE_LIMIT_PASSWORD_CHANGE_PER_USER` (5 спроб зміни пароля на користувача, #237), `RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES` (15). Лічильники в Redis; понад ліміт API відповідає `429` з `Retry-After`, а якщо Redis недоступний, ліміти пропускаються.
 
 Усі налаштування читаються лише через `app/core/config.py`; решта коду не звертається до `os.environ`.
+
+З `ENV=prod` застосунок не стартує (#231), якщо `SECRET_KEY` — значення з шаблону чи коротший за 32 символи; якщо не задано `DOMAIN` чи `CREDENTIALS_ENCRYPTION_KEY` або `DOMAIN` локальний; якщо в `CORS_ORIGINS` є `*`, `localhost` (чи інша loopback-адреса) або запис без `http://`/`https://`; якщо `GOOGLE_REDIRECT_URI` веде на `localhost`. Повідомлення при старті називає всі проблеми одразу. Це стосується всіх процесів, що читають налаштування: API, worker, бота й міграцій. `PASSWORD_HASH_WORKERS` задає кількість потоків хешування паролів, коли контейнер обмежено квотою CPU (`docker --cpus`); без нього кількість рахується з ядер.
 
 Згенерувати `SECRET_KEY`:
 
@@ -357,6 +359,14 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 - **Помилки.** Тимчасові (Google чи мережа сервера недоступні, 5xx, 429, ліміти запитів, вимкнений у Google Cloud Calendar API) повторюються через 1, 2, 4 … хв, далі щогодини, скільки знадобиться: довгий збій не губить жодної зміни. Запит, який Google відхиляє (інші 4xx), не повторюється: завдання знімається, а подія піде знову при наступній зміні. Остання помилка видна в `last_error` (`GET /api/v1/integrations/google-calendar`) і як попередження в картці Settings. Вона зникає після вдалого проходу, коли жодна подія вже не чекає на повтор. Якщо Google більше не приймає refresh token (доступ забрали в акаунті, сплив тиждень у режимі **Testing**, знято дозвіл на календар або змінено `CREDENTIALS_ENCRYPTION_KEY`), стан стає `reconnect_required`, завдання чекають, а після **Reconnect** у Settings усе надсилається знову.
 - **Кілька worker.** Узяте завдання інші worker не беруть 10 хв, тож кілька worker з `-B` подію не дублюють.
 
+## Логи
+
+API, worker і бот пишуть лог однаково, у stderr (#230, `app/core/log_config.py`):
+
+- **Формат.** `LOG_FORMAT=json` — один JSON-об'єкт на рядок: `time` (UTC), `level`, `logger`, `message`, `request_id`, `user_id`, далі `exception` з трасуванням, якщо є, і поля з `extra=`. `text` — читабельні рядки для розробки. Типово `auto`: JSON при `ENV=prod`, текст в інших випадках. Рівень — `LOG_LEVEL` (типово `INFO`) для всіх логерів, зокрема uvicorn; worker бере його замість `--loglevel`. `uvicorn --no-access-log` і далі вимикає access-лог.
+- **Request id.** Кожен HTTP-запит має id: з заголовка `X-Request-ID`, якщо той схожий на id (до 128 символів `A-Za-z0-9._:-`; так його може передати проксі), інакше новий. Він повертається у відповіді в `X-Request-ID` і стоїть на кожному рядку цього запиту, зокрема в access-лозі uvicorn і в рядку про необроблену помилку, тож скаргу користувача можна знайти в лозі. `user_id` з'являється, коли запит пройшов авторизацію. У worker `request_id` — id задачі Celery.
+- **Секрети.** Обидва формати маскують перед записом (`[REDACTED]`): значення `password`, `token`, `secret`, `api_key`, `authorization` та подібних у тексті, полях `extra` і query string, `code`/`state` OAuth в адресах, `Bearer …`, JWT, токени Telegram-бота, хеші Argon2 і `[parameters: …]` у помилках SQLAlchemy. Це страховка: у лог однаково пишемо id, а не тіла запитів.
+
 ## Типові проблеми
 
 | Помилка | Причина і рішення |
@@ -389,11 +399,27 @@ npm run dev               # http://localhost:5173
 |---|---|
 | `npm run dev` | dev-сервер Vite |
 | `npm run build` | перевірка типів і production-збірка в `dist/` |
+| `npm run check:chunks` | після `build`: падає, якщо JS-чанк у `dist/assets` більший за 500 kB (так само в CI). Кожна сторінка — окремий чанк (`lazy` у `src/app/routes.tsx`) |
 | `npm run lint` | ESLint |
 | `npm run format` / `format:check` | Prettier (з сортуванням Tailwind-класів) |
 | `npm run typecheck` | TypeScript без збірки |
 | `npm test` | Vitest + Testing Library |
 | `npm run gen:api` | типи API з `openapi.json` у `src/lib/api/schema.d.ts` |
+
+### Production-образ frontend
+
+`frontend/Dockerfile` (#233) збирає застосунок (`npm ci`, `npm run build`) і віддає `dist/` через nginx на порту 8080 від користувача `nginx` (uid 101), без root. Будь-який шлях, що не є файлом (`/tasks/1` тощо), отримує `index.html`, тож після перезавантаження чи за посиланням відкривається застосунок. `index.html` не кешується, а файли з `/assets/` (з хешем у назві) кешуються на рік; відсутній файл з `/assets/` дає 404, а не `index.html`. Конфіг: `frontend/nginx/nginx.conf`. Порт 80, який `docker ps` теж показує, лишився від базового образу nginx (`EXPOSE` не скасувати): там нічого не слухає, публікуйте лише 8080, без `docker run -P`. HTTPS, заголовки безпеки й маршрут `/api` на backend додасть Caddy перед ним (#235).
+
+Адреса API потрапляє в бандл під час збірки, тому її задає аргумент `VITE_API_URL` (як у `frontend/.env`: без `/api/v1`); без нього збірка падає. Файли `.env` в образ не потрапляють (`frontend/.dockerignore`). Перевірити локально:
+
+```bash
+docker build --platform linux/amd64 --build-arg VITE_API_URL=http://localhost:8000 -t taskflow-frontend frontend
+docker run -d --name tf-web -p 127.0.0.1:8080:8080 taskflow-frontend
+docker inspect tf-web --format '{{.State.Health.Status}}'    # healthy
+sh frontend/scripts/check-image.sh http://127.0.0.1:8080     # те саме перевіряє CI
+```
+
+Стадія збірки йде на платформі машини (її результат лише статичні файли), а образ nginx під `linux/amd64`, тож на ARM-ноутбуці збирається без емуляції Node.
 
 ### Перевірка в браузері (Claude Code)
 
@@ -518,9 +544,10 @@ GitHub Actions (`.github/workflows/ci.yml`) запускається на кож
 
 - **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`), а також відповідність `frontend/openapi.json` до API;
 - **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow);
-- **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка.
+- **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка;
+- **frontend-image**: збірка `frontend/Dockerfile` під `linux/amd64`, контейнер стає healthy, працює не від root і віддає застосунок, зокрема глибокі маршрути (`frontend/scripts/check-image.sh`).
 
-Окремий workflow **Windows** (`.github/workflows/windows.yml`) на `windows-latest` запускає лише `frontend/vitest.drive-letter.test.ts`: тест, що Vitest, запущений з теки з малою літерою диска (`c:\…`), завантажує себе один раз (#104). На Ubuntu цей тест пропускається. Workflow запускається не на кожен PR, а лише коли змінено те, від чого тест залежить: файли в корені `frontend/` (зокрема `package-lock.json` і `vite.config.ts`), `frontend/src/test/`, `frontend/src/lib/env*` або сам workflow. Крім того, щопонеділка о 06:00 UTC він запускається на `main`: так видно поломки, що приходять ззовні репозиторію (нова версія Node 24.x чи образу `windows-latest`). Про невдалий запуск за розкладом GitHub повідомляє того, хто останнім змінював рядок `cron`. Версія Node у `windows.yml` і `ci.yml` однакова: змінюйте її в обох. Вручну для будь-якої гілки, що містить цей workflow: `gh workflow run windows.yml --ref <гілка>`. Не робіть його обов'язковою перевіркою (required check) у захисті гілки: на PR без цих змін він не запускається, і обов'язкова перевірка чекала б на нього вічно.
+Окремий workflow **Windows** (`.github/workflows/windows.yml`) на `windows-latest` запускає лише `frontend/vitest.drive-letter.test.ts`: тест, що Vitest, запущений з теки з малою літерою диска (`c:\…`), завантажує себе один раз (#104). На Ubuntu цей тест пропускається. Workflow запускається не на кожен PR, а лише коли змінено те, від чого тест залежить: файли в корені `frontend/` (зокрема `package-lock.json` і `vite.config.ts`, але не `Dockerfile` і `.dockerignore`), `frontend/src/test/`, `frontend/src/lib/env*` або сам workflow. Крім того, щопонеділка о 06:00 UTC він запускається на `main`: так видно поломки, що приходять ззовні репозиторію (нова версія Node 24.x чи образу `windows-latest`). Про невдалий запуск за розкладом GitHub повідомляє того, хто останнім змінював рядок `cron`. Версія Node у `windows.yml`, `ci.yml` (job `frontend` і список образів у `frontend-image`) і `frontend/Dockerfile` (`node:24-alpine`) однакова: змінюйте її всюди. Вручну для будь-якої гілки, що містить цей workflow: `gh workflow run windows.yml --ref <гілка>`. Не робіть його обов'язковою перевіркою (required check) у захисті гілки: на PR без цих змін він не запускається, і обов'язкова перевірка чекала б на нього вічно.
 
 Локально те саме:
 

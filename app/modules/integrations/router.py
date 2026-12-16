@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import rate_limit
 from app.core.config import settings
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
@@ -51,12 +52,14 @@ async def read_google_calendar(
 @router.post(
     "/authorize",
     response_model=GoogleAuthorization,
-    responses=_NOT_CONFIGURED,
+    responses={**_NOT_CONFIGURED, **rate_limit.TOO_MANY_REQUESTS},
 )
 async def authorize_google_calendar(current_user: User = Depends(get_current_user)):
     """The address of Google's consent page. From there Google sends the
-    browser to the frontend's callback page, within 10 minutes."""
+    browser to the frontend's callback page, within 10 minutes. Counts
+    against the user's limit for connecting (#236)."""
     _require_google()
+    await rate_limit.hit((rate_limit.google_per_user(), str(current_user.id)))
     return GoogleAuthorization(url=service.start_google(current_user.id))
 
 
@@ -75,7 +78,9 @@ async def finish_google_calendar(
     current_user: User = Depends(get_current_user),
 ):
     """Finish connecting with the code and the state Google sent the browser
-    back with. Only the user who started can, and once."""
+    back with. Only the user who started can, and once. Not rate limited:
+    a 429 here would waste the consent just given, and the state it needs
+    comes only from authorize, which is (#236)."""
     _require_google()
     try:
         integration = await service.connect_google(

@@ -1,6 +1,9 @@
 """Background worker (#29): Celery on Redis (settings.REDIS_URL).
 
-    celery -A app.worker:celery_app worker -B --loglevel=INFO   (Windows: add --pool=solo)
+    celery -A app.worker:celery_app worker -B   (Windows: add --pool=solo)
+
+It logs like the API (#230, app/core/log_config.py): LOG_FORMAT and LOG_LEVEL
+from the settings, not --loglevel.
 
 -B runs beat in the worker: every ARCHIVE_INTERVAL it archives the tasks
 finished on an earlier day and the open ones whose deadline day is over
@@ -31,17 +34,20 @@ that answers counts.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextvars import Token
 from datetime import timedelta
 from typing import TypeVar
 
 from aiogram import Bot
 from celery import Celery
-from celery.signals import worker_ready
+from celery.signals import setup_logging, task_postrun, task_prerun, worker_ready
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.database import make_engine
+from app.core.log_config import configure_logging
+from app.core.request_context import request_id_var
 from app.modules.health import service as health_service
 from app.modules.integrations import sync as calendar_sync
 from app.modules.notifications import channels, service
@@ -157,6 +163,33 @@ def dispatch_due_notifications() -> int:
         if len(ids) < service.DISPATCH_BATCH:
             break
     return total
+
+
+@setup_logging.connect
+def use_app_logging(**_: object) -> None:
+    """Celery leaves its logging to this receiver: the worker logs in the
+    app's format and LOG_LEVEL (#230), not by --loglevel."""
+    configure_logging()
+
+
+# The id each running task replaced, by task id: put back when it ends.
+_task_id_tokens: dict[str, Token[str | None]] = {}
+
+
+@task_prerun.connect
+def log_task_id(task_id: str | None = None, **_: object) -> None:
+    """The task's lines carry its id as their request id (#230)."""
+    if task_id is not None:
+        _task_id_tokens[task_id] = request_id_var.set(task_id)
+
+
+@task_postrun.connect
+def forget_task_id(task_id: str | None = None, **_: object) -> None:
+    """Put back the id from before the task: a task run eagerly inside a
+    request leaves the request its id."""
+    token = _task_id_tokens.pop(task_id, None) if task_id is not None else None
+    if token is not None:
+        request_id_var.reset(token)
 
 
 @worker_ready.connect

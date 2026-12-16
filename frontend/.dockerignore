@@ -1,0 +1,13 @@
+# Build context of the frontend image (#233). Local installs and builds stay
+# out: the image runs its own `npm ci` and `npm run build`. So do .env files:
+# Vite reads them during the build, and the image gets VITE_API_URL only from
+# its build argument.
+node_modules
+dist
+dist-ssr
+coverage
+.env
+.env.*
+*.local
+*.log
+.playwright-cli

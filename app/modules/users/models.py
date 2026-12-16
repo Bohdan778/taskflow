@@ -33,10 +33,15 @@ DEFAULT_HABIT_REMINDER_TIME = time(20, 0)
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("token_version >= 0", name="ck_users_token_version"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(255))
     password_hash: Mapped[str] = mapped_column(String(255))
+    # Raised by a password change and a logout everywhere (#237): access
+    # tokens carry the version they were made with, and only the current one
+    # authenticates.
+    token_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

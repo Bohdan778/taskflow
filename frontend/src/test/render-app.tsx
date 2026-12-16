@@ -2,12 +2,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render } from "@testing-library/react"
 import { Fragment, StrictMode } from "react"
 import { createMemoryRouter, RouterProvider } from "react-router"
-import { vi } from "vitest"
+import { beforeAll, vi } from "vitest"
 
-import { routes } from "@/app/routes"
+import { preloadPages, routes } from "@/app/routes"
 import { ThemeProvider } from "@/components/theme-provider"
 import { SessionCacheReset } from "@/features/auth/session"
 import { tokenStore } from "@/lib/auth/token-store"
+
+/**
+ * The routes load their pages lazily (#148). Loading them all once, before a
+ * file's tests start and with a limit of its own, keeps that import out of
+ * every findBy* limit: in a full parallel run it takes several seconds, as
+ * the app's import did in bootstrap.test (#145). It costs what the eager
+ * imports in routes.tsx used to cost when this module loaded.
+ */
+beforeAll(async () => {
+  await preloadPages()
+}, 30_000)
 
 export type Handler = (request: Request) => Response | Promise<Response>
 

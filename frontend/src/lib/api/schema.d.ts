@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register */
+        /**
+         * Register
+         * @description Every attempt counts against the client address's limit (#236).
+         */
         post: operations["register_api_v1_auth_register_post"];
         delete?: never;
         options?: never;
@@ -30,8 +33,64 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
+        /**
+         * Login
+         * @description Limited per email from the client's address, per email from all
+         *     addresses (higher, against guessing spread over addresses) and per
+         *     address (#236). All count before the password is checked, so parallel
+         *     guesses cannot slip past a limit, and a successful login starts the
+         *     email's counts again. A stranger's wrong passwords from elsewhere stop
+         *     them, not the owner, until the higher limit. Once a limit is reached even
+         *     the right password waits, and an unknown email is counted the same way,
+         *     so the 429 does not tell whether it is registered.
+         */
         post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description Set a new password, given the current one, and end every session of
+         *     the user, on every device (#237). The answer is a new token for this
+         *     device. A wrong current password is a 400, not a 401: the token itself
+         *     is fine. Attempts are limited per user from all devices and addresses
+         *     (#236), counted before the password is checked, and a success starts the
+         *     count again.
+         */
+        post: operations["change_password_api_v1_auth_change_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout All
+         * @description End every session of the user, this one too: every token made so far
+         *     stops working (#237). The password stays and logs in again.
+         */
+        post: operations["logout_all_api_v1_auth_logout_all_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -607,7 +666,8 @@ export interface paths {
         /**
          * Authorize Google Calendar
          * @description The address of Google's consent page. From there Google sends the
-         *     browser to the frontend's callback page, within 10 minutes.
+         *     browser to the frontend's callback page, within 10 minutes. Counts
+         *     against the user's limit for connecting (#236).
          */
         post: operations["authorize_google_calendar_api_v1_integrations_google_calendar_authorize_post"];
         delete?: never;
@@ -628,7 +688,9 @@ export interface paths {
         /**
          * Finish Google Calendar
          * @description Finish connecting with the code and the state Google sent the browser
-         *     back with. Only the user who started can, and once.
+         *     back with. Only the user who started can, and once. Not rate limited:
+         *     a 429 here would waste the consent just given, and the state it needs
+         *     comes only from authorize, which is (#236).
          */
         post: operations["finish_google_calendar_api_v1_integrations_google_calendar_callback_post"];
         delete?: never;
@@ -1135,6 +1197,13 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** PasswordChange */
+        PasswordChange: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -1686,6 +1755,14 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     login_api_v1_auth_login_post: {
@@ -1718,6 +1795,80 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_password_api_v1_auth_change_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            /** @description The current password is wrong (error code wrong_password) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    logout_all_api_v1_auth_logout_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3005,6 +3156,14 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GoogleAuthorization"];
                 };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description This server has no Google client configured */
             503: {

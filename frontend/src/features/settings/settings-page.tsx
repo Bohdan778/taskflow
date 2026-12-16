@@ -1,11 +1,13 @@
 import { GoogleCalendarCard } from "@/features/settings/google-calendar-card"
 import { RemindersCard } from "@/features/settings/reminders-card"
+import { SecurityCard } from "@/features/settings/security-card"
 import { TelegramCard } from "@/features/settings/telegram-card"
 import { TimezoneCard } from "@/features/settings/timezone-card"
 
 /**
  * Settings: the time zone (#183), the Telegram link (#30), the reminders it
- * brings (#169) and the Google account (#38); profile and AI come later.
+ * brings (#169), the Google account (#38), and the password and sessions
+ * (#237); profile and AI come later.
  */
 export function SettingsPage() {
   return (
@@ -15,6 +17,7 @@ export function SettingsPage() {
       <TelegramCard />
       <RemindersCard />
       <GoogleCalendarCard />
+      <SecurityCard />
     </main>
   )
 }
