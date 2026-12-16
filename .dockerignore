@@ -6,3 +6,5 @@
 !migrations
 **/__pycache__
 **/*.pyc
+# An untracked .env.local or the like inside app/ stays out too.
+**/.env*

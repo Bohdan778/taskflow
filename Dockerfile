@@ -34,10 +34,11 @@ EXPOSE 8000
 
 # Liveness only (/health, not /health/ready): a database or worker that is
 # down must not take the API out of service. The image has no curl, so the
-# standard library makes the request; any error or non-2xx exits non-zero.
+# standard library makes the request, past any HTTP_PROXY in the environment
+# (an empty ProxyHandler); any error or non-2xx exits non-zero.
 # Services that run no HTTP server disable this in docker-compose.yml.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+    CMD ["python", "-c", "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:8000/health', timeout=3)"]
 
 # Exec form: uvicorn is PID 1 and gets SIGTERM from `docker stop`.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
