@@ -34,6 +34,7 @@ that answers counts.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextvars import Token
 from datetime import timedelta
 from typing import TypeVar
 
@@ -171,15 +172,24 @@ def use_app_logging(**_: object) -> None:
     configure_logging()
 
 
+# The id each running task replaced, by task id: put back when it ends.
+_task_id_tokens: dict[str, Token[str | None]] = {}
+
+
 @task_prerun.connect
 def log_task_id(task_id: str | None = None, **_: object) -> None:
     """The task's lines carry its id as their request id (#230)."""
-    request_id_var.set(task_id)
+    if task_id is not None:
+        _task_id_tokens[task_id] = request_id_var.set(task_id)
 
 
 @task_postrun.connect
-def forget_task_id(**_: object) -> None:
-    request_id_var.set(None)
+def forget_task_id(task_id: str | None = None, **_: object) -> None:
+    """Put back the id from before the task: a task run eagerly inside a
+    request leaves the request its id."""
+    token = _task_id_tokens.pop(task_id, None) if task_id is not None else None
+    if token is not None:
+        request_id_var.reset(token)
 
 
 @worker_ready.connect

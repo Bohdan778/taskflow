@@ -401,12 +401,16 @@ async def test_an_unhandled_error_is_logged_with_its_request_and_without_secrets
 def test_worker_lines_carry_the_task_id():
     from app.worker import forget_task_id, log_task_id
 
-    log_task_id(task_id="celery-task-1")
+    outer = request_id_var.set("request-of-the-caller")
     try:
+        log_task_id(task_id="celery-task-1")
         entry = json.loads(JsonFormatter().format(_record()))
         assert entry["request_id"] == "celery-task-1"
+        forget_task_id(task_id="celery-task-1")
+        # A task run eagerly inside a request gives the request its id back.
+        assert request_id_var.get() == "request-of-the-caller"
     finally:
-        forget_task_id()
+        request_id_var.reset(outer)
     assert request_id_var.get() is None
 
 
