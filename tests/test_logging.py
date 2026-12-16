@@ -161,6 +161,13 @@ def test_json_masks_extra_fields_and_the_exception():
     assert "RuntimeError" in entry["exception"]
 
 
+def test_json_leaves_out_copies_of_the_message():
+    record = _record(color_message="\x1b[32mhello\x1b[0m %s", data={"id": "t1", "args": "()"})
+    entry = json.loads(JsonFormatter().format(record))
+    assert "color_message" not in entry
+    assert "data" not in entry
+
+
 def test_text_line_is_readable_and_masked():
     request_token = request_id_var.set("req-2")
     try:

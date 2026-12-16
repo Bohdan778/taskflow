@@ -137,6 +137,10 @@ _RECORD_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None)))
     "request_id",
     "user_id",
     "context",  # TextFormatter's
+    # Copies of what the message already says: uvicorn's message with ANSI
+    # colours, Celery's task context (arguments and result reprs).
+    "color_message",
+    "data",
 }
 
 
