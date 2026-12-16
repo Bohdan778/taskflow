@@ -103,6 +103,9 @@ jobs:
         run: npm run build
         env:
           VITE_API_URL: http://localhost:8000
+      # Vite only warns about a chunk over 500 kB; this fails the job (#148).
+      - name: No JavaScript chunk over 500 kB
+        run: npm run check:chunks
 
   # docker-compose.yml end to end (#29): the stack starts, the worker turns
   # healthy (its ping through Redis answers), and a due notification is sent.

@@ -1,3 +1,4 @@
+import { waitFor } from "@testing-library/react"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
@@ -52,22 +53,28 @@ describe("bootstrap", () => {
   // fail too.
   describe("with the app imported", () => {
     /**
-     * The first import of the app pulls in every route; in a full parallel
-     * run it takes several seconds, near the 5 s per-test limit. Importing
-     * here, with its own limit, keeps it out of the test and its act(), so
-     * the test keeps the default limit and a render that hangs still fails
-     * fast. Only these tests need the app, so a slow import skips only them.
-     * With Recharts in the app (#27) the import passed 15 s in two of four
-     * full runs on a busy machine, while it takes about 2 s alone.
+     * The app and its pages take several seconds to import in a full
+     * parallel run, near the 5 s per-test limit. Importing them here, with
+     * their own limit, keeps that out of the test and its act(), so the test
+     * keeps the default limit and a render that hangs still fails fast. Only
+     * these tests need the app, so a slow import skips only them. With
+     * Recharts in the app (#27) the import passed 15 s in two of four full
+     * runs on a busy machine, while it takes about 2 s alone. The pages are
+     * chunks of their own since #148: preloadPages loads them too.
      */
     beforeAll(async () => {
       await import("@/app/providers")
+      const { preloadPages } = await import("@/app/routes")
+      await preloadPages()
     }, 30_000)
 
     it("renders the app when VITE_API_URL is set", async () => {
       await start("http://localhost:8000")
 
-      expect(container.querySelector("h1")).toHaveTextContent(/.+/)
+      // The router shows a page once its chunk has loaded, a few ticks later.
+      await waitFor(() =>
+        expect(container.querySelector("h1")).toHaveTextContent(/.+/)
+      )
       expect(container).not.toHaveTextContent("VITE_API_URL is not set")
     })
   })
