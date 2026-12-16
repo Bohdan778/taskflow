@@ -70,11 +70,11 @@ def test_explicit_cors_and_redirect_win_over_domain():
     ],
 )
 def test_prod_refuses_a_placeholder_secret_key(key):
-    _refused("SECRET_KEY", SECRET_KEY=key)
+    _refused("SECRET_KEY is a placeholder", SECRET_KEY=key)
 
 
 def test_prod_refuses_a_short_secret_key():
-    _refused("SECRET_KEY", SECRET_KEY="a" * 31)
+    _refused("SECRET_KEY must be at least 32", SECRET_KEY="a" * 31)
 
 
 @pytest.mark.parametrize(
@@ -90,7 +90,7 @@ def test_prod_refuses_a_short_secret_key():
     ],
 )
 def test_prod_refuses_a_wildcard_or_local_cors_origin(origins):
-    _refused("CORS_ORIGINS", CORS_ORIGINS=origins)
+    _refused("CORS_ORIGINS must not contain", CORS_ORIGINS=origins)
 
 
 @pytest.mark.parametrize("origins", ["localhost:5173", "taskflow.example.com"])
@@ -99,20 +99,20 @@ def test_prod_refuses_a_cors_origin_without_a_scheme(origins):
 
 
 def test_prod_refuses_a_missing_encryption_key():
-    _refused("CREDENTIALS_ENCRYPTION_KEY", CREDENTIALS_ENCRYPTION_KEY="")
+    _refused("CREDENTIALS_ENCRYPTION_KEY is required", CREDENTIALS_ENCRYPTION_KEY="")
 
 
 def test_prod_refuses_a_missing_domain():
-    _refused("DOMAIN", DOMAIN="")
+    _refused("DOMAIN is required", DOMAIN="")
 
 
 def test_prod_refuses_a_local_domain():
-    _refused("DOMAIN", DOMAIN="localhost")
+    _refused("DOMAIN must not be a local address", DOMAIN="localhost")
 
 
 def test_prod_refuses_a_local_google_redirect():
     _refused(
-        "GOOGLE_REDIRECT_URI",
+        "GOOGLE_REDIRECT_URI must not point to localhost",
         GOOGLE_REDIRECT_URI="http://localhost:5173/settings/google-calendar/callback",
     )
 
@@ -122,8 +122,12 @@ def test_prod_names_every_problem_at_once():
         _prod(SECRET_KEY="short-but-sixteen", CORS_ORIGINS="*", CREDENTIALS_ENCRYPTION_KEY="")
 
     message = str(caught.value)
-    for name in ("SECRET_KEY", "CORS_ORIGINS", "CREDENTIALS_ENCRYPTION_KEY"):
-        assert name in message
+    for problem in (
+        "SECRET_KEY must be at least 32",
+        "CORS_ORIGINS must not contain '*'",
+        "CREDENTIALS_ENCRYPTION_KEY is required",
+    ):
+        assert problem in message
 
 
 def test_a_missing_domain_is_one_problem_not_three():
@@ -133,17 +137,17 @@ def test_a_missing_domain_is_one_problem_not_three():
 
     message = str(caught.value)
     assert "DOMAIN is required" in message
-    assert "CORS_ORIGINS" not in message
-    assert "GOOGLE_REDIRECT_URI" not in message
+    assert "CORS_ORIGINS must not" not in message
+    assert "GOOGLE_REDIRECT_URI must not" not in message
 
 
 def test_local_addresses_set_by_hand_are_named_even_without_domain():
     with pytest.raises(ValidationError) as caught:
-        _prod(DOMAIN="", CORS_ORIGINS="http://localhost:5173")
+        _prod(DOMAIN="", CORS_ORIGINS="http://localhost:3000")
 
     message = str(caught.value)
     assert "DOMAIN is required" in message
-    assert "CORS_ORIGINS" in message
+    assert "CORS_ORIGINS must not contain localhost" in message
 
 
 def test_prod_checks_do_not_apply_outside_prod():
