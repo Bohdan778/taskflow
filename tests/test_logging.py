@@ -1,6 +1,7 @@
 """Logs in JSON without secrets (#230): app/core/log_config.py and
 app/core/request_context.py."""
 
+import asyncio
 import io
 import json
 import logging
@@ -399,4 +400,25 @@ def test_worker_lines_carry_the_task_id():
         assert entry["request_id"] == "celery-task-1"
     finally:
         forget_task_id()
+    assert request_id_var.get() is None
+
+
+async def test_ids_outlive_an_unhandled_error_for_the_servers_traceback_line():
+    """uvicorn logs "Exception in ASGI application" after the exception has
+    left the middleware: that line has to carry the request id too."""
+
+    async def broken(scope, receive, send):
+        raise RuntimeError("boom")
+
+    middleware = RequestContextMiddleware(broken)
+    scope = {"type": "http", "headers": [(b"x-request-id", b"req-500")]}
+
+    async def serve() -> str | None:  # in a task of its own, as uvicorn does
+        try:
+            await middleware(scope, None, None)
+        except RuntimeError:
+            return request_id_var.get()
+        return None
+
+    assert await asyncio.create_task(serve()) == "req-500"
     assert request_id_var.get() is None

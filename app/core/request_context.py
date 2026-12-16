@@ -59,8 +59,10 @@ class RequestContextMiddleware:
 
         request_token = request_id_var.set(request_id)
         user_token = user_id_var.set(None)
-        try:
-            await self.app(scope, receive, send_with_id)
-        finally:
-            user_id_var.reset(user_token)
-            request_id_var.reset(request_token)
+        # Reset only when the app returns: after an unhandled error uvicorn
+        # logs the traceback ("Exception in ASGI application") once the
+        # exception has left here, and that line keeps the ids. Nothing
+        # leaks: uvicorn runs each request in a task of its own.
+        await self.app(scope, receive, send_with_id)
+        user_id_var.reset(user_token)
+        request_id_var.reset(request_token)
