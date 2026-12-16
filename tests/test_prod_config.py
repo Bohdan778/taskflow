@@ -93,6 +93,11 @@ def test_prod_refuses_a_wildcard_or_local_cors_origin(origins):
     _refused("CORS_ORIGINS", CORS_ORIGINS=origins)
 
 
+@pytest.mark.parametrize("origins", ["localhost:5173", "taskflow.example.com"])
+def test_prod_refuses_a_cors_origin_without_a_scheme(origins):
+    _refused("CORS_ORIGINS entries must start with", CORS_ORIGINS=origins)
+
+
 def test_prod_refuses_a_missing_encryption_key():
     _refused("CREDENTIALS_ENCRYPTION_KEY", CREDENTIALS_ENCRYPTION_KEY="")
 

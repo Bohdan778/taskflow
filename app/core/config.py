@@ -238,6 +238,9 @@ class Settings(BaseSettings):
         origins = self.cors_origins_list
         if "*" in origins:
             problems.append("CORS_ORIGINS must not contain '*'")
+        if any(not o.startswith(("http://", "https://")) for o in origins if o != "*"):
+            # A browser always sends the scheme: such an entry never matches.
+            problems.append("CORS_ORIGINS entries must start with http:// or https://")
         if (domain_ok or self.CORS_ORIGINS != cors) and any(
             _origin_is_local(o) for o in origins if o != "*"
         ):
