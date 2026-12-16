@@ -261,6 +261,40 @@ describe("Password and sessions card", () => {
     ).toHaveLength(1)
   })
 
+  it("shows logging out running and keeps the focus on the button", async () => {
+    let answer: (response: Response) => void = () => {}
+    const { fetchMock } = stubSecurity({
+      [LOGOUT_ALL]: () => new Promise((resolve) => (answer = resolve)),
+    })
+    const region = await renderSecurity()
+    const user = userEvent.setup()
+
+    await user.click(
+      within(region).getByRole("button", { name: "Log out of all devices" })
+    )
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Log out of all devices?",
+    })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Log out everywhere" })
+    )
+
+    const button = await within(dialog).findByRole("button", {
+      name: "Logging out…",
+    })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    expect(button).toHaveFocus()
+    await user.click(button)
+    expect(
+      fetchMock.mock.calls.filter(
+        ([request]) =>
+          new URL(request.url).pathname === "/api/v1/auth/logout-all"
+      )
+    ).toHaveLength(1)
+    answer(new Response(null, { status: 204 }))
+    await waitFor(() => expect(tokenStore.getToken()).toBeNull())
+  })
+
   it("keeps the session when the question is cancelled", async () => {
     const { fetchMock } = stubSecurity()
     const region = await renderSecurity()

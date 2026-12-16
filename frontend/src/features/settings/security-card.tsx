@@ -259,12 +259,13 @@ function LogoutEverywhere() {
             <AlertDialogAction
               variant="destructive"
               disabled={logout.isPending}
+              focusableWhenDisabled
               onClick={() => logout.mutate()}
             >
               {logout.isPending && (
                 <Spinner data-icon="inline-start" aria-hidden="true" />
               )}
-              Log out everywhere
+              {logout.isPending ? "Logging out…" : "Log out everywhere"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
