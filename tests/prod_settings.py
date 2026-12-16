@@ -7,4 +7,8 @@ PROD_VALUES = {
     "DOMAIN": "taskflow.example.com",
     "SECRET_KEY": "k3Vq9xT2mWp7Lr4Zs8Nd1Fh6Jc5Bg0Ya",  # 32 characters, no placeholder
     "CREDENTIALS_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+    # Passed so the environment (conftest sets CORS_ORIGINS to localhost)
+    # does not leak in: blank means derived from DOMAIN.
+    "CORS_ORIGINS": "",
+    "GOOGLE_REDIRECT_URI": "",
 }
