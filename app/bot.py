@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, async_sessionmaker
 
 from app.core.config import settings
 from app.core.database import make_engine
+from app.core.log_config import configure_logging
 from app.modules.telegram import service as telegram_service
 from app.modules.telegram.bot import create_dispatcher, publish_commands, publish_description
 from app.modules.telegram.network import create_bot_session
@@ -90,5 +91,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()  # LOG_FORMAT and LOG_LEVEL, like the API (#230)
     asyncio.run(main())
