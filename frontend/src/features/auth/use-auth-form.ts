@@ -6,7 +6,12 @@ import {
   type FocusEvent,
 } from "react"
 
-type Validator = (value: string) => string | null
+/** Checks one field; gets every field's value too, for checks that compare
+ * fields (a repeated password). */
+type Validator = (
+  value: string,
+  values: Record<string, string>
+) => string | null
 type Errors<F extends string> = Partial<Record<F, string>>
 
 /**
@@ -34,7 +39,8 @@ export function useAuthForm<F extends string>(
   function check(name: F, value: string) {
     setErrors((prev) => ({
       ...prev,
-      [name]: validators[name](value) ?? undefined,
+      [name]:
+        validators[name](value, { ...values, [name]: value }) ?? undefined,
     }))
   }
 
@@ -57,7 +63,7 @@ export function useAuthForm<F extends string>(
   function validateAll(): boolean {
     const next: Errors<F> = {}
     for (const name of names) {
-      const error = validators[name](values[name])
+      const error = validators[name](values[name], values)
       if (error) next[name] = error
     }
     showErrors(next)

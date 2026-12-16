@@ -1,0 +1,281 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vitest"
+
+import { kyivSettings } from "@/test/calendar"
+import { tokenStore } from "@/lib/auth/token-store"
+import {
+  apiError,
+  json,
+  renderApp,
+  stubApi,
+  testUser,
+  type Handler,
+} from "@/test/render-app"
+
+const CHANGE = "POST /api/v1/auth/change-password"
+const LOGOUT_ALL = "POST /api/v1/auth/logout-all"
+
+/** The settings page's own requests, and the security ones given. */
+function stubSecurity(extra: Record<string, Handler> = {}) {
+  const sent: unknown[] = []
+  const fetchMock = stubApi({
+    "GET /api/v1/users/me": () => json(200, testUser),
+    "GET /api/v1/users/me/settings": () => json(200, kyivSettings),
+    "GET /api/v1/telegram": () =>
+      json(200, {
+        available: false,
+        linked: false,
+        username: null,
+        linked_at: null,
+      }),
+    "GET /api/v1/integrations/google-calendar": () =>
+      json(200, { available: false, connected: false }),
+    [CHANGE]: async (request) => {
+      sent.push(await request.json())
+      return json(200, { access_token: "new-tok", token_type: "bearer" })
+    },
+    [LOGOUT_ALL]: () => new Response(null, { status: 204 }),
+    ...extra,
+  })
+  return { sent, fetchMock }
+}
+
+async function renderSecurity() {
+  renderApp("/settings", { token: "tok" })
+  return screen.findByRole("region", { name: "Password and sessions" })
+}
+
+async function fillPasswords(
+  region: HTMLElement,
+  current: string,
+  next: string,
+  repeat = next
+) {
+  const user = userEvent.setup()
+  if (current)
+    await user.type(within(region).getByLabelText("Current password"), current)
+  if (next) await user.type(within(region).getByLabelText("New password"), next)
+  if (repeat)
+    await user.type(
+      within(region).getByLabelText("Repeat the new password"),
+      repeat
+    )
+  await user.click(
+    within(region).getByRole("button", { name: "Change password" })
+  )
+  return user
+}
+
+describe("Password and sessions card", () => {
+  it("changes the password and goes on with the new token", async () => {
+    const { sent } = stubSecurity()
+    const region = await renderSecurity()
+
+    await fillPasswords(region, "old-password", "new-password-1")
+
+    expect(
+      await within(region).findByText(
+        "Password changed. Other devices are logged out."
+      )
+    ).toBeVisible()
+    expect(sent).toEqual([
+      { current_password: "old-password", new_password: "new-password-1" },
+    ])
+    expect(tokenStore.getToken()).toBe("new-tok")
+    // The fields are emptied: the passwords just sent are not kept on screen.
+    expect(within(region).getByLabelText("Current password")).toHaveValue("")
+    expect(within(region).getByLabelText("New password")).toHaveValue("")
+  })
+
+  it("shows the request running and sends it only once", async () => {
+    let answer: (response: Response) => void = () => {}
+    const { sent } = stubSecurity({
+      [CHANGE]: async (request) => {
+        sent.push(await request.json())
+        return new Promise((resolve) => (answer = resolve))
+      },
+    })
+    const region = await renderSecurity()
+
+    const user = await fillPasswords(region, "old-password", "new-password-1")
+    const button = within(region).getByRole("button", { name: "Changing…" })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    await user.click(button)
+
+    expect(sent).toHaveLength(1)
+    answer(json(200, { access_token: "new-tok", token_type: "bearer" }))
+    expect(
+      await within(region).findByRole("button", { name: "Change password" })
+    ).toBeEnabled()
+  })
+
+  it("checks the fields before sending anything", async () => {
+    const { fetchMock } = stubSecurity()
+    const region = await renderSecurity()
+
+    await fillPasswords(region, "", "short", "other")
+
+    expect(
+      within(region).getByText("Enter your current password.")
+    ).toBeVisible()
+    expect(within(region).getByText("Use at least 8 characters.")).toBeVisible()
+    expect(within(region).getByText("The passwords differ.")).toBeVisible()
+    expect(within(region).getByLabelText("Current password")).toHaveFocus()
+    expect(
+      fetchMock.mock.calls.some(
+        ([request]) =>
+          new URL(request.url).pathname === "/api/v1/auth/change-password"
+      )
+    ).toBe(false)
+  })
+
+  it("says so at the field when the current password is wrong, and stays logged in", async () => {
+    stubSecurity({
+      [CHANGE]: () =>
+        apiError(400, "wrong_password", "Current password is incorrect"),
+    })
+    const region = await renderSecurity()
+
+    await fillPasswords(region, "not-mine", "new-password-1")
+
+    expect(
+      await within(region).findByText("This is not your current password.")
+    ).toBeVisible()
+    expect(within(region).getByLabelText("Current password")).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+    expect(tokenStore.getToken()).toBe("tok")
+    expect(
+      within(region).queryByText(
+        "Password changed. Other devices are logged out."
+      )
+    ).not.toBeInTheDocument()
+  })
+
+  it("says how long to wait after too many attempts", async () => {
+    stubSecurity({
+      [CHANGE]: () =>
+        json(429, {
+          error: {
+            code: "too_many_requests",
+            message: "Too many attempts. Try again in 15 minutes.",
+            details: { retry_after: 840 },
+          },
+        }),
+    })
+    const region = await renderSecurity()
+
+    await fillPasswords(region, "old-password", "new-password-1")
+
+    expect(
+      await within(region).findByText(
+        "Too many attempts. Try again in 14 minutes."
+      )
+    ).toBeVisible()
+  })
+
+  it("shows the server's message for the new password", async () => {
+    stubSecurity({
+      [CHANGE]: () =>
+        json(422, {
+          error: {
+            code: "validation_error",
+            message: "Request validation failed",
+            details: [
+              {
+                loc: ["body", "new_password"],
+                msg: "String should have at most 128 characters",
+                type: "string_too_long",
+              },
+            ],
+          },
+        }),
+    })
+    const region = await renderSecurity()
+
+    await fillPasswords(region, "old-password", "new-password-1")
+
+    expect(
+      await within(region).findByText(
+        "String should have at most 128 characters"
+      )
+    ).toBeVisible()
+  })
+
+  it("logs out of every device, this one too, after asking", async () => {
+    const { fetchMock } = stubSecurity()
+    const region = await renderSecurity()
+    const user = userEvent.setup()
+
+    await user.click(
+      within(region).getByRole("button", { name: "Log out of all devices" })
+    )
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Log out of all devices?",
+    })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Log out everywhere" })
+    )
+
+    await waitFor(() => expect(tokenStore.getToken()).toBeNull())
+    expect(tokenStore.getState().endedBy).toBe("logout")
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Login" })
+    ).toBeVisible()
+    expect(
+      fetchMock.mock.calls.filter(
+        ([request]) =>
+          new URL(request.url).pathname === "/api/v1/auth/logout-all"
+      )
+    ).toHaveLength(1)
+  })
+
+  it("keeps the session when the question is cancelled", async () => {
+    const { fetchMock } = stubSecurity()
+    const region = await renderSecurity()
+    const user = userEvent.setup()
+
+    await user.click(
+      within(region).getByRole("button", { name: "Log out of all devices" })
+    )
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Stay logged in" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    expect(tokenStore.getToken()).toBe("tok")
+    expect(
+      fetchMock.mock.calls.some(
+        ([request]) =>
+          new URL(request.url).pathname === "/api/v1/auth/logout-all"
+      )
+    ).toBe(false)
+  })
+
+  it("says why logging out everywhere failed, and stays logged in", async () => {
+    stubSecurity({
+      [LOGOUT_ALL]: () =>
+        apiError(500, "internal_error", "Internal server error"),
+    })
+    const region = await renderSecurity()
+    const user = userEvent.setup()
+
+    await user.click(
+      within(region).getByRole("button", { name: "Log out of all devices" })
+    )
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Log out everywhere" })
+    )
+
+    expect(
+      await within(dialog).findByText("Internal server error")
+    ).toBeVisible()
+    expect(tokenStore.getToken()).toBe("tok")
+  })
+})
