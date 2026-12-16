@@ -1,0 +1,125 @@
+# Production override (#234) for docker-compose.yml, which stays the dev
+# stack. Together they run the whole site: PostgreSQL, Redis, migrations, the
+# API, the frontend, the worker and the Telegram bot.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+#
+# Secrets come only from .env next to these files (never from Git): compose
+# reads it for the ${...} below and refuses to start without the required
+# ones. A local check without touching the dev .env:
+#   docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Only the variables listed in x-prod-env reach the containers; every other
+# setting of .env.example keeps its default. To change one in production, add
+# it there.
+#
+# Needs Docker Compose 2.24 or newer for !reset (`docker compose version`).
+#
+# Its own project name, so its containers and database volume never mix
+# with the dev stack's (whose PostgreSQL was made with the password
+# "taskflow", and POSTGRES_PASSWORD only applies to a new volume).
+name: taskflow-prod
+
+x-prod-env: &prod-env
+  ENV: prod
+  # POSTGRES_PASSWORD goes into a URL: generate it with
+  # python -c "import secrets; print(secrets.token_hex(32))"
+  DATABASE_URL: postgresql+asyncpg://taskflow:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/taskflow
+  REDIS_URL: redis://redis:6379/0
+  # The production checks of #231 refuse to start any of these services
+  # without a generated SECRET_KEY, a public DOMAIN and the encryption key,
+  # migrations included.
+  DOMAIN: ${DOMAIN:?set DOMAIN in .env, like taskflow.example.com}
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+  CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:?set CREDENTIALS_ENCRYPTION_KEY in .env}
+  # Empty means https://DOMAIN (app/core/config.py).
+  CORS_ORIGINS: ${CORS_ORIGINS:-}
+  # The worker sends reminders through the bot (#32), so it needs these too.
+  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+  TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+  TELEGRAM_FORCE_IPV4: ${TELEGRAM_FORCE_IPV4:-false}
+  # Empty: no Google Calendar.
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+
+# Docker keeps every container's log in a json file that never shrinks
+# unless told to: at most 5 files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  postgres:
+    # Only inside the compose network: nothing listens on the host (#40, C4).
+    # The dev file's -c timezone=UTC stays (#189).
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    logging: *logging
+
+  redis:
+    ports: !reset []
+    logging: *logging
+
+  migrate:
+    # One run before api, worker and bot; they wait for it to succeed.
+    environment: *prod-env
+    restart: "no"
+    logging: *logging
+
+  api:
+    build: .
+    # The image's own command and /health check (#232).
+    environment:
+      <<: *prod-env
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+    # 127.0.0.1 only, for checks on the machine itself (curl, an SSH tunnel).
+    # The site is opened through Caddy (#235), which reaches api:8000 inside
+    # the compose network. FORWARDED_ALLOW_IPS stays the image's 127.0.0.1:
+    # with no proxy in front, no X-Forwarded-For is trusted, and the rate
+    # limits of #236 count the real client address. #235 sets Caddy's
+    # address there.
+    ports:
+      - "127.0.0.1:${PROD_API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    build:
+      context: frontend
+      args:
+        # Fixed in the bundle at build time (#233): the site's own address,
+        # where Caddy sends /api to the API (#235). After a change of DOMAIN,
+        # rebuild with --build.
+        VITE_API_URL: https://${DOMAIN:?set DOMAIN in .env}
+    # The image's nginx on 8080 and its health check.
+    ports:
+      - "127.0.0.1:${PROD_FRONTEND_PORT:-8080}:8080"
+    restart: unless-stopped
+    logging: *logging
+
+  worker:
+    # Its health check (celery inspect ping) comes from the dev file.
+    environment: *prod-env
+    logging: *logging
+
+  bot:
+    # Starts with the rest, no profile (#40, C3). One process: a second one
+    # on this database stops at start (#175). Its token and username are
+    # required here, or the bot exits and restarts again and again. The
+    # dev file's healthcheck: disable stays: the bot has no HTTP server.
+    profiles: !reset []
+    environment:
+      <<: *prod-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env (from @BotFather)}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?set TELEGRAM_BOT_USERNAME in .env}
+    logging: *logging
