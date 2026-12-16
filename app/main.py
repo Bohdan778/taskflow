@@ -23,7 +23,6 @@ from app.modules.tasks.router import router as tasks_router
 from app.modules.telegram.router import router as telegram_router
 from app.modules.users.router import router as users_router
 
-
 # Before uvicorn logs a request: it set up its own loggers before importing
 # the app, and these replace them (#230).
 configure_logging()
