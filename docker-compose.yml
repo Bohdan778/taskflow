@@ -1,6 +1,7 @@
 # Local stack for the background worker (#29): PostgreSQL, Redis, migrations
-# and the Celery worker with beat. The API and the frontend still run on the
-# host (README); their containers and the production setup come with #40.
+# and the Celery worker with beat. The API and the frontend run on the host
+# (README); docker-compose.prod.yml (#234) adds their containers on top of
+# this file for production.
 # All backend services use one image (Dockerfile), which by default runs the
 # API and checks /health; each service here sets its own command (#232).
 #
@@ -23,7 +24,7 @@ services:
     # UTC, said explicitly rather than left to the image (#189): SQL that
     # turns a timestamptz into a date runs in the server's zone. The app and
     # Alembic set UTC for their own sessions too; psql and dumps use this one.
-    # The production setup (#40) keeps it.
+    # docker-compose.prod.yml (#234) keeps it.
     command: ["postgres", "-c", "timezone=UTC"]
     environment:
       POSTGRES_USER: taskflow
