@@ -159,7 +159,16 @@ def test_prod_checks_do_not_apply_outside_prod():
 # --- DOMAIN -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("domain", ["https://taskflow.example.com", "taskflow.example.com/", "a b"])
+@pytest.mark.parametrize(
+    "domain",
+    [
+        "https://taskflow.example.com",
+        "taskflow.example.com/",
+        "a b",
+        "taskflow.example.com:0",
+        "taskflow.example.com:70000",
+    ],
+)
 def test_domain_is_a_host_name_only(domain):
     with pytest.raises(ValidationError, match="DOMAIN"):
         _settings(SECRET_KEY="x" * 16, DOMAIN=domain)

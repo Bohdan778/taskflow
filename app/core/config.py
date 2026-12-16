@@ -183,6 +183,9 @@ class Settings(BaseSettings):
             v = v.lower()
             if not _DOMAIN_PATTERN.fullmatch(v):
                 raise ValueError("must be a host name only, like taskflow.example.com")
+            _, colon, port = v.partition(":")
+            if colon and not 1 <= int(port) <= 65535:
+                raise ValueError("port must be from 1 to 65535")
         return v
 
     @field_validator("CORS_ORIGINS")
