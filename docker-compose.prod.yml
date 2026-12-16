@@ -15,7 +15,9 @@
 # with !override, so no dev setting can reach production (CI checks this).
 #
 # Needs Docker Compose 2.24.4 or newer for !reset and !override
-# (`docker compose version`).
+# (`docker compose version`), and Docker Engine 28 or newer: older ones let
+# other machines on the same local network reach ports published on
+# 127.0.0.1, like api's and frontend's below.
 #
 # Its own project name, so its containers and database volume never mix
 # with the dev stack's (whose PostgreSQL was made with the password
