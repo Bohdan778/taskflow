@@ -88,6 +88,24 @@ describe("Password and sessions card", () => {
     expect(within(region).getByLabelText("New password")).toHaveValue("")
   })
 
+  it("announces the change in a status that stays put, and puts the focus back on the form", async () => {
+    stubSecurity()
+    const region = await renderSecurity()
+    // The live region exists before the change, so a screen reader hears
+    // the text that appears in it.
+    const status = within(region).getByRole("status")
+
+    await fillPasswords(region, "old-password", "new-password-1")
+
+    await waitFor(() =>
+      expect(status).toHaveTextContent(
+        "Password changed. Other devices are logged out."
+      )
+    )
+    expect(status).toBeInTheDocument()
+    expect(within(region).getByLabelText("Current password")).toHaveFocus()
+  })
+
   it("shows the request running and sends it only once", async () => {
     let answer: (response: Response) => void = () => {}
     const { sent } = stubSecurity({

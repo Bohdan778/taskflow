@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react"
+import { useEffect, useId, useState, type FormEvent } from "react"
 
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import {
@@ -66,15 +66,22 @@ export function SecurityCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        <ChangePasswordForm
-          key={formKey}
-          changed={changed}
-          onSubmit={() => setChanged(false)}
-          onChanged={() => {
-            setFormKey((key) => key + 1)
-            setChanged(true)
-          }}
-        />
+        <div className="flex flex-col gap-3">
+          <ChangePasswordForm
+            key={formKey}
+            focusOnMount={changed}
+            onSubmit={() => setChanged(false)}
+            onChanged={() => {
+              setFormKey((key) => key + 1)
+              setChanged(true)
+            }}
+          />
+          {/* Outside the form that is remounted after a change, so the live
+              region is already there when its text appears. */}
+          <p role="status" className="text-sm text-muted-foreground">
+            {changed && "Password changed. Other devices are logged out."}
+          </p>
+        </div>
         <Separator />
         <LogoutEverywhere />
       </CardContent>
@@ -83,12 +90,13 @@ export function SecurityCard() {
 }
 
 function ChangePasswordForm({
-  changed,
+  focusOnMount,
   onSubmit: onSend,
   onChanged,
 }: {
-  /** The last change succeeded and nothing was sent since. */
-  changed: boolean
+  /** Put the focus on the first field once shown: the form was remounted
+   * after a change, and the button that had the focus is gone. */
+  focusOnMount: boolean
   onSubmit: () => void
   onChanged: () => void
 }) {
@@ -103,6 +111,12 @@ function ChangePasswordForm({
   })
   const [formError, setFormError] = useState<string | null>(null)
   const change = useChangePassword()
+
+  useEffect(() => {
+    if (focusOnMount) document.getElementById("current_password")?.focus()
+    // Only on mount: a remount after a change is the one moment to move it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -184,16 +198,13 @@ function ChangePasswordForm({
           )}
         </Field>
       </FieldGroup>
-      <div className="flex flex-wrap items-center gap-2">
+      <div>
         <Button type="submit" disabled={change.isPending} focusableWhenDisabled>
           {change.isPending && (
             <Spinner data-icon="inline-start" aria-hidden="true" />
           )}
           {change.isPending ? "Changing…" : "Change password"}
         </Button>
-        <p role="status" className="text-sm text-muted-foreground">
-          {changed && "Password changed. Other devices are logged out."}
-        </p>
       </div>
     </form>
   )
