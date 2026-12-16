@@ -23,6 +23,8 @@
     "vite.config.ts",
     "vitest.drive-letter.ts",
     "vitest.drive-letter-hook.ts",
-    "vitest.drive-letter.test.ts"
+    "vitest.drive-letter.test.ts",
+    "scripts/check-chunk-sizes.ts",
+    "scripts/check-chunk-sizes.test.ts"
   ]
 }

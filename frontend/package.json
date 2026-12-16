@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "check:chunks": "node scripts/check-chunk-sizes.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc -b",
