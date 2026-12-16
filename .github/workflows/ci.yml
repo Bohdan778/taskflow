@@ -313,11 +313,17 @@ jobs:
       - name: Every service has a restart policy and a health check or none on purpose
         run: |
           docker compose config --format json | jq -e '
-            .services | to_entries | all(
-              (.value.restart | IN("unless-stopped", "no")) and
+            .services | .migrate.restart == "no" and (to_entries | all(
               (.key == "migrate" or .value.restart == "unless-stopped") and
               (.value.healthcheck != null or .key == "api" or .key == "frontend")
-            )'
+            ))'
+          # api and frontend take their checks from their images: --wait
+          # would only wait for "running" if an image lost its HEALTHCHECK.
+          for service in api frontend; do
+            health=$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps --quiet "$service")")
+            echo "$service: $health"
+            [ "$health" = healthy ]
+          done
       - name: PostgreSQL and Redis listen on no host port
         run: |
           for service in postgres redis; do
