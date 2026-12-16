@@ -19,6 +19,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 ARG VITE_API_URL
+# vite.config.ts would suggest frontend/.env, which never reaches the image.
+RUN test -n "$VITE_API_URL" || { echo "Pass --build-arg VITE_API_URL=<backend URL without /api/v1>" >&2; exit 1; }
 RUN npm run build
 
 FROM nginx:1.29-alpine
