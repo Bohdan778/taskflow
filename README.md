@@ -78,7 +78,7 @@ cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 
 Усі налаштування читаються лише через `app/core/config.py`; решта коду не звертається до `os.environ`.
 
-З `ENV=prod` застосунок не стартує (#231), доки `SECRET_KEY` не згенеровано (не значення з шаблону, мін. 32 символи), не задано `DOMAIN` і `CREDENTIALS_ENCRYPTION_KEY`, а в `CORS_ORIGINS` є `*` чи `localhost`. Повідомлення при старті називає всі проблеми одразу. `PASSWORD_HASH_WORKERS` задає кількість потоків хешування паролів, коли контейнер обмежено квотою CPU (`docker --cpus`); без нього кількість рахується з ядер.
+З `ENV=prod` застосунок не стартує (#231), якщо `SECRET_KEY` — значення з шаблону чи коротший за 32 символи; якщо не задано `DOMAIN` чи `CREDENTIALS_ENCRYPTION_KEY` або `DOMAIN` локальний; якщо в `CORS_ORIGINS` є `*`, `localhost` (чи інша loopback-адреса) або запис без `http://`/`https://`; якщо `GOOGLE_REDIRECT_URI` веде на `localhost`. Повідомлення при старті називає всі проблеми одразу. Це стосується всіх процесів, що читають налаштування: API, worker, бота й міграцій. `PASSWORD_HASH_WORKERS` задає кількість потоків хешування паролів, коли контейнер обмежено квотою CPU (`docker --cpus`); без нього кількість рахується з ядер.
 
 Згенерувати `SECRET_KEY`:
 
