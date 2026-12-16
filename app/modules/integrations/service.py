@@ -16,6 +16,7 @@ disconnecting drops what is still queued. The copies already in Google stay."""
 import json
 import logging
 import secrets
+from dataclasses import dataclass
 
 from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -113,10 +114,29 @@ async def connect_google(
     return integration
 
 
+@dataclass(frozen=True)
+class GoogleAccess:
+    """A Google account TaskFlow has just forgotten, whose access is still to
+    be given up at Google (give_up_google)."""
+
+    account_id: str
+    encrypted_refresh_token: str
+
+
 async def disconnect_google(session: AsyncSession, user_id: int) -> None:
     """Forget the user's Google account, if any, and then give up TaskFlow's
     access to it at Google. Commits in between: the token is forgotten
     whatever Google answers."""
+    access = await forget_google(session, user_id)
+    await session.commit()
+    if access is not None:
+        await give_up_google(session, user_id, access)
+
+
+async def forget_google(session: AsyncSession, user_id: int) -> GoogleAccess | None:
+    """Forget the user's Google account, if any, and the events still queued
+    for it. Does not commit. The caller commits, then gives the access up
+    (give_up_google): logging out everywhere does so too (#313)."""
     result = await session.execute(
         delete(Integration)
         .where(Integration.user_id == user_id, Integration.provider == GOOGLE_CALENDAR)
@@ -124,10 +144,15 @@ async def disconnect_google(session: AsyncSession, user_id: int) -> None:
     )
     removed = result.one_or_none()
     await sync.forget_jobs(session, user_id)
-    await session.commit()
     if removed is None:
-        return
-    await _give_up(session, user_id, removed.account_id, removed.encrypted_refresh_token)
+        return None
+    return GoogleAccess(removed.account_id, removed.encrypted_refresh_token)
+
+
+async def give_up_google(session: AsyncSession, user_id: int, access: GoogleAccess) -> None:
+    """After forget_google is committed: revoke the access at Google, unless
+    the account is connected again. Google's answer changes nothing here."""
+    await _give_up(session, user_id, access.account_id, access.encrypted_refresh_token)
 
 
 async def _give_up(

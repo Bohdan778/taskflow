@@ -74,7 +74,8 @@ async def change_password(
     session: AsyncSession = Depends(get_session),
 ):
     """Set a new password, given the current one, and end every session of
-    the user, on every device (#237). The answer is a new token for this
+    the user, on every device (#237); Telegram and Google Calendar are
+    disconnected too (#313). The answer is a new token for this
     device. A wrong current password is a 400, not a 401: the token itself
     is fine. Attempts are limited per user from all devices and addresses
     (#236), counted before the password is checked, and a success starts the
@@ -82,7 +83,7 @@ async def change_password(
     limit = (rate_limit.password_change_per_user(), str(user.id))
     await rate_limit.hit(limit)
     try:
-        access_token = await auth_service.change_password(
+        access_token, google = await auth_service.change_password(
             session, user, data.current_password, data.new_password
         )
     except auth_service.WrongPassword as e:
@@ -90,6 +91,7 @@ async def change_password(
     except auth_service.SessionEnded as e:
         raise _session_ended() from e
     await session.commit()
+    await auth_service.give_up_google(session, user.id, google)
     await rate_limit.clear(limit)
     return Token(access_token=access_token)
 
@@ -99,12 +101,14 @@ async def logout_all(
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ):
     """End every session of the user, this one too: every token made so far
-    stops working (#237). The password stays and logs in again."""
+    stops working (#237), and Telegram and Google Calendar are disconnected
+    (#313). The password stays and logs in again."""
     try:
-        await auth_service.logout_everywhere(session, user)
+        google = await auth_service.logout_everywhere(session, user)
     except auth_service.SessionEnded as e:
         raise _session_ended() from e
     await session.commit()
+    await auth_service.give_up_google(session, user.id, google)
 
 
 def _session_ended() -> HTTPException:

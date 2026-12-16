@@ -228,6 +228,21 @@ async def test_get_account_and_unlink(sessions, db_engine, user):
     assert await _accounts(db_engine) == []
 
 
+async def test_unlink_also_voids_an_unfinished_link_token(sessions, db_engine, user, other_user):
+    """A link started before unlinking (#313) must not link afterwards; another
+    user's unfinished link stays."""
+    pending = await _token(sessions, user["id"])
+    others = await _token(sessions, other_user["id"])
+
+    async with sessions() as s:
+        await service.unlink(s, user["id"])
+        await s.commit()
+
+    assert await _link(sessions, pending) == LinkResult.INVALID
+    assert await _accounts(db_engine) == []
+    assert await _link(sessions, others, telegram_user_id=888) == LinkResult.LINKED
+
+
 async def test_two_users_link_one_telegram_at_once(sessions, db_engine, user, other_user):
     tokens = [await _token(sessions, user["id"]), await _token(sessions, other_user["id"])]
 

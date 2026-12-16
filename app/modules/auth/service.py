@@ -1,6 +1,12 @@
 """Registration, login, password changes and logging out everywhere.
 Nothing here commits: the caller commits.
 
+Ending every session (a password change, logging out everywhere) also takes
+away what a stolen token could have set up beforehand (#313): the linked
+Telegram, a Telegram link not yet finished, and the connected Google
+Calendar, whose sync would send the user's schedule to whoever connected it.
+After committing, the caller gives up the Google access (give_up_google).
+
 EmailTaken is the users module's exception, re-exported so that the auth
 router depends on this service only."""
 
@@ -13,6 +19,9 @@ from app.core.security import (
     verify_password,
     verify_password_of_nobody,
 )
+from app.modules.integrations import service as integrations_service
+from app.modules.integrations.service import GoogleAccess
+from app.modules.telegram import service as telegram_service
 from app.modules.users import service as user_service
 from app.modules.users.models import User
 
@@ -50,21 +59,40 @@ async def login(session: AsyncSession, email: str, password: str) -> str:
     return create_access_token(user.id, user.token_version)
 
 
-async def change_password(session: AsyncSession, user: User, current: str, new: str) -> str:
+async def change_password(
+    session: AsyncSession, user: User, current: str, new: str
+) -> tuple[str, GoogleAccess | None]:
     """Set a new password and end every session of the user (#237): their
-    tokens stop working, on this device too. Returns a token for this device
-    to go on with. Raises WrongPassword, or SessionEnded."""
+    tokens stop working, on this device too, and Telegram and Google
+    Calendar are disconnected (#313). Returns a token for this device to go
+    on with, and the Google access to give up after committing. Raises
+    WrongPassword, or SessionEnded."""
     if not await verify_password(user.password_hash, current):
         raise WrongPassword
-    return create_access_token(
-        user.id, await _new_token_version(session, user, password_hash=await hash_password(new))
-    )
+    version = await _new_token_version(session, user, password_hash=await hash_password(new))
+    return create_access_token(user.id, version), await _disconnect(session, user.id)
 
 
-async def logout_everywhere(session: AsyncSession, user: User) -> None:
-    """End every session of the user, this one too (#237). Raises
-    SessionEnded."""
+async def logout_everywhere(session: AsyncSession, user: User) -> GoogleAccess | None:
+    """End every session of the user, this one too (#237), and disconnect
+    Telegram and Google Calendar (#313). Returns the Google access to give up
+    after committing. Raises SessionEnded."""
     await _new_token_version(session, user)
+    return await _disconnect(session, user.id)
+
+
+async def give_up_google(session: AsyncSession, user_id: int, access: GoogleAccess | None) -> None:
+    """After the commit: revoke at Google the access that ending the
+    sessions forgot, if any. Whatever Google answers, it stays forgotten."""
+    if access is not None:
+        await integrations_service.give_up_google(session, user_id, access)
+
+
+async def _disconnect(session: AsyncSession, user_id: int) -> GoogleAccess | None:
+    """Only after the token version went up: a request whose session was
+    ended meanwhile (SessionEnded) disconnects nothing."""
+    await telegram_service.unlink(session, user_id)
+    return await integrations_service.forget_google(session, user_id)
 
 
 async def _new_token_version(session: AsyncSession, user: User, **changes: str) -> int:

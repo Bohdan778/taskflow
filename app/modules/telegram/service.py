@@ -178,7 +178,16 @@ async def get_account(session: AsyncSession, user_id: int) -> TelegramAccount | 
 
 
 async def unlink(session: AsyncSession, user_id: int) -> None:
-    """Forget the user's Telegram account, if any. Does not commit."""
+    """Forget the user's Telegram account, if any, and void the links they
+    started and have not finished (#313), so none of them links afterwards.
+    Does not commit.
+
+    Tokens go first, so a link_account at the same moment cannot survive:
+    if it deletes its token after this, it waits for this transaction and
+    then finds the token gone; if it deleted it before, the token DELETE
+    here waits for it to commit, and the account DELETE after it (a new
+    snapshot under read committed) sees and removes the new link."""
+    await session.execute(delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id))
     await session.execute(delete(TelegramAccount).where(TelegramAccount.user_id == user_id))
 
 
