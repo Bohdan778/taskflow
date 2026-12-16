@@ -107,6 +107,51 @@ jobs:
       - name: No JavaScript chunk over 500 kB
         run: npm run check:chunks
 
+  # The production frontend image (#233): it builds for linux/amd64, turns
+  # healthy as its unprivileged user and serves the app, deep routes included
+  # (frontend/scripts/check-image.sh).
+  frontend-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # The same ECR Public mirror as in worker-compose (#317): frontend/Dockerfile
+      # names Docker Hub images, found locally under those names.
+      - name: Pull base images from ECR Public
+        run: |
+          for image in node:24-alpine nginx:1.29-alpine; do
+            docker pull "public.ecr.aws/docker/library/$image"
+            docker tag "public.ecr.aws/docker/library/$image" "$image"
+          done
+      - name: Build the image
+        run: >-
+          docker build --platform linux/amd64
+          --build-arg VITE_API_URL=http://localhost:8000
+          --tag taskflow-frontend frontend
+      - name: Start the container
+        run: docker run --detach --name tf-web --publish 127.0.0.1:8080:8080 taskflow-frontend
+      - name: Wait for a healthy container
+        run: |
+          for i in $(seq 1 30); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' tf-web)
+            echo "frontend: $health"
+            [ "$health" = healthy ] && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: nginx runs as nginx, not root
+        run: |
+          # The users of nginx's own processes (master and workers), not of
+          # a new exec into the container.
+          users=$(docker exec tf-web ps -o user,args | awk '$2 == "nginx:" { print $1 }' | sort -u)
+          echo "nginx processes run as: $users"
+          [ "$users" = nginx ]
+      - name: Serves the app
+        run: sh frontend/scripts/check-image.sh http://127.0.0.1:8080
+      - name: Logs
+        if: always()
+        run: docker logs tf-web || true
+
   # docker-compose.yml end to end (#29): the stack starts, the worker turns
   # healthy (its ping through Redis answers), and a due notification is sent.
   worker-compose:

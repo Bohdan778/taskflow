@@ -9,7 +9,9 @@ name: Windows
 # resolved in the run the test starts:
 #   frontend/*            package.json and package-lock.json (Vitest version),
 #                         vite.config.ts (test.execArgv), tsconfig*.json,
-#                         vitest.drive-letter*.ts (the hook and the test)
+#                         vitest.drive-letter*.ts (the hook and the test);
+#                         not Dockerfile and .dockerignore (the image, #233),
+#                         which the test never reads
 #   frontend/src/test/**  the setup file, which imports "vitest"
 #   frontend/src/lib/env* the test file the test runs Vitest on, and its module
 # App modules the setup file imports (src/lib/auth/token-store.ts) are left
@@ -24,6 +26,8 @@ on:
     paths: &paths
       - .github/workflows/windows.yml
       - frontend/*
+      - "!frontend/Dockerfile"
+      - "!frontend/.dockerignore"
       - frontend/src/test/**
       - frontend/src/lib/env*
   pull_request:
