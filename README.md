@@ -391,6 +391,7 @@ npm run dev               # http://localhost:5173
 |---|---|
 | `npm run dev` | dev-сервер Vite |
 | `npm run build` | перевірка типів і production-збірка в `dist/` |
+| `npm run check:chunks` | після `build`: падає, якщо JS-чанк у `dist/assets` більший за 500 kB (так само в CI). Кожна сторінка — окремий чанк (`lazy` у `src/app/routes.tsx`) |
 | `npm run lint` | ESLint |
 | `npm run format` / `format:check` | Prettier (з сортуванням Tailwind-класів) |
 | `npm run typecheck` | TypeScript без збірки |

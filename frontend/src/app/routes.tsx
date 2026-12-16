@@ -1,23 +1,66 @@
+import type { ComponentType } from "react"
 import { Outlet, type RouteObject } from "react-router"
 
 import { DocumentTitle, type RouteHandle } from "@/app/document-title"
 import { ProtectedLayout } from "@/app/protected-layout"
 import { NotFoundPage } from "@/components/not-found-page"
 import { RouteErrorPage } from "@/components/route-error-page"
-import { AssistantPage } from "@/features/ai-assistant/assistant-page"
-import { AnalyticsPage } from "@/features/analytics/analytics-page"
+import { LoadingState } from "@/components/states"
 import { GuestOnly } from "@/features/auth/guest-only"
-import { LoginPage } from "@/features/auth/login-page"
-import { RegisterPage } from "@/features/auth/register-page"
 import { RequireAuth } from "@/features/auth/require-auth"
-import { CalendarPage } from "@/features/calendar/calendar-page"
-import { DashboardPage } from "@/features/dashboard/dashboard-page"
-import { HabitsPage } from "@/features/habits/habits-page"
-import { ProjectDetailsPage } from "@/features/projects/project-details-page"
-import { ProjectsPage } from "@/features/projects/projects-page"
-import { GoogleCalendarCallbackPage } from "@/features/settings/google-calendar-callback-page"
-import { SettingsPage } from "@/features/settings/settings-page"
-import { TasksPage } from "@/features/tasks/tasks-page"
+
+/**
+ * Each page is a chunk of its own (#148), loaded the first time its route
+ * matches, so a heavy library such as Recharts on /analytics no longer comes
+ * with every page. A route takes its page as `lazy: { Component: pages.x }`.
+ */
+const pages = {
+  login: () => import("@/features/auth/login-page").then((m) => m.LoginPage),
+  register: () =>
+    import("@/features/auth/register-page").then((m) => m.RegisterPage),
+  dashboard: () =>
+    import("@/features/dashboard/dashboard-page").then((m) => m.DashboardPage),
+  tasks: () => import("@/features/tasks/tasks-page").then((m) => m.TasksPage),
+  projects: () =>
+    import("@/features/projects/projects-page").then((m) => m.ProjectsPage),
+  projectDetails: () =>
+    import("@/features/projects/project-details-page").then(
+      (m) => m.ProjectDetailsPage
+    ),
+  calendar: () =>
+    import("@/features/calendar/calendar-page").then((m) => m.CalendarPage),
+  habits: () =>
+    import("@/features/habits/habits-page").then((m) => m.HabitsPage),
+  analytics: () =>
+    import("@/features/analytics/analytics-page").then((m) => m.AnalyticsPage),
+  assistant: () =>
+    import("@/features/ai-assistant/assistant-page").then(
+      (m) => m.AssistantPage
+    ),
+  settings: () =>
+    import("@/features/settings/settings-page").then((m) => m.SettingsPage),
+  googleCalendarCallback: () =>
+    import("@/features/settings/google-calendar-callback-page").then(
+      (m) => m.GoogleCalendarCallbackPage
+    ),
+} satisfies Record<string, () => Promise<ComponentType>>
+
+/**
+ * Loads every page chunk. Tests call it before they render (see
+ * src/test/render-app.tsx): a page then loads from the module cache, and a
+ * findBy* limit no longer has to cover the import (#145, #148).
+ */
+export function preloadPages() {
+  return Promise.all(Object.values(pages).map((load) => load()))
+}
+
+/**
+ * Shown on the first load, until the page's chunk arrives. Later navigation
+ * keeps the old page on screen until the new one is ready.
+ */
+function PageLoading() {
+  return <LoadingState label="Loading page…" />
+}
 
 /**
  * Frontend routes from spec 8.2. /login and /register are for logged-out
@@ -39,18 +82,19 @@ export const routes: RouteObject[] = [
         <RouteErrorPage />
       </>
     ),
+    HydrateFallback: PageLoading,
     children: [
       {
         element: <GuestOnly />,
         children: [
           {
             path: "/login",
-            element: <LoginPage />,
+            lazy: { Component: pages.login },
             handle: { title: "Login" } satisfies RouteHandle,
           },
           {
             path: "/register",
-            element: <RegisterPage />,
+            lazy: { Component: pages.register },
             handle: { title: "Register" } satisfies RouteHandle,
           },
         ],
@@ -65,17 +109,19 @@ export const routes: RouteObject[] = [
                 // A page that throws shows the error inside the layout, so
                 // the navigation stays there as the way out.
                 errorElement: <RouteErrorPage />,
+                // The first load of a page shows inside the layout too.
+                HydrateFallback: PageLoading,
                 children: [
                   {
                     path: "/",
-                    element: <DashboardPage />,
+                    lazy: { Component: pages.dashboard },
                     handle: { title: "Dashboard" } satisfies RouteHandle,
                   },
                   {
                     // /tasks/:taskId opens the task's details over the board
                     // (spec 4.3.2); the panel names the tab after the task.
                     path: "/tasks/:taskId?",
-                    element: <TasksPage />,
+                    lazy: { Component: pages.tasks },
                     handle: {
                       title: "Tasks",
                       page: "tasks",
@@ -83,44 +129,44 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: "/projects",
-                    element: <ProjectsPage />,
+                    lazy: { Component: pages.projects },
                     handle: { title: "Projects" } satisfies RouteHandle,
                   },
                   {
                     // Until the project loads: then its page names the tab after it.
                     path: "/projects/:projectId",
-                    element: <ProjectDetailsPage />,
+                    lazy: { Component: pages.projectDetails },
                     handle: { title: "Project details" } satisfies RouteHandle,
                   },
                   {
                     path: "/calendar",
-                    element: <CalendarPage />,
+                    lazy: { Component: pages.calendar },
                     handle: { title: "Calendar" } satisfies RouteHandle,
                   },
                   {
                     path: "/habits",
-                    element: <HabitsPage />,
+                    lazy: { Component: pages.habits },
                     handle: { title: "Habits" } satisfies RouteHandle,
                   },
                   {
                     path: "/analytics",
-                    element: <AnalyticsPage />,
+                    lazy: { Component: pages.analytics },
                     handle: { title: "Analytics" } satisfies RouteHandle,
                   },
                   {
                     path: "/assistant",
-                    element: <AssistantPage />,
+                    lazy: { Component: pages.assistant },
                     handle: { title: "AI Assistant" } satisfies RouteHandle,
                   },
                   {
                     path: "/settings",
-                    element: <SettingsPage />,
+                    lazy: { Component: pages.settings },
                     handle: { title: "Settings" } satisfies RouteHandle,
                   },
                   {
                     // Google sends the browser back here (GOOGLE_REDIRECT_URI).
                     path: "/settings/google-calendar/callback",
-                    element: <GoogleCalendarCallbackPage />,
+                    lazy: { Component: pages.googleCalendarCallback },
                     handle: { title: "Google Calendar" } satisfies RouteHandle,
                   },
                 ],
