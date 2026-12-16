@@ -19,10 +19,14 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
 ) -> User:
-    user_id = decode_access_token(credentials.credentials)
-    if user_id is None:
+    claims = decode_access_token(credentials.credentials)
+    if claims is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    user = await session.get(User, user_id)
+    user = await session.get(User, claims.user_id)
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
+    # A token made before the password changed or the user logged out
+    # everywhere (#237).
+    if user.token_version != claims.version:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
     return user

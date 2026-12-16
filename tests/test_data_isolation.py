@@ -419,7 +419,7 @@ FOREIGN_KEY = "another-secret-key-of-32-bytes-or-more"
 def _bad_auth_headers(user_id):
     future = datetime.now(UTC) + timedelta(minutes=5)
     past = datetime.now(UTC) - timedelta(seconds=1)
-    valid = {"sub": str(user_id), "exp": future}
+    valid = {"sub": str(user_id), "ver": 0, "exp": future}
 
     def bearer(token):
         return {"Authorization": f"Bearer {token}"}
@@ -432,7 +432,14 @@ def _bad_auth_headers(user_id):
         "foreign signature": bearer(_token(valid, key=FOREIGN_KEY)),
         "alg none": bearer(jwt.encode(valid, None, algorithm="none")),
         "no sub": bearer(_token({"exp": future})),
-        "no exp": bearer(_token({"sub": str(user_id)})),
+        "no exp": bearer(_token({"sub": str(user_id), "ver": 0})),
+        # A token without the user's token version (#237): one from before
+        # versions existed, or made by hand to outlive a logout everywhere.
+        "no ver": bearer(_token({"sub": str(user_id), "exp": future})),
+        # Another version than the user's: a token from before a logout
+        # everywhere or a password change has an older one (#237).
+        "other ver": bearer(_token({**valid, "ver": 1})),
+        "string ver": bearer(_token({**valid, "ver": "0"})),
         "non-numeric sub": bearer(_token({**valid, "sub": "admin"})),
         "unknown user": bearer(_token({**valid, "sub": str(MISSING_ID)})),
         "sub out of range": bearer(_token({**valid, "sub": str(2**31)})),
@@ -463,7 +470,9 @@ async def test_valid_self_made_token_is_accepted(client, user):
     """Control for the cases above: a correctly signed, unexpired token for an
     existing user works, so the 401s come from the defect in each token."""
     future = datetime.now(UTC) + timedelta(minutes=5)
-    headers = {"Authorization": f"Bearer {_token({'sub': str(user['id']), 'exp': future})}"}
+    headers = {
+        "Authorization": f"Bearer {_token({'sub': str(user['id']), 'ver': 0, 'exp': future})}"
+    }
     r = await client.get(f"{API}/users/me", headers=headers)
     assert r.status_code == 200
     assert r.json()["id"] == user["id"]

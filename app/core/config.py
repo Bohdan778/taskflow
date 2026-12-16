@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # Starting to connect Google Calendar (authorize), per user.
     RATE_LIMIT_GOOGLE_PER_USER: int = Field(default=20, gt=0)
     RATE_LIMIT_GOOGLE_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Password changes (#237) per user, from any device and address: guesses
+    # at the current password by whoever holds a token (a success starts the
+    # count again).
+    RATE_LIMIT_PASSWORD_CHANGE_PER_USER: int = Field(default=5, gt=0)
+    RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES: int = Field(default=15, gt=0)
 
     @field_validator("DATABASE_URL")
     @classmethod

@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -83,23 +84,34 @@ async def verify_password_of_nobody(password: str) -> None:
     await verify_password(await make_hash_of_nobody(), password)
 
 
-def create_access_token(user_id: int) -> str:
+@dataclass(frozen=True)
+class TokenClaims:
+    user_id: int
+    # The user's token version when the token was made (#237): a password
+    # change or a logout everywhere raises users.token_version, and a token
+    # with another version no longer authenticates.
+    version: int
+
+
+def create_access_token(user_id: int, token_version: int) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    payload = {"sub": str(user_id), "exp": expire}
+    payload = {"sub": str(user_id), "ver": token_version, "exp": expire}
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def decode_access_token(token: str) -> int | None:
-    """The user id of a valid token create_access_token wrote, or None for an
-    invalid, expired or malformed one."""
+def decode_access_token(token: str) -> TokenClaims | None:
+    """The claims of a valid token create_access_token wrote, or None for an
+    invalid, expired or malformed one. The caller compares the version with
+    the user's."""
     try:
         payload = jwt.decode(
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
             # PyJWT checks exp only when it is present: without "require" a
-            # signed token lacking exp would never expire.
-            options={"require": ["exp", "sub"]},
+            # signed token lacking exp would never expire. A token without
+            # ver (one made before #237) would escape every logout.
+            options={"require": ["exp", "sub", "ver"]},
         )
     except jwt.PyJWTError:
         return None
@@ -109,4 +121,8 @@ def decode_access_token(token: str) -> int | None:
     if not (isinstance(sub, str) and _SUB_PATTERN.fullmatch(sub)):
         return None
     user_id = int(sub)
-    return user_id if user_id <= ID_MAX else None
+    # A JSON integer the INTEGER column can hold; bool is an int in Python.
+    version = payload["ver"]
+    if type(version) is not int or not 0 <= version <= ID_MAX:
+        return None
+    return TokenClaims(user_id, version) if user_id <= ID_MAX else None
