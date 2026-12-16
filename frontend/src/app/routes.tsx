@@ -72,6 +72,11 @@ function PageLoading() {
   return <LoadingState label="Loading page…" />
 }
 
+/** The same before the layout (/login, /register): centred on the screen. */
+function ScreenLoading() {
+  return <LoadingState label="Loading page…" className="min-h-svh" />
+}
+
 /**
  * Frontend routes from spec 8.2. /login and /register are for logged-out
  * users; every other screen needs a login and shows inside the app layout.
@@ -92,7 +97,7 @@ export const routes: RouteObject[] = [
         <RouteErrorPage />
       </>
     ),
-    HydrateFallback: PageLoading,
+    HydrateFallback: ScreenLoading,
     children: [
       {
         element: <GuestOnly />,
