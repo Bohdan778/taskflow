@@ -10,7 +10,12 @@
 # Build for the x86 server: docker build --platform linux/amd64 .
 FROM python:3.11-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+# ENV=prod by default, so a container that was not told otherwise runs the
+# production checks of #231 and refuses to start without real settings, and
+# never logs SQL with its parameters (echo in dev). docker-compose.yml sets
+# ENV=dev for the local stack.
+ENV ENV=prod \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1

@@ -199,11 +199,11 @@ docker compose ps        # worker: healthy
 
 Health check worker: `celery inspect ping` через Redis (у `docker-compose.yml`). PostgreSQL з compose слухає `127.0.0.1:5433`, Redis `127.0.0.1:6379` (змінні `COMPOSE_POSTGRES_PORT`, `COMPOSE_REDIS_PORT`). Паролі в compose лише для локальної роботи. Сервіси `api` і frontend у compose, а також production-конфігурацію додасть #40 (#234).
 
-**Образ backend (#232).** Один `Dockerfile` для API, worker, бота й міграцій; сервіси в compose задають свою `command`. Без неї образ запускає API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`, від користувача `taskflow` (uid 1000), під `linux/amd64`. Health check образу щопівхвилини запитує `GET /health` (лише liveness, не `/health/ready`). У `migrate` і `bot` HTTP-сервера немає, тож там він вимкнений, а worker має свій. Кількість процесів API задає `WEB_CONCURRENCY` (типово 1), адресу reverse proxy, чиїм заголовкам `X-Forwarded-*` довіряти, `FORWARDED_ALLOW_IPS` (типово `127.0.0.1,::1`, для Caddy див. #235). Обидві змінні uvicorn читає сам. Перевірити образ локально, без бази (`/health` її не потребує):
+**Образ backend (#232).** Один `Dockerfile` для API, worker, бота й міграцій; сервіси в compose задають свою `command`. Без неї образ запускає API: `uvicorn app.main:app --host 0.0.0.0 --port 8000`, від користувача `taskflow` (uid 1000), під `linux/amd64`. Типово образ працює з `ENV=prod`: без справжніх `SECRET_KEY`, `DOMAIN` і `CREDENTIALS_ENCRYPTION_KEY` контейнер не стартує (#231), а SQL з параметрами в лог не потрапляє. Локальний stack у `docker-compose.yml` задає `ENV=dev`. Health check образу щопівхвилини запитує `GET /health` (лише liveness, не `/health/ready`). У `migrate` і `bot` HTTP-сервера немає, тож там він вимкнений, а worker має свій. Кількість процесів API задає `WEB_CONCURRENCY` (типово 1), адресу reverse proxy, чиїм заголовкам `X-Forwarded-*` довіряти, `FORWARDED_ALLOW_IPS` (типово `127.0.0.1,::1`, для Caddy див. #235). Обидві змінні uvicorn читає сам. Перевірити образ локально, без бази (`/health` її не потребує), з `ENV=dev`, щоб не задавати prod-налаштування:
 
 ```bash
 docker build --platform linux/amd64 -t taskflow-backend .
-docker run -d --name tf-api -p 127.0.0.1:8000:8000 -e SECRET_KEY=local-check-not-for-production -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x taskflow-backend
+docker run -d --name tf-api -p 127.0.0.1:8000:8000 -e ENV=dev -e SECRET_KEY=local-check-not-for-production -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x taskflow-backend
 docker inspect tf-api --format '{{.State.Health.Status}}'    # healthy
 ```
 
