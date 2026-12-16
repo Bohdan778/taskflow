@@ -117,6 +117,24 @@ describe("Password and sessions card", () => {
     ).toBeVisible()
   })
 
+  it("loads the page's data again with the new token", async () => {
+    const { fetchMock } = stubSecurity()
+    const region = await renderSecurity()
+    const loadsOfMe = () =>
+      fetchMock.mock.calls.filter(
+        ([request]) => new URL(request.url).pathname === "/api/v1/users/me"
+      )
+    const before = loadsOfMe().length
+
+    await fillPasswords(region, "old-password", "new-password-1")
+
+    // A request that was under way with the old token got a 401; this one
+    // goes with the new token.
+    await waitFor(() => expect(loadsOfMe().length).toBeGreaterThan(before))
+    const [last] = loadsOfMe().at(-1)!
+    expect(last.headers.get("Authorization")).toBe("Bearer new-tok")
+  })
+
   it("shows the request running and sends it only once", async () => {
     let answer: (response: Response) => void = () => {}
     const { sent } = stubSecurity({
