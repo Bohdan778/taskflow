@@ -47,7 +47,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Docker Hub refuses anonymous pulls from shared runners with 429 (#317);
+        # ECR Public serves the same official image.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -109,6 +111,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # docker-compose.yml and the Dockerfile name Docker Hub images, which
+      # Docker Hub refuses to anonymous runners with 429 (#317). Pull the same
+      # official images from ECR Public under their Docker Hub names, so
+      # compose and the build find them locally.
+      - name: Pull base images from ECR Public
+        run: |
+          for image in postgres:16 redis:7-alpine python:3.11-slim; do
+            docker pull "public.ecr.aws/docker/library/$image"
+            docker tag "public.ecr.aws/docker/library/$image" "$image"
+          done
       - name: Start the stack
         run: docker compose up --detach --build
       - name: Wait for a healthy worker
