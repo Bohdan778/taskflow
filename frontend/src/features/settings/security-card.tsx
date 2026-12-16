@@ -64,6 +64,10 @@ export function SecurityCard() {
         <CardDescription>
           Changing the password logs you out on every other device.
         </CardDescription>
+        <CardDescription>
+          Telegram and Google Calendar stay connected: disconnect them in their
+          cards above.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         <div className="flex flex-col gap-3">

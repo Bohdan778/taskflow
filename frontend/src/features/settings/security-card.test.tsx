@@ -106,6 +106,17 @@ describe("Password and sessions card", () => {
     expect(within(region).getByLabelText("Current password")).toHaveFocus()
   })
 
+  it("says that Telegram and Google Calendar stay connected", async () => {
+    stubSecurity()
+    const region = await renderSecurity()
+
+    expect(
+      within(region).getByText(
+        "Telegram and Google Calendar stay connected: disconnect them in their cards above."
+      )
+    ).toBeVisible()
+  })
+
   it("shows the request running and sends it only once", async () => {
     let answer: (response: Response) => void = () => {}
     const { sent } = stubSecurity({
