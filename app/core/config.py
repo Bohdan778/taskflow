@@ -67,6 +67,26 @@ class Settings(BaseSettings):
     # count again).
     RATE_LIMIT_PASSWORD_CHANGE_PER_USER: int = Field(default=5, gt=0)
     RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES: int = Field(default=15, gt=0)
+    # Logs of the API, worker and bot (#230, app/core/log_config.py): one JSON
+    # object per line, or readable lines. "auto" is JSON with ENV=prod and
+    # text otherwise. Secrets are masked in both.
+    LOG_FORMAT: Literal["auto", "json", "text"] = "auto"
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
+    @field_validator("LOG_FORMAT", "LOG_LEVEL", mode="before")
+    @classmethod
+    def _log_case(cls, v: object, info: ValidationInfo) -> object:
+        # LOG_LEVEL=info and LOG_FORMAT=JSON mean the same as the listed values.
+        if isinstance(v, str):
+            v = v.strip()
+            return v.upper() if info.field_name == "LOG_LEVEL" else v.lower()
+        return v
+
+    @property
+    def log_json(self) -> bool:
+        if self.LOG_FORMAT == "auto":
+            return self.ENV == "prod"
+        return self.LOG_FORMAT == "json"
 
     @field_validator("DATABASE_URL")
     @classmethod

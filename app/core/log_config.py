@@ -1,0 +1,222 @@
+"""Logs of the API, the worker and the bot (#230).
+
+One place sets them up: configure_logging(), called by app/main.py, by the
+worker's setup_logging signal and by app/bot.py. Settings choose the format
+(LOG_FORMAT: one JSON object per line in prod, readable lines in dev) and
+the level (LOG_LEVEL).
+
+Every record carries the time in UTC, the level, the logger (module), the
+request id and the user id when there is one (request_context), and the
+message. Both formats mask secrets before anything is written, whoever
+logged them: passwords, tokens, keys, Authorization headers, OAuth codes in
+query strings, JWTs, Telegram bot tokens and the parameters SQLAlchemy puts
+in its errors (they may hold a password hash or an email). The masking is a
+safety net, not a licence: code still logs ids, not bodies.
+"""
+
+import json
+import logging
+import re
+import sys
+import traceback
+from datetime import UTC, datetime
+from typing import Any
+
+from app.core.config import Settings, settings
+from app.core.request_context import request_id_var, user_id_var
+
+MASK = "[REDACTED]"
+
+# Names whose values are secrets, as keys of extra fields, query parameters
+# and "name=value" or "name": "value" in a message.
+SENSITIVE_NAMES = (
+    "password",
+    "passwd",
+    "current_password",
+    "new_password",
+    "password_hash",
+    "hashed_password",
+    "secret",
+    "client_secret",
+    "secret_key",
+    "token",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "bot_token",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "set-cookie",
+    "credentials",
+    "encryption_key",
+)
+# Only as query parameters: an OAuth code or state in a callback address.
+SENSITIVE_QUERY_ONLY = ("code", "state")
+
+_names = "|".join(re.escape(n) for n in sorted(SENSITIVE_NAMES, key=len, reverse=True))
+_query_names = "|".join(
+    re.escape(n) for n in sorted(SENSITIVE_NAMES + SENSITIVE_QUERY_ONLY, key=len, reverse=True)
+)
+
+_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Authorization: Bearer <token>, Basic <credentials>
+    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE), rf"\1 {MASK}"),
+    # A JWT anywhere: three base64url parts, the first a JSON header.
+    (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"), MASK),
+    # A Telegram bot token, e.g. in an api.telegram.org/bot<token>/... address.
+    (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), MASK),
+    # ?code=...&token=... in an address.
+    (re.compile(rf"([?&](?:{_query_names})=)[^&#\s\"']*", re.IGNORECASE), rf"\1{MASK}"),
+    # "password": "x", 'token': 'x', password=x, secret: x
+    (
+        re.compile(
+            rf"((?<![A-Za-z0-9_])[\"']?(?:{_names})[\"']?\s*[:=]\s*)"
+            # Not a value masked above already.
+            rf"(?!{re.escape(MASK)})(\"[^\"]*\"|'[^']*'|[^\s,;&}}\])\"']+)",
+            re.IGNORECASE,
+        ),
+        rf"\1{MASK}",
+    ),
+    # An Argon2 password hash.
+    (re.compile(r"\$argon2(?:id|i|d)\$[^\s'\")\]]+"), MASK),
+    # SQLAlchemy errors end with the statement's parameters.
+    (
+        re.compile(r"\[parameters: .*?\](?=\s*(?:\n|\(Background|$))", re.DOTALL),
+        f"[parameters: {MASK}]",
+    ),
+)
+
+
+def redact(text: str) -> str:
+    """The text with every secret it shows replaced by MASK."""
+    for pattern, replacement in _PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+_SENSITIVE_KEYS = frozenset(n.lower() for n in SENSITIVE_NAMES)
+
+
+def _redact_value(key: str, value: Any) -> Any:
+    if key.lower() in _SENSITIVE_KEYS:
+        return MASK
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, bool | int | float) or value is None:
+        return value
+    if isinstance(value, dict):
+        return {str(k): _redact_value(str(k), v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_redact_value(key, v) for v in value]
+    return redact(repr(value))
+
+
+# Attributes every LogRecord has; the rest came in through extra=.
+_RECORD_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {
+    "message",
+    "asctime",
+    "taskName",
+    "request_id",
+    "user_id",
+    "context",  # TextFormatter's
+}
+
+
+class ContextFilter(logging.Filter):
+    """Puts the request id and the user id of the current request (or the
+    worker's task) on the record, None outside one."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.__dict__["request_id"] = request_id_var.get()
+        record.__dict__["user_id"] = user_id_var.get()
+        return True
+
+
+def _message(record: logging.LogRecord) -> str:
+    try:
+        return record.getMessage()
+    except Exception:  # a bad format string must not lose the record
+        return f"{record.msg!r} {record.args!r}"
+
+
+def _exception(record: logging.LogRecord) -> str | None:
+    if record.exc_info and record.exc_info[0] is not None:
+        return "".join(traceback.format_exception(*record.exc_info)).rstrip()
+    if record.exc_text:
+        return record.exc_text
+    return None
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line: time (UTC), level, logger, message,
+    request_id, user_id, then exception and stack when present, then any
+    extra fields. Every string is masked."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry: dict[str, Any] = {
+            "time": datetime.fromtimestamp(record.created, UTC)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": redact(_message(record)),
+            "request_id": getattr(record, "request_id", None),
+            "user_id": getattr(record, "user_id", None),
+        }
+        exception = _exception(record)
+        if exception:
+            entry["exception"] = redact(exception)
+        if record.stack_info:
+            entry["stack"] = redact(record.stack_info)
+        for key, value in vars(record).items():
+            if key not in _RECORD_ATTRS and key not in entry:
+                entry[key] = _redact_value(key, value)
+        return json.dumps(entry, ensure_ascii=False, default=str)
+
+
+class TextFormatter(logging.Formatter):
+    """Readable lines for dev: local time, level, logger, the request id in
+    brackets when there is one, the message; then the traceback. Masked like
+    the JSON."""
+
+    def __init__(self) -> None:
+        super().__init__("%(asctime)s %(levelname)-8s %(name)s%(context)s: %(message)s")
+
+    def format(self, record: logging.LogRecord) -> str:
+        parts = []
+        request_id = getattr(record, "request_id", None)
+        user_id = getattr(record, "user_id", None)
+        if request_id:
+            parts.append(f"req={request_id}")
+        if user_id is not None:
+            parts.append(f"user={user_id}")
+        record.__dict__["context"] = f" [{' '.join(parts)}]" if parts else ""
+        return redact(super().format(record))
+
+
+# Loggers that come with handlers of their own: they go through the root's
+# handler instead, so their lines are formatted and masked the same way.
+_HANDED_OVER = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "aiogram")
+
+
+def configure_logging(config: Settings = settings) -> None:
+    """Send every log to stderr in the configured format and level. Safe to
+    call again: it replaces the handler it installed before."""
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(JsonFormatter() if config.log_json else TextFormatter())
+    handler.addFilter(ContextFilter())
+    handler._taskflow = True  # type: ignore[attr-defined]
+
+    root = logging.getLogger()
+    for old in [h for h in root.handlers if getattr(h, "_taskflow", False)]:
+        root.removeHandler(old)
+        old.close()
+    root.addHandler(handler)
+    root.setLevel(config.LOG_LEVEL)
+
+    for name in _HANDED_OVER:
+        logger = logging.getLogger(name)
+        logger.handlers.clear()
+        logger.propagate = True
