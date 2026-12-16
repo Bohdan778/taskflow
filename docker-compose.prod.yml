@@ -11,9 +11,11 @@
 #   docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 # Only the variables listed in x-prod-env reach the containers; every other
 # setting of .env.example keeps its default. To change one in production, add
-# it there.
+# it there. The services that the dev file gives an environment replace it
+# with !override, so no dev setting can reach production (CI checks this).
 #
-# Needs Docker Compose 2.24 or newer for !reset (`docker compose version`).
+# Needs Docker Compose 2.24.4 or newer for !reset and !override
+# (`docker compose version`).
 #
 # Its own project name, so its containers and database volume never mix
 # with the dev stack's (whose PostgreSQL was made with the password
@@ -65,7 +67,8 @@ services:
 
   migrate:
     # One run before api, worker and bot; they wait for it to succeed.
-    environment: *prod-env
+    environment: !override
+      <<: *prod-env
     restart: "no"
     logging: *logging
 
@@ -109,7 +112,8 @@ services:
 
   worker:
     # Its health check (celery inspect ping) comes from the dev file.
-    environment: *prod-env
+    environment: !override
+      <<: *prod-env
     logging: *logging
 
   bot:
@@ -118,7 +122,7 @@ services:
     # required here, or the bot exits and restarts again and again. The
     # dev file's healthcheck: disable stays: the bot has no HTTP server.
     profiles: !reset []
-    environment:
+    environment: !override
       <<: *prod-env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env (from @BotFather)}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?set TELEGRAM_BOT_USERNAME in .env}

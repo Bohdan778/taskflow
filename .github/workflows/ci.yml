@@ -302,6 +302,12 @@ jobs:
       - name: The bot starts with the rest, once, and restarts
         run: |
           docker compose config --format json | jq -e '.services.bot | (.profiles // []) == [] and .restart == "unless-stopped" and .healthcheck.disable == true'
+      - name: The backend gets exactly x-prod-env, no setting from the dev file
+        run: |
+          docker compose config --format json | jq -e '
+            (.["x-prod-env"] | keys) as $prod | .services |
+            all(.migrate, .worker, .bot; (.environment | keys) == $prod) and
+            (.api.environment | keys) == ($prod + ["WEB_CONCURRENCY"] | sort)'
       - name: Start the stack and wait for healthy services
         run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker
       - name: Every service has a restart policy and a health check or none on purpose
