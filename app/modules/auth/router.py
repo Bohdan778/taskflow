@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
 from app.core.database import get_session
+from app.core.dependencies import get_current_user
+from app.core.errors import ApiError
 from app.modules.auth import service as auth_service
-from app.modules.auth.schemas import Token, UserCreate, UserLogin
+from app.modules.auth.schemas import PasswordChange, Token, UserCreate, UserLogin
+from app.modules.users.models import User
 from app.modules.users.schemas import UserRead
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -55,3 +58,55 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
         (rate_limit.login_per_email_and_ip(), pair), (rate_limit.login_per_email(), data.email)
     )
     return Token(access_token=access_token)
+
+
+@router.post(
+    "/change-password",
+    response_model=Token,
+    responses={
+        400: {"description": "The current password is wrong (error code wrong_password)"},
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
+)
+async def change_password(
+    data: PasswordChange,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Set a new password, given the current one, and end every session of
+    the user, on every device (#237). The answer is a new token for this
+    device. A wrong current password is a 400, not a 401: the token itself
+    is fine. Attempts are limited per user from all devices and addresses
+    (#236), counted before the password is checked, and a success starts the
+    count again."""
+    limit = (rate_limit.password_change_per_user(), str(user.id))
+    await rate_limit.hit(limit)
+    try:
+        access_token = await auth_service.change_password(
+            session, user, data.current_password, data.new_password
+        )
+    except auth_service.WrongPassword as e:
+        raise ApiError(400, "Current password is incorrect", code="wrong_password") from e
+    except auth_service.SessionEnded as e:
+        raise _session_ended() from e
+    await session.commit()
+    await rate_limit.clear(limit)
+    return Token(access_token=access_token)
+
+
+@router.post("/logout-all", status_code=204, response_class=Response)
+async def logout_all(
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+):
+    """End every session of the user, this one too: every token made so far
+    stops working (#237). The password stays and logs in again."""
+    try:
+        await auth_service.logout_everywhere(session, user)
+    except auth_service.SessionEnded as e:
+        raise _session_ended() from e
+    await session.commit()
+
+
+def _session_ended() -> HTTPException:
+    """The same 401 as a token that get_current_user turns away (#237)."""
+    return HTTPException(status_code=401, detail="Invalid or expired token")

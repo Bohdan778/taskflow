@@ -11,6 +11,14 @@ export type TokenStore = {
   getState(): SessionState
   getToken(): string | null
   setToken(token: string): void
+  /**
+   * A new token for the same session and user, such as the one a password
+   * change answers with (#237): saved like setToken, and isRenewal tells it
+   * apart from a login.
+   */
+  renewToken(token: string): void
+  /** Whether this is the token renewToken saved last, with no login since. */
+  isRenewal(token: string): boolean
   clearToken(reason: SessionEnd): void
   subscribe(listener: () => void): () => void
 }
@@ -37,6 +45,7 @@ export function createTokenStore(
 ): TokenStore {
   let state: SessionState = { token: readToken(storage, key), endedBy: null }
   const listeners = new Set<() => void>()
+  let renewed: string | null = null
 
   function update(next: SessionState) {
     state = next
@@ -45,6 +54,8 @@ export function createTokenStore(
 
   function onStorage(event: StorageEvent) {
     if (event.key !== key || event.newValue === state.token) return
+    // Another tab cannot tell this one it was the same user.
+    renewed = null
     update(
       event.newValue === null
         ? { token: null, endedBy: "logout" }
@@ -52,18 +63,29 @@ export function createTokenStore(
     )
   }
 
+  function save(token: string) {
+    try {
+      storage?.setItem(key, token)
+    } catch {
+      // Memory only: the session ends with the tab.
+    }
+    update({ token, endedBy: null })
+  }
+
   return {
     getState: () => state,
     getToken: () => state.token,
     setToken(token) {
-      try {
-        storage?.setItem(key, token)
-      } catch {
-        // Memory only: the session ends with the tab.
-      }
-      update({ token, endedBy: null })
+      renewed = null
+      save(token)
     },
+    renewToken(token) {
+      renewed = token
+      save(token)
+    },
+    isRenewal: (token) => renewed !== null && renewed === token,
     clearToken(reason) {
+      renewed = null
       try {
         // An expired token removes only itself: another tab may have saved a
         // newer one whose storage event has not reached this tab yet. A

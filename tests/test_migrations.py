@@ -1023,3 +1023,41 @@ def test_email_case_migration_stops_on_accounts_that_differ_only_in_case(scratch
     assert _emails() == existing
     version = run_sql("SELECT version_num FROM alembic_version")[0]["version_num"]
     assert version == BEFORE_EMAIL_CASE
+
+
+# --- #237: a token version per user ------------------------------------------
+
+BEFORE_TOKEN_VERSION = "b5d7f9a1c3e5"
+
+
+def test_token_version_migration_gives_existing_users_version_0(scratch_db):
+    assert alembic("upgrade", BEFORE_TOKEN_VERSION).returncode == 0
+    run_sql(_USER, "ann@example.com")
+
+    up = alembic("upgrade", "head")
+
+    assert up.returncode == 0, up.stderr
+    rows = run_sql("SELECT email, token_version FROM users")
+    assert [(r["email"], r["token_version"]) for r in rows] == [("ann@example.com", 0)]
+    run_sql(_USER, "bob@example.com")  # a new user gets the default too
+    versions = run_sql("SELECT token_version FROM users WHERE email = 'bob@example.com'")
+    assert versions[0]["token_version"] == 0
+    with pytest.raises(asyncpg.exceptions.NotNullViolationError):
+        run_sql("UPDATE users SET token_version = NULL")
+    with pytest.raises(asyncpg.exceptions.CheckViolationError):
+        run_sql("UPDATE users SET token_version = -1")
+
+
+def test_token_version_migration_downgrade_drops_the_column(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql(_USER, "ann@example.com")
+
+    down = alembic("downgrade", BEFORE_TOKEN_VERSION)
+
+    assert down.returncode == 0, down.stderr
+    columns = run_sql(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'users' AND column_name = 'token_version'"
+    )
+    assert columns == []
+    assert [r["email"] for r in run_sql("SELECT email FROM users")] == ["ann@example.com"]

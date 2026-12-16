@@ -91,6 +91,14 @@ def google_per_user() -> Rule:
     )
 
 
+def password_change_per_user() -> Rule:
+    return Rule(
+        "password-change-user",
+        settings.RATE_LIMIT_PASSWORD_CHANGE_PER_USER,
+        settings.RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES * 60,
+    )
+
+
 class RateLimited(ApiError):
     def __init__(self, retry_after: int):
         minutes = -(-retry_after // 60)  # rounded up
