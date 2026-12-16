@@ -234,5 +234,9 @@ def configure_logging(config: Settings = settings) -> None:
 
     for name in _HANDED_OVER:
         logger = logging.getLogger(name)
+        if name == "uvicorn.access" and not logger.handlers and not logger.propagate:
+            continue  # uvicorn --no-access-log: stays off
         logger.handlers.clear()
         logger.propagate = True
+        # Their level comes from LOG_LEVEL, not from the one uvicorn set.
+        logger.setLevel(logging.NOTSET)

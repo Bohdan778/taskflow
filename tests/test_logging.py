@@ -185,16 +185,20 @@ def test_log_format_auto_is_json_only_in_prod():
 def restore_logging():
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
-    uvicorn = {
-        name: (list(logging.getLogger(name).handlers), logging.getLogger(name).propagate)
-        for name in ("uvicorn", "uvicorn.error", "uvicorn.access")
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "aiogram")
+    saved = {
+        name: (list(logger.handlers), logger.propagate, logger.level)
+        for name in names
+        for logger in [logging.getLogger(name)]
     }
     yield
     root.handlers[:] = handlers
     root.setLevel(level)
-    for name, (h, propagate) in uvicorn.items():
-        logging.getLogger(name).handlers[:] = h
-        logging.getLogger(name).propagate = propagate
+    for name, (h, propagate, logger_level) in saved.items():
+        logger = logging.getLogger(name)
+        logger.handlers[:] = h
+        logger.propagate = propagate
+        logger.setLevel(logger_level)
 
 
 def _ours(root: logging.Logger) -> list[logging.Handler]:
@@ -206,6 +210,7 @@ def test_configure_logging_installs_one_handler_and_takes_uvicorn_over(restore_l
     access = logging.getLogger("uvicorn.access")
     access.addHandler(logging.StreamHandler())
     access.propagate = False
+    access.setLevel(logging.INFO)
 
     configure_logging(Settings(**base, LOG_FORMAT="json", LOG_LEVEL="WARNING"))
     configure_logging(Settings(**base, LOG_FORMAT="json", LOG_LEVEL="WARNING"))
@@ -217,9 +222,22 @@ def test_configure_logging_installs_one_handler_and_takes_uvicorn_over(restore_l
     assert root.level == logging.WARNING
     assert access.handlers == []
     assert access.propagate
+    assert access.level == logging.NOTSET  # LOG_LEVEL decides, not uvicorn's INFO
 
     configure_logging(Settings(**base, LOG_FORMAT="text"))
     assert isinstance(_ours(root)[0].formatter, TextFormatter)
+
+
+def test_access_log_switched_off_in_uvicorn_stays_off(restore_logging):
+    base = {"DATABASE_URL": settings.DATABASE_URL, "SECRET_KEY": "x" * 16}
+    access = logging.getLogger("uvicorn.access")
+    # What uvicorn --no-access-log leaves.
+    access.handlers.clear()
+    access.propagate = False
+
+    configure_logging(Settings(**base))
+
+    assert not access.propagate
 
 
 class _Capture:
