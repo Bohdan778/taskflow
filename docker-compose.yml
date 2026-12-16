@@ -1,6 +1,8 @@
 # Local stack for the background worker (#29): PostgreSQL, Redis, migrations
 # and the Celery worker with beat. The API and the frontend still run on the
 # host (README); their containers and the production setup come with #40.
+# All backend services use one image (Dockerfile), which by default runs the
+# API and checks /health; each service here sets its own command (#232).
 #
 #   docker compose up -d --build   the whole stack
 #   docker compose up -d redis     only Redis, for an API and worker on the host
@@ -53,6 +55,10 @@ services:
   migrate:
     build: .
     command: ["alembic", "upgrade", "head"]
+    # The image's health check asks the API on :8000 (#232); this service
+    # runs no HTTP server.
+    healthcheck:
+      disable: true
     environment: *backend-env
     depends_on:
       postgres:
@@ -104,6 +110,9 @@ services:
     build: .
     command: ["python", "-m", "app.bot"]
     profiles: ["telegram"]
+    # No HTTP server here either: the image's /health check does not apply.
+    healthcheck:
+      disable: true
     environment:
       <<: *backend-env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
