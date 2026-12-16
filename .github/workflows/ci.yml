@@ -172,9 +172,11 @@ jobs:
       - name: Refuses to start without production settings
         run: |
           set +e
+          # A SECRET_KEY long enough for dev (16) but not for prod (32), and
+          # no DOMAIN: only the production checks of #231 refuse it.
           out=$(timeout 60 docker run --rm \
             -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x \
-            -e SECRET_KEY=short taskflow-backend 2>&1)
+            -e SECRET_KEY=long-enough-for-dev-only taskflow-backend 2>&1)
           code=$?
           set -e
           echo "$out" | tail -n 5
