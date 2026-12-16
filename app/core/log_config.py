@@ -68,8 +68,16 @@ def _mask_named(match: re.Match[str]) -> str:
 
 
 _PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
-    # Authorization: Bearer <token>, Basic <credentials>
-    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE), rf"\1 {MASK}"),
+    # Authorization: Bearer <token> or Basic <credentials>; a bearer token
+    # anywhere. "Basic" alone is an ordinary word.
+    (
+        re.compile(
+            r"(authorization[\"']?\s*[:=]\s*[\"']?)(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+",
+            re.IGNORECASE,
+        ),
+        rf"\1{MASK}",
+    ),
+    (re.compile(r"\b(Bearer)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE), rf"\1 {MASK}"),
     # A JWT anywhere: three base64url parts, the first a JSON header.
     (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"), MASK),
     # A Telegram bot token, e.g. in an api.telegram.org/bot<token>/... address.

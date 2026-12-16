@@ -39,6 +39,7 @@ BOT_TOKEN = "123456789:AAH-abcdefghijklmnopqrstuvwxyz012345"
     [
         ("Authorization: Bearer abc.def-ghi", "abc.def-ghi"),
         ("header authorization=Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"),
+        ("headers {'authorization': 'Basic dXNlcjpw'}", "dXNlcjpw"),
         (f"token {JWT} expired", JWT),
         (f"POST https://api.telegram.org/bot{BOT_TOKEN}/getMe failed", BOT_TOKEN),
         ("GET /callback?code=4/0AbCd&state=xyz123 200", "4/0AbCd"),
@@ -84,6 +85,7 @@ def test_redact_masks_secrets(text, secret):
         "token_version: 3",
         "the token_type=bearer",
         "GET /x?postcode=1 200",
+        "Basic validation failed",
     ],
 )
 def test_redact_leaves_ordinary_text(text):
