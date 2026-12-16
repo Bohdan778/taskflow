@@ -53,7 +53,7 @@ check_page /
 # Deep routes are the router's: after a reload the server returns index.html
 # for them instead of a 404.
 check_page /tasks/1
-check_page /settings/profile
+check_page /projects/1
 
 # A hashed asset that index.html loads: served with its own type, cached for
 # a year (its name changes with its content) and compressed.
