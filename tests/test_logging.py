@@ -32,6 +32,7 @@ from app.core.request_context import (
     user_id_var,
 )
 from app.main import app
+from tests.prod_settings import PROD_VALUES
 
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwidmVyIjowfQ.c2lnbmF0dXJlLXZhbHVlLWhlcmU"
 BOT_TOKEN = "123456789:AAH-abcdefghijklmnopqrstuvwxyz012345"
@@ -189,10 +190,10 @@ def no_log_settings_from_the_environment(monkeypatch):
 
 
 def _settings(**values) -> Settings:
-    """Settings from these values alone, not from .env."""
-    return Settings(
-        _env_file=None, DATABASE_URL=settings.DATABASE_URL, SECRET_KEY="x" * 16, **values
-    )
+    """Settings from these values alone, not from .env. ENV=prod gets the
+    rest of a configuration that prod accepts (#231)."""
+    base = PROD_VALUES if values.get("ENV") == "prod" else {"SECRET_KEY": "x" * 16}
+    return Settings(_env_file=None, DATABASE_URL=settings.DATABASE_URL, **{**base, **values})
 
 
 def test_log_format_auto_is_json_only_in_prod():

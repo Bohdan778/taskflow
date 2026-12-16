@@ -161,6 +161,17 @@ def test_hash_workers_without_an_affinity_mask_count_all_cores(monkeypatch):
     assert security._hash_workers(4) == 3
 
 
+def test_password_hash_workers_setting_overrides_the_count(monkeypatch):
+    """A CPU quota (docker --cpus) is not visible to the process, so
+    PASSWORD_HASH_WORKERS sets the pool size by hand (#231); unset, it is
+    counted from the cores as above."""
+    monkeypatch.setattr(security.os, "cpu_count", lambda: 32)
+    monkeypatch.setattr(security.os, "sched_getaffinity", lambda pid: set(range(32)), raising=False)
+
+    assert security._pool_size(2, 4) == 2
+    assert security._pool_size(None, 4) == 8
+
+
 async def test_hashing_functions_run_outside_the_event_loop_thread(monkeypatch):
     loop_thread = threading.get_ident()
     threads: list[int] = []

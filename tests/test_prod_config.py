@@ -1,0 +1,199 @@
+"""Production configuration (#231): with ENV=prod the app refuses to start on
+placeholder secrets, local addresses or a missing encryption key, and DOMAIN
+alone gives the CORS origin and the Google redirect address."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings, settings
+from tests.prod_settings import PROD_VALUES
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def no_settings_from_the_environment(monkeypatch):
+    # conftest sets CORS_ORIGINS for the app under test; these tests build
+    # Settings from their own values only.
+    for name in ("CORS_ORIGINS", "DOMAIN", "GOOGLE_REDIRECT_URI", "PASSWORD_HASH_WORKERS"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _settings(**values) -> Settings:
+    """Settings from these values alone, not from .env."""
+    return Settings(_env_file=None, DATABASE_URL=settings.DATABASE_URL, **values)
+
+
+def _prod(**changes) -> Settings:
+    return _settings(**{**PROD_VALUES, **changes})
+
+
+def _refused(match: str, **changes) -> None:
+    with pytest.raises(ValidationError, match=match):
+        _prod(**changes)
+
+
+# --- a good production configuration ----------------------------------------
+
+
+def test_prod_starts_with_a_complete_configuration():
+    prod = _prod()
+
+    assert prod.ENV == "prod"
+    assert prod.cors_origins_list == ["https://taskflow.example.com"]
+    assert prod.GOOGLE_REDIRECT_URI == (
+        "https://taskflow.example.com/settings/google-calendar/callback"
+    )
+
+
+def test_explicit_cors_and_redirect_win_over_domain():
+    prod = _prod(
+        CORS_ORIGINS="https://taskflow.example.com,https://app.example.com",
+        GOOGLE_REDIRECT_URI="https://app.example.com/settings/google-calendar/callback",
+    )
+
+    assert prod.cors_origins_list == ["https://taskflow.example.com", "https://app.example.com"]
+    assert prod.GOOGLE_REDIRECT_URI == "https://app.example.com/settings/google-calendar/callback"
+
+
+# --- each refusal -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "change-me-to-a-long-random-string",  # the value in .env.example
+        "compose-local-secret-not-for-production",  # docker-compose.yml
+        "ci-secret-key-not-for-production",  # CI
+    ],
+)
+def test_prod_refuses_a_placeholder_secret_key(key):
+    _refused("SECRET_KEY", SECRET_KEY=key)
+
+
+def test_prod_refuses_a_short_secret_key():
+    _refused("SECRET_KEY", SECRET_KEY="a" * 31)
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        "*",
+        "https://taskflow.example.com,*",
+        "http://localhost:5173",
+        "https://taskflow.example.com, http://localhost:3000",
+        "http://127.0.0.1:5173",
+        "http://[::1]:5173",
+        "http://app.localhost",
+    ],
+)
+def test_prod_refuses_a_wildcard_or_local_cors_origin(origins):
+    _refused("CORS_ORIGINS", CORS_ORIGINS=origins)
+
+
+def test_prod_refuses_a_missing_encryption_key():
+    _refused("CREDENTIALS_ENCRYPTION_KEY", CREDENTIALS_ENCRYPTION_KEY="")
+
+
+def test_prod_refuses_a_missing_domain():
+    _refused("DOMAIN", DOMAIN="")
+
+
+def test_prod_refuses_a_local_domain():
+    _refused("DOMAIN", DOMAIN="localhost")
+
+
+def test_prod_refuses_a_local_google_redirect():
+    _refused(
+        "GOOGLE_REDIRECT_URI",
+        GOOGLE_REDIRECT_URI="http://localhost:5173/settings/google-calendar/callback",
+    )
+
+
+def test_prod_names_every_problem_at_once():
+    with pytest.raises(ValidationError) as caught:
+        _prod(SECRET_KEY="short-but-sixteen", CORS_ORIGINS="*", CREDENTIALS_ENCRYPTION_KEY="")
+
+    message = str(caught.value)
+    for name in ("SECRET_KEY", "CORS_ORIGINS", "CREDENTIALS_ENCRYPTION_KEY"):
+        assert name in message
+
+
+def test_prod_checks_do_not_apply_outside_prod():
+    for env in ("dev", "test"):
+        local = _settings(ENV=env, SECRET_KEY="change-me-to-a-long-random-string")
+
+        assert local.cors_origins_list == ["http://localhost:5173"]
+        assert (
+            local.GOOGLE_REDIRECT_URI == "http://localhost:5173/settings/google-calendar/callback"
+        )
+
+
+# --- DOMAIN -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("domain", ["https://taskflow.example.com", "taskflow.example.com/", "a b"])
+def test_domain_is_a_host_name_only(domain):
+    with pytest.raises(ValidationError, match="DOMAIN"):
+        _settings(SECRET_KEY="x" * 16, DOMAIN=domain)
+
+
+def test_domain_is_lowercased_and_blank_is_unset():
+    assert _settings(SECRET_KEY="x" * 16, DOMAIN=" TaskFlow.Example.com ").DOMAIN == (
+        "taskflow.example.com"
+    )
+    assert _settings(SECRET_KEY="x" * 16, DOMAIN=" ").DOMAIN is None
+
+
+def test_domain_gives_the_addresses_in_dev_too():
+    dev = _settings(SECRET_KEY="x" * 16, DOMAIN="dev.example.com:8443")
+
+    assert dev.cors_origins_list == ["https://dev.example.com:8443"]
+    assert dev.GOOGLE_REDIRECT_URI == (
+        "https://dev.example.com:8443/settings/google-calendar/callback"
+    )
+
+
+# --- PASSWORD_HASH_WORKERS (from the review of #273) -------------------------
+
+
+def test_password_hash_workers_blank_is_automatic():
+    assert _settings(SECRET_KEY="x" * 16).PASSWORD_HASH_WORKERS is None
+    assert _settings(SECRET_KEY="x" * 16, PASSWORD_HASH_WORKERS="").PASSWORD_HASH_WORKERS is None
+    assert _settings(SECRET_KEY="x" * 16, PASSWORD_HASH_WORKERS="2").PASSWORD_HASH_WORKERS == 2
+
+
+def test_password_hash_workers_must_be_positive():
+    with pytest.raises(ValidationError, match="PASSWORD_HASH_WORKERS"):
+        _settings(SECRET_KEY="x" * 16, PASSWORD_HASH_WORKERS=0)
+
+
+# --- where settings come from -----------------------------------------------
+
+
+def test_only_config_reads_the_environment():
+    readers = [
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "app").rglob("*.py")
+        if path != ROOT / "app" / "core" / "config.py"
+        and any(
+            word in path.read_text(encoding="utf-8")
+            for word in ("os.environ", "os.getenv", "load_dotenv")
+        )
+    ]
+
+    assert readers == []
+
+
+def test_env_example_lists_the_production_variables():
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+
+    for name in ("ENV", "DOMAIN", "SECRET_KEY", "CREDENTIALS_ENCRYPTION_KEY"):
+        assert f"\n{name}=" in example
+    assert "PASSWORD_HASH_WORKERS" in example
+
+
+def test_env_files_are_ignored_by_git():
+    assert ".env" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
