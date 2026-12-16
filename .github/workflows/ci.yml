@@ -139,11 +139,13 @@ jobs:
             sleep 2
           done
           exit 1
-      - name: Runs as nginx, not root
+      - name: nginx runs as nginx, not root
         run: |
-          user=$(docker exec tf-web id -un)
-          echo "user: $user"
-          [ "$user" = nginx ]
+          # The users of nginx's own processes (master and workers), not of
+          # a new exec into the container.
+          users=$(docker exec tf-web ps -o user,args | awk '$2 == "nginx:" { print $1 }' | sort -u)
+          echo "nginx processes run as: $users"
+          [ "$users" = nginx ]
       - name: Serves the app
         run: sh frontend/scripts/check-image.sh http://127.0.0.1:8080
       - name: Logs
