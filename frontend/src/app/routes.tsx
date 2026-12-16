@@ -7,17 +7,18 @@ import { NotFoundPage } from "@/components/not-found-page"
 import { RouteErrorPage } from "@/components/route-error-page"
 import { LoadingState } from "@/components/states"
 import { GuestOnly } from "@/features/auth/guest-only"
+import { LoginPage } from "@/features/auth/login-page"
+import { RegisterPage } from "@/features/auth/register-page"
 import { RequireAuth } from "@/features/auth/require-auth"
 
 /**
- * Each page is a chunk of its own (#148), loaded the first time its route
- * matches, so a heavy library such as Recharts on /analytics no longer comes
- * with every page. A route takes its page as `lazy: page(pages.x)`.
+ * Each page after login is a chunk of its own (#148), loaded the first time
+ * its route matches, so a heavy library such as Recharts on /analytics no
+ * longer comes with every page. A route takes its page as
+ * `lazy: page(pages.x)`. /login and /register stay in the main chunk: they
+ * are small, and the first screen of a logged-out visitor shows at once.
  */
 const pages = {
-  login: () => import("@/features/auth/login-page").then((m) => m.LoginPage),
-  register: () =>
-    import("@/features/auth/register-page").then((m) => m.RegisterPage),
   dashboard: () =>
     import("@/features/dashboard/dashboard-page").then((m) => m.DashboardPage),
   tasks: () => import("@/features/tasks/tasks-page").then((m) => m.TasksPage),
@@ -72,11 +73,6 @@ function PageLoading() {
   return <LoadingState label="Loading page…" />
 }
 
-/** The same before the layout (/login, /register): centred on the screen. */
-function ScreenLoading() {
-  return <LoadingState label="Loading page…" className="min-h-svh" />
-}
-
 /**
  * Frontend routes from spec 8.2. /login and /register are for logged-out
  * users; every other screen needs a login and shows inside the app layout.
@@ -97,19 +93,18 @@ export const routes: RouteObject[] = [
         <RouteErrorPage />
       </>
     ),
-    HydrateFallback: ScreenLoading,
     children: [
       {
         element: <GuestOnly />,
         children: [
           {
             path: "/login",
-            lazy: page(pages.login),
+            element: <LoginPage />,
             handle: { title: "Login" } satisfies RouteHandle,
           },
           {
             path: "/register",
-            lazy: page(pages.register),
+            element: <RegisterPage />,
             handle: { title: "Register" } satisfies RouteHandle,
           },
         ],
@@ -124,7 +119,7 @@ export const routes: RouteObject[] = [
                 // A page that throws shows the error inside the layout, so
                 // the navigation stays there as the way out.
                 errorElement: <RouteErrorPage />,
-                // The first load of a page shows inside the layout too.
+                // The first load of a page shows inside the layout.
                 HydrateFallback: PageLoading,
                 children: [
                   {

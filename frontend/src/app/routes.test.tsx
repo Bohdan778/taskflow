@@ -67,13 +67,15 @@ describe("routes (spec 8.2)", () => {
   // Pages load lazily (#148). The first lazy form cleared the page from the
   // shared route definition once loaded: a second router got a blank page.
   it("renders a loaded page again in a new router", async () => {
-    renderApp("/login")
-    expect(await heading("Login")).toBeInTheDocument()
+    loggedInApi()
+    renderApp("/projects", { token: "t" })
+    expect(await heading("Projects")).toBeInTheDocument()
     cleanup()
 
-    renderApp("/login")
+    loggedInApi()
+    renderApp("/projects", { token: "t" })
 
-    expect(await heading("Login")).toBeInTheDocument()
+    expect(await heading("Projects")).toBeInTheDocument()
   })
 
   it.each(protectedScreens)(
