@@ -57,6 +57,14 @@ BOT_TOKEN = "123456789:AAH-abcdefghijklmnopqrstuvwxyz012345"
             "(Background on this error at: https://sqlalche.me/e/20/gkpj)",
             "secret-hash",
         ),
+        # A name that holds a secret word anywhere (#230 review).
+        ("GOOGLE_CLIENT_SECRET=abc123", "abc123"),
+        ("CREDENTIALS_ENCRYPTION_KEY=xyz9", "xyz9"),
+        ("csrf_token=abc777", "abc777"),
+        ("Integration(encrypted_refresh_token='gAAAAxyz')", "gAAAAxyz"),
+        ("x-api-key: abc555", "abc555"),
+        ("secret = settings.SECRET_KEY", "SECRET_KEY"),
+        ("GET /callback?refresh_token=rt1&x=1", "rt1"),
     ],
 )
 def test_redact_masks_secrets(text, secret):
@@ -73,6 +81,9 @@ def test_redact_masks_secrets(text, secret):
         "readiness check redis failed: ConnectionError",
         "GET /api/v1/tasks?status=todo&page=2 HTTP/1.1 200",
         "Telegram update 4815162342 failed",
+        "token_version: 3",
+        "the token_type=bearer",
+        "GET /x?postcode=1 200",
     ],
 )
 def test_redact_leaves_ordinary_text(text):
@@ -124,7 +135,8 @@ def test_json_masks_extra_fields_and_the_exception():
         ("a@b.c",),
         exc_info=exc_info,
         password="hunter2",
-        headers={"Authorization": f"Bearer {JWT}", "Accept": "json"},
+        encrypted_refresh_token="gAAAA-refresh",
+        headers={"Authorization": f"Bearer {JWT}", "X-Api-Key": "k-123", "Accept": "json"},
         attempt=3,
     )
 
@@ -134,7 +146,8 @@ def test_json_masks_extra_fields_and_the_exception():
     assert JWT not in line
     entry = json.loads(line)
     assert entry["password"] == MASK
-    assert entry["headers"] == {"Authorization": MASK, "Accept": "json"}
+    assert entry["encrypted_refresh_token"] == MASK
+    assert entry["headers"] == {"Authorization": MASK, "X-Api-Key": MASK, "Accept": "json"}
     assert entry["attempt"] == 3
     assert "RuntimeError" in entry["exception"]
 

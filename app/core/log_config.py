@@ -27,57 +27,67 @@ from app.core.request_context import request_id_var, user_id_var
 
 MASK = "[REDACTED]"
 
-# Names whose values are secrets, as keys of extra fields, query parameters
-# and "name=value" or "name": "value" in a message.
-SENSITIVE_NAMES = (
+# Words that make a name a secret's, as a key of an extra field, a query
+# parameter, or "name=value" / "name": "value" in a message. A name holding
+# one anywhere counts: client_secret, GOOGLE_CLIENT_SECRET, csrf_token,
+# encrypted_refresh_token, X-Api-Key, new_password.
+SECRET_WORDS = (
     "password",
     "passwd",
-    "current_password",
-    "new_password",
-    "password_hash",
-    "hashed_password",
     "secret",
-    "client_secret",
-    "secret_key",
     "token",
-    "access_token",
-    "refresh_token",
-    "id_token",
-    "bot_token",
     "api_key",
+    "api-key",
     "apikey",
     "authorization",
     "cookie",
-    "set-cookie",
-    "credentials",
+    "credential",
     "encryption_key",
 )
+# Names that hold one of the words but no secret.
+NOT_SECRET_NAMES = frozenset({"token_version", "token_type"})
 # Only as query parameters: an OAuth code or state in a callback address.
-SENSITIVE_QUERY_ONLY = ("code", "state")
+SECRET_QUERY_PARAMETERS = ("code", "state")
 
-_names = "|".join(re.escape(n) for n in sorted(SENSITIVE_NAMES, key=len, reverse=True))
-_query_names = "|".join(
-    re.escape(n) for n in sorted(SENSITIVE_NAMES + SENSITIVE_QUERY_ONLY, key=len, reverse=True)
-)
+_words = "|".join(re.escape(w) for w in sorted(SECRET_WORDS, key=len, reverse=True))
+# Bounded, so a long run of letters (a request path is the client's) costs
+# linear time, not quadratic.
+_name = rf"[A-Za-z0-9_.-]{{0,40}}?(?:{_words})[A-Za-z0-9_-]{{0,40}}"
+_query_names = "|".join(re.escape(n) for n in SECRET_QUERY_PARAMETERS)
 
-_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+
+def is_secret_name(name: str) -> bool:
+    name = name.lower()
+    return name not in NOT_SECRET_NAMES and re.search(_words, name) is not None
+
+
+def _mask_named(match: re.Match[str]) -> str:
+    if not is_secret_name(match["name"]):
+        return match[0]
+    return f"{match['before']}{MASK}"
+
+
+_PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
     # Authorization: Bearer <token>, Basic <credentials>
     (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE), rf"\1 {MASK}"),
     # A JWT anywhere: three base64url parts, the first a JSON header.
     (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"), MASK),
     # A Telegram bot token, e.g. in an api.telegram.org/bot<token>/... address.
     (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), MASK),
-    # ?code=...&token=... in an address.
-    (re.compile(rf"([?&](?:{_query_names})=)[^&#\s\"']*", re.IGNORECASE), rf"\1{MASK}"),
+    # ?code=...&refresh_token=... in an address.
+    (
+        re.compile(rf"([?&](?:{_query_names}|{_name})=)[^&#\s\"']*", re.IGNORECASE),
+        rf"\1{MASK}",
+    ),
     # "password": "x", 'token': 'x', password=x, secret: x
     (
         re.compile(
-            rf"((?<![A-Za-z0-9_])[\"']?(?:{_names})[\"']?\s*[:=]\s*)"
+            rf"(?P<before>(?<![A-Za-z0-9_.-])[\"']?(?P<name>{_name})[\"']?\s*[:=]\s*)"
             # Not a value masked above already.
-            rf"(?!{re.escape(MASK)})(\"[^\"]*\"|'[^']*'|[^\s,;&}}\])\"']+)",
+            rf"(?!{re.escape(MASK)})(?:\"[^\"]*\"|'[^']*'|[^\s,;&}}\])\"']+)",
             re.IGNORECASE,
         ),
-        rf"\1{MASK}",
+        _mask_named,
     ),
     # An Argon2 password hash.
     (re.compile(r"\$argon2(?:id|i|d)\$[^\s'\")\]]+"), MASK),
@@ -96,11 +106,8 @@ def redact(text: str) -> str:
     return text
 
 
-_SENSITIVE_KEYS = frozenset(n.lower() for n in SENSITIVE_NAMES)
-
-
 def _redact_value(key: str, value: Any) -> Any:
-    if key.lower() in _SENSITIVE_KEYS:
+    if is_secret_name(key):
         return MASK
     if isinstance(value, str):
         return redact(value)
