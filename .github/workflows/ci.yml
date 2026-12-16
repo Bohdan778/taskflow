@@ -152,6 +152,67 @@ jobs:
         if: always()
         run: docker logs tf-web || true
 
+  # The production backend image (#232): it builds for linux/amd64, runs the
+  # API as uid 1000 with its default command, turns healthy with production
+  # settings, and with ENV=prod by default refuses to start without them.
+  backend-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # The same ECR Public mirror as in worker-compose (#317).
+      - name: Pull the base image from ECR Public
+        run: |
+          docker pull public.ecr.aws/docker/library/python:3.11-slim
+          docker tag public.ecr.aws/docker/library/python:3.11-slim python:3.11-slim
+      - name: Build the image
+        run: docker build --platform linux/amd64 --tag taskflow-backend .
+      - name: Image size
+        run: docker image ls taskflow-backend --format '{{.Size}}'
+      - name: Refuses to start without production settings
+        run: |
+          set +e
+          out=$(timeout 60 docker run --rm \
+            -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x \
+            -e SECRET_KEY=short taskflow-backend 2>&1)
+          code=$?
+          set -e
+          echo "$out" | tail -n 5
+          echo "exit code: $code"
+          [ "$code" -ne 0 ] && [ "$code" -ne 124 ]
+          echo "$out" | grep -q "ENV=prod refuses to start"
+      - name: Start the container with production settings
+        run: |
+          secret=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
+          fernet=$(python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          # No database: /health does not need one.
+          docker run --detach --name tf-api --publish 127.0.0.1:8000:8000 \
+            -e DOMAIN=taskflow.example.com \
+            -e SECRET_KEY="$secret" \
+            -e CREDENTIALS_ENCRYPTION_KEY="$fernet" \
+            -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x \
+            taskflow-backend
+      - name: Wait for a healthy container
+        run: |
+          for i in $(seq 1 30); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' tf-api)
+            echo "api: $health"
+            [ "$health" = healthy ] && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Answers /health
+        run: curl --fail --silent --show-error http://127.0.0.1:8000/health
+      - name: uvicorn runs as uid 1000, not root
+        run: |
+          # The user of PID 1 (uvicorn) itself, not of a new exec.
+          uid=$(docker exec tf-api python -c "print([l.split()[1] for l in open('/proc/1/status') if l.startswith('Uid:')][0])")
+          echo "PID 1 runs as uid $uid"
+          [ "$uid" = 1000 ]
+      - name: Logs
+        if: always()
+        run: docker logs tf-api || true
+
   # docker-compose.yml end to end (#29): the stack starts, the worker turns
   # healthy (its ping through Redis answers), and a due notification is sent.
   worker-compose:
