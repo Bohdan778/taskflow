@@ -1,5 +1,6 @@
 # Frontend image (#233): builds the Vite app and serves it with nginx on
 # port 8080, with index.html for every route of the app (nginx/nginx.conf).
+# The files are in /srv/www, owned by root and read-only to nginx.
 #
 # The API URL is fixed at build time (Vite puts it into the bundle), so it is
 # a build argument: the backend's address without /api/v1, as in
@@ -21,11 +22,11 @@ ARG VITE_API_URL
 RUN npm run build
 
 FROM nginx:1.29-alpine
-# Our nginx.conf replaces the image's, with its default site in conf.d and
-# its sample pages.
-RUN rm /etc/nginx/conf.d/default.conf /usr/share/nginx/html/*
+# Our nginx.conf replaces the image's and does not include conf.d, so the
+# image's default site and sample pages stay unused. No RUN in this stage:
+# it builds for linux/amd64 on an ARM machine without emulation.
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/dist /srv/www
 # The image's own unprivileged user (uid 101); port 8080 needs no root.
 USER nginx
 EXPOSE 8080
