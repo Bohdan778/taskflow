@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -63,6 +63,18 @@ describe("routes (spec 8.2)", () => {
       expect(await heading(name)).toBeInTheDocument()
     }
   )
+
+  // Pages load lazily (#148). The first lazy form cleared the page from the
+  // shared route definition once loaded: a second router got a blank page.
+  it("renders a loaded page again in a new router", async () => {
+    renderApp("/login")
+    expect(await heading("Login")).toBeInTheDocument()
+    cleanup()
+
+    renderApp("/login")
+
+    expect(await heading("Login")).toBeInTheDocument()
+  })
 
   it.each(protectedScreens)(
     "%s renders the %s screen when logged in",

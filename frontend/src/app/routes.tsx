@@ -12,7 +12,7 @@ import { RequireAuth } from "@/features/auth/require-auth"
 /**
  * Each page is a chunk of its own (#148), loaded the first time its route
  * matches, so a heavy library such as Recharts on /analytics no longer comes
- * with every page. A route takes its page as `lazy: { Component: pages.x }`.
+ * with every page. A route takes its page as `lazy: page(pages.x)`.
  */
 const pages = {
   login: () => import("@/features/auth/login-page").then((m) => m.LoginPage),
@@ -44,6 +44,16 @@ const pages = {
       (m) => m.GoogleCalendarCallbackPage
     ),
 } satisfies Record<string, () => Promise<ComponentType>>
+
+/**
+ * A route's `lazy` for a page. It must be the function form: react-router
+ * clears the object form (`lazy: { Component }`) in the route definition
+ * itself once loaded, so every later router built from `routes`, such as
+ * each renderApp in tests, would get a blank page.
+ */
+function page(load: () => Promise<ComponentType>) {
+  return async () => ({ Component: await load() })
+}
 
 /**
  * Loads every page chunk. Tests call it before they render (see
@@ -89,12 +99,12 @@ export const routes: RouteObject[] = [
         children: [
           {
             path: "/login",
-            lazy: { Component: pages.login },
+            lazy: page(pages.login),
             handle: { title: "Login" } satisfies RouteHandle,
           },
           {
             path: "/register",
-            lazy: { Component: pages.register },
+            lazy: page(pages.register),
             handle: { title: "Register" } satisfies RouteHandle,
           },
         ],
@@ -114,14 +124,14 @@ export const routes: RouteObject[] = [
                 children: [
                   {
                     path: "/",
-                    lazy: { Component: pages.dashboard },
+                    lazy: page(pages.dashboard),
                     handle: { title: "Dashboard" } satisfies RouteHandle,
                   },
                   {
                     // /tasks/:taskId opens the task's details over the board
                     // (spec 4.3.2); the panel names the tab after the task.
                     path: "/tasks/:taskId?",
-                    lazy: { Component: pages.tasks },
+                    lazy: page(pages.tasks),
                     handle: {
                       title: "Tasks",
                       page: "tasks",
@@ -129,44 +139,44 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: "/projects",
-                    lazy: { Component: pages.projects },
+                    lazy: page(pages.projects),
                     handle: { title: "Projects" } satisfies RouteHandle,
                   },
                   {
                     // Until the project loads: then its page names the tab after it.
                     path: "/projects/:projectId",
-                    lazy: { Component: pages.projectDetails },
+                    lazy: page(pages.projectDetails),
                     handle: { title: "Project details" } satisfies RouteHandle,
                   },
                   {
                     path: "/calendar",
-                    lazy: { Component: pages.calendar },
+                    lazy: page(pages.calendar),
                     handle: { title: "Calendar" } satisfies RouteHandle,
                   },
                   {
                     path: "/habits",
-                    lazy: { Component: pages.habits },
+                    lazy: page(pages.habits),
                     handle: { title: "Habits" } satisfies RouteHandle,
                   },
                   {
                     path: "/analytics",
-                    lazy: { Component: pages.analytics },
+                    lazy: page(pages.analytics),
                     handle: { title: "Analytics" } satisfies RouteHandle,
                   },
                   {
                     path: "/assistant",
-                    lazy: { Component: pages.assistant },
+                    lazy: page(pages.assistant),
                     handle: { title: "AI Assistant" } satisfies RouteHandle,
                   },
                   {
                     path: "/settings",
-                    lazy: { Component: pages.settings },
+                    lazy: page(pages.settings),
                     handle: { title: "Settings" } satisfies RouteHandle,
                   },
                   {
                     // Google sends the browser back here (GOOGLE_REDIRECT_URI).
                     path: "/settings/google-calendar/callback",
-                    lazy: { Component: pages.googleCalendarCallback },
+                    lazy: page(pages.googleCalendarCallback),
                     handle: { title: "Google Calendar" } satisfies RouteHandle,
                   },
                 ],
