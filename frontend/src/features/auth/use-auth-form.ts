@@ -20,11 +20,16 @@ type Errors<F extends string> = Partial<Record<F, string>>
  * When errors show: a field is checked when the user leaves it with something
  * typed (an untouched empty field is not an error yet), every field is checked
  * on submit, and a field that shows an error is re-checked as the user types,
- * so the message goes away once it is fixed.
+ * so the message goes away once it is fixed. `rechecks` names fields whose
+ * shown error depends on another field: typing in `new_password` re-checks a
+ * shown error of `confirm_password` too.
  */
 export function useAuthForm<F extends string>(
   validators: Record<F, Validator>,
-  initial: Partial<Record<F, string>> = {}
+  initial: Partial<Record<F, string>> = {},
+  {
+    rechecks = {},
+  }: { rechecks?: Partial<Record<NoInfer<F>, NoInfer<F>[]>> } = {}
 ) {
   const names = Object.keys(validators) as F[]
   const [values, setValues] = useState(
@@ -37,11 +42,23 @@ export function useAuthForm<F extends string>(
   const inputs = useRef<Partial<Record<F, HTMLInputElement | null>>>({})
 
   function check(name: F, value: string) {
+    const next = { ...values, [name]: value }
     setErrors((prev) => ({
       ...prev,
-      [name]:
-        validators[name](value, { ...values, [name]: value }) ?? undefined,
+      [name]: validators[name](value, next) ?? undefined,
     }))
+  }
+
+  /** Re-checks the shown errors that depend on `name`, given its new value. */
+  function recheckLinked(name: F, value: string) {
+    const next = { ...values, [name]: value }
+    for (const other of rechecks[name] ?? []) {
+      if (!errors[other]) continue
+      setErrors((prev) => ({
+        ...prev,
+        [other]: validators[other](next[other], next) ?? undefined,
+      }))
+    }
   }
 
   // Focus moves after the errors render, so the field is announced already
@@ -90,6 +107,7 @@ export function useAuthForm<F extends string>(
         const { value } = event.target
         setValues((prev) => ({ ...prev, [name]: value }))
         if (error) check(name, value)
+        recheckLinked(name, value)
       },
       onBlur(event: FocusEvent<HTMLInputElement>) {
         // A shown error is kept current by onChange. Checking again here

@@ -104,15 +104,19 @@ function ChangePasswordForm({
   onSubmit: () => void
   onChanged: () => void
 }) {
-  const form = useAuthForm({
-    current_password: (value: string) =>
-      value ? null : "Enter your current password.",
-    new_password: validateNewPassword,
-    confirm_password: (value: string, values: Record<string, string>) => {
-      if (!value) return "Repeat the new password."
-      return value === values.new_password ? null : "The passwords differ."
+  const form = useAuthForm(
+    {
+      current_password: (value: string) =>
+        value ? null : "Enter your current password.",
+      new_password: validateNewPassword,
+      confirm_password: (value: string, values: Record<string, string>) => {
+        if (!value) return "Repeat the new password."
+        return value === values.new_password ? null : "The passwords differ."
+      },
     },
-  })
+    {},
+    { rechecks: { new_password: ["confirm_password"] } }
+  )
   const [formError, setFormError] = useState<string | null>(null)
   const change = useChangePassword()
 

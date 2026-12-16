@@ -159,6 +159,28 @@ describe("Password and sessions card", () => {
     ).toBe(false)
   })
 
+  it("drops the repeat's error once the new password is fixed to match it", async () => {
+    stubSecurity()
+    const region = await renderSecurity()
+
+    const user = await fillPasswords(
+      region,
+      "old-password",
+      "new-password-1",
+      "new-password-2"
+    )
+    expect(within(region).getByText("The passwords differ.")).toBeVisible()
+
+    const next = within(region).getByLabelText("New password")
+    await user.clear(next)
+    await user.type(next, "new-password-2")
+
+    expect(within(region).queryByText("The passwords differ.")).toBeNull()
+    expect(
+      within(region).getByLabelText("Repeat the new password")
+    ).not.toHaveAttribute("aria-invalid")
+  })
+
   it("says so at the field when the current password is wrong, and stays logged in", async () => {
     stubSecurity({
       [CHANGE]: () =>
