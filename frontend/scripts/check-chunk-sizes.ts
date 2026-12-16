@@ -6,7 +6,7 @@
  *
  * Usage (after `npm run build`): node scripts/check-chunk-sizes.ts [dir]
  */
-import { readdirSync, statSync } from "node:fs"
+import { readdirSync, realpathSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -31,7 +31,20 @@ export function oversizedChunks(
     .map(({ file, bytes }) => ({ file, kB: Math.round(bytes / 10) / 100 }))
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/**
+ * Run as a script, not imported by the test. Both paths go through realpath:
+ * Node resolves symlinks (and Windows junctions) in the module's own URL but
+ * not in argv[1], and a mismatch would skip the check and exit 0.
+ */
+function isMain() {
+  const script = process.argv[1]
+  return (
+    script !== undefined &&
+    realpathSync(script) === realpathSync(fileURLToPath(import.meta.url))
+  )
+}
+
+if (isMain()) {
   const dir = process.argv[2] ?? "dist/assets"
   const found = oversizedChunks(dir)
   if (found.length > 0) {
