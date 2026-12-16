@@ -182,7 +182,7 @@ def test_domain_is_lowercased_and_blank_is_unset():
 
 
 def test_domain_gives_the_addresses_in_dev_too():
-    dev = _settings(SECRET_KEY="x" * 16, DOMAIN="dev.example.com:8443")
+    dev = _settings(ENV="dev", SECRET_KEY="x" * 16, DOMAIN="dev.example.com:8443")
 
     assert dev.cors_origins_list == ["https://dev.example.com:8443"]
     assert dev.GOOGLE_REDIRECT_URI == (
