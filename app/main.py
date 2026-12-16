@@ -7,6 +7,8 @@ from starlette.types import ASGIApp
 
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
+from app.core.log_config import configure_logging
+from app.core.request_context import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.core.security import make_hash_of_nobody
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
@@ -22,19 +24,29 @@ from app.modules.telegram.router import router as telegram_router
 from app.modules.users.router import router as users_router
 
 
+# Before uvicorn logs a request: it set up its own loggers before importing
+# the app, and these replace them (#230).
+configure_logging()
+
+
 class TaskFlowAPI(FastAPI):
     def build_middleware_stack(self) -> ASGIApp:
         # CORS wraps the whole stack, ServerErrorMiddleware included. Added with
         # add_middleware it would sit inside ServerErrorMiddleware, so the 500
         # for an unhandled exception would leave without CORS headers and the
         # browser would block it.
-        return CORSMiddleware(
-            super().build_middleware_stack(),
-            allow_origins=settings.cors_origins_list,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-            expose_headers=["X-Total-Count"],  # list pagination total, read by the frontend
+        # The request id (#230) is outermost of all: the 500's log line and
+        # uvicorn's access line carry it too.
+        return RequestContextMiddleware(
+            CORSMiddleware(
+                super().build_middleware_stack(),
+                allow_origins=settings.cors_origins_list,
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+                # X-Total-Count: list pagination total, read by the frontend.
+                expose_headers=["X-Total-Count", REQUEST_ID_HEADER],
+            )
         )
 
 
