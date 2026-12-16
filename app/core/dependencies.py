@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.request_context import user_id_var
 from app.core.security import decode_access_token
 from app.modules.users.models import User
 
@@ -29,4 +30,5 @@ async def get_current_user(
     # everywhere (#237).
     if user.token_version != claims.version:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+    user_id_var.set(user.id)  # on the request's log lines (#230)
     return user
