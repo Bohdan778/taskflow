@@ -12,6 +12,29 @@ from app.core.database import UNIQUE_VIOLATION, violates
 from app.modules.users.models import EMAIL_UNIQUE, User, UserSettings
 
 
+class SessionEnded(ValueError):
+    """Every session of the user was ended after this request's token was
+    checked: the token no longer authenticates, so nothing is changed."""
+
+
+async def hold_session(session: AsyncSession, user_id: int, token_version: int) -> None:
+    """In the caller's transaction, before it writes something that outlives
+    the request (a Telegram link token, a Google connection; #313): hold the
+    user's row as long as it still has this token version. Ending every
+    session updates that row, so it waits until this transaction is over and
+    then removes what it wrote; if it went first, this raises SessionEnded.
+
+    FOR SHARE, not FOR KEY SHARE: the token-version UPDATE takes FOR NO KEY
+    UPDATE, which only FOR SHARE and stronger hold off."""
+    held = await session.scalar(
+        select(User.id)
+        .where(User.id == user_id, User.token_version == token_version)
+        .with_for_update(read=True)
+    )
+    if held is None:
+        raise SessionEnded
+
+
 class EmailTaken(ValueError):
     """A user with this email already exists."""
 

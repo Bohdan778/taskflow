@@ -84,7 +84,7 @@ def sessions(db_engine):
 
 async def _token(sessions, user_id: int) -> str:
     async with sessions() as s:
-        token, _ = await service.create_link_token(s, user_id)
+        token, _ = await service.create_link_token(s, user_id, token_version=0)
         await s.commit()
         return token
 
@@ -144,7 +144,7 @@ async def test_expired_token_refused(sessions, db_engine, user):
 
 async def test_token_expires_after_ttl_on_database_clock(sessions, db_engine, user):
     async with sessions() as s:
-        _, expires_at = await service.create_link_token(s, user["id"])
+        _, expires_at = await service.create_link_token(s, user["id"], token_version=0)
         await s.commit()
     [(now,)] = await _sql(db_engine, "SELECT now()")
 

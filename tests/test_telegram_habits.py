@@ -33,7 +33,7 @@ async def linked(monkeypatch, sessions, client, user):
     freeze_clock(monkeypatch, NOW)
     await set_timezone(client, user["headers"], "Europe/Kyiv")
     async with sessions() as s:
-        token, _ = await service.create_link_token(s, user["id"])
+        token, _ = await service.create_link_token(s, user["id"], token_version=0)
         await service.link_account(
             s, token, telegram_user_id=TELEGRAM_ID, chat_id=TELEGRAM_ID, username=None
         )

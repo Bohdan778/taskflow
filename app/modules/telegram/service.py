@@ -77,9 +77,14 @@ def link_lifetime() -> timedelta:
     return timedelta(minutes=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES)
 
 
-async def create_link_token(session: AsyncSession, user_id: int) -> tuple[str, datetime]:
+async def create_link_token(
+    session: AsyncSession, user_id: int, *, token_version: int
+) -> tuple[str, datetime]:
     """A new one-time token for the user and when it expires; the user's
-    earlier tokens stop working. Does not commit."""
+    earlier tokens stop working. Does not commit. token_version is the one
+    the request authenticated with: if every session has ended since, this
+    raises users.service.SessionEnded and makes no token (#313)."""
+    await user_service.hold_session(session, user_id, token_version)
     await session.execute(delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id))
     token = secrets.token_urlsafe(_TOKEN_BYTES)
     expires_at = await session.scalar(

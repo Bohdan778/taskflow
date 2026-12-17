@@ -36,9 +36,9 @@ class WrongPassword(ValueError):
     """The current password given for a change is not the user's."""
 
 
-class SessionEnded(ValueError):
-    """Another request ended the user's sessions after this one's token was
-    checked: the token no longer authenticates, so nothing is changed."""
+# Another request ended the user's sessions after this one's token was
+# checked: the token no longer authenticates, so nothing is changed.
+SessionEnded = user_service.SessionEnded
 
 
 async def register(session: AsyncSession, email: str, password: str) -> User:

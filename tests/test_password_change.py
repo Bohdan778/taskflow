@@ -304,7 +304,7 @@ async def _link_token(sessions, user_id: int) -> str:
     from app.modules.telegram import service as telegram
 
     async with sessions() as s:
-        token, _ = await telegram.create_link_token(s, user_id)
+        token, _ = await telegram.create_link_token(s, user_id, token_version=0)
         await s.commit()
         return token
 
@@ -494,3 +494,89 @@ async def test_a_session_ended_meanwhile_disconnects_nothing(
     assert await _linked_user(sessions) == user["id"]
     assert await _count(db_engine, "integrations", user["id"]) == 1
     assert fake.revoked == set()
+
+
+# --- a request already under way with the stolen token (#313 review) ----------
+#
+# get_current_user checks the token version when a request starts. A request
+# that set up a link must not commit it after every session was ended: it
+# holds the user's row (FOR SHARE) while it writes, so the logout either waits
+# for it and then removes what it wrote, or goes first and the request is
+# refused.
+
+
+async def test_a_link_token_of_an_ended_session_is_refused(user, sessions, db_engine):
+    from app.modules.telegram import service as telegram
+    from app.modules.users.service import SessionEnded
+
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE users SET token_version = token_version + 1 WHERE id = :id"),
+            {"id": user["id"]},
+        )
+
+    async with sessions() as s:
+        with pytest.raises(SessionEnded):
+            await telegram.create_link_token(s, user["id"], token_version=0)
+        await s.rollback()
+    assert await _count(db_engine, "telegram_link_tokens", user["id"]) == 0
+
+
+async def test_logging_out_waits_for_a_link_token_under_way_and_voids_it(user, sessions, db_engine):
+    import asyncio
+
+    from app.modules.auth import service as auth
+    from app.modules.telegram import service as telegram
+    from app.modules.users.models import User
+
+    async with sessions() as thief:
+        await telegram.create_link_token(thief, user["id"], token_version=0)
+
+        async def log_out_everywhere():
+            async with sessions() as s:
+                victim = await s.get(User, user["id"])
+                await auth.logout_everywhere(s, victim)
+                await s.commit()
+
+        logout = asyncio.create_task(log_out_everywhere())
+        await asyncio.sleep(0.5)
+        # The logout's version UPDATE waits for the link token's transaction.
+        assert not logout.done()
+        await thief.commit()
+    await asyncio.wait_for(logout, 10)
+
+    assert await _count(db_engine, "telegram_link_tokens", user["id"]) == 0
+
+
+async def test_google_connected_while_every_session_ends_is_refused(
+    client, user, db_engine, fake, monkeypatch
+):
+    """Connecting waits for Google with no transaction open (up to 10 s); a
+    logout meanwhile must not be followed by the connection."""
+    from app.modules.integrations import google
+
+    exchange = google.exchange_code
+
+    async def exchange_while_the_user_logs_out(code, verifier):
+        grant = await exchange(code, verifier)
+        async with db_engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE users SET token_version = token_version + 1 WHERE id = :id"),
+                {"id": user["id"]},
+            )
+        return grant
+
+    monkeypatch.setattr(google, "exchange_code", exchange_while_the_user_logs_out)
+
+    r = await client.post(f"{API}/integrations/google-calendar/authorize", headers=user["headers"])
+    code, state = fake.consent(r.json()["url"])
+    r = await client.post(
+        f"{API}/integrations/google-calendar/callback",
+        headers=user["headers"],
+        json={"code": code, "state": state},
+    )
+
+    assert r.status_code == 401, r.text
+    assert await _count(db_engine, "integrations", user["id"]) == 0
+    # The access Google just granted is given up, not left behind.
+    assert fake.revoked == set(fake.refresh_tokens)

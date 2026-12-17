@@ -81,7 +81,7 @@ async def test_linked_user_id(sessions, user):
         assert await service.linked_user_id(s, TELEGRAM_ID) is None
 
     async with sessions() as s:
-        token, _ = await service.create_link_token(s, user["id"])
+        token, _ = await service.create_link_token(s, user["id"], token_version=0)
         await service.link_account(
             s, token, telegram_user_id=TELEGRAM_ID, chat_id=TELEGRAM_ID, username=None
         )
@@ -447,7 +447,7 @@ def _weekday(day: date) -> str:
 
 async def _link(sessions, user_id: int, telegram_user_id: int = TELEGRAM_ID) -> None:
     async with sessions() as s:
-        token, _ = await service.create_link_token(s, user_id)
+        token, _ = await service.create_link_token(s, user_id, token_version=0)
         await service.link_account(
             s, token, telegram_user_id=telegram_user_id, chat_id=telegram_user_id, username=None
         )

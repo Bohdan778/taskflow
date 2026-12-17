@@ -26,6 +26,7 @@ from app.core.encryption import DecryptionError, decrypt, encrypt
 from app.modules.integrations import google, sync
 from app.modules.integrations.models import GOOGLE_CALENDAR, Integration, IntegrationStatus
 from app.modules.schedule import service as schedule_service
+from app.modules.users import service as user_service
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +67,15 @@ async def get_google(session: AsyncSession, user_id: int) -> Integration | None:
 
 
 async def connect_google(
-    session: AsyncSession, user_id: int, *, code: str, state: str
+    session: AsyncSession, user_id: int, *, code: str, state: str, token_version: int
 ) -> Integration:
     """Connect the Google account the code is for, in place of the one
     connected before, whose access is given up. Raises InvalidState,
-    CalendarAccessNotGranted, google.CodeRefused or google.GoogleError.
-    Commits, so that no transaction (and its connection) waits for Google."""
+    CalendarAccessNotGranted, google.CodeRefused, google.GoogleError, or
+    users.service.SessionEnded if every session ended since the request's
+    token (token_version) was checked: the access just granted is then given
+    up too (#313). Commits, so that no transaction (and its connection)
+    waits for Google."""
     verifier = _verifier(state, user_id)
     await session.commit()
     try:
@@ -86,6 +90,14 @@ async def connect_google(
         raise CalendarAccessNotGranted
     # Every event write holds it: one in progress commits first and is
     # queued below, one that follows sees the integration and queues itself.
+    try:
+        # Held until the commit below: a logout meanwhile waits and then
+        # disconnects this, or went first and this is refused.
+        await user_service.hold_session(session, user_id, token_version)
+    except user_service.SessionEnded:
+        await session.rollback()
+        await _give_up(session, user_id, grant.account_id, encrypt(grant.refresh_token))
+        raise
     await schedule_service.lock_user_schedule(session, user_id)
     before = await get_google(session, user_id)
     replaced = (before.account_id, before.encrypted_refresh_token) if before else None

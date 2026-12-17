@@ -15,6 +15,7 @@ from app.modules.integrations.schemas import (
     GoogleCallback,
 )
 from app.modules.users.models import User
+from app.modules.users.service import SessionEnded
 
 router = APIRouter(prefix="/integrations/google-calendar", tags=["integrations"])
 
@@ -84,8 +85,15 @@ async def finish_google_calendar(
     _require_google()
     try:
         integration = await service.connect_google(
-            session, current_user.id, code=payload.code, state=payload.state
+            session,
+            current_user.id,
+            code=payload.code,
+            state=payload.state,
+            token_version=current_user.token_version,
         )
+    except SessionEnded as exc:
+        # The same 401 as a token get_current_user turns away (#313).
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
     except (service.InvalidState, google.CodeRefused) as exc:
         raise HTTPException(
             status_code=400,
