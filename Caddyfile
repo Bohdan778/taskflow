@@ -26,11 +26,7 @@
 	}
 }
 
-{$DOMAIN} {
-	# Whatever the client sent as X-Forwarded-For is dropped: Caddy sets it
-	# to the address it sees, and the API trusts it only from Caddy
-	# (FORWARDED_ALLOW_IPS in docker-compose.prod.yml).
-
+(security_headers) {
 	header {
 		# A year of https:// only. No includeSubDomains or preload: other
 		# names under the domain are not ours to promise.
@@ -48,6 +44,14 @@
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
+}
+
+{$DOMAIN} {
+	# Whatever the client sent as X-Forwarded-For is dropped: Caddy sets it
+	# to the address it sees, and the API trusts it only from Caddy
+	# (FORWARDED_ALLOW_IPS in docker-compose.prod.yml).
+
+	import security_headers
 
 	encode zstd gzip
 
@@ -79,5 +83,11 @@
 			max_size 1MiB
 		}
 		reverse_proxy frontend:8080
+	}
+
+	# Caddy's own answers (413 over a body limit, 502 when a service is
+	# down) skip the header block above, so they get it here.
+	handle_errors {
+		import security_headers
 	}
 }

@@ -398,10 +398,14 @@ jobs:
         run: |
           api=https://taskflow.example.com/api/v1
           python3 -c "import json; print(json.dumps({'title': 'big', 'description': 'd' * 2_000_000}))" > big.json
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST "$api/tasks" \
+          status=$(curl --silent --output /dev/null --dump-header 413.txt --write-out '%{http_code}' -X POST "$api/tasks" \
             -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @big.json)
           echo "2 MB of JSON: $status"
           [ "$status" = 413 ]
+          # Caddy's own error answer carries the security headers too.
+          grep -qi '^strict-transport-security: ' 413.txt
+          grep -qi '^content-security-policy: ' 413.txt
+          if grep -qi '^server:' 413.txt; then echo "Server header on 413"; exit 1; fi
           id=$(curl --fail --silent --show-error "$api/tasks" -H "Authorization: Bearer $TOKEN" | jq -er '.[0].id')
           # Up to 11 MiB a file reaches the API, which answers for itself.
           head -c 10600000 /dev/urandom > 10.6mb.txt
