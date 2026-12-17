@@ -364,16 +364,20 @@ jobs:
       - name: Trust Caddy's local CA
         run: |
           docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/caddy-root.crt"
-          # Every curl below reaches https://taskflow.example.com on this
-          # machine and checks Caddy's certificate against that CA.
+          # The steps through Caddy read this curl config: it sends
+          # taskflow.example.com to this machine and checks Caddy's
+          # certificate against that CA. Passed with --config in those steps
+          # only, not as a global .curlrc, so no other curl loses the system
+          # CA bundle.
           {
             echo "--resolve taskflow.example.com:80:127.0.0.1"
             echo "--resolve taskflow.example.com:443:127.0.0.1"
             echo "--cacert $RUNNER_TEMP/caddy-root.crt"
-          } > "$RUNNER_TEMP/.curlrc"
-          echo "CURL_HOME=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          } > "$RUNNER_TEMP/caddy.curlrc"
+          echo "CADDY_CURLRC=$RUNNER_TEMP/caddy.curlrc" >> "$GITHUB_ENV"
       - name: Caddy redirects to HTTPS and serves the app with security headers
         run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
           site=https://taskflow.example.com
           redirect=$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' http://taskflow.example.com/tasks/1)
           echo "http: $redirect"
@@ -394,6 +398,7 @@ jobs:
           curl --fail --silent --show-error "$site/health" | jq -e '.status == "ok"'
       - name: Register, log in and create a task through Caddy
         run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
           api=https://taskflow.example.com/api/v1
           body='{"email": "ci@example.com", "password": "Ci-prod-compose-123"}'
           curl --fail --silent --show-error -X POST "$api/auth/register" -H 'Content-Type: application/json' -d "$body"
@@ -405,6 +410,7 @@ jobs:
           curl --fail --silent --show-error "$api/tasks" -H "Authorization: Bearer $token" | jq -e 'length == 1'
       - name: Caddy refuses a request body over 1 MiB, a file over 11 MiB
         run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
           api=https://taskflow.example.com/api/v1
           python3 -c "import json; print(json.dumps({'title': 'big', 'description': 'd' * 2_000_000}))" > big.json
           status=$(curl --silent --output /dev/null --dump-header 413.txt --write-out '%{http_code}' -X POST "$api/tasks" \
@@ -430,6 +436,7 @@ jobs:
           [ "$status" = 413 ]
       - name: The API sees the client's address, never a forged one
         run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
           # Through Caddy: the address Caddy saw (this machine reaches it
           # from the edge network's gateway), not what the client claimed.
           curl --silent --output /dev/null -H 'X-Forwarded-For: 203.0.113.7' https://taskflow.example.com/api/v1/tasks
