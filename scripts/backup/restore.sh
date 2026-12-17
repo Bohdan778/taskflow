@@ -38,10 +38,12 @@ psql_admin() {
 
 pg_restore --list "$file" > /dev/null || { echo "restore: $file is not a pg_dump custom-format file" >&2; exit 1; }
 
-# Writes after the swap would go into the old database, renamed: refuse
-# while anything else is connected.
+# PostgreSQL would refuse the rename at the end anyway while a session is
+# open; say so now, before a long pg_restore. Clients only: autovacuum
+# workers carry the database's name too, and they do not block the rename.
 busy=$(psql_admin --tuples-only --no-align --command="
-  SELECT count(*) FROM pg_stat_activity WHERE datname = '$db' AND pid <> pg_backend_pid()")
+  SELECT count(*) FROM pg_stat_activity
+  WHERE datname = '$db' AND backend_type = 'client backend' AND pid <> pg_backend_pid()")
 if [ "$busy" != 0 ]; then
   echo "restore: $busy connection(s) to $db; stop api, worker and bot first (README, \"Бекапи\")" >&2
   exit 1
