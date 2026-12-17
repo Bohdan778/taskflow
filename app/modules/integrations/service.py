@@ -163,7 +163,9 @@ async def forget_google(session: AsyncSession, user_id: int) -> GoogleAccess | N
 
 async def give_up_google(session: AsyncSession, user_id: int, access: GoogleAccess) -> None:
     """After forget_google is committed: revoke the access at Google, unless
-    the account is connected again. Google's answer changes nothing here."""
+    the account is still connected, by this user or another: revoking
+    cancels all of the account's tokens. Google's answer changes nothing
+    here."""
     await _give_up(session, user_id, access.account_id, access.encrypted_refresh_token)
 
 
