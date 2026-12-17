@@ -128,7 +128,7 @@ services:
 
   caddy:
     # HTTPS for DOMAIN, the redirect from port 80, /api and /health to api,
-    # the rest to frontend, security headers and body limits: Caddyfile.
+    # the rest to frontend, security headers and body limits: caddy/Caddyfile.
     image: caddy:2.11-alpine
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env, like taskflow.example.com}
@@ -140,7 +140,9 @@ services:
       - "443:443"
       - "443:443/udp" # HTTP/3
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The folder, not the file: a file mount keeps the old file after
+      # git pull, and caddy reload would quietly reread it.
+      - ./caddy:/etc/caddy:ro
       # Certificates and the ACME account: lost with the volume, they are
       # issued again, and Let's Encrypt allows only a few a week per domain.
       - caddy-data:/data
