@@ -26,12 +26,9 @@ keep_days=${BACKUP_KEEP_DAYS:-14}
 keep_min=${BACKUP_KEEP_MIN:-7}
 db=${PGDATABASE:?set PGDATABASE}
 
-case $keep_days in '' | *[!0-9]*) echo "BACKUP_KEEP_DAYS must be a whole number of days, not '$keep_days'" >&2; exit 2 ;; esac
-case $keep_min in '' | *[!0-9]*) echo "BACKUP_KEEP_MIN must be a whole number, not '$keep_min'" >&2; exit 2 ;; esac
-if [ "$keep_days" -lt 1 ] || [ "$keep_min" -lt 1 ]; then
-  echo "BACKUP_KEEP_DAYS and BACKUP_KEEP_MIN must be at least 1" >&2
-  exit 2
-fi
+# Whole numbers from 1, without a leading 0 (sh arithmetic reads 08 as octal).
+case $keep_days in '' | 0* | *[!0-9]*) echo "BACKUP_KEEP_DAYS must be a whole number of days from 1, not '$keep_days'" >&2; exit 2 ;; esac
+case $keep_min in '' | 0* | *[!0-9]*) echo "BACKUP_KEEP_MIN must be a whole number from 1, not '$keep_min'" >&2; exit 2 ;; esac
 
 # The dump holds every user's data: readable by this user alone.
 umask 077
