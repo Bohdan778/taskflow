@@ -88,6 +88,20 @@ case $(header content-type) in
 esac
 echo "ok: /favicon.svg"
 
+# The theme script that index.html loads before the app (#235): JavaScript
+# under a fixed name, so never cached.
+status=$(get /theme-init.js)
+[ "$status" = 200 ] || fail "/theme-init.js answered $status, expected 200"
+case $(header content-type) in
+  *javascript*) ;;
+  *) fail "/theme-init.js has Content-Type '$(header content-type)', expected JavaScript" ;;
+esac
+case $(header cache-control) in
+  *no-cache*) ;;
+  *) fail "/theme-init.js has Cache-Control '$(header cache-control)', expected no-cache" ;;
+esac
+echo "ok: /theme-init.js is JavaScript, not cached"
+
 # nginx does not say its version.
 case $(header server) in
   *[0-9]*) fail "Server header '$(header server)' shows the version" ;;

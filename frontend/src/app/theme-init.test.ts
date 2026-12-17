@@ -1,16 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import html from "../../index.html?raw"
+import script from "../../public/theme-init.js?raw"
 
-// The inline script in index.html sets the theme class before React loads,
-// so a dark theme does not flash light on page load.
-const inlineScript = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1]
-
-function runInlineScript() {
-  if (inlineScript === undefined) {
-    throw new Error("index.html has no inline theme script")
-  }
-  new Function(inlineScript)()
+// public/theme-init.js sets the theme class before React loads, so a dark
+// theme does not flash light on page load. It is a file, not an inline
+// script, because the Content-Security-Policy forbids inline scripts (#235).
+function runThemeScript() {
+  new Function(script)()
 }
 
 function prefersDark(matches: boolean) {
@@ -25,12 +22,27 @@ afterEach(() => {
   document.documentElement.classList.remove("light", "dark")
 })
 
-describe("index.html theme script", () => {
+describe("index.html", () => {
+  it("loads the theme script before the app, and runs no inline script", () => {
+    const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)]
+    expect(scripts.map(([, attrs]) => attrs.trim())).toEqual([
+      'src="/theme-init.js"',
+      'type="module" src="/src/main.tsx"',
+    ])
+    expect(scripts.every(([, , body]) => body.trim() === "")).toBe(true)
+    // A blocking script in <head>: it runs before the first paint.
+    expect(html.indexOf('src="/theme-init.js"')).toBeLessThan(
+      html.indexOf("</head>")
+    )
+  })
+})
+
+describe("theme script", () => {
   it("applies a stored dark theme", () => {
     prefersDark(false)
     localStorage.setItem("theme", "dark")
 
-    runInlineScript()
+    runThemeScript()
 
     expect(document.documentElement).toHaveClass("dark")
   })
@@ -38,7 +50,7 @@ describe("index.html theme script", () => {
   it("follows the system setting when no theme is stored", () => {
     prefersDark(true)
 
-    runInlineScript()
+    runThemeScript()
 
     expect(document.documentElement).toHaveClass("dark")
   })
@@ -47,7 +59,7 @@ describe("index.html theme script", () => {
     prefersDark(true)
     localStorage.setItem("theme", "light")
 
-    runInlineScript()
+    runThemeScript()
 
     expect(document.documentElement).toHaveClass("light")
     expect(document.documentElement).not.toHaveClass("dark")
@@ -59,7 +71,7 @@ describe("index.html theme script", () => {
       throw new DOMException("The operation is insecure.", "SecurityError")
     })
 
-    expect(runInlineScript).not.toThrow()
+    expect(runThemeScript).not.toThrow()
     expect(document.documentElement).toHaveClass("dark")
   })
 })
