@@ -1,5 +1,7 @@
 .env
 .env.prod
+# Caddy's local CA root, copied out for a local check (#235)
+caddy-root.crt
 venv/
 __pycache__/
 *.pyc
