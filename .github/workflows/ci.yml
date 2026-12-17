@@ -271,8 +271,10 @@ jobs:
 
   # docker-compose.prod.yml (#234) end to end: the whole production stack
   # starts healthy from a .env of generated secrets, PostgreSQL and Redis
-  # listen on no host port, the database runs in UTC, and through the API a
-  # user registers, logs in and creates a task. The bot gets a placeholder
+  # listen on no host port, the database runs in UTC, and through Caddy
+  # (#235) a user registers, logs in and creates a task. Caddy signs its
+  # certificate with its own local CA (CADDY_CERT_ISSUER=internal) and curl
+  # reaches DOMAIN at 127.0.0.1 (--resolve). The bot gets a placeholder
   # token, so it is not started (it would exit and restart); its settings
   # are checked in the rendered config.
   prod-compose:
@@ -285,7 +287,7 @@ jobs:
       # The same ECR Public mirror as in worker-compose (#317).
       - name: Pull base images from ECR Public
         run: |
-          for image in postgres:16 redis:7-alpine python:3.11-slim node:24-alpine nginx:1.29-alpine; do
+          for image in postgres:16 redis:7-alpine python:3.11-slim node:24-alpine nginx:1.29-alpine caddy:2.11-alpine; do
             docker pull "public.ecr.aws/docker/library/$image"
             docker tag "public.ecr.aws/docker/library/$image" "$image"
           done
@@ -293,6 +295,7 @@ jobs:
         run: |
           {
             echo "DOMAIN=taskflow.example.com"
+            echo "CADDY_CERT_ISSUER=internal"
             echo "SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
             echo "CREDENTIALS_ENCRYPTION_KEY=$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
             echo "POSTGRES_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
@@ -307,9 +310,24 @@ jobs:
           docker compose config --format json | jq -e '
             (.["x-prod-env"] | keys) as $prod | .services |
             all(.migrate, .worker, .bot; (.environment | keys) == $prod) and
-            (.api.environment | keys) == ($prod + ["WEB_CONCURRENCY"] | sort)'
+            (.api.environment | keys) == ($prod + ["FORWARDED_ALLOW_IPS", "WEB_CONCURRENCY"] | sort)'
+      - name: The API trusts X-Forwarded-For from Caddy's address alone
+        run: |
+          docker compose config --format json | jq -e '
+            .services.api.environment.FORWARDED_ALLOW_IPS == .services.caddy.networks.edge.ipv4_address'
+          # Caddy's fixed address is in the subnet but outside ip_range, so
+          # Docker never gives it to another container.
+          docker compose config --format json | python3 -c '
+          import ipaddress, json, sys
+          config = json.load(sys.stdin)
+          caddy = ipaddress.ip_address(config["services"]["caddy"]["networks"]["edge"]["ipv4_address"])
+          ipam = config["networks"]["edge"]["ipam"]["config"][0]
+          assert caddy in ipaddress.ip_network(ipam["subnet"]), "Caddy is outside the subnet"
+          assert caddy not in ipaddress.ip_network(ipam["ip_range"]), "Caddy is inside ip_range"
+          print(caddy, "outside", ipam["ip_range"])
+          '
       - name: Start the stack and wait for healthy services
-        run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker
+        run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker caddy
       - name: Every service has a restart policy and a health check or none on purpose
         run: |
           docker compose config --format json | jq -e '
@@ -343,16 +361,100 @@ jobs:
           zone=$(docker compose exec -T postgres psql -U taskflow -d taskflow -tAc "SHOW TimeZone")
           echo "TimeZone: $zone"
           [ "$zone" = UTC ]
-      - name: Register, log in and create a task through the API
+      - name: Trust Caddy's local CA
         run: |
-          api=http://127.0.0.1:8000/api/v1
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/caddy-root.crt"
+          # The steps through Caddy read this curl config: it sends
+          # taskflow.example.com to this machine and checks Caddy's
+          # certificate against that CA. Passed with --config in those steps
+          # only, not as a global .curlrc, so no other curl loses the system
+          # CA bundle.
+          {
+            echo "--resolve taskflow.example.com:80:127.0.0.1"
+            echo "--resolve taskflow.example.com:443:127.0.0.1"
+            echo "--cacert $RUNNER_TEMP/caddy-root.crt"
+          } > "$RUNNER_TEMP/caddy.curlrc"
+          echo "CADDY_CURLRC=$RUNNER_TEMP/caddy.curlrc" >> "$GITHUB_ENV"
+      - name: Caddy redirects to HTTPS and serves the app with security headers
+        run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
+          # Scratch files go to the runner's temp folder, not the checkout.
+          cd "$RUNNER_TEMP"
+          site=https://taskflow.example.com
+          redirect=$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' http://taskflow.example.com/tasks/1)
+          echo "http: $redirect"
+          [ "$redirect" = "308 $site/tasks/1" ]
+          curl --fail --silent --show-error --dump-header headers.txt --output index.html "$site/tasks/1"
+          grep -q '<div id="root"></div>' index.html
+          tr 'A-Z' 'a-z' < headers.txt | tr -d '\r' > h.txt
+          cat h.txt
+          grep -q '^strict-transport-security: max-age=31536000' h.txt
+          grep -q "^content-security-policy: .*script-src 'self';" h.txt
+          grep -q '^x-content-type-options: nosniff' h.txt
+          grep -q '^x-frame-options: deny' h.txt
+          grep -q '^referrer-policy: ' h.txt
+          grep -q '^permissions-policy: ' h.txt
+          # "! grep" would not fail the step: bash -e ignores a negated command.
+          if grep -q '^server:' h.txt; then echo "Server header present"; exit 1; fi
+          curl --fail --silent --show-error "$site/theme-init.js" | grep -q 'classList.add(theme)'
+          curl --fail --silent --show-error "$site/health" | jq -e '.status == "ok"'
+      - name: Register, log in and create a task through Caddy
+        run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
+          api=https://taskflow.example.com/api/v1
           body='{"email": "ci@example.com", "password": "Ci-prod-compose-123"}'
           curl --fail --silent --show-error -X POST "$api/auth/register" -H 'Content-Type: application/json' -d "$body"
           echo
           token=$(curl --fail --silent --show-error -X POST "$api/auth/login" -H 'Content-Type: application/json' -d "$body" | jq -er .access_token)
+          echo "TOKEN=$token" >> "$GITHUB_ENV"
           curl --fail --silent --show-error -X POST "$api/tasks" -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' -d '{"title": "prod-compose"}' | jq -e '.title == "prod-compose"'
           curl --fail --silent --show-error "$api/tasks" -H "Authorization: Bearer $token" | jq -e 'length == 1'
+      - name: Caddy refuses a request body over 1 MiB, a file over 11 MiB
+        run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
+          # Scratch files go to the runner's temp folder, not the checkout.
+          cd "$RUNNER_TEMP"
+          api=https://taskflow.example.com/api/v1
+          python3 -c "import json; print(json.dumps({'title': 'big', 'description': 'd' * 2_000_000}))" > big.json
+          status=$(curl --silent --output /dev/null --dump-header 413.txt --write-out '%{http_code}' -X POST "$api/tasks" \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @big.json)
+          echo "2 MB of JSON: $status"
+          [ "$status" = 413 ]
+          # Caddy's own error answer carries the security headers too.
+          grep -qi '^strict-transport-security: ' 413.txt
+          grep -qi '^content-security-policy: ' 413.txt
+          if grep -qi '^server:' 413.txt; then echo "Server header on 413"; exit 1; fi
+          id=$(curl --fail --silent --show-error "$api/tasks" -H "Authorization: Bearer $TOKEN" | jq -er '.[0].id')
+          # Up to 11 MiB a file reaches the API, which answers for itself.
+          head -c 10600000 /dev/urandom > 10.6mb.txt
+          curl --silent --show-error --output answer.json --write-out '%{http_code}\n' -X POST \
+            "$api/tasks/$id/attachments?filename=a.txt" -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/octet-stream' --data-binary @10.6mb.txt
+          jq -e '.error.message | test("bigger than 10 MB")' answer.json
+          head -c 12000000 /dev/urandom > 12mb.txt
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST \
+            "$api/tasks/$id/attachments?filename=a.txt" -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/octet-stream' --data-binary @12mb.txt)
+          echo "12 MB file: $status"
+          [ "$status" = 413 ]
+      - name: The API sees the client's address, never a forged one
+        run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
+          # Through Caddy: the address Caddy saw (this machine reaches it
+          # from the edge network's gateway), not what the client claimed.
+          curl --silent --output /dev/null -H 'X-Forwarded-For: 203.0.113.7' https://taskflow.example.com/api/v1/tasks
+          # Straight to the API's own port: no X-Forwarded-For is trusted.
+          curl --silent --output /dev/null -H 'X-Forwarded-For: 203.0.113.9' http://127.0.0.1:8000/api/v1/tasks
+          sleep 1
+          log=$RUNNER_TEMP/access.log
+          docker compose logs --no-color api | grep -F 'GET /api/v1/tasks HTTP' > "$log"
+          cat "$log"
+          grep -qF '10.235.0.1:' "$log"
+          if grep -qF -e '203.0.113.' -e '10.235.0.2:' "$log"; then
+            echo "a forged address or Caddy's own reached the API"
+            exit 1
+          fi
       - name: The API is ready (database, Redis, worker)
         run: |
           # The worker's first heartbeat comes within 30 s of its start.

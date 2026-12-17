@@ -1,6 +1,6 @@
 # Production override (#234) for docker-compose.yml, which stays the dev
 # stack. Together they run the whole site: PostgreSQL, Redis, migrations, the
-# API, the frontend, the worker and the Telegram bot.
+# API, the frontend, the worker, the Telegram bot and Caddy in front (#235).
 #
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
@@ -9,6 +9,8 @@
 # reads it for the ${...} below and refuses to start without the required
 # ones. A local check without touching the dev .env:
 #   docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# with CADDY_CERT_ISSUER=internal in .env.prod, so Caddy does not ask Let's
+# Encrypt for a domain that does not point here (README, Caddy).
 # Only the variables listed in x-prod-env reach the containers; every other
 # setting of .env.example keeps its default. To change one in production, add
 # it there. The services that the dev file gives an environment replace it
@@ -80,15 +82,23 @@ services:
     environment:
       <<: *prod-env
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      # X-Forwarded-For and X-Forwarded-Proto are trusted from Caddy's fixed
+      # address alone (#235), so the rate limits of #236 count each client's
+      # own address. Never "*" or the network: requests to the port below
+      # come from the edge network's gateway, and anyone on the machine
+      # could then pick the address the limits see.
+      FORWARDED_ALLOW_IPS: 10.235.0.2
     # 127.0.0.1 only, for checks on the machine itself (curl, an SSH tunnel).
-    # The site is opened through Caddy (#235), which reaches api:8000 inside
-    # the compose network. FORWARDED_ALLOW_IPS stays the image's 127.0.0.1,
-    # so no X-Forwarded-For is trusted yet. Requests to this published port
-    # reach the API from the compose network's gateway (like 172.18.0.1),
-    # not from 127.0.0.1, so they share one rate-limit bucket (#236). #235
-    # sets Caddy's address there.
+    # The site is opened through Caddy, which reaches api:8000 over the edge
+    # network. Requests to this published port reach the API from a compose
+    # network's gateway (like 172.18.0.1), not from 127.0.0.1, so they share
+    # one rate-limit bucket (#236).
     ports:
       - "127.0.0.1:${PROD_API_PORT:-8000}:8000"
+    # default: PostgreSQL and Redis. edge: Caddy.
+    networks:
+      - default
+      - edge
     depends_on:
       postgres:
         condition: service_healthy
@@ -110,6 +120,51 @@ services:
     # The image's nginx on 8080 and its health check.
     ports:
       - "127.0.0.1:${PROD_FRONTEND_PORT:-8080}:8080"
+    # Only Caddy talks to it: no database, no Redis.
+    networks:
+      - edge
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    # HTTPS for DOMAIN, the redirect from port 80, /api and /health to api,
+    # the rest to frontend, security headers and body limits: caddy/Caddyfile.
+    image: caddy:2.11-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env, like taskflow.example.com}
+      # acme: Let's Encrypt. internal: Caddy's own local CA, for a check on
+      # a machine the domain does not point to (README).
+      CADDY_CERT_ISSUER: ${CADDY_CERT_ISSUER:-acme}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      # The folder, not the file: a file mount keeps the old file after
+      # git pull, and caddy reload would quietly reread it.
+      - ./caddy:/etc/caddy:ro
+      # Certificates and the ACME account: lost with the volume, they are
+      # issued again, and Let's Encrypt allows only a few a week per domain.
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        # The one address api trusts for X-Forwarded-For.
+        ipv4_address: 10.235.0.2
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    # Caddy's admin API answers only inside the container: Caddy is up.
+    # /metrics, not /config/: Caddy logs every /config/ request.
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--output-document=/dev/null", "http://127.0.0.1:2019/metrics"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+      retries: 3
     restart: unless-stopped
     logging: *logging
 
@@ -130,3 +185,20 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env (from @BotFather)}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?set TELEGRAM_BOT_USERNAME in .env}
     logging: *logging
+
+networks:
+  # Between Caddy and the services behind it, with a fixed subnet so that
+  # Caddy's address is known in advance (api's FORWARDED_ALLOW_IPS). If it
+  # clashes with a network of the machine, change the subnet, gateway,
+  # ip_range, Caddy's ipv4_address and FORWARDED_ALLOW_IPS together. Other
+  # containers get addresses from ip_range only, never Caddy's.
+  edge:
+    ipam:
+      config:
+        - subnet: 10.235.0.0/24
+          gateway: 10.235.0.1
+          ip_range: 10.235.0.128/25
+
+volumes:
+  caddy-data:
+  caddy-config:

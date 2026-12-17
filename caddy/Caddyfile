@@ -1,0 +1,93 @@
+# Caddy in front of the production stack (#235): HTTPS for $DOMAIN, the
+# redirect from http:// to https://, /api and /health to the API, everything
+# else to the frontend, security headers and request body limits.
+# docker-compose.prod.yml runs it; the domain comes only from DOMAIN in .env.
+#
+# Certificates: Let's Encrypt by default (the real one is checked in #244).
+# Setting the issuer drops Caddy's default fallback to ZeroSSL: if Let's
+# Encrypt is down or its weekly limit is used up, no certificate comes. For
+# the first tries in #244, its staging CA (acme_ca) saves that limit.
+# For a local check, CADDY_CERT_ISSUER=internal makes Caddy sign them with
+# its own local CA, which no browser trusts unless told to (README).
+{
+	cert_issuer {$CADDY_CERT_ISSUER:acme}
+	# The container has no trust store worth changing: a local CA's root is
+	# copied out by hand when needed (README).
+	skip_install_trust
+	servers {
+		# A client gets 10 s to send its headers, so a slow one cannot hold
+		# connections open for ever. read_body limits the whole body, not a
+		# pause: 10 min lets a 10 MB file through at ~140 kbit/s, and
+		# request_body below caps the size anyway.
+		timeouts {
+			read_header 10s
+			read_body 10m
+		}
+	}
+}
+
+(security_headers) {
+	header {
+		# A year of https:// only. No includeSubDomains or preload: other
+		# names under the domain are not ours to promise.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# Scripts, styles, fonts and API calls only from the site itself.
+		# 'unsafe-inline' for styles only: Radix and sonner set inline
+		# styles. No inline script runs: the theme is set by
+		# /theme-init.js (frontend/public). Images may also be data: or
+		# blob: URLs; an attachment download is a blob link, which img-src
+		# does not cover.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+}
+
+{$DOMAIN} {
+	# Whatever the client sent as X-Forwarded-For is dropped: Caddy sets it
+	# to the address it sees, and the API trusts it only from Caddy
+	# (FORWARDED_ALLOW_IPS in docker-compose.prod.yml).
+
+	import security_headers
+
+	encode zstd gzip
+
+	@api path /api/* /health /health/*
+	handle @api {
+		# Attachments: the API takes up to 10 MB a file and answers 413 with
+		# its own message, so Caddy's cut is a little higher.
+		@upload {
+			method POST
+			path_regexp ^/api/v1/tasks/[0-9]+/attachments$
+		}
+		request_body @upload {
+			max_size 11MiB
+		}
+		# Every other request: JSON of a few kB (descriptions stop at 5000
+		# characters, #253). Over 1 MiB is refused with 413.
+		@other not {
+			method POST
+			path_regexp ^/api/v1/tasks/[0-9]+/attachments$
+		}
+		request_body @other {
+			max_size 1MiB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle {
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy frontend:8080
+	}
+
+	# Caddy's own answers (413 over a body limit, 502 when a service is
+	# down) skip the header block above, so they get it here.
+	handle_errors {
+		import security_headers
+	}
+}
