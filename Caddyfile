@@ -4,6 +4,9 @@
 # docker-compose.prod.yml runs it; the domain comes only from DOMAIN in .env.
 #
 # Certificates: Let's Encrypt by default (the real one is checked in #244).
+# Setting the issuer drops Caddy's default fallback to ZeroSSL: if Let's
+# Encrypt is down or its weekly limit is used up, no certificate comes. For
+# the first tries in #244, its staging CA (acme_ca) saves that limit.
 # For a local check, CADDY_CERT_ISSUER=internal makes Caddy sign them with
 # its own local CA, which no browser trusts unless told to (README).
 {
