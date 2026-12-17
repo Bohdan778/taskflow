@@ -106,14 +106,23 @@ zone=$(docker exec "$target" psql -U taskflow -d taskflow -tAc 'SHOW TimeZone')
 
 # 3 first: a connection to the target's database makes restore.sh refuse.
 docker exec --detach "$target" psql -U taskflow -d taskflow -c 'SELECT pg_sleep(60)'
-sleep 2
+sessions() {
+  docker exec "$target" psql -U taskflow -d postgres -tAc \
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = 'taskflow' AND backend_type = 'client backend'"
+}
+for i in $(seq 1 30); do
+  [ "$(sessions)" = 1 ] && break
+  [ "$i" -lt 30 ] || fail "the test connection did not open"
+  sleep 1
+done
 if out=$(docker exec -e PGUSER=taskflow -e PGDATABASE=taskflow "$target" sh /scripts/restore.sh "$new" 2>&1); then
   fail "restore.sh ran while another connection was open"
 fi
 echo "$out" | grep -q 'stop api, worker and bot first' || fail "unexpected refusal: $out"
 echo "ok: refused while connected"
 docker exec "$target" psql -U taskflow -d postgres -tAc \
-  "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'taskflow'" > /dev/null
+  "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = 'taskflow' AND backend_type = 'client backend'" > /dev/null
+[ "$(sessions)" = 0 ] || fail "the test connection did not close"
 
 docker exec -e PGUSER=taskflow -e PGDATABASE=taskflow "$target" sh /scripts/restore.sh "$new"
 before=$(docker exec "$target" psql -U taskflow -d postgres -tAc \
