@@ -314,9 +314,18 @@ jobs:
       - name: The API trusts X-Forwarded-For from Caddy's address alone
         run: |
           docker compose config --format json | jq -e '
-            .services.caddy.networks.edge.ipv4_address as $caddy |
-            .services.api.environment.FORWARDED_ALLOW_IPS == $caddy and
-            (.networks.edge.ipam.config[0].ip_range | startswith($caddy) | not)'
+            .services.api.environment.FORWARDED_ALLOW_IPS == .services.caddy.networks.edge.ipv4_address'
+          # Caddy's fixed address is in the subnet but outside ip_range, so
+          # Docker never gives it to another container.
+          docker compose config --format json | python3 -c '
+          import ipaddress, json, sys
+          config = json.load(sys.stdin)
+          caddy = ipaddress.ip_address(config["services"]["caddy"]["networks"]["edge"]["ipv4_address"])
+          ipam = config["networks"]["edge"]["ipam"]["config"][0]
+          assert caddy in ipaddress.ip_network(ipam["subnet"]), "Caddy is outside the subnet"
+          assert caddy not in ipaddress.ip_network(ipam["ip_range"]), "Caddy is inside ip_range"
+          print(caddy, "outside", ipam["ip_range"])
+          '
       - name: Start the stack and wait for healthy services
         run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker caddy
       - name: Every service has a restart policy and a health check or none on purpose
