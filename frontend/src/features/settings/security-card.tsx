@@ -62,11 +62,8 @@ export function SecurityCard() {
           Password and sessions
         </CardTitle>
         <CardDescription>
-          Changing the password logs you out on every other device.
-        </CardDescription>
-        <CardDescription>
-          Telegram and Google Calendar stay connected: disconnect them in their
-          cards above.
+          Changing the password logs you out on every other device and
+          disconnects Telegram and Google Calendar.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -250,7 +247,8 @@ function LogoutEverywhere() {
             <AlertDialogTitle>Log out of all devices?</AlertDialogTitle>
             <AlertDialogDescription>
               Every device, this one included, will need your password to log in
-              again. Your password stays the same.
+              again, and Telegram and Google Calendar will be disconnected. Your
+              password stays the same.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {logout.error && (

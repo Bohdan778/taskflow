@@ -77,9 +77,14 @@ def link_lifetime() -> timedelta:
     return timedelta(minutes=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES)
 
 
-async def create_link_token(session: AsyncSession, user_id: int) -> tuple[str, datetime]:
+async def create_link_token(
+    session: AsyncSession, user_id: int, *, token_version: int
+) -> tuple[str, datetime]:
     """A new one-time token for the user and when it expires; the user's
-    earlier tokens stop working. Does not commit."""
+    earlier tokens stop working. Does not commit. token_version is the one
+    the request authenticated with: if every session has ended since, this
+    raises users.service.SessionEnded and makes no token (#313)."""
+    await user_service.hold_session(session, user_id, token_version)
     await session.execute(delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id))
     token = secrets.token_urlsafe(_TOKEN_BYTES)
     expires_at = await session.scalar(
@@ -178,7 +183,16 @@ async def get_account(session: AsyncSession, user_id: int) -> TelegramAccount | 
 
 
 async def unlink(session: AsyncSession, user_id: int) -> None:
-    """Forget the user's Telegram account, if any. Does not commit."""
+    """Forget the user's Telegram account, if any, and void the links they
+    started and have not finished (#313), so none of them links afterwards.
+    Does not commit.
+
+    Tokens go first, so a link_account at the same moment cannot survive:
+    if it deletes its token after this, it waits for this transaction and
+    then finds the token gone; if it deleted it before, the token DELETE
+    here waits for it to commit, and the account DELETE after it (a new
+    snapshot under read committed) sees and removes the new link."""
+    await session.execute(delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id))
     await session.execute(delete(TelegramAccount).where(TelegramAccount.user_id == user_id))
 
 

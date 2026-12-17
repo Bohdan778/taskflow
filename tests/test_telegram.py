@@ -84,7 +84,7 @@ def sessions(db_engine):
 
 async def _token(sessions, user_id: int) -> str:
     async with sessions() as s:
-        token, _ = await service.create_link_token(s, user_id)
+        token, _ = await service.create_link_token(s, user_id, token_version=0)
         await s.commit()
         return token
 
@@ -144,7 +144,7 @@ async def test_expired_token_refused(sessions, db_engine, user):
 
 async def test_token_expires_after_ttl_on_database_clock(sessions, db_engine, user):
     async with sessions() as s:
-        _, expires_at = await service.create_link_token(s, user["id"])
+        _, expires_at = await service.create_link_token(s, user["id"], token_version=0)
         await s.commit()
     [(now,)] = await _sql(db_engine, "SELECT now()")
 
@@ -225,6 +225,47 @@ async def test_get_account_and_unlink(sessions, db_engine, user):
         await service.unlink(s, user["id"])  # not linked any more: no error
         await s.commit()
         assert await service.get_account(s, user["id"]) is None
+    assert await _accounts(db_engine) == []
+
+
+async def test_unlink_also_voids_an_unfinished_link_token(sessions, db_engine, user, other_user):
+    """A link started before unlinking (#313) must not link afterwards; another
+    user's unfinished link stays."""
+    pending = await _token(sessions, user["id"])
+    others = await _token(sessions, other_user["id"])
+
+    async with sessions() as s:
+        await service.unlink(s, user["id"])
+        await s.commit()
+
+    assert await _link(sessions, pending) == LinkResult.INVALID
+    assert await _accounts(db_engine) == []
+    assert await _link(sessions, others, telegram_user_id=888) == LinkResult.LINKED
+
+
+async def test_a_link_finishing_while_unlinking_does_not_survive(sessions, db_engine, user):
+    """unlink deletes the tokens before the account (#313): a link_account
+    under way holds its token's row, so unlink waits for it and then removes
+    the account it made. In the other order the new account would stay."""
+    token = await _token(sessions, user["id"])
+
+    async with sessions() as linking:
+        result = await service.link_account(
+            linking, token, telegram_user_id=777, chat_id=777, username=None
+        )
+        assert result.result == LinkResult.LINKED
+
+        async def unlink():
+            async with sessions() as s:
+                await service.unlink(s, user["id"])
+                await s.commit()
+
+        unlinking = asyncio.create_task(unlink())
+        await asyncio.sleep(0.5)
+        assert not unlinking.done()  # waits for the link's token row
+        await linking.commit()
+    await asyncio.wait_for(unlinking, 10)
+
     assert await _accounts(db_engine) == []
 
 

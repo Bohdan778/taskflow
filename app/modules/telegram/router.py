@@ -7,6 +7,7 @@ from app.core.dependencies import get_current_user
 from app.modules.telegram import service
 from app.modules.telegram.schemas import TelegramLink, TelegramStatus
 from app.modules.users.models import User
+from app.modules.users.service import SessionEnded
 
 router = APIRouter(prefix="/telegram", tags=["telegram"])
 
@@ -42,7 +43,13 @@ async def create_telegram_link(
     default), and asking for a new one makes the earlier one stop working."""
     if not settings.telegram_enabled:
         raise HTTPException(status_code=503, detail="Telegram bot is not configured")
-    token, expires_at = await service.create_link_token(session, current_user.id)
+    try:
+        token, expires_at = await service.create_link_token(
+            session, current_user.id, token_version=current_user.token_version
+        )
+    except SessionEnded as e:
+        # The same 401 as a token get_current_user turns away (#313).
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from e
     await session.commit()
     return TelegramLink(
         url=f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}",
