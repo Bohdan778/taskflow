@@ -156,10 +156,10 @@ services:
         condition: service_healthy
       frontend:
         condition: service_healthy
-    # Caddy's admin API answers only inside the container: it is up and has
-    # loaded the Caddyfile.
+    # Caddy's admin API answers only inside the container: Caddy is up.
+    # /metrics, not /config/: Caddy logs every /config/ request.
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--output-document=/dev/null", "http://127.0.0.1:2019/config/"]
+      test: ["CMD", "wget", "--quiet", "--output-document=/dev/null", "http://127.0.0.1:2019/metrics"]
       interval: 30s
       timeout: 5s
       start_period: 30s
