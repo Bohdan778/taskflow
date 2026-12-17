@@ -12,11 +12,13 @@
 	# copied out by hand when needed (README).
 	skip_install_trust
 	servers {
-		# Seconds Caddy waits for a client to send its headers, then its
-		# body: a slow client cannot hold a connection open for ever.
+		# A client gets 10 s to send its headers, so a slow one cannot hold
+		# connections open for ever. read_body limits the whole body, not a
+		# pause: 10 min lets a 10 MB file through at ~140 kbit/s, and
+		# request_body below caps the size anyway.
 		timeouts {
 			read_header 10s
-			read_body 60s
+			read_body 10m
 		}
 	}
 }
