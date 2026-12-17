@@ -13,9 +13,9 @@
 #
 # Uses a temporary BACKUP_DIR and a throwaway container (tf-restore-check);
 # the stack's own database and ./backups are only read. The comparison needs
-# a database nobody writes to while the dump runs, so stop the worker first
-# (docker compose stop worker bot); the check fails if the database changed. Exits non-zero on
-# the first failed check and says which one.
+# a database nobody writes to while the dump runs, so stop the worker and the
+# bot first (docker compose stop worker bot); the check fails if the
+# database changed. Exits non-zero on the first failed check and says which.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -74,7 +74,7 @@ fingerprint | docker compose exec -T postgres psql -U taskflow -d taskflow -X -q
 backup -e BACKUP_KEEP_DAYS=14 -e BACKUP_KEEP_MIN=2
 fingerprint | docker compose exec -T postgres psql -U taskflow -d taskflow -X -q -t -A -v ON_ERROR_STOP=1 > "$tmp/after.txt"
 cmp -s "$tmp/original.txt" "$tmp/after.txt" ||
-  fail "the database changed while the dump ran; stop the worker (docker compose stop worker bot) and run again"
+  fail "the database changed while the dump ran; docker compose stop worker bot, then run again"
 left=$(dumps | tr '\n' ' ')
 echo "left: $left"
 # BACKUP_KEEP_MIN=2 keeps the new dump and the 1-day one whatever their age.

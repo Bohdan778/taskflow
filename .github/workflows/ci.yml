@@ -487,10 +487,11 @@ jobs:
             -d '{"title": "backup", "start_time": "2030-03-31T00:30:00Z", "end_time": "2030-03-31T01:30:00Z"}' | jq -e .id
       # A dump, the removal of old dumps, and a restore into a PostgreSQL in
       # Europe/Kyiv that matches the original table by table (#238). The
-      # worker stops first: the comparison needs a database nobody writes to.
+      # worker and the bot stop first: the comparison needs a database nobody
+      # writes to.
       - name: Backup, retention and restore in another TimeZone
         run: |
-          docker compose stop worker
+          docker compose stop worker bot
           sh scripts/backup/check.sh
       - name: Logs
         if: always()

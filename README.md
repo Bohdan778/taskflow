@@ -292,10 +292,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 Дамп відновлюється в нову базу `taskflow_restore` однією транзакцією, і лише коли він увесь там, бази міняються іменами. Поточна база не видаляється, а лишається як `taskflow_before_restore_<час UTC>`: невдале відновлення нічого не змінює, а після вдалого перевір сайт і видали стару базу командою, яку скрипт друкує наприкінці. Дамп з іншого сервера теж підходить: об'єкти стають власністю користувача `taskflow` (`--no-owner`).
 
-**Інший TimeZone.** Усі стовпці часу в базі `timestamptz`, а дамп пише їх зі зсувом, тож на сервері з іншим `TimeZone` моменти лишаються тими самими. Це перевіряє `scripts/backup/check.sh` (у CI в job `prod-compose`): робить бекап, перевіряє ротацію на старих файлах, відновлює дамп у PostgreSQL з `timezone=Europe/Kyiv`, перевіряє, що `restore.sh` відмовляється при відкритому з'єднанні, і порівнює кожну таблицю з оригіналом, а `created_at`, `due_at` і `start_time` ще й як моменти. Ще він падає, якщо в базі з'явиться стовпець `timestamp without time zone`. Локально, з піднятим prod-стеком (порівнянню потрібна база, в яку ніхто не пише, тож worker зупиняємо):
+**Інший TimeZone.** Усі стовпці часу в базі `timestamptz`, а дамп пише їх зі зсувом, тож на сервері з іншим `TimeZone` моменти лишаються тими самими. Це перевіряє `scripts/backup/check.sh` (у CI в job `prod-compose`): робить бекап, перевіряє ротацію на старих файлах, відновлює дамп у PostgreSQL з `timezone=Europe/Kyiv`, перевіряє, що `restore.sh` відмовляється при відкритому з'єднанні, і порівнює кожну таблицю з оригіналом, а `created_at`, `due_at` і `start_time` ще й як моменти. Ще він падає, якщо в базі з'явиться стовпець `timestamp without time zone`. Локально, з піднятим prod-стеком (порівнянню потрібна база, в яку ніхто не пише, тож worker і бота зупиняємо):
 
 ```bash
-docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml stop worker
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml stop worker bot
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.prod sh scripts/backup/check.sh
 ```
 
