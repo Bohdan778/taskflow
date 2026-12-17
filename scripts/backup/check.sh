@@ -59,28 +59,33 @@ SQL
 }
 
 echo "== 1. Backup and retention"
-# Old dumps (30 days) and one recent (1 day), named older than any new one.
+# Old dumps (30 days) and two recent ones (1 and 2 days), all named older
+# than any new one.
 docker run --rm --volume "$tmp:/d" "$image" sh -c '
   for day in 01 02 03 04 05 06 07 08 09; do
     : > /d/taskflow-202601${day}T000000Z.dump
     touch -d "30 days ago" /d/taskflow-202601${day}T000000Z.dump
   done
+  : > /d/taskflow-20260202T000000Z.dump
+  touch -d "1 day ago" /d/taskflow-20260202T000000Z.dump
   : > /d/taskflow-20260201T000000Z.dump
-  touch -d "1 day ago" /d/taskflow-20260201T000000Z.dump'
+  touch -d "2 days ago" /d/taskflow-20260201T000000Z.dump'
 fingerprint | docker compose exec -T postgres psql -U taskflow -d taskflow -X -q -t -A -v ON_ERROR_STOP=1 > "$tmp/original.txt"
-backup -e BACKUP_KEEP_DAYS=14 -e BACKUP_KEEP_MIN=3
+backup -e BACKUP_KEEP_DAYS=14 -e BACKUP_KEEP_MIN=2
 fingerprint | docker compose exec -T postgres psql -U taskflow -d taskflow -X -q -t -A -v ON_ERROR_STOP=1 > "$tmp/after.txt"
 cmp -s "$tmp/original.txt" "$tmp/after.txt" ||
   fail "the database changed while the dump ran; stop the worker (docker compose stop worker bot) and run again"
 left=$(dumps | tr '\n' ' ')
 echo "left: $left"
-# Kept: the new dump, the recent one (younger than 14 days) and the newest
-# old one (BACKUP_KEEP_MIN=3); the 8 other old ones are gone.
-[ "$(dumps | wc -l)" -eq 3 ] || fail "expected 3 dumps after retention, got: $left"
-case $left in *taskflow-20260201T000000Z.dump*) ;; *) fail "the recent dump was removed" ;; esac
-case $left in *taskflow-20260109T000000Z.dump*) ;; *) fail "BACKUP_KEEP_MIN did not keep the newest old dump" ;; esac
+# BACKUP_KEEP_MIN=2 keeps the new dump and the 1-day one whatever their age.
+# The 2-day one is past that and stays by age alone (younger than 14 days);
+# the 9 old ones are gone.
+expected=3
+[ "$(dumps | wc -l)" -eq "$expected" ] || fail "expected $expected dumps after retention, got: $left"
+case $left in *taskflow-20260201T000000Z.dump*) ;; *) fail "a dump younger than BACKUP_KEEP_DAYS was removed" ;; esac
+case $left in *taskflow-20260202T000000Z.dump*) ;; *) fail "the 1-day dump was removed" ;; esac
 new=$(dumps | sort -r | head -n 1)
-case $new in taskflow-2026010*|taskflow-20260201*) fail "no new dump was made" ;; esac
+case $new in taskflow-202601* | taskflow-202602*) fail "no new dump was made" ;; esac
 mode=$(docker run --rm --volume "$tmp:/d" "$image" stat -c %a "/d/$new")
 [ "$mode" = 600 ] || fail "the dump is readable by others (mode $mode)"
 echo "ok: $new made, old dumps removed, mode $mode"
