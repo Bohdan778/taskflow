@@ -53,7 +53,11 @@ echo "restore: $file into a new database $new"
 psql_admin --command="DROP DATABASE IF EXISTS $new" --command="CREATE DATABASE $new"
 # One transaction: on any error the new database stays empty and $db as it was.
 # --no-owner: the objects belong to PGUSER, whatever the old server called it.
-pg_restore --dbname="$new" --no-owner --no-privileges --exit-on-error --single-transaction "$file"
+if ! pg_restore --dbname="$new" --no-owner --no-privileges --exit-on-error --single-transaction "$file"; then
+  psql_admin --command="DROP DATABASE IF EXISTS $new" || true
+  echo "restore: failed, $db is unchanged" >&2
+  exit 1
+fi
 
 # One query string, so one transaction: both names change or neither.
 psql_admin --command="ALTER DATABASE $db RENAME TO $old; ALTER DATABASE $new RENAME TO $db"
