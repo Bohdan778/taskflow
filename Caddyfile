@@ -42,7 +42,9 @@
 		# Scripts, styles, fonts and API calls only from the site itself.
 		# 'unsafe-inline' for styles only: Radix and sonner set inline
 		# styles. No inline script runs: the theme is set by
-		# /theme-init.js (frontend/public). blob: for attachment previews.
+		# /theme-init.js (frontend/public). Images may also be data: or
+		# blob: URLs; an attachment download is a blob link, which img-src
+		# does not cover.
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
