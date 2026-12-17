@@ -91,8 +91,8 @@ async def change_password(
     except auth_service.SessionEnded as e:
         raise _session_ended() from e
     await session.commit()
-    await auth_service.give_up_google(session, user.id, google)
     await rate_limit.clear(limit)
+    await auth_service.give_up_google(session, user.id, google)
     return Token(access_token=access_token)
 
 

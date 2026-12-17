@@ -10,6 +10,8 @@ After committing, the caller gives up the Google access (give_up_google).
 EmailTaken is the users module's exception, re-exported so that the auth
 router depends on this service only."""
 
+import logging
+
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +28,8 @@ from app.modules.users import service as user_service
 from app.modules.users.models import User
 
 EmailTaken = user_service.EmailTaken
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidCredentials(ValueError):
@@ -83,9 +87,15 @@ async def logout_everywhere(session: AsyncSession, user: User) -> GoogleAccess |
 
 async def give_up_google(session: AsyncSession, user_id: int, access: GoogleAccess | None) -> None:
     """After the commit: revoke at Google the access that ending the
-    sessions forgot, if any. Whatever Google answers, it stays forgotten."""
-    if access is not None:
+    sessions forgot, if any. Whatever Google answers, it stays forgotten.
+    Never raises: the change is committed, and a password change must still
+    hand this device its new token."""
+    if access is None:
+        return
+    try:
         await integrations_service.give_up_google(session, user_id, access)
+    except Exception:
+        logger.warning("Google access of user %s not given up", user_id, exc_info=True)
 
 
 async def _disconnect(session: AsyncSession, user_id: int) -> GoogleAccess | None:

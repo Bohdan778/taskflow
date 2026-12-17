@@ -580,3 +580,54 @@ async def test_google_connected_while_every_session_ends_is_refused(
     assert await _count(db_engine, "integrations", user["id"]) == 0
     # The access Google just granted is given up, not left behind.
     assert fake.revoked == set(fake.refresh_tokens)
+
+
+# --- giving the Google access up never undoes the answer (#313 review) --------
+
+
+def _give_up_fails(monkeypatch):
+    """Anything going wrong after the commit, beyond what Google answers."""
+    from app.modules.integrations import service as integrations
+
+    async def broken(session, user_id, access):
+        raise RuntimeError("something unexpected")
+
+    monkeypatch.setattr(integrations, "give_up_google", broken)
+
+
+async def test_a_failure_giving_google_up_still_returns_the_new_token(
+    client, user, fake, monkeypatch, caplog
+):
+    await _connect_google(client, user, fake)
+    _give_up_fails(monkeypatch)
+
+    r = await _change(client, user["headers"], user["password"])
+
+    assert r.status_code == 200, r.text
+    me = await client.get(ME, headers=_bearer(r.json()["access_token"]))
+    assert me.status_code == 200
+    assert "not given up" in caplog.text
+
+
+async def test_a_failure_giving_google_up_still_logs_out(client, user, fake, monkeypatch):
+    await _connect_google(client, user, fake)
+    _give_up_fails(monkeypatch)
+
+    r = await client.post(LOGOUT_ALL, headers=user["headers"])
+
+    assert r.status_code == 204, r.text
+
+
+async def test_a_failure_giving_google_up_still_starts_the_count_again(
+    client, user, fake, monkeypatch, limits
+):
+    await _connect_google(client, user, fake)
+    for _ in range(ATTEMPTS - 1):
+        assert (await _change(client, user["headers"], "wrong")).status_code == 400
+    _give_up_fails(monkeypatch)
+
+    r = await _change(client, user["headers"], user["password"])
+    assert r.status_code == 200, r.text
+
+    again = await _change(client, _bearer(r.json()["access_token"]), "wrong")
+    assert again.status_code == 400, again.text
