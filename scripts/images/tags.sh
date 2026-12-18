@@ -7,7 +7,9 @@
 #   push=true|false  whether this run publishes
 #   tags=...         full image references, separated by spaces
 #
-#   main (push or Run workflow)  ghcr.io/<owner>/<name>:main and :sha-<7 chars>
+#   main (push or Run workflow)  ghcr.io/<owner>/<name>:main and :sha-<7 chars>,
+#     or only :sha-<7 chars> when main has moved on since this commit (a
+#     re-run of an older run), so :main never goes back to older code
 #   tag v* (push or Run workflow) ghcr.io/<owner>/<name>:<tag>
 #   anything else (a pull request, another branch): push=false, nothing is
 #   published, and the tag is :check.
@@ -28,7 +30,21 @@ case "$GITHUB_EVENT_NAME" in
       refs/heads/main)
         push=true
         short=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
-        tags="$image:main $image:sha-$short"
+        # Where main is now. "Re-run jobs" keeps the run's own GITHUB_SHA,
+        # so an older run re-run after a newer one would move :main back.
+        # MAIN_SHA, if set, stands in for the API (local checks).
+        : "${GITHUB_REPOSITORY:?}"
+        main_sha=${MAIN_SHA:-$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)}
+        if [ -z "$main_sha" ]; then
+          echo "::error::Could not read where main is now" >&2
+          exit 1
+        fi
+        if [ "$main_sha" = "$GITHUB_SHA" ]; then
+          tags="$image:main $image:sha-$short"
+        else
+          echo "::notice::main is at ${main_sha%"${main_sha#???????}"} now, not this commit: only :sha-$short is published, :main stays"
+          tags="$image:sha-$short"
+        fi
         ;;
       refs/tags/v*)
         tag=${GITHUB_REF#refs/tags/}

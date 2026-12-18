@@ -2,7 +2,8 @@
 # (#233), linux/amd64, published for every push to main and every v* tag.
 # No deploy: #246 pulls them on the server.
 #
-#   ghcr.io/<owner>/taskflow-backend:main          newest main
+#   ghcr.io/<owner>/taskflow-backend:main          newest main (a re-run of an
+#                                                  older run leaves it alone)
 #   ghcr.io/<owner>/taskflow-backend:sha-<7 chars> that commit of main
 #   ghcr.io/<owner>/taskflow-backend:v1.2.0        the tag v1.2.0
 #   ghcr.io/<owner>/taskflow-frontend:...          the same tags
@@ -52,6 +53,9 @@ jobs:
       - name: Image name and tags
         id: tags
         run: sh scripts/images/tags.sh taskflow-backend
+        env:
+          # tags.sh reads where main is now.
+          GH_TOKEN: ${{ github.token }}
       # Docker Hub refuses anonymous pulls from shared runners with 429
       # (#317): the same official image from ECR Public, under its Docker Hub
       # name, so the build finds it locally.
@@ -88,6 +92,9 @@ jobs:
       - name: Image name and tags
         id: tags
         run: sh scripts/images/tags.sh taskflow-frontend
+        env:
+          # tags.sh reads where main is now.
+          GH_TOKEN: ${{ github.token }}
       - name: The API address from the DOMAIN variable
         id: domain
         env:
