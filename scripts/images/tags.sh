@@ -36,7 +36,7 @@ case "$GITHUB_EVENT_NAME" in
         : "${GITHUB_REPOSITORY:?}"
         main_sha=${MAIN_SHA:-$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)}
         if [ -z "$main_sha" ]; then
-          echo "::error::Could not read where main is now" >&2
+          echo "::error::Could not read where main is now"
           exit 1
         fi
         if [ "$main_sha" = "$GITHUB_SHA" ]; then
@@ -50,7 +50,7 @@ case "$GITHUB_EVENT_NAME" in
         tag=${GITHUB_REF#refs/tags/}
         # A Docker tag: letters, digits, _ . - and at most 128 characters.
         if ! printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
-          echo "::error::Git tag $tag is not a valid image tag (letters, digits, _ . -)" >&2
+          echo "::error::Git tag $tag is not a valid image tag (letters, digits, _ . -)"
           exit 1
         fi
         push=true
@@ -59,6 +59,10 @@ case "$GITHUB_EVENT_NAME" in
     esac
     ;;
 esac
+
+if [ "$push" = false ]; then
+  echo "::notice::Not a push to main or a v* tag: the images are built, nothing is published"
+fi
 
 echo "push=$push" >> "$GITHUB_OUTPUT"
 echo "tags=$tags" >> "$GITHUB_OUTPUT"
