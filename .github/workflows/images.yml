@@ -11,9 +11,12 @@
 # The only secret is the workflow's own GITHUB_TOKEN (packages: write); there
 # is nothing to add to GitHub Secrets.
 #
-# A package that GHCR creates in a user's account is private at first:
-# the server of #246 needs a token with read:packages to pull it, or the
-# package made public (the package's settings on GitHub).
+# The first push creates the package, linked to this repository by the
+# source label. ghcr.io/bohdan778/taskflow-backend came out public, like this
+# repository, so the server of #246 pulls it without logging in. Check the
+# frontend package the same way after its first push (`docker pull` without
+# `docker login`). A private repository or package needs a token with
+# read:packages on the server.
 #
 # The frontend bundle holds the API's address (#233), so its image is built
 # for one domain: the repository variable DOMAIN (Settings > Secrets and
