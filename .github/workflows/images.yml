@@ -1,0 +1,170 @@
+# Production images in GHCR (#239): the backend (#232) and the frontend
+# (#233), linux/amd64, published for every push to main and every v* tag.
+# No deploy: #246 pulls them on the server.
+#
+#   ghcr.io/<owner>/taskflow-backend:main          newest main (a re-run of an
+#                                                  older run leaves it alone)
+#   ghcr.io/<owner>/taskflow-backend:sha-<7 chars> that commit of main
+#   ghcr.io/<owner>/taskflow-backend:v1.2.0        the tag v1.2.0
+#   ghcr.io/<owner>/taskflow-frontend:...          the same tags
+#
+# The only secret is the workflow's own GITHUB_TOKEN (packages: write); there
+# is nothing to add to GitHub Secrets.
+#
+# A package that GHCR creates in a user's account is private at first:
+# the server of #246 needs a token with read:packages to pull it, or the
+# package made public (the package's settings on GitHub).
+#
+# The frontend bundle holds the API's address (#233), so its image is built
+# for one domain: the repository variable DOMAIN (Settings > Secrets and
+# variables > Actions > Variables), like taskflow.example.com, the same as
+# DOMAIN in the server's .env. It is not a secret: every visitor's browser
+# sees it. Without DOMAIN, on main the frontend image is not published (a
+# warning on the run) and the backend image is; a v* tag fails, since a
+# release needs both. After a change of DOMAIN, run this workflow again (Run
+# workflow, on main or on the tag).
+#
+# Pull requests do not run it: ci.yml's backend-image and frontend-image jobs
+# build and check the same Dockerfiles. A pull request that changes this file
+# or scripts/images/ runs it with nothing logged in and nothing pushed.
+name: Images
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/images.yml, scripts/images/**]
+  workflow_dispatch:
+
+# One run per ref at a time, and a running one is never cancelled: a newer
+# push waits, so an older run can never push :main after a newer one. GitHub
+# keeps at most one waiting run per group, though: a newer push replaces a
+# waiting one, and that commit gets no :sha-<7> image. #246 should deploy
+# :main or a :sha-* that exists, not assume one for every commit of main.
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # No git access after this: the job's token (packages: write) stays
+          # off the disk.
+          persist-credentials: false
+      - name: Image name and tags
+        id: tags
+        run: sh scripts/images/tags.sh taskflow-backend
+        env:
+          # tags.sh reads where main is now.
+          GH_TOKEN: ${{ github.token }}
+      # Docker Hub refuses anonymous pulls from shared runners with 429
+      # (#317): the same official image from ECR Public, under its Docker Hub
+      # name, so the build finds it locally.
+      - name: Pull the base image from ECR Public
+        run: |
+          docker pull public.ecr.aws/docker/library/python:3.11-slim
+          docker tag public.ecr.aws/docker/library/python:3.11-slim python:3.11-slim
+      - name: Build the image
+        run: >-
+          docker build --platform linux/amd64
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          --label "org.opencontainers.image.description=TaskFlow API, worker, bot and migrations"
+          --tag image .
+      - name: Log in to GHCR
+        if: steps.tags.outputs.push == 'true'
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        if: steps.tags.outputs.push == 'true'
+        run: sh scripts/images/push.sh image
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # No git access after this: the job's token (packages: write) stays
+          # off the disk.
+          persist-credentials: false
+      - name: Image name and tags
+        id: tags
+        run: sh scripts/images/tags.sh taskflow-frontend
+        env:
+          # tags.sh reads where main is now.
+          GH_TOKEN: ${{ github.token }}
+      - name: The API address from the DOMAIN variable
+        id: domain
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+          PUSH: ${{ steps.tags.outputs.push }}
+        run: |
+          if [ -z "$DOMAIN" ]; then
+            # A release (v* tag) needs both images: no green run without one.
+            if [ "$PUSH" = true ] && [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error title=No frontend image::Set the repository variable DOMAIN (like taskflow.example.com) and run Images again for this tag: a release needs the frontend image too."
+              exit 1
+            fi
+            if [ "$PUSH" = true ]; then
+              echo "::warning title=No frontend image::Set the repository variable DOMAIN (like taskflow.example.com) and run Images again: the frontend bundle needs the site's address."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Nothing is pushed: any address checks the build.
+            DOMAIN=taskflow.example.com
+          fi
+          # A bare host name: no scheme, no path, no port.
+          if ! [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+            echo "::error::DOMAIN must be a host name like taskflow.example.com, without https:// or a path"
+            exit 1
+          fi
+          echo "Frontend API address: https://$DOMAIN"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "api_url=https://$DOMAIN" >> "$GITHUB_OUTPUT"
+      # The same ECR Public mirror as above (#317).
+      - name: Pull base images from ECR Public
+        if: steps.domain.outputs.build == 'true'
+        run: |
+          for image in node:24-alpine nginx:1.29-alpine; do
+            docker pull "public.ecr.aws/docker/library/$image"
+            docker tag "public.ecr.aws/docker/library/$image" "$image"
+          done
+      - name: Build the image
+        if: steps.domain.outputs.build == 'true'
+        run: >-
+          docker build --platform linux/amd64
+          --build-arg "VITE_API_URL=$API_URL"
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          --label "org.opencontainers.image.description=TaskFlow web app (nginx), API at $API_URL"
+          --tag image frontend
+        env:
+          API_URL: ${{ steps.domain.outputs.api_url }}
+      - name: Log in to GHCR
+        if: steps.domain.outputs.build == 'true' && steps.tags.outputs.push == 'true'
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        if: steps.domain.outputs.build == 'true' && steps.tags.outputs.push == 'true'
+        run: sh scripts/images/push.sh image
+        env:
+          TAGS: ${{ steps.tags.outputs.tags }}
