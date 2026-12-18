@@ -151,11 +151,13 @@ jobs:
         if: steps.domain.outputs.build == 'true'
         run: >-
           docker build --platform linux/amd64
-          --build-arg VITE_API_URL=${{ steps.domain.outputs.api_url }}
+          --build-arg "VITE_API_URL=$API_URL"
           --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           --label "org.opencontainers.image.revision=$GITHUB_SHA"
-          --label "org.opencontainers.image.description=TaskFlow web app (nginx), API at ${{ steps.domain.outputs.api_url }}"
+          --label "org.opencontainers.image.description=TaskFlow web app (nginx), API at $API_URL"
           --tag image frontend
+        env:
+          API_URL: ${{ steps.domain.outputs.api_url }}
       - name: Log in to GHCR
         if: steps.domain.outputs.build == 'true' && steps.tags.outputs.push == 'true'
         run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
