@@ -32,8 +32,11 @@ on:
     paths: [.github/workflows/images.yml, scripts/images/**]
   workflow_dispatch:
 
-# One run per ref at a time, never cancelled: a newer push waits, so an
-# older run can never push :main after a newer one.
+# One run per ref at a time, and a running one is never cancelled: a newer
+# push waits, so an older run can never push :main after a newer one. GitHub
+# keeps at most one waiting run per group, though: a newer push replaces a
+# waiting one, and that commit gets no :sha-<7> image. #246 should deploy
+# :main or a :sha-* that exists, not assume one for every commit of main.
 concurrency:
   group: images-${{ github.ref }}
   cancel-in-progress: false
