@@ -15,9 +15,10 @@
 # for one domain: the repository variable DOMAIN (Settings > Secrets and
 # variables > Actions > Variables), like taskflow.example.com, the same as
 # DOMAIN in the server's .env. It is not a secret: every visitor's browser
-# sees it. Without DOMAIN the frontend image is not published (a warning on
-# the run) and the backend image is. After a change of DOMAIN, run this
-# workflow again (Run workflow, on main).
+# sees it. Without DOMAIN, on main the frontend image is not published (a
+# warning on the run) and the backend image is; a v* tag fails, since a
+# release needs both. After a change of DOMAIN, run this workflow again (Run
+# workflow, on main or on the tag).
 #
 # Pull requests do not run it: ci.yml's backend-image and frontend-image jobs
 # build and check the same Dockerfiles. A pull request that changes this file
@@ -105,6 +106,11 @@ jobs:
           PUSH: ${{ steps.tags.outputs.push }}
         run: |
           if [ -z "$DOMAIN" ]; then
+            # A release (v* tag) needs both images: no green run without one.
+            if [ "$PUSH" = true ] && [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error title=No frontend image::Set the repository variable DOMAIN (like taskflow.example.com) and run Images again for this tag: a release needs the frontend image too."
+              exit 1
+            fi
             if [ "$PUSH" = true ]; then
               echo "::warning title=No frontend image::Set the repository variable DOMAIN (like taskflow.example.com) and run Images again: the frontend bundle needs the site's address."
               echo "build=false" >> "$GITHUB_OUTPUT"
