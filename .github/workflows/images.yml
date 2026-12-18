@@ -54,6 +54,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # No git access after this: the job's token (packages: write) stays
+          # off the disk.
+          persist-credentials: false
       - name: Image name and tags
         id: tags
         run: sh scripts/images/tags.sh taskflow-backend
@@ -93,6 +97,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # No git access after this: the job's token (packages: write) stays
+          # off the disk.
+          persist-credentials: false
       - name: Image name and tags
         id: tags
         run: sh scripts/images/tags.sh taskflow-frontend
