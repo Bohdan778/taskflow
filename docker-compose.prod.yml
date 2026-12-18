@@ -1,6 +1,7 @@
 # Production override (#234) for docker-compose.yml, which stays the dev
 # stack. Together they run the whole site: PostgreSQL, Redis, migrations, the
-# API, the frontend, the worker, the Telegram bot and Caddy in front (#235).
+# API, the frontend, the worker, the Telegram bot and Caddy in front (#235),
+# plus the `backup` service, run on demand (#238).
 #
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
@@ -184,6 +185,35 @@ services:
       <<: *prod-env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env (from @BotFather)}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?set TELEGRAM_BOT_USERNAME in .env}
+    logging: *logging
+
+  backup:
+    # A pg_dump of the database into BACKUP_DIR and the removal of old dumps
+    # (#238, scripts/backup/backup.sh). Only on demand, never with `up`:
+    #   docker compose ... run --rm backup
+    # A schedule on the server and a copy off it come in #245. Restoring:
+    # scripts/backup/restore.sh, README "Бекапи".
+    profiles: [backup]
+    # The database's own image (docker-compose.yml), so pg_dump is never
+    # older than the server: change both together (CI checks they match).
+    image: postgres:16
+    command: ["sh", "/scripts/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: taskflow
+      PGDATABASE: taskflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-7}
+    volumes:
+      - ./scripts/backup:/scripts:ro
+      # A folder on the host, not a Docker volume: easy to copy off the
+      # server (#245), and `down --volumes` never takes it.
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
     logging: *logging
 
 networks:

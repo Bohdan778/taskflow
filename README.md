@@ -230,7 +230,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml ps    # усе h
 
 Щоб не писати `-f` щоразу, на сервері можна задати `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (так робить CI). Потрібен Docker Compose 2.24.4 або новіший (`!reset` і `!override` у файлі) і Docker Engine 28 або новіший: старіші версії пускали до портів, опублікованих на `127.0.0.1`, інші машини з тієї самої локальної мережі (врахувати в #242).
 
-- **Секрети лише з `.env`** поруч із файлами compose, не з Git. Обов'язкові: `DOMAIN`, `SECRET_KEY`, `CREDENTIALS_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`; без будь-якої з них compose не стартує й називає її. Необов'язкові: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CORS_ORIGINS`, `TELEGRAM_FORCE_IPV4`, `WEB_CONCURRENCY`, `CADDY_CERT_ISSUER` (див. нижче). У контейнери потрапляють лише змінні з `x-prod-env` у `docker-compose.prod.yml`, а решта налаштувань з `.env.example` лишаються типовими: щоб змінити якесь у production, додай його туди. Оточення з dev-файлу prod-файл замінює цілком (`!override`), тож dev-налаштування в production не потрапить; CI це перевіряє. `DATABASE_URL`, `REDIS_URL` і `ENV=prod` compose задає сам. `POSTGRES_PASSWORD` стоїть в URL бази, тож генеруй його без спецсимволів: `python -c "import secrets; print(secrets.token_hex(32))"`. PostgreSQL бере пароль лише при створенні тому: зміна `POSTGRES_PASSWORD` потім потребує `ALTER USER` у базі.
+- **Секрети лише з `.env`** поруч із файлами compose, не з Git. Обов'язкові: `DOMAIN`, `SECRET_KEY`, `CREDENTIALS_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`; без будь-якої з них compose не стартує й називає її. Необов'язкові: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CORS_ORIGINS`, `TELEGRAM_FORCE_IPV4`, `WEB_CONCURRENCY`, `CADDY_CERT_ISSUER`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_KEEP_MIN` (див. нижче). У контейнери потрапляють лише змінні з `x-prod-env` у `docker-compose.prod.yml`, а решта налаштувань з `.env.example` лишаються типовими: щоб змінити якесь у production, додай його туди. Оточення з dev-файлу prod-файл замінює цілком (`!override`), тож dev-налаштування в production не потрапить; CI це перевіряє. `DATABASE_URL`, `REDIS_URL` і `ENV=prod` compose задає сам. `POSTGRES_PASSWORD` стоїть в URL бази, тож генеруй його без спецсимволів: `python -c "import secrets; print(secrets.token_hex(32))"`. PostgreSQL бере пароль лише при створенні тому: зміна `POSTGRES_PASSWORD` потім потребує `ALTER USER` у базі.
 - **Окремий проєкт `taskflow-prod`**: контейнери й том бази не перетинаються з dev-стеком на тому самому комп'ютері.
 - **PostgreSQL і Redis без `ports`**: доступні лише всередині мережі compose. PostgreSQL з `-c timezone=UTC` (див. вище).
 - **`migrate`** виконується один раз (`restart: "no"`); `api`, `worker` і `bot` чекають на його успіх. Решта сервісів `restart: unless-stopped`.
@@ -264,6 +264,42 @@ curl --resolve taskflow.example.com:443:127.0.0.1 --cacert caddy-root.crt -I htt
 Порти 80 і 443 на машині мають бути вільні. Перечитати змінений `caddy/Caddyfile` (і після `git pull`) без перезапуску: `docker compose ... exec caddy caddy reload --config /etc/caddy/Caddyfile`. У контейнер змонтовано теку `caddy/`, а не сам файл: змонтований файл після `git pull` лишився б старим, і `reload` мовчки перечитав би його.
 
 Локальна перевірка, не чіпаючи dev-`.env`: поклади prod-значення в `.env.prod` (він теж у `.gitignore`) і додай `--env-file .env.prod` до кожної команди. `DOMAIN` має бути публічним іменем, не `localhost` (#231), наприклад `taskflow.example.com`. Те саме перевіряє CI-job `prod-compose`: стек стає healthy, PostgreSQL і Redis не слухають жодного порту хоста, база в UTC, через API працюють реєстрація, вхід і створення задачі, `/health/ready` відповідає `ok`, а бандл frontend звертається до `https://DOMAIN`. Бот у CI не запускається (токен там несправжній), його налаштування перевіряються в конфігу.
+
+### Бекапи (#238)
+
+Сервіс `backup` у `docker-compose.prod.yml` робить `pg_dump` бази в теку `./backups` на хості й прибирає старі дампи (`scripts/backup/backup.sh`). З `up` він не стартує, лише на вимогу:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm backup
+# backup: /backups/taskflow-20261217T030000Z.dump (52K)
+```
+
+- **Що в дампі**: уся база, разом із вкладеннями задач (вони лежать у ній). Формат `pg_dump --format=custom`: стиснутий, читається `pg_restore`. Ім'я з часом UTC, файл доступний лише власнику (`600`). Сайт під час бекапу працює: `pg_dump` бере один узгоджений знімок. Redis не бекапимо: там лише черга задач worker і лічильники лімітів.
+- **Чого в дампі немає**: `.env`. Зберігай `CREDENTIALS_ENCRYPTION_KEY` окремо від дампів: без того самого ключа токени Google з відновленої бази не прочитати, і користувачам доведеться під'єднати Google знову.
+- **Строк зберігання**: дампи, старші за `BACKUP_KEEP_DAYS` днів (типово 14), видаляються після кожного нового бекапу, але найновіші `BACKUP_KEEP_MIN` (типово 7) лишаються за будь-якого віку: якщо бекапи тижнями не робилися, наступний запуск не видалить останні вдалі. Обидві змінні й `BACKUP_DIR` (типово `./backups`) задаються в `.env`. Дамп спершу пишеться в тимчасовий файл і стає `taskflow-*.dump`, лише коли `pg_restore --list` його прочитав.
+- **Образ**: той самий `postgres:16`, що й у бази, тож `pg_dump` не старший за сервер. Міняючи версію PostgreSQL, міняй обидва (CI це перевіряє).
+- **Власник файлів**: теку `./backups` створює Docker, і вона, як і дампи в ній, належить root (дампи з правами `600`). Читати чи копіювати їх (#245) треба від root або через контейнер.
+- **Розклад і копія поза сервером** будуть у #245. Наприклад, щодня о 03:00 через cron root на сервері (`sudo crontab -e`), з логом поза текою дампів: `0 3 * * * cd /srv/taskflow && docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm backup >> /var/log/taskflow-backup.log 2>&1`.
+
+**Відновлення** (`scripts/backup/restore.sh`). Спершу зупини все, що пише в базу: поки до неї є інші з'єднання, скрипт відмовляється.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml stop api worker bot
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm backup \
+  sh /scripts/restore.sh taskflow-20261217T030000Z.dump
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+Дамп відновлюється в нову базу `taskflow_restore` однією транзакцією, і лише коли він увесь там, бази міняються іменами. Поточна база не видаляється, а лишається як `taskflow_before_restore_<час UTC>`: невдале відновлення нічого не змінює, а після вдалого перевір сайт і видали стару базу командою, яку скрипт друкує наприкінці. Дамп з іншого сервера теж підходить: об'єкти стають власністю користувача `taskflow` (`--no-owner`).
+
+**Інший TimeZone.** Усі стовпці часу в базі `timestamptz`, а дамп пише їх зі зсувом, тож на сервері з іншим `TimeZone` моменти лишаються тими самими. Це перевіряє `scripts/backup/check.sh` (у CI в job `prod-compose`): робить бекап, перевіряє ротацію на старих файлах, відновлює дамп у PostgreSQL з `timezone=Europe/Kyiv`, перевіряє, що `restore.sh` відмовляється при відкритому з'єднанні, і порівнює кожну таблицю з оригіналом, а `created_at`, `due_at` і `start_time` ще й як моменти. Ще він падає, якщо в базі з'явиться стовпець `timestamp without time zone`. Локально, з піднятим prod-стеком (порівнянню потрібна база, в яку ніхто не пише, тож worker і бота зупиняємо):
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml stop worker bot
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.prod sh scripts/backup/check.sh
+```
+
+Скрипт працює з тимчасовою текою й окремим контейнером `tf-restore-check`, тож базу стеку й `./backups` лише читає. Для перевірки потрібні в базі задача з `due_at` і подія розкладу.
 
 ## Health checks
 

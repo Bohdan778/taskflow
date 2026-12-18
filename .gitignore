@@ -2,6 +2,8 @@
 .env.prod
 # Caddy's local CA root, copied out for a local check (#235)
 caddy-root.crt
+# Database dumps of the backup service (#238)
+backups/
 venv/
 __pycache__/
 *.pyc
