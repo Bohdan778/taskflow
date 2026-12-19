@@ -131,6 +131,35 @@ async def test_refused_files(client, auth_headers, filename, data, message):
     assert r.json() == []
 
 
+async def test_an_old_office_file_attached_earlier_still_downloads(client, auth_headers, db_engine):
+    """Only new uploads of .doc/.xls/.ppt are refused (#262): one attached
+    before keeps downloading, with the same safety headers."""
+    from sqlalchemy import text
+
+    task_id = await _task(client, auth_headers)
+    data = files.OLE2 + b"\x00" * 100
+    async with db_engine.begin() as conn:
+        result = await conn.execute(
+            text(
+                "INSERT INTO task_attachments (task_id, filename, content_type, size, content) "
+                "VALUES (:task_id, 'old.doc', 'application/msword', :size, :content) "
+                "RETURNING id"
+            ),
+            {"task_id": task_id, "size": len(data), "content": data},
+        )
+        attachment_id = result.scalar_one()
+
+    r = await client.get(_url(task_id), headers=auth_headers)
+    assert [a["filename"] for a in r.json()] == ["old.doc"]
+    r = await client.get(f"{_url(task_id)}/{attachment_id}/download", headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert r.content == data
+    assert r.headers["content-type"] == "application/msword"
+    assert r.headers["content-disposition"].startswith("attachment;")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in r.headers["content-security-policy"]
+
+
 async def test_too_big_is_refused(client, auth_headers, monkeypatch):
     monkeypatch.setattr(files, "MAX_SIZE", 100)
     task_id = await _task(client, auth_headers)
