@@ -235,6 +235,7 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 Усі секрети лежать лише в `/srv/taskflow/.env` поруч із файлами compose: не в Git, не в образах, не в CI. `.env.example` розрахований на локальну розробку, тож для сервера простіше написати `.env` з нуля. Ключі генеруй на самому сервері (`openssl` є в Ubuntu):
 
 ```bash
+git clone https://github.com/Bohdan778/taskflow.git /srv/taskflow
 cd /srv/taskflow
 # umask лише в дужках: інакше й файли з наступного git pull стануть 600,
 # і образи, що працюють не від root, не прочитають код
@@ -282,9 +283,7 @@ docker compose config --quiet    # нічого не друкує, якщо вс
 ### Перший запуск
 
 ```bash
-git clone https://github.com/Bohdan778/taskflow.git /srv/taskflow
-cd /srv/taskflow
-# тут .env, як вище
+cd /srv/taskflow    # клон і .env з кроку вище
 docker compose up -d --build
 docker compose ps -a                               # усе healthy, migrate: Exited (0)
 curl -fsS http://127.0.0.1:8000/health/ready       # {"status":"ok",...}
