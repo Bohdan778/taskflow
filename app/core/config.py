@@ -61,7 +61,9 @@ class Settings(BaseSettings):
     DOMAIN: str | None = None
     DATABASE_URL: str
     SECRET_KEY: str = Field(min_length=16)
-    ALGORITHM: str = "HS256"
+    # JWT signing (#241): only HMAC algorithms, which SECRET_KEY can sign
+    # with; any other value fails at start, not at the first login.
+    ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, gt=0)
     # Comma-separated list in .env: CORS_ORIGINS=http://localhost:5173,http://localhost:3000

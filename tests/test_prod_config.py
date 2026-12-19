@@ -113,6 +113,16 @@ def test_prod_refuses_a_plain_http_google_redirect():
     )
 
 
+def test_only_an_hmac_jwt_algorithm_is_accepted():
+    """SECRET_KEY can only sign with HMAC: any other value fails at start,
+    in every environment, not at the first login (#241)."""
+    with pytest.raises(ValidationError):
+        _settings(ALGORITHM="none")
+    with pytest.raises(ValidationError):
+        _settings(ALGORITHM="RS256")
+    assert _settings(ALGORITHM="HS512").ALGORITHM == "HS512"
+
+
 def test_prod_refuses_a_missing_encryption_key():
     _refused("CREDENTIALS_ENCRYPTION_KEY is required", CREDENTIALS_ENCRYPTION_KEY="")
 
