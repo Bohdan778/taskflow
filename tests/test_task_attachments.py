@@ -136,6 +136,18 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             opendocument(files.KINDS["odp"].content_type, "Object 1/Basic/Standard/Module1.xml"),
             "macros",
         ),
+        # The folder entry alone is enough; case and Windows separators do not matter.
+        ("folder.odt", opendocument(files.KINDS["odt"].content_type, "Basic/"), "macros"),
+        (
+            "upper.odt",
+            opendocument(files.KINDS["odt"].content_type, "BASIC/Standard/Module1.xml"),
+            "macros",
+        ),
+        (
+            "backslash.odt",
+            opendocument(files.KINDS["odt"].content_type, "Basic\\Standard\\Module1.xml"),
+            "macros",
+        ),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
