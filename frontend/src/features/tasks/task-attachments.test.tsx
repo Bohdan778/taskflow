@@ -115,6 +115,20 @@ describe("task attachments", () => {
     expect(requests.some((r) => r.method === "POST")).toBe(false)
   })
 
+  it("lets an old .doc be picked and says why it is refused", async () => {
+    const { requests } = serve([])
+    const files = await openDetails()
+    await files.findByText(/No files/)
+
+    const input = fileInput()
+    // Hidden by the picker, the file would give no reason at all (#262).
+    expect(input.accept.split(",")).toContain(".doc")
+    await userEvent.upload(input, new File(["x"], "report.doc"))
+
+    expect(await files.findByText(/save it as \.docx/)).toBeInTheDocument()
+    expect(requests.some((r) => r.method === "POST")).toBe(false)
+  })
+
   it("shows the server's refusal", async () => {
     stubTasks([milk], {
       extra: {
@@ -203,6 +217,14 @@ describe("fileProblem", () => {
       /cannot be attached/
     )
     expect(fileProblem(new File(["x"], "noext"))).toMatch(/cannot be attached/)
+    // Their macros cannot be checked, so the server refuses them (#262).
+    expect(fileProblem(new File(["x"], "old.doc"))).toMatch(/save it as \.docx/)
+    expect(fileProblem(new File(["x"], "Budget.XLS"))).toMatch(
+      /save it as \.xlsx/
+    )
+    expect(fileProblem(new File(["x"], "deck.ppt"))).toMatch(
+      /save it as \.pptx/
+    )
     expect(fileProblem(new File([], "empty.pdf"))).toMatch(/is empty/)
     const big = new File(["x"], "big.pdf")
     Object.defineProperty(big, "size", { value: MAX_SIZE + 1 })
