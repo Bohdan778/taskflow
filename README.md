@@ -219,13 +219,137 @@ celery -A app.worker:celery_app worker -B --loglevel=INFO    # Windows: дода
 celery -A app.worker:celery_app inspect ping                 # перевірка
 ```
 
+## Production
+
+Як підняти й обслуговувати сайт на сервері. Тут лише порядок дій; як влаштований кожен сервіс, описано нижче: [Production-конфігурація compose](#production-конфігурація-compose), [Caddy (#235)](#caddy-235), [Бекапи (#238)](#бекапи-238), [Логи](#логи). Сервера ще немає (сервер у [#242](https://github.com/Bohdan778/taskflow/issues/242), перший деплой у [#243](https://github.com/Bohdan778/taskflow/issues/243)), тому адреси тут плейсхолдери: тека `/srv/taskflow` і домен `<IP-через-дефіси>.sslip.io`, наприклад `203-0-113-10.sslip.io` (рішення про sslip.io в [#40](https://github.com/Bohdan778/taskflow/issues/40)).
+
+### Що потрібно на сервері
+
+- Docker Engine 28 або новіший і Docker Compose 2.24.4 або новіший (`docker version`, `docker compose version`).
+- Назовні відкриті лише порти 80 і 443 (TCP, і 443/UDP для HTTP/3): PostgreSQL і Redis портів хоста не мають, а `api` і `frontend` слухають лише `127.0.0.1`.
+- `DOMAIN` вказує на IP сервера (sslip.io робить це сам). Якщо в домену є AAAA-запис, спершу прочитай пункт про IPv6 у [Caddy (#235)](#caddy-235).
+- Токен і ім'я офіційного бота з [#175](https://github.com/Bohdan778/taskflow/issues/175): без них стек не стартує.
+
+### Секрети: `.env` на сервері
+
+Усі секрети лежать лише в `/srv/taskflow/.env` поруч із файлами compose: не в Git, не в образах, не в CI. `.env.example` розрахований на локальну розробку, тож для сервера простіше написати `.env` з нуля. Ключі генеруй на самому сервері (`openssl` є в Ubuntu):
+
+```bash
+cd /srv/taskflow
+umask 077    # новий .env доступний лише власнику (права 600)
+cat > .env <<ENV
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+DOMAIN=203-0-113-10.sslip.io
+SECRET_KEY=$(openssl rand -hex 32)
+CREDENTIALS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')
+POSTGRES_PASSWORD=$(openssl rand -hex 32)
+TELEGRAM_BOT_TOKEN=<токен від @BotFather>
+TELEGRAM_BOT_USERNAME=<ім'я бота без @>
+ENV
+docker compose config --quiet    # нічого не друкує, якщо всі обов'язкові змінні на місці
+```
+
+З `COMPOSE_FILE` у `.env` усі команди `docker compose` у цій теці працюють з prod-стеком без `-f`; команди нижче на це розраховують. Ключ з `openssl rand -base64 32 | tr '+/' '-_'` — звичайний ключ Fernet (32 байти в base64url), такий самий, як з команди в `.env.example`.
+
+Що зміна секрету робить з уже робочим сайтом:
+
+- **`SECRET_KEY`** підписує токени входу: після зміни всі користувачі виходять з акаунта й входять знову.
+- **`CREDENTIALS_ENCRYPTION_KEY`** шифрує токени Google у базі: з іншим ключем їх не прочитати, і кожен користувач під'єднує Google Calendar знову. Тримай копію ключа поза сервером і окремо від бекапів (наприклад, у менеджері паролів).
+- **`POSTGRES_PASSWORD`** PostgreSQL бере лише при створенні тому бази: потім його змінюють разом з `ALTER USER taskflow PASSWORD '…'` у самій базі.
+- **`DOMAIN`** потрапляє в бандл frontend під час збірки: після зміни перезбирай (`docker compose up -d --build`).
+
+### Змінні
+
+Контейнери бачать лише змінні з `x-prod-env` у `docker-compose.prod.yml` і ті, що compose підставляє в окремі сервіси; решта налаштувань з `.env.example` (ліміти запитів, `LOG_LEVEL`, строк дії токена тощо) лишаються типовими. Щоб змінити якесь у production, додай його в `x-prod-env`. `ENV=prod`, `DATABASE_URL` і `REDIS_URL` compose задає сам, у `.env` їх не пиши.
+
+| Змінна | Обов'язкова | Що задає |
+|---|---|---|
+| `DOMAIN` | так | ім'я сайту без `https://`; з нього беруться сертифікат Caddy, адреса API в бандлі, `CORS_ORIGINS` і адреса повернення Google |
+| `SECRET_KEY` | так | підпис токенів входу, щонайменше 32 символи (#231) |
+| `CREDENTIALS_ENCRYPTION_KEY` | так | ключ Fernet для токенів Google у базі |
+| `POSTGRES_PASSWORD` | так | пароль бази без спецсимволів (він стоїть в URL бази) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | так | офіційний бот (#175); нагадування від worker теж ідуть через нього |
+| `COMPOSE_FILE` | ні | `docker-compose.yml:docker-compose.prod.yml`, щоб не писати `-f` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ні | [Google Calendar](#google-calendar); порожні — без Google |
+| `CORS_ORIGINS` | ні | порожня — лише `https://$DOMAIN` |
+| `TELEGRAM_FORCE_IPV4` | ні | `true`, якщо бот не дістається до Telegram (#163) |
+| `WEB_CONCURRENCY` | ні | кількість процесів API, типово 1 |
+| `CADDY_CERT_ISSUER` | ні | `acme` (Let's Encrypt, типово) або `internal` для перевірки на машині, куди домен не вказує |
+| `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_KEEP_MIN` | ні | тека дампів (типово `./backups`), скільки днів їх тримати (14) і скільки найновіших лишати за будь-якого віку (7) |
+| `PROD_API_PORT`, `PROD_FRONTEND_PORT` | ні | порти `api` і `frontend` на `127.0.0.1` для перевірок на самій машині (8000 і 8080) |
+
+### Перший запуск
+
+```bash
+git clone https://github.com/Bohdan778/taskflow.git /srv/taskflow
+cd /srv/taskflow
+# тут .env, як вище
+docker compose up -d --build
+docker compose ps -a                               # усе healthy, migrate: Exited (0)
+curl -fsS http://127.0.0.1:8000/health/ready       # {"status":"ok",...}
+curl -fsSI https://203-0-113-10.sslip.io/          # 200 і заголовки безпеки
+```
+
+Перший `up` збирає образи на сервері, створює порожню базу, застосовує всі міграції (`migrate`) і лише потім запускає `api`, `worker` і `bot`. Сертифікат від Let's Encrypt Caddy отримує за перші хвилини; поки його немає, `https://` не відкривається (перевірка на справжньому домені в [#244](https://github.com/Bohdan778/taskflow/issues/244)). Якщо production має стартувати не з порожньої бази, а з наявної, спершу пройди перевірку даних з [#40](https://github.com/Bohdan778/taskflow/issues/40) і прочитай абзац «Часовий пояс бази (#189)» у [Фоновий worker і сповіщення](#фоновий-worker-і-сповіщення).
+
+### Оновлення
+
+```bash
+cd /srv/taskflow
+docker compose run --rm backup     # дамп перед оновленням
+git pull
+docker compose up -d --build
+docker compose ps
+```
+
+`up -d --build` перезбирає образи й перестворює лише ті контейнери, що змінились; `migrate` застосовує нові міграції раніше, ніж стартують `api`, `worker` і `bot`. Поки перезапускаються `api` і `frontend`, сайт кілька секунд недоступний. Зміну `caddy/Caddyfile` `up` не підхоплює (змонтовано теку, контейнер не міняється), її перечитує `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+
+**Відкат.** Якщо нова версія не працює, поверни код (`git checkout <попередній коміт>`, потім `docker compose up -d --build`). Якщо оновлення принесло міграції, старий код на новій схемі може не працювати: тоді відновлюй дамп, зроблений перед оновленням ([нижче](#бекап-і-відновлення)). Автодеплой з образів GHCR після CI буде в [#246](https://github.com/Bohdan778/taskflow/issues/246); до того сервер збирає образи з коду сам.
+
+### Логи на сервері
+
+```bash
+docker compose logs -f --tail=100 api           # стежити за API
+docker compose logs --since 1h worker bot       # worker і бот за останню годину
+docker compose logs api | grep 'REQUEST_ID'     # усе про один запит
+docker compose logs caddy                       # сертифікати, помилки проксі
+```
+
+API, worker і бот пишуть JSON, по рядку на подію, з маскованими паролями й токенами ([Логи](#логи)). `REQUEST_ID` — значення заголовка `X-Request-ID` з відповіді API: за ним знаходяться всі рядки того запиту. Docker тримає щонайбільше 5 файлів по 10 МБ на контейнер і старіші рядки видаляє сам; довше зберігати логи можна лише вивозячи їх із сервера (поки не налаштовано).
+
+### Часовий пояс бази: `TimeZone = UTC`
+
+PostgreSQL у prod-стеку запущено з `-c timezone=UTC`, і CI-job `prod-compose` це перевіряє. Застосунок, worker, бот і Alembic однаково працюють в UTC, тож час у базі не залежить від поясу сервера, а дамп правильно відновлюється й на сервері з іншим `TimeZone`. Перевірити на сервері:
+
+```bash
+docker compose exec postgres psql -U taskflow -d taskflow -c 'SHOW TimeZone'    # UTC
+```
+
+Чому це важливо і що робити з базою, яку мігрували в іншому поясі: абзац «Часовий пояс бази (#189)» у [Фоновий worker і сповіщення](#фоновий-worker-і-сповіщення).
+
+### Бекап і відновлення
+
+```bash
+docker compose run --rm backup     # дамп у ./backups, старі прибираються
+
+docker compose stop api worker bot
+docker compose run --rm backup sh /scripts/restore.sh taskflow-20261217T030000Z.dump
+docker compose up -d
+```
+
+У дампі вся база разом із вкладеннями, але не `.env`: щоб відновити сайт на новому сервері, потрібні дамп, той самий `CREDENTIALS_ENCRYPTION_KEY` і решта `.env`. Відновлення не видаляє поточну базу: вона лишається як `taskflow_before_restore_<час UTC>`, а скрипт наприкінці друкує, як її прибрати. Подробиці в [Бекапи (#238)](#бекапи-238). Розклад бекапів, копія поза сервером і тест відновлення на сервері будуть у [#245](https://github.com/Bohdan778/taskflow/issues/245); до того бекап роблять вручну.
+
+### Що ще не зроблено
+
+Хост і деплой ідуть в Етапі 6 [PLAN.md](PLAN.md): сервер і firewall ([#242](https://github.com/Bohdan778/taskflow/issues/242)), перший деплой ([#243](https://github.com/Bohdan778/taskflow/issues/243)), HTTPS на справжньому домені ([#244](https://github.com/Bohdan778/taskflow/issues/244)), розклад і копія бекапів ([#245](https://github.com/Bohdan778/taskflow/issues/245)), автодеплой ([#246](https://github.com/Bohdan778/taskflow/issues/246)) і фінальна перевірка ([#247](https://github.com/Bohdan778/taskflow/issues/247)), а перед ними security review коду ([#241](https://github.com/Bohdan778/taskflow/issues/241)).
+
 ## Production-конфігурація compose
 
 `docker-compose.yml` лишається dev-стеком, а `docker-compose.prod.yml` (#234) його доповнює (override) до повного сайту: PostgreSQL, Redis, `migrate`, `api`, `frontend`, `worker`, `bot` і Caddy перед ними (#235).
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.prod.yml ps    # усе healthy, migrate: Exited (0)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -a    # усе healthy, migrate: Exited (0)
 ```
 
 Щоб не писати `-f` щоразу, на сервері можна задати `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (так робить CI). Потрібен Docker Compose 2.24.4 або новіший (`!reset` і `!override` у файлі) і Docker Engine 28 або новіший: старіші версії пускали до портів, опублікованих на `127.0.0.1`, інші машини з тієї самої локальної мережі (врахувати в #242).
