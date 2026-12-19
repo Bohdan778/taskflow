@@ -111,9 +111,9 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("macro.docm", ooxml("word/", macros=True), "cannot be attached"),
         ("macro.docx", ooxml("word/", macros=True), "macros"),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
-        ("old.doc", files.OLE2 + b"\x00" * 100, "save it as .docx"),
-        ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save it as .xlsx"),
-        ("old.ppt", files.OLE2 + b"\x00" * 100, "save it as .pptx"),
+        ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
+        ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
+        ("old.ppt", files.OLE2 + b"\x00" * 100, "save the file as .pptx"),
         ("fake.pdf", b"MZ\x90\x00 not a pdf", "not a valid .pdf"),
         ("fake.docx", b"PK\x03\x04 broken zip", "not a valid .docx"),
         ("sheet.docx", ooxml("xl/"), "not a valid .docx"),

@@ -162,7 +162,7 @@ def check_file(filename: str, data: bytes) -> str:
     if ext in LEGACY_OFFICE:
         raise InvalidFile(
             f"Old .{ext} files can carry macros that cannot be checked: "
-            f"save it as .{LEGACY_OFFICE[ext]} and attach that"
+            f"save the file as .{LEGACY_OFFICE[ext]} and attach that"
         )
     kind = KINDS.get(ext)
     if kind is None:
