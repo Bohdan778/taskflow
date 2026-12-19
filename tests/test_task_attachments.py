@@ -85,7 +85,6 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         ("plan.docx", ooxml("word/"), files.KINDS["docx"].content_type),
         ("budget.xlsx", ooxml("xl/"), files.KINDS["xlsx"].content_type),
         ("deck.pptx", ooxml("ppt/"), files.KINDS["pptx"].content_type),
-        ("old.doc", files.OLE2 + b"\x00" * 100, "application/msword"),
         (
             "notes.odt",
             opendocument(files.KINDS["odt"].content_type),
@@ -111,6 +110,10 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("setup.exe", b"MZ\x90\x00", "cannot be attached"),
         ("macro.docm", ooxml("word/", macros=True), "cannot be attached"),
         ("macro.docx", ooxml("word/", macros=True), "macros"),
+        # Their macros cannot be checked, so the old binary formats are refused (#262).
+        ("old.doc", files.OLE2 + b"\x00" * 100, "save it as .docx"),
+        ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save it as .xlsx"),
+        ("old.ppt", files.OLE2 + b"\x00" * 100, "save it as .pptx"),
         ("fake.pdf", b"MZ\x90\x00 not a pdf", "not a valid .pdf"),
         ("fake.docx", b"PK\x03\x04 broken zip", "not a valid .docx"),
         ("sheet.docx", ooxml("xl/"), "not a valid .docx"),

@@ -6,9 +6,11 @@ first bytes (and, for the zip-based formats, its table of contents) are
 what that format starts with. The content type stored and sent back comes
 from this list, never from the client. Not accepted: anything executable or
 that a browser would run (html, svg, js), archives, and Office files with
-macros (.docm and the like, or an OOXML file that carries vbaProject.bin).
-The legacy binary formats (.doc, .xls, .ppt) can hold macros too; their
-container is checked, the macros are not.
+macros (.docm and the like, or an OOXML file that carries vbaProject.bin),
+and the legacy binary formats (.doc, .xls, .ppt, #262): they can hold
+macros too (VBA, Excel 4.0 macro sheets, a PowerPoint project packed into
+the document stream) that a signature check cannot see, so the user is
+asked to save the file in the current format instead.
 
 Zip files are read through their central directory only: no entry is
 decompressed except an OpenDocument's mimetype, which is read at most
@@ -25,7 +27,7 @@ MAX_PER_TASK = 20
 FILENAME_MAX = 255  # task_attachments.filename is String(255)
 MIMETYPE_MAX = 100
 
-OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # how .doc, .xls and .ppt start
 ZIP = b"PK\x03\x04"
 
 
@@ -109,9 +111,6 @@ KINDS: dict[str, Kind] = {
     "docx": Kind(_DOCX, _ooxml("word/")),
     "xlsx": Kind(_XLSX, _ooxml("xl/")),
     "pptx": Kind(_PPTX, _ooxml("ppt/")),
-    "doc": Kind("application/msword", _starts(OLE2)),
-    "xls": Kind("application/vnd.ms-excel", _starts(OLE2)),
-    "ppt": Kind("application/vnd.ms-powerpoint", _starts(OLE2)),
     "odt": Kind(_ODT, _opendocument(_ODT)),
     "ods": Kind(_ODS, _opendocument(_ODS)),
     "odp": Kind(_ODP, _opendocument(_ODP)),
@@ -127,6 +126,9 @@ KINDS: dict[str, Kind] = {
 }
 
 ALLOWED_EXTENSIONS = tuple(sorted(KINDS))
+
+# The legacy binary formats and the format to save them in instead (#262).
+LEGACY_OFFICE = {"doc": "docx", "xls": "xlsx", "ppt": "pptx"}
 
 
 def clean_filename(raw: str) -> str:
@@ -150,15 +152,21 @@ def extension(filename: str) -> str:
 
 def check_file(filename: str, data: bytes) -> str:
     """The content type to store for this file. Raises InvalidFile if the
-    file is empty, too big, of a type not on the list, or not what its
-    extension says."""
+    file is empty, too big, of a type not on the list (a legacy Office
+    format among them), or not what its extension says."""
     if not data:
         raise InvalidFile("The file is empty")
     if len(data) > MAX_SIZE:
         raise InvalidFile(f"The file is bigger than {MAX_SIZE // (1024 * 1024)} MB")
-    kind = KINDS.get(extension(filename))
+    ext = extension(filename)
+    if ext in LEGACY_OFFICE:
+        raise InvalidFile(
+            f"Old .{ext} files can carry macros that cannot be checked: "
+            f"save it as .{LEGACY_OFFICE[ext]} and attach that"
+        )
+    kind = KINDS.get(ext)
     if kind is None:
         raise InvalidFile("This type of file cannot be attached")
     if not kind.check(data):
-        raise InvalidFile(f"The file is not a valid .{extension(filename)} file")
+        raise InvalidFile(f"The file is not a valid .{ext} file")
     return kind.content_type

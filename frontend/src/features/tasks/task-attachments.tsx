@@ -29,7 +29,6 @@ import { describeError } from "@/lib/api/errors"
 /** What the server accepts (app/modules/tasks/files.py). */
 export const ALLOWED_EXTENSIONS = [
   "csv",
-  "doc",
   "docx",
   "gif",
   "jpeg",
@@ -40,14 +39,18 @@ export const ALLOWED_EXTENSIONS = [
   "odt",
   "pdf",
   "png",
-  "ppt",
   "pptx",
   "rtf",
   "txt",
   "webp",
-  "xls",
   "xlsx",
 ] as const
+/** Legacy formats the server refuses (#262) and the format to save them in. */
+export const LEGACY_OFFICE: Readonly<Record<string, string>> = {
+  doc: "docx",
+  xls: "xlsx",
+  ppt: "pptx",
+}
 export const MAX_SIZE = 10 * 1024 * 1024
 export const MAX_PER_TASK = 20
 
@@ -63,6 +66,9 @@ export function fileProblem(file: File): string | null {
   const extension = file.name.includes(".")
     ? file.name.split(".").pop()!.toLowerCase()
     : ""
+  if (Object.hasOwn(LEGACY_OFFICE, extension)) {
+    return `"${file.name}" cannot be attached: old .${extension} files can carry macros that cannot be checked, so save it as .${LEGACY_OFFICE[extension]} and attach that.`
+  }
   if (!(ALLOWED_EXTENSIONS as readonly string[]).includes(extension)) {
     return `"${file.name}" cannot be attached: only office documents, PDF, text and images.`
   }
