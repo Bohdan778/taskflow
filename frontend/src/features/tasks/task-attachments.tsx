@@ -51,6 +51,9 @@ export const LEGACY_OFFICE: Readonly<Record<string, string>> = {
   xls: "xlsx",
   ppt: "pptx",
 }
+/** What the picker offers: the legacy formats too, so their refusal is said. */
+const PICKABLE = [...ALLOWED_EXTENSIONS, ...Object.keys(LEGACY_OFFICE)]
+const ACCEPT = PICKABLE.map((ext) => `.${ext}`).join(",")
 export const MAX_SIZE = 10 * 1024 * 1024
 export const MAX_PER_TASK = 20
 
@@ -152,7 +155,7 @@ export function TaskAttachments({ taskId }: { taskId: number }) {
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          accept={ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
+          accept={ACCEPT}
           onChange={onPick}
         />
         <Button
