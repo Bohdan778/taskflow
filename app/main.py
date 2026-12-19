@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import TypedDict
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -59,7 +60,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def docs_urls(env: str) -> dict[str, str | None]:
+class DocsUrls(TypedDict):
+    docs_url: str | None
+    redoc_url: str | None
+    openapi_url: str | None
+
+
+def docs_urls(env: str) -> DocsUrls:
     """Swagger UI, ReDoc and the schema only outside prod (#241): Caddy does
     not route them anyway, this keeps them off port 8000 on the server too.
     scripts/export_openapi.py builds the schema with app.openapi(), which
