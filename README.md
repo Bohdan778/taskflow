@@ -304,7 +304,7 @@ docker compose run --rm backup     # дамп перед оновленням
 git rev-parse --short HEAD         # запиши: сюди повертатись при відкаті
 git pull
 docker compose up -d --build
-docker compose ps
+docker compose ps -a
 ```
 
 `up -d --build` перезбирає образи й перестворює лише ті контейнери, що змінились; `migrate` застосовує нові міграції раніше, ніж стартують `api`, `worker` і `bot`. Поки перезапускаються `api` і `frontend`, сайт кілька секунд недоступний. Зміну `caddy/Caddyfile` `up` не підхоплює (змонтовано теку, контейнер не міняється), її перечитує `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
