@@ -341,6 +341,7 @@ docker compose exec postgres psql -U taskflow -d taskflow -c 'SHOW TimeZone'    
 
 ```bash
 docker compose run --rm backup     # дамп у ./backups, старі прибираються
+docker compose run --rm backup ls -l /backups    # імена дампів (тека належить root)
 
 docker compose stop api worker bot
 docker compose run --rm backup sh /scripts/restore.sh taskflow-20261217T030000Z.dump
