@@ -204,9 +204,7 @@ describe("fileProblem", () => {
     )
     expect(fileProblem(new File(["x"], "noext"))).toMatch(/cannot be attached/)
     // Their macros cannot be checked, so the server refuses them (#262).
-    expect(fileProblem(new File(["x"], "old.doc"))).toMatch(
-      /save it as \.docx/
-    )
+    expect(fileProblem(new File(["x"], "old.doc"))).toMatch(/save it as \.docx/)
     expect(fileProblem(new File(["x"], "Budget.XLS"))).toMatch(
       /save it as \.xlsx/
     )
