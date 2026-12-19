@@ -369,7 +369,9 @@ export interface paths {
          *     text (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at
          *     most 20 per task. The server checks the content against the extension
          *     (422 if it is not a valid file of that type, or has macros); 413 if too
-         *     big, 409 if the task has 20 files already.
+         *     big, 409 if the task has 20 files already or all the user's files
+         *     together would go over their quota (500 MB by default); 429 after too
+         *     many uploads in an hour.
          */
         post: operations["upload_attachment_api_v1_tasks__task_id__attachments_post"];
         delete?: never;
@@ -2540,6 +2542,14 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

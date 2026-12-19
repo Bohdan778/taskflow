@@ -4,6 +4,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import rate_limit
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.modules.projects import service as project_service
@@ -221,6 +222,7 @@ async def list_attachments(
     "/{task_id}/attachments",
     response_model=AttachmentRead,
     status_code=201,
+    responses=rate_limit.TOO_MANY_REQUESTS,
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -242,7 +244,11 @@ async def upload_attachment(
     text (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at
     most 20 per task. The server checks the content against the extension
     (422 if it is not a valid file of that type, or has macros); 413 if too
-    big, 409 if the task has 20 files already."""
+    big, 409 if the task has 20 files already or all the user's files
+    together would go over their quota (500 MB by default); 429 after too
+    many uploads in an hour."""
+    # Counted before the body is read: each upload holds up to 10 MB in memory.
+    await rate_limit.hit((rate_limit.upload_per_user(), str(current_user.id)))
     body = await _read_body(request, files.MAX_SIZE)
     try:
         attachment = await task_service.add_attachment(
@@ -252,7 +258,7 @@ async def upload_attachment(
         raise _TASK_NOT_FOUND from e
     except files.InvalidFile as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    except task_service.TooManyAttachments as e:
+    except (task_service.TooManyAttachments, task_service.AttachmentQuotaExceeded) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     await session.commit()
     return attachment

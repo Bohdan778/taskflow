@@ -35,6 +35,8 @@ def limits(monkeypatch):
     monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_WINDOW_MINUTES", 60)
     monkeypatch.setattr(settings, "RATE_LIMIT_GOOGLE_PER_USER", 2)
     monkeypatch.setattr(settings, "RATE_LIMIT_GOOGLE_WINDOW_MINUTES", 60)
+    monkeypatch.setattr(settings, "RATE_LIMIT_UPLOAD_PER_USER", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_UPLOAD_WINDOW_MINUTES", 60)
     return settings
 
 
@@ -196,6 +198,31 @@ async def test_connecting_google_calendar_is_limited_per_user(
 
     r = await client.post(f"{GOOGLE}/authorize", headers=other_user["headers"])
     assert r.status_code == 200
+
+
+async def test_file_uploads_are_limited_per_user(client, user, other_user, limits):
+    """Counted before the body is read, whatever the upload's answer: each
+    one holds up to 10 MB in the API's memory (#241)."""
+
+    async def upload(headers):
+        r = await client.post("/api/v1/tasks", json={"title": "t"}, headers=headers)
+        task_id = r.json()["id"]
+        return await client.post(
+            f"/api/v1/tasks/{task_id}/attachments",
+            params={"filename": "a.txt"},
+            content=b"hello",
+            headers={**headers, "Content-Type": "application/octet-stream"},
+        )
+
+    for _ in range(2):
+        r = await upload(user["headers"])
+        assert r.status_code == 201, r.text
+
+    r = await upload(user["headers"])
+    assert r.status_code == 429
+    assert int(r.headers["Retry-After"]) > 0
+
+    assert (await upload(other_user["headers"])).status_code == 201
 
 
 async def test_the_google_callback_is_not_refused_by_the_limit(client, user, limits, fake):

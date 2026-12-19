@@ -41,7 +41,8 @@ async def test_unhandled_error_response_carries_cors_headers(failing_client):
     assert r.status_code == 500
     assert r.json()["error"]["code"] == "internal_error"
     assert r.headers.get("Access-Control-Allow-Origin") == origin
-    assert r.headers.get("Access-Control-Allow-Credentials") == "true"
+    # Bearer tokens only, no cookies: credentials stay off (#241).
+    assert "Access-Control-Allow-Credentials" not in r.headers
 
 
 async def test_unhandled_error_response_has_no_cors_headers_for_unknown_origin(
