@@ -114,6 +114,20 @@ async def test_login_wrong_password_or_unknown_user_is_401(client, user):
     assert unknown.status_code == 401
 
 
+async def test_a_huge_password_is_refused_before_it_is_hashed(client, user):
+    """Login and a password change cap what they hash (#241); 1024 is far
+    above the 128 a new password may have, so no account is cut off."""
+    huge = "x" * 1025
+    r = await client.post("/api/v1/auth/login", json={"email": user["email"], "password": huge})
+    assert r.status_code == 422
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": huge, "new_password": "new-password-1"},
+        headers=user["headers"],
+    )
+    assert r.status_code == 422
+
+
 async def test_protected_endpoint_requires_valid_token(client):
     no_token = await client.get("/api/v1/tasks")
     bad_token = await client.get("/api/v1/tasks", headers={"Authorization": "Bearer garbage"})
