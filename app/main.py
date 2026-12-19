@@ -59,18 +59,20 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-# Swagger UI, ReDoc and the schema only outside prod (#241): Caddy does not
-# route them anyway, this keeps them off port 8000 on the server too.
-# scripts/export_openapi.py builds the schema with app.openapi(), unaffected.
-_docs = settings.ENV != "prod"
-app = TaskFlowAPI(
-    title="TaskFlow",
-    version="1.0.0",
-    lifespan=lifespan,
-    docs_url="/docs" if _docs else None,
-    redoc_url="/redoc" if _docs else None,
-    openapi_url="/openapi.json" if _docs else None,
-)
+def docs_urls(env: str) -> dict[str, str | None]:
+    """Swagger UI, ReDoc and the schema only outside prod (#241): Caddy does
+    not route them anyway, this keeps them off port 8000 on the server too.
+    scripts/export_openapi.py builds the schema with app.openapi(), which
+    does not depend on them."""
+    on = env != "prod"
+    return {
+        "docs_url": "/docs" if on else None,
+        "redoc_url": "/redoc" if on else None,
+        "openapi_url": "/openapi.json" if on else None,
+    }
+
+
+app = TaskFlowAPI(title="TaskFlow", version="1.0.0", lifespan=lifespan, **docs_urls(settings.ENV))
 register_exception_handlers(app)
 
 api_v1 = APIRouter(prefix="/api/v1")
