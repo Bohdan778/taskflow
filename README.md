@@ -236,8 +236,9 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 
 ```bash
 cd /srv/taskflow
-umask 077    # новий .env доступний лише власнику (права 600)
-cat > .env <<ENV
+# umask лише в дужках: інакше й файли з наступного git pull стануть 600,
+# і образи, що працюють не від root, не прочитають код
+( umask 077; cat > .env ) <<ENV
 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
 DOMAIN=203-0-113-10.sslip.io
 SECRET_KEY=$(openssl rand -hex 32)
