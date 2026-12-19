@@ -25,11 +25,14 @@ def ooxml(folder: str, *, macros: bool = False) -> bytes:
     return buffer.getvalue()
 
 
-def opendocument(mimetype: str) -> bytes:
+def opendocument(mimetype: str, *extra: str) -> bytes:
+    """An OpenDocument zip; extra names more entries, such as a macro module."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("mimetype", mimetype, compress_type=zipfile.ZIP_STORED)
         archive.writestr("content.xml", "<office/>")
+        for name in extra:
+            archive.writestr(name, "<macro/>")
     return buffer.getvalue()
 
 
@@ -94,6 +97,12 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             opendocument(files.KINDS["odt"].content_type),
             files.KINDS["odt"].content_type,
         ),
+        # Only a Basic/ or Scripts/ folder means macros, not a file named so (#332).
+        (
+            "sheet.ods",
+            opendocument(files.KINDS["ods"].content_type, "Pictures/basic.png"),
+            files.KINDS["ods"].content_type,
+        ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
         ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
@@ -114,6 +123,35 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("setup.exe", b"MZ\x90\x00", "cannot be attached"),
         ("macro.docm", ooxml("word/", macros=True), "cannot be attached"),
         ("macro.docx", ooxml("word/", macros=True), "macros"),
+        # LibreOffice Basic and script macros in OpenDocument files (#332),
+        # in the document itself or in an object embedded in it.
+        (
+            "basic.odt",
+            opendocument(files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"),
+            "macros",
+        ),
+        (
+            "python.ods",
+            opendocument(files.KINDS["ods"].content_type, "Scripts/python/run.py"),
+            "macros",
+        ),
+        (
+            "embedded.odp",
+            opendocument(files.KINDS["odp"].content_type, "Object 1/Basic/Standard/Module1.xml"),
+            "macros",
+        ),
+        # The folder entry alone is enough; case and Windows separators do not matter.
+        ("folder.odt", opendocument(files.KINDS["odt"].content_type, "Basic/"), "macros"),
+        (
+            "upper.odt",
+            opendocument(files.KINDS["odt"].content_type, "BASIC/Standard/Module1.xml"),
+            "macros",
+        ),
+        (
+            "backslash.odt",
+            opendocument(files.KINDS["odt"].content_type, "Basic\\Standard\\Module1.xml"),
+            "macros",
+        ),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
