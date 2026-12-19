@@ -260,6 +260,15 @@ class Settings(BaseSettings):
             self.GOOGLE_REDIRECT_URI
         ):
             problems.append("GOOGLE_REDIRECT_URI must not point to localhost")
+        # Plain http:// for a public address (#241): the site is served only
+        # over https, so such an entry is a typo that would let a page on
+        # http:// call the API, or send Google's code over plain http.
+        if any(o.startswith("http://") and not _origin_is_local(o) for o in origins):
+            problems.append("CORS_ORIGINS entries must use https://")
+        if self.GOOGLE_REDIRECT_URI.startswith("http://") and not _origin_is_local(
+            self.GOOGLE_REDIRECT_URI
+        ):
+            problems.append("GOOGLE_REDIRECT_URI must use https://")
         if not self.CREDENTIALS_ENCRYPTION_KEY:
             problems.append("CREDENTIALS_ENCRYPTION_KEY is required (see .env.example)")
         if problems:

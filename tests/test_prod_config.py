@@ -98,6 +98,21 @@ def test_prod_refuses_a_cors_origin_without_a_scheme(origins):
     _refused("CORS_ORIGINS entries must start with", CORS_ORIGINS=origins)
 
 
+@pytest.mark.parametrize(
+    "origins",
+    ["http://taskflow.example.com", "https://taskflow.example.com, http://app.example.com"],
+)
+def test_prod_refuses_a_plain_http_cors_origin(origins):
+    _refused("CORS_ORIGINS entries must use https://", CORS_ORIGINS=origins)
+
+
+def test_prod_refuses_a_plain_http_google_redirect():
+    _refused(
+        "GOOGLE_REDIRECT_URI must use https://",
+        GOOGLE_REDIRECT_URI="http://taskflow.example.com/settings/google-calendar/callback",
+    )
+
+
 def test_prod_refuses_a_missing_encryption_key():
     _refused("CREDENTIALS_ENCRYPTION_KEY is required", CREDENTIALS_ENCRYPTION_KEY="")
 
