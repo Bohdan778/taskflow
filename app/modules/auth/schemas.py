@@ -11,6 +11,9 @@ Email = Annotated[EmailStr, AfterValidator(str.lower)]
 # The rules for a new password, at registration and at a change (#237);
 # #207 adds strength and reuse checks.
 NewPassword = Annotated[str, Field(min_length=8, max_length=128)]
+# A password as typed at login or to confirm a change: capped only against
+# huge bodies (#241), well above NewPassword's 128 so no account is cut off.
+GivenPassword = Annotated[str, Field(max_length=1024)]
 
 
 class UserCreate(BaseModel):
@@ -20,11 +23,11 @@ class UserCreate(BaseModel):
 
 class UserLogin(BaseModel):
     email: Email
-    password: str
+    password: GivenPassword
 
 
 class PasswordChange(BaseModel):
-    current_password: str
+    current_password: GivenPassword
     new_password: NewPassword
 
 

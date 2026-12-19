@@ -5,8 +5,12 @@ import io
 import zipfile
 
 import pytest
+from sqlalchemy import text
 
+from app.core.config import settings
 from app.modules.tasks import files
+from app.modules.tasks.service import ATTACHMENTS_LOCK
+from tests.locks import run_after_commit_of
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
 
@@ -177,6 +181,56 @@ async def test_at_most_max_per_task(client, auth_headers, monkeypatch):
     r = await _upload(client, auth_headers, task_id, "c.pdf", PDF)
     assert r.status_code == 409
     assert "at most 2" in r.json()["error"]["message"]
+
+
+async def test_all_of_a_users_files_have_a_quota(
+    client, auth_headers, other_auth_headers, monkeypatch
+):
+    """Without one, a single account could fill the database disk with 20
+    files of 10 MB on as many tasks as it likes (#241)."""
+    monkeypatch.setattr(settings, "ATTACHMENTS_MAX_BYTES_PER_USER", 2 * len(PDF))
+    first, second = await _task(client, auth_headers), await _task(client, auth_headers)
+    assert (await _upload(client, auth_headers, first, "a.pdf", PDF)).status_code == 201
+    assert (await _upload(client, auth_headers, second, "b.pdf", PDF)).status_code == 201
+
+    # The quota counts every task of the user, not only this one.
+    r = await _upload(client, auth_headers, first, "c.pdf", PDF)
+    assert r.status_code == 409, r.text
+    assert "delete some" in r.json()["error"]["message"]
+
+    # Another user's files do not count.
+    other = await _task(client, other_auth_headers)
+    assert (await _upload(client, other_auth_headers, other, "a.pdf", PDF)).status_code == 201
+
+    # Deleting a file makes room again.
+    attachment = (await client.get(_url(second), headers=auth_headers)).json()[0]
+    r = await client.delete(f"{_url(second)}/{attachment['id']}", headers=auth_headers)
+    assert r.status_code == 204
+    assert (await _upload(client, auth_headers, first, "c.pdf", PDF)).status_code == 201
+
+
+async def test_the_quota_holds_for_uploads_to_two_tasks_at_once(
+    client, user, monkeypatch, db_engine
+):
+    """Each upload locks only its own task's row. Another transaction adds a
+    file to another task of the user and holds the user's attachments lock:
+    the upload waits for its commit and then sees the quota is used up."""
+    monkeypatch.setattr(settings, "ATTACHMENTS_MAX_BYTES_PER_USER", len(PDF) + 10)
+    first, second = await _task(client, user["headers"]), await _task(client, user["headers"])
+    async with db_engine.connect() as conn:
+        await conn.execute(
+            text("SELECT pg_advisory_xact_lock(:lock, :user_id)"),
+            {"lock": ATTACHMENTS_LOCK, "user_id": user["id"]},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO task_attachments (task_id, filename, content_type, size, content) "
+                "VALUES (:task_id, 'a.pdf', 'application/pdf', :size, :content)"
+            ),
+            {"task_id": second, "size": len(PDF), "content": PDF},
+        )
+        r = await run_after_commit_of(conn, _upload(client, user["headers"], first, "b.pdf", PDF))
+    assert r.status_code == 409, r.text
 
 
 @pytest.mark.parametrize(

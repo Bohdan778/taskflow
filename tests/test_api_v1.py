@@ -139,3 +139,24 @@ async def test_5xx_http_exceptions_get_specific_codes(db_engine):
         ]
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "service_unavailable"
+
+
+async def test_no_api_docs_in_prod():
+    """/docs, /redoc and /openapi.json are not served with ENV=prod (#241);
+    the schema itself is still built (scripts/export_openapi.py)."""
+    import httpx
+    from fastapi import FastAPI
+
+    from app.main import docs_urls
+
+    prod = FastAPI(**docs_urls("prod"))
+    transport = httpx.ASGITransport(app=prod)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert (await c.get(path)).status_code == 404, path
+    assert prod.openapi()["openapi"]
+    assert docs_urls("dev") == {
+        "docs_url": "/docs",
+        "redoc_url": "/redoc",
+        "openapi_url": "/openapi.json",
+    }

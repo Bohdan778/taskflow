@@ -99,6 +99,14 @@ def password_change_per_user() -> Rule:
     )
 
 
+def upload_per_user() -> Rule:
+    return Rule(
+        "upload-user",
+        settings.RATE_LIMIT_UPLOAD_PER_USER,
+        settings.RATE_LIMIT_UPLOAD_WINDOW_MINUTES * 60,
+    )
+
+
 class RateLimited(ApiError):
     def __init__(self, retry_after: int):
         minutes = -(-retry_after // 60)  # rounded up

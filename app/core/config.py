@@ -61,7 +61,9 @@ class Settings(BaseSettings):
     DOMAIN: str | None = None
     DATABASE_URL: str
     SECRET_KEY: str = Field(min_length=16)
-    ALGORITHM: str = "HS256"
+    # JWT signing (#241): only HMAC algorithms, which SECRET_KEY can sign
+    # with; any other value fails at start, not at the first login.
+    ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, gt=0)
     # Comma-separated list in .env: CORS_ORIGINS=http://localhost:5173,http://localhost:3000
@@ -115,6 +117,14 @@ class Settings(BaseSettings):
     # count again).
     RATE_LIMIT_PASSWORD_CHANGE_PER_USER: int = Field(default=5, gt=0)
     RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES: int = Field(default=15, gt=0)
+    # File uploads to tasks (#241) per user: each upload holds up to 10 MB
+    # in the API's memory, and the files go into the database.
+    RATE_LIMIT_UPLOAD_PER_USER: int = Field(default=100, gt=0)
+    RATE_LIMIT_UPLOAD_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # All the files attached to one user's tasks together, in bytes (#241):
+    # 20 files of 10 MB per task with no cap on tasks would let one account
+    # fill the database disk and every backup with it.
+    ATTACHMENTS_MAX_BYTES_PER_USER: int = Field(default=500 * 1024 * 1024, gt=0)
     # Logs of the API, worker and bot (#230, app/core/log_config.py): one JSON
     # object per line, or readable lines. "auto" is JSON with ENV=prod and
     # text otherwise. Secrets are masked in both.
@@ -252,6 +262,15 @@ class Settings(BaseSettings):
             self.GOOGLE_REDIRECT_URI
         ):
             problems.append("GOOGLE_REDIRECT_URI must not point to localhost")
+        # Plain http:// for a public address (#241): the site is served only
+        # over https, so such an entry is a typo that would let a page on
+        # http:// call the API, or send Google's code over plain http.
+        if any(o.startswith("http://") and not _origin_is_local(o) for o in origins):
+            problems.append("CORS_ORIGINS entries must use https://")
+        if self.GOOGLE_REDIRECT_URI.startswith("http://") and not _origin_is_local(
+            self.GOOGLE_REDIRECT_URI
+        ):
+            problems.append("GOOGLE_REDIRECT_URI must use https://")
         if not self.CREDENTIALS_ENCRYPTION_KEY:
             problems.append("CREDENTIALS_ENCRYPTION_KEY is required (see .env.example)")
         if problems:

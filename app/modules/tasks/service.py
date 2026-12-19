@@ -17,6 +17,7 @@ from sqlalchemy import ColumnElement, Select, and_, func, or_, select, true, tup
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import QueryableAttribute, undefer
 
+from app.core.config import settings
 from app.modules.projects import service as project_service
 from app.modules.tasks import files
 from app.modules.tasks.models import (
@@ -472,6 +473,18 @@ class TooManyAttachments(ValueError):
     """The task already has files.MAX_PER_TASK attachments."""
 
 
+class AttachmentQuotaExceeded(ValueError):
+    """The user's files together would go over
+    settings.ATTACHMENTS_MAX_BYTES_PER_USER (#241)."""
+
+
+# Advisory lock class id of a user's attachments (#241):
+# pg_advisory_xact_lock(ATTACHMENTS_LOCK, user_id). Two uploads of one user to
+# different tasks lock different task rows, so without it both could pass
+# the quota check. Nothing else takes it, so it cannot deadlock.
+ATTACHMENTS_LOCK = 241
+
+
 async def list_attachments(
     session: AsyncSession, user_id: int, task_id: int
 ) -> list[TaskAttachment]:
@@ -492,8 +505,12 @@ async def add_attachment(
 ) -> TaskAttachment:
     """Attach a file to the user's task after files.check_file. The task's
     row is locked, so two uploads at once cannot both pass the count check.
-    Raises TaskNotFound, files.InvalidFile, TooManyAttachments. Does not
-    commit; returns the attachment without its bytes loaded."""
+    The user's attachments are locked too (ATTACHMENTS_LOCK), so two uploads
+    to different tasks cannot both pass the quota check.
+    Raises TaskNotFound, files.InvalidFile, TooManyAttachments,
+    AttachmentQuotaExceeded. Does not commit; returns the attachment without
+    its bytes loaded."""
+    await session.execute(select(func.pg_advisory_xact_lock(ATTACHMENTS_LOCK, user_id)))
     # Ownership first: someone else's task is a 404 whatever the file is.
     await _user_task(session, user_id, task_id, lock=True)
     name = files.clean_filename(filename)
@@ -503,6 +520,17 @@ async def add_attachment(
     )
     if (count or 0) >= files.MAX_PER_TASK:
         raise TooManyAttachments(f"A task can have at most {files.MAX_PER_TASK} files")
+    used = await session.scalar(
+        select(func.coalesce(func.sum(TaskAttachment.size), 0))
+        .join(Task, Task.id == TaskAttachment.task_id)
+        .where(Task.user_id == user_id)
+    )
+    quota = settings.ATTACHMENTS_MAX_BYTES_PER_USER
+    if int(used or 0) + len(data) > quota:
+        raise AttachmentQuotaExceeded(
+            f"All your files together can take at most {quota // (1024 * 1024)} MB: "
+            "delete some to attach more"
+        )
     attachment = TaskAttachment(
         task_id=task_id, filename=name, content_type=content_type, size=len(data), content=data
     )
