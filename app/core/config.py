@@ -115,6 +115,14 @@ class Settings(BaseSettings):
     # count again).
     RATE_LIMIT_PASSWORD_CHANGE_PER_USER: int = Field(default=5, gt=0)
     RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES: int = Field(default=15, gt=0)
+    # File uploads to tasks (#241) per user: each upload holds up to 10 MB
+    # in the API's memory, and the files go into the database.
+    RATE_LIMIT_UPLOAD_PER_USER: int = Field(default=100, gt=0)
+    RATE_LIMIT_UPLOAD_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # All the files attached to one user's tasks together, in bytes (#241):
+    # 20 files of 10 MB per task with no cap on tasks would let one account
+    # fill the database disk and every backup with it.
+    ATTACHMENTS_MAX_BYTES_PER_USER: int = Field(default=500 * 1024 * 1024, gt=0)
     # Logs of the API, worker and bot (#230, app/core/log_config.py): one JSON
     # object per line, or readable lines. "auto" is JSON with ENV=prod and
     # text otherwise. Secrets are masked in both.
