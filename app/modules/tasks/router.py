@@ -222,6 +222,7 @@ async def list_attachments(
     "/{task_id}/attachments",
     response_model=AttachmentRead,
     status_code=201,
+    responses=rate_limit.TOO_MANY_REQUESTS,
     openapi_extra={
         "requestBody": {
             "required": True,
