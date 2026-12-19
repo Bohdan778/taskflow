@@ -115,6 +115,20 @@ describe("task attachments", () => {
     expect(requests.some((r) => r.method === "POST")).toBe(false)
   })
 
+  it("lets an old .doc be picked and says why it is refused", async () => {
+    const { requests } = serve([])
+    const files = await openDetails()
+    await files.findByText(/No files/)
+
+    const input = fileInput()
+    // Hidden by the picker, the file would give no reason at all (#262).
+    expect(input.accept.split(",")).toContain(".doc")
+    await userEvent.upload(input, new File(["x"], "report.doc"))
+
+    expect(await files.findByText(/save it as \.docx/)).toBeInTheDocument()
+    expect(requests.some((r) => r.method === "POST")).toBe(false)
+  })
+
   it("shows the server's refusal", async () => {
     stubTasks([milk], {
       extra: {
