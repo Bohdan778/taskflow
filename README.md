@@ -298,6 +298,7 @@ curl -fsSI https://203-0-113-10.sslip.io/          # 200 і заголовки �
 ```bash
 cd /srv/taskflow
 docker compose run --rm backup     # дамп перед оновленням
+git rev-parse --short HEAD         # запиши: сюди повертатись при відкаті
 git pull
 docker compose up -d --build
 docker compose ps
@@ -305,7 +306,12 @@ docker compose ps
 
 `up -d --build` перезбирає образи й перестворює лише ті контейнери, що змінились; `migrate` застосовує нові міграції раніше, ніж стартують `api`, `worker` і `bot`. Поки перезапускаються `api` і `frontend`, сайт кілька секунд недоступний. Зміну `caddy/Caddyfile` `up` не підхоплює (змонтовано теку, контейнер не міняється), її перечитує `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
 
-**Відкат.** Якщо нова версія не працює, поверни код (`git checkout <попередній коміт>`, потім `docker compose up -d --build`). Якщо оновлення принесло міграції, старий код на новій схемі може не працювати: тоді відновлюй дамп, зроблений перед оновленням ([нижче](#бекап-і-відновлення)). Автодеплой з образів GHCR після CI буде в [#246](https://github.com/Bohdan778/taskflow/issues/246); до того сервер збирає образи з коду сам.
+**Відкат.** Повертайся до коміту, який `git rev-parse` показав перед `git pull`. Чи принесло оновлення міграції, покаже `git diff --stat <коміт> HEAD -- migrations/`.
+
+- **Без міграцій:** `git checkout <коміт>`, потім `docker compose up -d --build`.
+- **З міграціями** старий `migrate` не знає нової ревізії в базі й завершується з помилкою, тож `api`, `worker` і `bot` не стартують. Тоді спершу відновлюй дамп, зроблений перед оновленням: `docker compose stop api worker bot`, `docker compose run --rm backup sh /scripts/restore.sh <дамп перед оновленням>`, далі `git checkout <коміт>` і `docker compose up -d --build`. Усе, що користувачі записали після того дампу, при цьому пропадає.
+
+Після `git checkout <коміт>` Git не на гілці, і `git pull` там не працює: перед наступним оновленням спершу `git checkout main`. Автодеплой з образів GHCR після CI буде в [#246](https://github.com/Bohdan778/taskflow/issues/246); до того сервер збирає образи з коду сам.
 
 ### Логи на сервері
 
