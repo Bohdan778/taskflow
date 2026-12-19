@@ -226,7 +226,7 @@ celery -A app.worker:celery_app inspect ping                 # перевірк�
 ### Що потрібно на сервері
 
 - Docker Engine 28 або новіший і Docker Compose 2.24.4 або новіший (`docker version`, `docker compose version`).
-- Назовні відкриті лише порти 80 і 443 (TCP, і 443/UDP для HTTP/3): PostgreSQL і Redis портів хоста не мають, а `api` і `frontend` слухають лише `127.0.0.1`.
+- Стек публікує назовні лише порти 80 і 443 (TCP, і 443/UDP для HTTP/3), тож firewall відкриває їх і SSH (#242), більше нічого: PostgreSQL і Redis портів хоста не мають, а `api` і `frontend` слухають лише `127.0.0.1`.
 - `DOMAIN` вказує на IP сервера (sslip.io робить це сам). Якщо в домену є AAAA-запис, спершу прочитай пункт про IPv6 у [Caddy (#235)](#caddy-235).
 - Токен і ім'я офіційного бота з [#175](https://github.com/Bohdan778/taskflow/issues/175): без них стек не стартує.
 
