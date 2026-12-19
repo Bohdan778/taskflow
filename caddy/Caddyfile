@@ -41,7 +41,11 @@
 		# /theme-init.js (frontend/public). Images may also be data: or
 		# blob: URLs; an attachment download is a blob link, which img-src
 		# does not cover.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# "?": only where the upstream sent none (#241). The attachment
+		# download keeps the API's own "default-src 'none'; sandbox"; -Server
+		# below makes this block apply after the upstream's headers, so a
+		# plain value would replace it.
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 }

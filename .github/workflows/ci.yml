@@ -438,6 +438,23 @@ jobs:
             -H 'Content-Type: application/octet-stream' --data-binary @12mb.txt)
           echo "12 MB file: $status"
           [ "$status" = 413 ]
+      - name: An attachment download keeps the API's sandbox CSP through Caddy
+        run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
+          cd "$RUNNER_TEMP"
+          api=https://taskflow.example.com/api/v1
+          id=$(curl --fail --silent --show-error "$api/tasks" -H "Authorization: Bearer $TOKEN" | jq -er '.[0].id')
+          file=$(printf 'hello' | curl --fail --silent --show-error -X POST \
+            "$api/tasks/$id/attachments?filename=hello.txt" -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/octet-stream' --data-binary @- | jq -er .id)
+          curl --fail --silent --show-error --dump-header download.txt --output /dev/null \
+            "$api/tasks/$id/attachments/$file/download" -H "Authorization: Bearer $TOKEN"
+          tr 'A-Z' 'a-z' < download.txt | tr -d '\r' > d.txt
+          cat d.txt
+          # One CSP, the API's: Caddy's site policy must not replace it (#241).
+          [ "$(grep -c '^content-security-policy: ' d.txt)" = 1 ]
+          grep -q "^content-security-policy: default-src 'none'; sandbox" d.txt
+          grep -q '^strict-transport-security: max-age=31536000' d.txt
       - name: The API sees the client's address, never a forged one
         run: |
           curl() { command curl --config "$CADDY_CURLRC" "$@"; }
