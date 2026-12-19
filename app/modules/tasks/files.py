@@ -6,7 +6,8 @@ first bytes (and, for the zip-based formats, its table of contents) are
 what that format starts with. The content type stored and sent back comes
 from this list, never from the client. Not accepted: anything executable or
 that a browser would run (html, svg, js), archives, and Office files with
-macros (.docm and the like, or an OOXML file that carries vbaProject.bin),
+macros (.docm and the like, an OOXML file that carries vbaProject.bin, or
+an OpenDocument file with LibreOffice Basic or script macros, #332),
 and the legacy binary formats (.doc, .xls, .ppt, #262): they can hold
 macros too (VBA, Excel 4.0 macro sheets, a PowerPoint project packed into
 the document stream) that a signature check cannot see, so the user is
@@ -64,13 +65,32 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
     return check
 
 
+# Folders where an OpenDocument file keeps its macros (#332): Basic modules
+# and dialogs under Basic/, Python, JavaScript and BeanShell under Scripts/.
+# An object embedded in the document (Object 1/...) can have its own.
+_ODF_MACRO_FOLDERS = frozenset({"basic", "scripts"})
+
+
+def _has_odf_macros(names: list[str]) -> bool:
+    """Whether any entry lies inside a macro folder, at any depth. Read from
+    the names alone: the folder entry is enough, its contents do not matter."""
+    for name in names:
+        folders = name.replace("\\", "/").lower().split("/")[:-1]
+        if _ODF_MACRO_FOLDERS.intersection(folders):
+            return True
+    return False
+
+
 def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
-    """An OpenDocument file: a zip whose "mimetype" entry names the type."""
+    """An OpenDocument file: a zip whose "mimetype" entry names the type,
+    and no macros."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
         if names is None or "mimetype" not in names:
             return False
+        if _has_odf_macros(names):
+            raise InvalidFile("Files with macros cannot be attached")
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 with archive.open("mimetype") as entry:
