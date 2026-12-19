@@ -260,7 +260,7 @@ docker compose config --quiet    # нічого не друкує, якщо вс
 - **`SECRET_KEY`** підписує токени входу: після зміни всі користувачі виходять з акаунта й входять знову.
 - **`CREDENTIALS_ENCRYPTION_KEY`** шифрує токени Google у базі: з іншим ключем їх не прочитати, і кожен користувач під'єднує Google Calendar знову. Тримай копію ключа поза сервером і окремо від бекапів (наприклад, у менеджері паролів).
 - **`POSTGRES_PASSWORD`** PostgreSQL бере лише при створенні тому бази: потім його змінюють разом з `ALTER USER taskflow PASSWORD '…'` у самій базі.
-- **`DOMAIN`** потрапляє в бандл frontend під час збірки: після зміни перезбирай (`docker compose up -d --build`).
+- **`DOMAIN`** потрапляє в бандл frontend під час збірки: після зміни перезбирай (`docker compose up -d --build`). З Google Calendar онови ще адресу повернення в Google Cloud (`https://<новий DOMAIN>/settings/google-calendar/callback`, [Google Calendar](#google-calendar)). Ім'я sslip.io міняється разом з IP сервера, тож новий сервер означає новий `DOMAIN` (#40).
 
 ### Змінні
 
