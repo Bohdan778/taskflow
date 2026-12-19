@@ -287,7 +287,7 @@ docker compose config --quiet    # нічого не друкує, якщо вс
 ```bash
 cd /srv/taskflow    # клон і .env з кроку вище
 docker compose up -d --build
-docker compose ps -a                               # усе healthy, migrate: Exited (0)
+docker compose ps -a                               # усе healthy, bot: Up, migrate: Exited (0)
 curl -fsS http://127.0.0.1:8000/health/ready       # {"status":"ok",...}
 curl -fsSI https://203-0-113-10.sslip.io/          # 200 і заголовки безпеки
 ```
@@ -357,7 +357,7 @@ docker compose up -d
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -a    # усе healthy, migrate: Exited (0)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -a    # усе healthy, bot: Up, migrate: Exited (0)
 ```
 
 Щоб не писати `-f` щоразу, на сервері можна задати `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` (так робить CI). Потрібен Docker Compose 2.24.4 або новіший (`!reset` і `!override` у файлі) і Docker Engine 28 або новіший: старіші версії пускали до портів, опублікованих на `127.0.0.1`, інші машини з тієї самої локальної мережі (врахувати в #242).
