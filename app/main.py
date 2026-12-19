@@ -40,7 +40,9 @@ class TaskFlowAPI(FastAPI):
             CORSMiddleware(
                 super().build_middleware_stack(),
                 allow_origins=settings.cors_origins_list,
-                allow_credentials=True,
+                # The API takes a Bearer header, never a cookie (#241): a
+                # cookie added later must not become readable cross-origin.
+                allow_credentials=False,
                 allow_methods=["*"],
                 allow_headers=["*"],
                 # X-Total-Count: list pagination total, read by the frontend.
@@ -57,7 +59,18 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = TaskFlowAPI(title="TaskFlow", version="1.0.0", lifespan=lifespan)
+# Swagger UI, ReDoc and the schema only outside prod (#241): Caddy does not
+# route them anyway, this keeps them off port 8000 on the server too.
+# scripts/export_openapi.py builds the schema with app.openapi(), unaffected.
+_docs = settings.ENV != "prod"
+app = TaskFlowAPI(
+    title="TaskFlow",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 register_exception_handlers(app)
 
 api_v1 = APIRouter(prefix="/api/v1")
