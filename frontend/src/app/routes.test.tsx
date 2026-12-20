@@ -44,6 +44,7 @@ const protectedScreens: Array<[path: string, heading: string]> = [
   ["/tasks", "Tasks"],
   ["/projects", "Projects"],
   ["/projects/7", "Launch"],
+  ["/canvas", "Canvas"],
   ["/calendar", "Calendar"],
   ["/habits", "Habits"],
   ["/analytics", "Analytics"],

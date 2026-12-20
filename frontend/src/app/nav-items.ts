@@ -7,16 +7,21 @@ import {
   ListTodoIcon,
   RepeatIcon,
   SettingsIcon,
+  ShapesIcon,
   type LucideIcon,
 } from "lucide-react"
 
 export type NavItem = { to: string; label: string; icon: LucideIcon }
 
-/** The app's sections, named and ordered as in spec 8.2. */
+/**
+ * The app's sections, named and ordered as in spec 8.2, with Canvas after
+ * Projects (docs/canvas/spec.md 5.1).
+ */
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboardIcon },
   { to: "/tasks", label: "Tasks", icon: ListTodoIcon },
   { to: "/projects", label: "Projects", icon: FolderKanbanIcon },
+  { to: "/canvas", label: "Canvas", icon: ShapesIcon },
   { to: "/calendar", label: "Calendar", icon: CalendarDaysIcon },
   { to: "/habits", label: "Habits", icon: RepeatIcon },
   { to: "/analytics", label: "Analytics", icon: ChartColumnIcon },

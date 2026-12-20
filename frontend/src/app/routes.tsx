@@ -28,6 +28,8 @@ const pages = {
     import("@/features/projects/project-details-page").then(
       (m) => m.ProjectDetailsPage
     ),
+  canvas: () =>
+    import("@/features/canvas/canvases-page").then((m) => m.CanvasesPage),
   calendar: () =>
     import("@/features/calendar/calendar-page").then((m) => m.CalendarPage),
   habits: () =>
@@ -147,6 +149,12 @@ export const routes: RouteObject[] = [
                     path: "/projects/:projectId",
                     lazy: page(pages.projectDetails),
                     handle: { title: "Project details" } satisfies RouteHandle,
+                  },
+                  {
+                    // The list of canvases (#216); the editor comes in #217.
+                    path: "/canvas",
+                    lazy: page(pages.canvas),
+                    handle: { title: "Canvas" } satisfies RouteHandle,
                   },
                   {
                     path: "/calendar",
