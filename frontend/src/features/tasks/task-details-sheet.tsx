@@ -178,8 +178,16 @@ export function TaskDetailsSheet({
         </AnimatePresence>
       </Dialog.Root>
       {/* In the page from the start: a live region added with its text
-          would not be read. */}
-      <p role="status" className="sr-only">
+          would not be read. Its text comes while the dialogs are still
+          open, and Base UI hides everything outside them from screen
+          readers but [aria-live] elements: role="status" alone is not
+          enough. */}
+      <p
+        id="task-details-announcement"
+        role="status"
+        aria-live="polite"
+        className="sr-only"
+      >
         {announcement}
       </p>
     </MotionConfig>

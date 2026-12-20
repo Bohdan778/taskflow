@@ -785,6 +785,20 @@ describe("task details panel", () => {
       expect(screen.queryByLabelText("Title")).not.toBeInTheDocument()
     })
 
+    it("says it deleted the task in a region the open dialogs do not hide", async () => {
+      serve([milk()])
+      renderTasks()
+      const panel = within(await openFromBoard())
+
+      await askToDelete(panel)
+
+      // The text comes while both dialogs are still open: Base UI hides
+      // everything outside them from screen readers except live regions.
+      const region = document.getElementById("task-details-announcement")
+      expect(region).not.toBeNull()
+      expect(region!.closest('[aria-hidden="true"]')).toBeNull()
+    })
+
     it("keeps the task when the user changes their mind", async () => {
       const { requests } = serve([milk()])
       const { router } = renderTasks()
