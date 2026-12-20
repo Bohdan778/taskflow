@@ -149,8 +149,21 @@ def _read_entry(data: bytes, name: str, limit: int) -> bytes | None:
 
 # Relationship types (the last part of the Type URI, lower case) that Office
 # follows to another computer when the target is external: a linked OLE
-# object (the CVE-2017-0199 pattern), a template, a subdocument or a frame.
-_EXTERNAL_RELATIONSHIPS = frozenset({"oleobject", "attachedtemplate", "subdocument", "frame"})
+# object (the CVE-2017-0199 pattern), a template, a subdocument, a frame,
+# a mail merge data source or a linked picture.
+_EXTERNAL_RELATIONSHIPS = frozenset(
+    {
+        "oleobject",
+        "attachedtemplate",
+        "subdocument",
+        "frame",
+        # A mail merge's data source and a picture linked from elsewhere
+        # (#339 review): RTF's \mailmerge and pibName are refused too.
+        "mailmergesource",
+        "mailmergeheadersource",
+        "image",
+    }
+)
 # Refused whatever the target: an ActiveX control and an altChunk, a part in
 # another format (RTF, HTML, MHT) that Word imports, so none of the checks
 # above would read it.
@@ -309,6 +322,13 @@ def _check_instruction(instruction: str) -> None:
         raise InvalidFile(_LINKS)
 
 
+# Parts of w:mailMerge that point Word at a data source to query when it
+# opens the document: the connection and the source itself. A w:query alone
+# has nothing to run against (LibreOffice writes one into documents made
+# from some of its templates) and passes.
+_WORD_MAIL_MERGE_SOURCES = frozenset({"connectString", "dataSource"})
+
+
 class _WordFields(_XmlScan):
     """Word's fields: w:fldSimple with its w:instr, and complex fields whose
     instruction is the w:instrText of the runs between a w:fldChar begin and
@@ -331,6 +351,8 @@ class _WordFields(_XmlScan):
             return
         if local == "fldSimple":
             _check_instruction(_attribute(attributes, "instr", _WORD_NAMESPACES))
+        elif local in _WORD_MAIL_MERGE_SOURCES:
+            raise InvalidFile(_LINKS)
         elif local == "fldChar":
             kind = _attribute(attributes, "fldCharType", _WORD_NAMESPACES)
             if kind == "begin":
@@ -453,6 +475,28 @@ class _OfficeScan(_XmlScan):
 # OpenDocument elements that link to another program (DDE) or pull a
 # section, table or cell range from another file.
 _ODF_LINKING_ELEMENTS = frozenset({"section-source", "table-source", "cell-range-source"})
+# OpenDocument elements whose xlink:href LibreOffice follows to load an
+# object, a frame or a picture (#339 review). Inside the file such an
+# address is relative ("./Object 1", "Pictures/a.png"); an absolute one, with
+# a scheme, a drive or a leading slash, or one that climbs out with "..",
+# is another file.
+_ODF_LOADED_ELEMENTS = frozenset(
+    {
+        "object",
+        "object-ole",
+        "floating-frame",
+        "image",
+        "plugin",
+        "applet",
+        "fill-image",
+        "background-image",
+    }
+)
+
+
+def _is_outside(href: str) -> bool:
+    href = href.strip().replace("\\", "/")
+    return ":" in href or href.startswith("/") or ".." in href.split("/")
 
 
 class _OdfLinks(_XmlScan):
@@ -464,8 +508,12 @@ class _OdfLinks(_XmlScan):
             local = qualified.rpartition(" ")[2]
             if local.startswith("dde-") or local in _ODF_LINKING_ELEMENTS:
                 raise InvalidFile(_LINKS)
+        loads = name.rpartition(" ")[2] in _ODF_LOADED_ELEMENTS
         for qualified, value in attributes.items():
-            if qualified.rpartition(" ")[2] == "formula" and _formula_links(value):
+            local = qualified.rpartition(" ")[2]
+            if local == "formula" and _formula_links(value):
+                raise InvalidFile(_LINKS)
+            if loads and local == "href" and _is_outside(value):
                 raise InvalidFile(_LINKS)
 
 

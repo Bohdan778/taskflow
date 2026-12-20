@@ -142,7 +142,8 @@ ODF_NAMESPACES = (
     'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
     'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
     'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
-    'xmlns:xlink="http://www.w3.org/1999/xlink"'
+    'xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'
 )
 
 
@@ -330,6 +331,31 @@ async def test_upload_list_download_and_delete(client, auth_headers):
                 files.KINDS["ods"].content_type, content=ods_formula("of:=SUM([.A1:.A2])")
             ),
             files.KINDS["ods"].content_type,
+        ),
+        (
+            "picture.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content(
+                    '<draw:image xlink:href="Pictures/a.png"/>'
+                    '<draw:object xlink:href="./Object 1"/>'
+                ),
+            ),
+            files.KINDS["odt"].content_type,
+        ),
+        # A mail merge query with no data source has nothing to run against.
+        (
+            "query.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/settings.xml": (
+                        f'<w:settings {W}><w:mailMerge><w:query w:val="SELECT * FROM t"/>'
+                        "</w:mailMerge></w:settings>"
+                    ).encode()
+                },
+            ),
+            files.KINDS["docx"].content_type,
         ),
         (
             "text.odt",
@@ -699,6 +725,43 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             opendocument(
                 files.KINDS["ods"].content_type,
                 content=ods_formula("of:=['file:///c:/a.ods'#$Sheet1.A1]"),
+            ),
+            "links",
+        ),
+        # A Word mail merge data source, and pictures or objects loaded from
+        # another file in Word and ODF (#339 review).
+        (
+            "mailmerge.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/settings.xml": (
+                        f"<w:settings {W}><w:mailMerge>"
+                        '<w:query w:val="SELECT * FROM t"/><w:connectString w:val="DSN=x"/>'
+                        "</w:mailMerge></w:settings>"
+                    ).encode()
+                },
+            ),
+            "links",
+        ),
+        (
+            "linked.image.docx",
+            ooxml("word/", parts={DOCUMENT_RELS: rels(("image", "http://x/a.png", EXTERNAL))}),
+            "links",
+        ),
+        (
+            "linked.image.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content('<draw:image xlink:href="http://x/a.png"/>'),
+            ),
+            "links",
+        ),
+        (
+            "frame.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content('<draw:floating-frame xlink:href="../outside.odt"/>'),
             ),
             "links",
         ),
