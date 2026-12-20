@@ -239,27 +239,31 @@ _RTF_DESTINATIONS = frozenset(
     stylesheet subject sv tc template title txe ud upr userprops xe xmlnstbl
     """.split()
 )
+# \uc with its number: how many fallback characters follow each \u.
+_RTF_UC = re.compile(rb"\\uc(?![A-Za-z])(-?\d*)", re.IGNORECASE)
 _LINKS = (
     "RTF files with links to other files or programs cannot be attached: "
     "remove them, or save the file as .pdf or .docx"
 )
 
 
-def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
+def _field_instruction(data: bytes, pos: int, uc_is_one: bool) -> tuple[str, int]:
     """The text of the field instruction that starts at pos, read up to the
-    end of its group: hex escapes and \\u characters decoded, the fallback
-    characters after \\u skipped as \\uc says, and the text of ignorable
-    destinations ({\\* ...}) and pictures left out, as Word leaves it out.
+    end of its group: hex escapes and \\u characters decoded, and the text of
+    ignorable destinations ({\\* ...}) and pictures left out, as Word leaves
+    it out. A \\u is read only where every \\uc in the file is 1 (uc_is_one)
+    and one plain character or hex escape follows it, so the fallback that
+    Word skips is never in doubt.
     Raises InvalidFile for what would make the instruction unreadable: a
     field or instruction inside it (QUOTE fields can compute the type), any
-    other destination, raw \\bin data, a broken escape, or an instruction
-    longer than FIELD_INSTRUCTION_MAX bytes. Returns the text and the
-    position where reading stopped."""
+    other destination, raw \\bin data, a broken escape, a \\u that breaks the
+    rule above, or an instruction longer than FIELD_INSTRUCTION_MAX bytes.
+    Returns the text and the position where reading stopped."""
     text: list[str] = []
     # One entry per open group: whether its text is left out.
     skipping = [False]
     group_start = False
-    uc, skip = 1, 0
+    fallback = False  # a \u was just read: its one fallback character is next
     end = pos + FIELD_INSTRUCTION_MAX
     while pos < len(data):
         if pos > end:
@@ -270,8 +274,16 @@ def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
         pos = token.end()
         word, number, hex_digits, symbol, brace, run = token.groups()
         opens_group, group_start = group_start, False
+        if fallback:
+            fallback = False
+            if hex_digits is not None:
+                continue
+            if run is None:
+                raise InvalidFile(_LINKS)
+            run = run[1:]
+            if not run:
+                continue
         if brace is not None:
-            skip = 0
             if brace == b"{":
                 skipping.append(skipping[-1])
                 group_start = True
@@ -295,21 +307,19 @@ def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
             skipping[-1] = True
             continue
         if run is not None:
-            chars = run.decode("latin-1")
-            used = min(skip, len(chars))
-            skip -= used
             if not skipping[-1]:
-                text.append(chars[used:])
-        elif skip:
-            skip -= 1  # a control word, symbol or escape counts as one character
+                text.append(run.decode("latin-1"))
+        elif word is not None:
+            if name == b"uc" and number not in (None, b"1"):
+                raise InvalidFile(_LINKS)
+            if name == b"u":
+                if not uc_is_one or number is None:
+                    raise InvalidFile(_LINKS)
+                fallback = True
+                if not skipping[-1]:
+                    text.append(chr(int(number) % 0x10000))
         elif skipping[-1]:
             continue
-        elif word is not None:
-            if name == b"uc":
-                uc = int(number or 1)
-            elif name == b"u" and number is not None:
-                text.append(chr(int(number) % 0x10000))
-                skip = uc
         elif hex_digits is not None:
             text.append(chr(int(hex_digits, 16)))
         elif symbol == b"'":  # \' without two hex digits
@@ -333,6 +343,7 @@ def _is_linking(instruction: str) -> bool:
 
 
 def _has_linking_field(data: bytes) -> bool:
+    uc_is_one = all(number in (b"", b"1") for number in _RTF_UC.findall(data))
     done = 0
     for match in _RTF_FIELD_INSTRUCTION.finditer(data):
         # A match inside text already read (an escaped "\\fldinst") was a
@@ -340,7 +351,7 @@ def _has_linking_field(data: bytes) -> bool:
         # file. Skipping it keeps the scan linear.
         if match.start() < done:
             continue
-        text, done = _field_instruction(data, match.end())
+        text, done = _field_instruction(data, match.end(), uc_is_one)
         if _is_linking(unicodedata.normalize("NFKC", text)):
             return True
     return False

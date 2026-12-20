@@ -149,6 +149,7 @@ async def test_upload_list_download_and_delete(client, auth_headers):
                 field(rb"{\rtlch\insrsid1  PAGE }{\insrsid1 \\* MERGEFORMAT }")
                 + field(rb"{ FORMTEXT }{{\*\datafield 8001000000}}")
                 + field(rb" = Linkage * 2 ")
+                + field(rb"SEQ \uc1 Figure\u8211 ?\u8212 \'3f\\* ARABIC")
                 + field(rb' HYPERLINK "https://example.com/link/dde" \\o "Print this" ')
             ),
             "application/rtf",
@@ -234,6 +235,12 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("split.dde.rtf", rtf(field(rb"{D}{\i DE} cmd")), "links"),
         ("hex.dde.rtf", rtf(field(rb"\'44\'44E cmd")), "links"),
         ("unicode.dde.rtf", rtf(field(rb"D\uc1\u68 xE cmd")), "links"),
+        # Where \uc is not 1, or the fallback is not one plain character,
+        # Word may skip other characters than the check: \u is refused there.
+        ("uc7.rtf", b"{\\rtf1\\uc7 " + field(rb"\u32 PPAGE xDDEAUTO cmd") + b"}", "links"),
+        ("uc0.rtf", b"{\\rtf1\\uc0 " + field(rb"\u68 DEAUTO cmd") + b"}", "links"),
+        ("uc.inside.rtf", rtf(field(rb"{\uc5 }\u68 ?DEAUTO cmd")), "links"),
+        ("no.fallback.rtf", rtf(field(rb"PAGE\u32 {}x")), "links"),
         ("lower.rtf", rtf(field(rb" includepicture \"http://example.com/a.png\"")), "links"),
         ("text.rtf", rtf(field(rb'INCLUDETEXT "\\\\host\\share\\a.doc"')), "links"),
         ("import.rtf", rtf(field(rb"IMPORT http://example.com/a.wmf")), "links"),
