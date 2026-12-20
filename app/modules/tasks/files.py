@@ -204,13 +204,14 @@ _LINKS = (
 )
 
 
-def _field_instruction(data: bytes, pos: int) -> str:
+def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
     """The text of the field instruction that starts at pos, read up to the
     end of its group: hex escapes and \\u characters decoded, the fallback
     characters after \\u skipped as \\uc says. Raises InvalidFile for what
     would make the instruction unreadable: a field or instruction inside it
     (QUOTE fields can compute the type), raw \\bin data, a broken escape, or
-    an instruction longer than FIELD_INSTRUCTION_MAX bytes."""
+    an instruction longer than FIELD_INSTRUCTION_MAX bytes. Returns the text
+    and the position where reading stopped."""
     text: list[str] = []
     depth, uc, skip = 0, 1, 0
     end = pos + FIELD_INSTRUCTION_MAX
@@ -249,12 +250,19 @@ def _field_instruction(data: bytes, pos: int) -> str:
             raise InvalidFile(_LINKS)
         elif symbol in (b"\\", b"{", b"}"):
             text.append(symbol.decode())
-    return "".join(text)
+    return "".join(text), pos
 
 
 def _has_linking_field(data: bytes) -> bool:
+    done = 0
     for match in _RTF_FIELD_INSTRUCTION.finditer(data):
-        instruction = unicodedata.normalize("NFKC", _field_instruction(data, match.end()))
+        # A match inside text already read (an escaped "\\\\fldinst") was a
+        # token of that read: a real \fldinst there would have refused the
+        # file. Skipping it keeps the scan linear.
+        if match.start() < done:
+            continue
+        text, done = _field_instruction(data, match.end())
+        instruction = unicodedata.normalize("NFKC", text)
         # Letters only: spaces, braces and formatting between them do not
         # change which field it is, and more refusals here are the safe side.
         letters = "".join(ch for ch in instruction.upper() if "A" <= ch <= "Z")

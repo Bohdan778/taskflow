@@ -2,6 +2,7 @@
 and how they are sent back."""
 
 import io
+import time
 import zipfile
 
 import pytest
@@ -285,6 +286,15 @@ async def test_refused_files(client, auth_headers, filename, data, message):
     assert message in r.json()["error"]["message"]
     r = await client.get(_url(task_id), headers=auth_headers)
     assert r.json() == []
+
+
+def test_the_rtf_field_scan_is_linear():
+    # Escaped "\\fldinst" text once made each match read its whole group
+    # again: this took over a minute (#338 review).
+    group = b"{" + b"\\\\fldinst " * 6000 + b"}"
+    started = time.monotonic()
+    assert files.check_file("a.rtf", rtf(group * 3)) == "application/rtf"
+    assert time.monotonic() - started < 5
 
 
 async def test_a_zip_with_too_many_entries_is_refused(client, auth_headers, monkeypatch):
