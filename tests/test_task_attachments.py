@@ -168,6 +168,8 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         # Pictures and Word's data store are not embedded objects (#333).
         ("photo.rtf", rtf(rb"{\pict\pngblip 89504e47}"), "application/rtf"),
         ("word.rtf", rtf(rb"{\*\datastore 0105000002000000}"), "application/rtf"),
+        # A shape with ordinary properties is not a linked picture.
+        ("shape.rtf", rtf(rb"{\shp{\*\shpinst{\sp{\sn fillColor}{\sv 255}}}}"), "application/rtf"),
         ("lines.rtf", rtf(b"one\\par\r\ntwo\\\r\nthree"), "application/rtf"),
         # Ordinary fields: a page number and a link the reader can click.
         ("page.rtf", rtf(field(b"PAGE")), "application/rtf"),
@@ -304,6 +306,18 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("unknown.rtf", rtf(field(rb"NOSUCHFIELD x")), "links"),
         ("two.rtf", rtf(rb"{\field{\*\fldinst D}{\*\fldinst DEAUTO cmd}{\fldrslt x}}"), "links"),
         ("template.rtf", rtf(rb"{\*\template http://example.com/t.dot}"), "links"),
+        # Other ways RTF has Word open a file elsewhere (#338 review).
+        (
+            "mailmerge.rtf",
+            rtf(rb"{\*\mailmerge\mmmaintypeform{\*\mmdatasource \\\\host\\s\\a.mdb}}"),
+            "links",
+        ),
+        ("subdocument.rtf", rtf(rb"{\*\filetbl{\file\fid1 sub.doc;}}\subdocument1"), "links"),
+        (
+            "linked.picture.rtf",
+            rtf(rb"{\shp{\*\shpinst{\sp{\sn pib\'4eame}{\sv \\\\host\\s\\a.png}}}}"),
+            "links",
+        ),
         ("long.rtf", rtf(field(b"PAGE " + b"x" * files.FIELD_INSTRUCTION_MAX)), "links"),
         # OLE objects and ActiveX controls inside Office and OpenDocument
         # files, under any name, and embedded files with macros.

@@ -270,10 +270,31 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
 _RTF_OBJECT_WORD = re.compile(rb"\\[Oo][Bb][Jj]")
 
 
-# Where a field's instruction starts, and \template, the document template that
-# Word may fetch from another computer. Matched in any case, like \obj.
+# Where a field's instruction starts. Matched in any case, like \obj.
 _RTF_FIELD_INSTRUCTION = re.compile(rb"\\fldinst(?![A-Za-z])", re.IGNORECASE)
-_RTF_TEMPLATE = re.compile(rb"\\template(?![A-Za-z])", re.IGNORECASE)
+# Control words that make Word open another file, maybe on another computer:
+# the document template, a mail merge data source and a subdocument.
+_RTF_LINKING_WORDS = re.compile(
+    rb"\\(?:template|mailmerge|mmdatasource|mmconnectstr|subdocument)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+# A shape property's name ({\sn pibName}): pibName is a picture linked from
+# another file. The name is read with hex escapes decoded and control words
+# and spaces dropped.
+_RTF_SHAPE_PROPERTY = re.compile(rb"\\sn(?![A-Za-z])([^{}]{0,256})\}", re.IGNORECASE)
+_RTF_HEX = re.compile(rb"\\'([0-9A-Fa-f]{2})")
+_RTF_CONTROL_WORD = re.compile(rb"\\[A-Za-z]+-?\d* ?")
+
+
+def _has_linked_picture(data: bytes) -> bool:
+    for match in _RTF_SHAPE_PROPERTY.finditer(data):
+        name = _RTF_HEX.sub(lambda hex_escape: bytes([int(hex_escape[1], 16)]), match[1])
+        name = _RTF_CONTROL_WORD.sub(b"", name)
+        if b"".join(name.split()).lower() == b"pibname":
+            return True
+    return False
+
+
 # One RTF token: a control word with its number, a hex escape, a control
 # symbol, a brace, or a run of text.
 _RTF_TOKEN = re.compile(
@@ -448,9 +469,10 @@ def _rtf(data: bytes) -> bool:
     files it saves, are not objects and pass.
 
     Also refused: fields that start a program or fetch another file (DDE,
-    INCLUDEPICTURE and the rest, see _RTF_LINKING_FIELDS) and a \\template,
-    which Word may fetch from another computer. Fields such as PAGE or
-    HYPERLINK pass."""
+    INCLUDEPICTURE and the rest: any field type not in _RTF_FIELD_TYPES),
+    and what makes Word open another file, maybe on another computer: a
+    \\template, a mail merge data source, a subdocument, a shape's linked
+    picture. Fields such as PAGE or HYPERLINK pass."""
     if not data.startswith(b"{\\rtf"):
         return False
     # RTF readers skip CR and LF, and some skip NUL; Word may do so inside a
@@ -459,7 +481,7 @@ def _rtf(data: bytes) -> bool:
     data = data.translate(None, b"\r\n\x00")
     if _RTF_OBJECT_WORD.search(data):
         raise InvalidFile(_EMBEDDED)
-    if _RTF_TEMPLATE.search(data) or _has_linking_field(data):
+    if _RTF_LINKING_WORDS.search(data) or _has_linked_picture(data) or _has_linking_field(data):
         raise InvalidFile(_LINKS)
     return True
 
