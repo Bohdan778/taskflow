@@ -225,6 +225,20 @@ describe("canvas editor", () => {
     await waitFor(() => expect(batches).toEqual([{ items: { delete: [2] } }]))
   })
 
+  it("changes a card's width without dragging, within 200–480", async () => {
+    const { batches } = setup()
+    renderCanvasEditor()
+    fireEvent.click(await card("Refresh tokens"))
+    const width = await screen.findByRole("spinbutton", { name: "Width" })
+    expect(width).toHaveValue(240)
+    await userEvent.clear(width)
+    await userEvent.type(width, "900{Enter}")
+    expect(width).toHaveValue(480)
+    await waitFor(() =>
+      expect(batches).toEqual([{ items: { update: [{ id: 2, width: 480 }] } }])
+    )
+  })
+
   it("opens a card's details over the canvas and goes back to it", async () => {
     setup()
     const { router } = renderCanvasEditor()

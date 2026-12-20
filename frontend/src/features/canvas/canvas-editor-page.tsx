@@ -66,6 +66,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
 import { freeSpot } from "@/features/canvas/placement"
@@ -73,6 +74,8 @@ import { CanvasSaver, type SaverState } from "@/features/canvas/saver"
 import {
   addCard,
   CARD_HEIGHT,
+  CARD_MAX_WIDTH,
+  CARD_MIN_WIDTH,
   CARD_WIDTH,
   cardsOf,
   changeCards,
@@ -320,6 +323,61 @@ function ZoomControls({
         <MapIcon aria-hidden="true" />
       </Button>
     </Panel>
+  )
+}
+
+/**
+ * The selected card's width as a number field: the way to resize without
+ * dragging (spec 6.10). Enter or leaving the field saves it, within
+ * 200–480; Escape puts the card's width back.
+ */
+function WidthField({
+  width,
+  onChange,
+}: {
+  width: number
+  onChange(width: number): void
+}) {
+  const [draft, setDraft] = useState(String(Math.round(width)))
+  // The width changed from outside (the handle, a reload): the field
+  // follows, as React allows for a value derived from props.
+  const [shown, setShown] = useState(width)
+  if (width !== shown) {
+    setShown(width)
+    setDraft(String(Math.round(width)))
+  }
+  function commit() {
+    const value = Number(draft)
+    if (draft.trim() === "" || !Number.isFinite(value)) {
+      setDraft(String(Math.round(width)))
+      return
+    }
+    const next = Math.min(
+      Math.max(Math.round(value), CARD_MIN_WIDTH),
+      CARD_MAX_WIDTH
+    )
+    setDraft(String(next))
+    if (next !== Math.round(width)) onChange(next)
+  }
+  return (
+    <label className="flex items-center gap-1.5 text-muted-foreground">
+      Width
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={CARD_MIN_WIDTH}
+        max={CARD_MAX_WIDTH}
+        step={10}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit()
+          if (event.key === "Escape") setDraft(String(Math.round(width)))
+        }}
+        className="h-7 w-20 tabular-nums"
+      />
+    </label>
   )
 }
 
@@ -706,6 +764,22 @@ function Editor({
                     ? "1 card selected"
                     : `${selectedCards.length} cards selected`}
                 </span>
+                {selectedCards.length === 1 && (
+                  <WidthField
+                    key={selectedCards[0].clientId}
+                    width={selectedCards[0].width}
+                    onChange={(width) =>
+                      saver.change((o) =>
+                        changeCards(o, [
+                          {
+                            clientId: selectedCards[0].clientId,
+                            fields: { width },
+                          },
+                        ])
+                      )
+                    }
+                  />
+                )}
                 {selectedCards.length === 1 && (
                   <Button
                     size="sm"
