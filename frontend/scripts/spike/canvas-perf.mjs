@@ -123,14 +123,16 @@ for (const n of [500, 2000]) {
         ),
         zoom: await frames(page, () => zoom(page)),
       }
-      // Pan and zoom moved the view; put it back so task-3 is on screen.
+      // Pan and zoom moved the view; show the grid's first cards, task-3
+      // in the middle of the screen.
       await page.evaluate(() =>
-        window.__canvasSpikeFlow.setViewport({ x: 24, y: 24, zoom: 1 })
+        window.__canvasSpikeFlow.setViewport({ x: -900, y: 24, zoom: 1 })
       )
       await page.waitForTimeout(100)
       run.drag = await frames(page, () => dragCard(page))
       runs.push(run)
       console.log(JSON.stringify(run))
+      writeFileSync(join(out, "runs.json"), JSON.stringify(runs, null, 2))
       await context.close()
     }
   }
