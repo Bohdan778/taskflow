@@ -8,27 +8,60 @@ from this list, never from the client. Not accepted: anything executable or
 that a browser would run (html, svg, js), archives, and Office files with
 macros (.docm and the like, an OOXML file that carries vbaProject.bin, or
 an OpenDocument file with LibreOffice Basic or script macros, #332),
-RTF files with an embedded or linked OLE object (#333), and the legacy
+RTF files with an embedded or linked OLE object, a field that runs a
+program or fetches another file, or a remote template (#333), and the legacy
 binary formats (.doc, .xls, .ppt, #262): they can hold macros too (VBA,
 Excel 4.0 macro sheets, a PowerPoint project packed into the document
 stream) that a signature check cannot see, so the user is asked to save
 the file in the current format instead.
 
-Zip files are read through their central directory only: no entry is
-decompressed except an OpenDocument's mimetype, which is read at most
-MIMETYPE_MAX bytes, so a zip bomb costs nothing."""
+Office and OpenDocument files with an OLE object or ActiveX control
+inside, or an embedded macro-enabled file, are refused too (#333).
+
+Zip files are read through their central directory, the first 8 bytes of
+each entry (to find OLE compound files), an OpenDocument's mimetype (at
+most MIMETYPE_MAX bytes) and an OOXML file's [Content_Types].xml (at most
+CONTENT_TYPES_MAX bytes): nothing more is decompressed, so a zip bomb costs
+little."""
 
 import io
 import re
 import unicodedata
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from xml.etree import ElementTree
 
 MAX_SIZE = 10 * 1024 * 1024  # bytes, per file
 MAX_PER_TASK = 20
 FILENAME_MAX = 255  # task_attachments.filename is String(255)
 MIMETYPE_MAX = 100
+CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
+RELS_MAX = 1024 * 1024  # bytes, all .rels parts together; each is a few KB
+ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
+FIELD_INSTRUCTION_MAX = 64 * 1024  # bytes; a field instruction is a line or two
+
+try:
+    import lzma
+
+    _LZMA_ERRORS: tuple[type[Exception], ...] = (lzma.LZMAError,)
+except ImportError:  # Python built without lzma: zipfile cannot read it either
+    _LZMA_ERRORS = ()
+
+# What reading a broken, encrypted or unsupported zip entry can raise: a
+# damaged deflate or LZMA stream raises its own error, not BadZipFile.
+_ZIP_ERRORS: tuple[type[Exception], ...] = (
+    zipfile.BadZipFile,
+    KeyError,
+    ValueError,
+    OSError,
+    RuntimeError,
+    EOFError,
+    NotImplementedError,
+    zlib.error,
+    *_LZMA_ERRORS,
+)
 
 OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # how .doc, .xls and .ppt start
 ZIP = b"PK\x03\x04"
@@ -38,30 +71,161 @@ class InvalidFile(ValueError):
     """The file is not one that may be attached; the message says why."""
 
 
+_MACROS = "Files with macros cannot be attached"
+_EMBEDDED = (
+    "Files with embedded objects cannot be attached: "
+    "remove the object, or save the file as .pdf or .docx"
+)
+_LINKS = (
+    "Files with links to other files or programs cannot be attached: "
+    "remove them, or save the file as .pdf or .docx"
+)
+
+
 def _starts(*signatures: bytes) -> Callable[[bytes], bool]:
     return lambda data: data.startswith(signatures)
 
 
 def _zip_names(data: bytes) -> list[str] | None:
+    """The zip's entry names; None if it cannot be read or two entries have
+    the same name, compared as Office does (case and the slash ignored): a
+    reader could then take either one, and a check the other."""
     if not data.startswith(ZIP):
         return None
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            return archive.namelist()
-    except (zipfile.BadZipFile, ValueError, OSError):
+            names = archive.namelist()
+    except _ZIP_ERRORS:
         return None
+    if len({name.replace("\\", "/").lower() for name in names}) < len(names):
+        return None
+    return names
+
+
+def _starts_of_entries(data: bytes) -> list[bytes] | None:
+    """The first bytes of every file in the zip, read through the entry's own
+    stream so that only those bytes are decompressed; None if the zip cannot
+    be read (an encrypted entry among the reasons) or has more than
+    ZIP_ENTRIES_MAX entries, which would take long to open one by one."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            infos = archive.infolist()
+            if len(infos) > ZIP_ENTRIES_MAX:
+                return None
+            starts = []
+            for info in infos:  # folders and tiny entries too
+                with archive.open(info) as entry:
+                    starts.append(entry.read(len(OLE2)))
+            return starts
+    except _ZIP_ERRORS:
+        return None
+
+
+def _has_ole_storage(data: bytes) -> bool | None:
+    """Whether any entry is an OLE compound file: how an Office or
+    OpenDocument file keeps an embedded OLE object, an ActiveX control or a
+    VBA project (#333). Found by its bytes, not its name, so renaming the
+    entry does not hide it. None if the zip cannot be read."""
+    starts = _starts_of_entries(data)
+    if starts is None:
+        return None
+    return any(start == OLE2 for start in starts)
+
+
+def _read_entry(data: bytes, name: str, limit: int) -> bytes | None:
+    """At most limit bytes of one entry, or None if it cannot be read."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            with archive.open(name) as entry:
+                return entry.read(limit)
+    except _ZIP_ERRORS:
+        return None
+
+
+# Relationship types (the last part of the Type URI, lower case) that Office
+# follows to another computer when the target is external: a linked OLE
+# object (the CVE-2017-0199 pattern), a template, a subdocument or a frame.
+_EXTERNAL_RELATIONSHIPS = frozenset({"oleobject", "attachedtemplate", "subdocument", "frame"})
+# Refused whatever the target: an ActiveX control and an altChunk, a part in
+# another format (RTF, HTML, MHT) that Word imports, so none of the checks
+# above would read it.
+_ACTIVE_RELATIONSHIPS = frozenset({"control", "afchunk"})
+
+
+def _relationships(part: bytes) -> list[tuple[str, str]] | None:
+    """(type, target mode) of every relationship in a .rels part, lower
+    case; None if it is not plain XML. A DOCTYPE is never in a .rels part,
+    so one is refused before parsing, and with it any entity expansion."""
+    if b"<!doctype" in part.lower():
+        return None
+    try:
+        root = ElementTree.fromstring(part)
+    except ElementTree.ParseError:
+        return None
+    found = []
+    for element in root.iter():
+        if element.tag.rsplit("}", 1)[-1] == "Relationship":
+            kind = element.get("Type", "").rstrip("/").rsplit("/", 1)[-1].lower()
+            found.append((kind, element.get("TargetMode", "").lower()))
+    return found
+
+
+def _ooxml_links(data: bytes, names: list[str]) -> str | None:
+    """Why the package's relationships refuse it (_LINKS or _EMBEDDED), ""
+    if they don't, None if a .rels part cannot be read or all of them come to
+    more than RELS_MAX bytes (a zip bomb of .rels parts would take long)."""
+    budget = RELS_MAX
+    for name in names:
+        if not name.lower().endswith(".rels"):
+            continue
+        part = _read_entry(data, name, budget + 1)
+        if part is None or len(part) > budget:
+            return None
+        budget -= len(part)
+        relationships = _relationships(part)
+        if relationships is None:
+            return None
+        for kind, mode in relationships:
+            if kind in _ACTIVE_RELATIONSHIPS:
+                return _EMBEDDED
+            if kind in _EXTERNAL_RELATIONSHIPS and mode == "external":
+                return _LINKS
+    return ""
 
 
 def _ooxml(folder: str) -> Callable[[bytes], bool]:
     """A Word, Excel or PowerPoint file of 2007 and later: a zip with
-    [Content_Types].xml and its part folder, and no macro project."""
+    [Content_Types].xml and its part folder, no macro project, no part with a
+    macro-enabled content type (such as an embedded .xlsm, #333), no OLE
+    object, ActiveX control or altChunk in it, and no linked OLE object,
+    template, subdocument or frame on another computer. A chart's data, an
+    embedded .xlsx, is not an OLE object and passes, and so do hyperlinks."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
         if names is None or "[Content_Types].xml" not in names:
             return False
         if any(name.lower().endswith("vbaproject.bin") for name in names):
-            raise InvalidFile("Files with macros cannot be attached")
+            raise InvalidFile(_MACROS)
+        content_types = _read_entry(data, "[Content_Types].xml", CONTENT_TYPES_MAX + 1)
+        if content_types is None or len(content_types) > CONTENT_TYPES_MAX:
+            return False
+        lowered = content_types.lower()
+        if b"macroenabled" in lowered or b"vbaproject" in lowered:
+            raise InvalidFile(_MACROS)
+        # An ActiveX control kept as XML only has no OLE storage to find.
+        if b"activex" in lowered or any("activex/" in name.lower() for name in names):
+            raise InvalidFile(_EMBEDDED)
+        links = _ooxml_links(data, names)
+        if links is None:
+            return False
+        if links:
+            raise InvalidFile(links)
+        ole = _has_ole_storage(data)
+        if ole is None:
+            return False
+        if ole:
+            raise InvalidFile(_EMBEDDED)
         return any(name.startswith(folder) for name in names)
 
     return check
@@ -92,12 +256,17 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
         if names is None or "mimetype" not in names:
             return False
         if _has_odf_macros(names):
-            raise InvalidFile("Files with macros cannot be attached")
+            raise InvalidFile(_MACROS)
+        ole = _has_ole_storage(data)
+        if ole is None:
+            return False
+        if ole:
+            raise InvalidFile(_EMBEDDED)
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 with archive.open("mimetype") as entry:
                     found = entry.read(MIMETYPE_MAX)
-        except (zipfile.BadZipFile, ValueError, OSError, RuntimeError):
+        except _ZIP_ERRORS:
             return False
         return found == mimetype.encode()
 
@@ -110,6 +279,195 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
 _RTF_OBJECT_WORD = re.compile(rb"\\[Oo][Bb][Jj]")
 
 
+# Where a field's instruction starts. Matched in any case, like \obj.
+_RTF_FIELD_INSTRUCTION = re.compile(rb"\\fldinst(?![A-Za-z])", re.IGNORECASE)
+# Control words that make Word open another file, maybe on another computer:
+# the document template, a mail merge data source and a subdocument.
+_RTF_LINKING_WORDS = re.compile(
+    rb"\\(?:template|mailmerge|mmdatasource|mmconnectstr|subdocument)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+# A shape property's name ({\sn pibName}): pibName is a picture linked from
+# another file. The name is read with hex escapes decoded and control words
+# and spaces dropped.
+_RTF_SHAPE_PROPERTY = re.compile(rb"\\sn(?![A-Za-z])([^{}]{0,256})\}", re.IGNORECASE)
+_RTF_HEX = re.compile(rb"\\'([0-9A-Fa-f]{2})")
+_RTF_CONTROL_WORD = re.compile(rb"\\[A-Za-z]+-?\d* ?")
+
+
+def _has_linked_picture(data: bytes) -> bool:
+    for match in _RTF_SHAPE_PROPERTY.finditer(data):
+        name = _RTF_HEX.sub(lambda hex_escape: bytes([int(hex_escape[1], 16)]), match[1])
+        name = _RTF_CONTROL_WORD.sub(b"", name)
+        if b"".join(name.split()).lower() == b"pibname":
+            return True
+    return False
+
+
+# One RTF token: a control word with its number, a hex escape, a control
+# symbol, a brace, or a run of text.
+_RTF_TOKEN = re.compile(
+    rb"\\([A-Za-z]+)(-?\d+)? ?|\\'([0-9A-Fa-f]{2})|\\(.)|([{}])|([^\\{}]+)", re.DOTALL
+)
+# Field types that may stand first in an instruction: the ones Word writes for
+# page numbers, links, tables of contents, references, dates, document
+# properties, mail merge and forms. Any other first word refuses the file, so
+# an instruction read differently from Word is refused, not let through. Not
+# here: DDE and DDEAUTO (start a program), INCLUDE, INCLUDEPICTURE,
+# INCLUDETEXT, IMPORT, LINK, DATABASE, RD and EMBED (fetch another file or
+# object), MACROBUTTON and PRINT (run a macro, send printer codes).
+_RTF_FIELD_TYPES = frozenset(
+    """
+    ADDIN ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT AUTOTEXT
+    AUTOTEXTLIST BARCODE BIBLIOGRAPHY BIDIOUTLINE CITATION COMMENTS COMPARE
+    CREATEDATE DATE DISPLAYBARCODE DOCPROPERTY DOCVARIABLE EDITTIME EQ FILENAME
+    FILESIZE FILLIN FORMCHECKBOX FORMDROPDOWN FORMTEXT GLOSSARY GOTOBUTTON
+    GREETINGLINE HYPERLINK IF INDEX INFO KEYWORDS LASTSAVEDBY LISTNUM MERGEBARCODE
+    MERGEFIELD MERGEREC MERGESEQ NEXT NEXTIF NOTEREF NUMCHARS NUMPAGES NUMWORDS
+    PAGE PAGEREF PRINTDATE PRIVATE QUOTE REF REVNUM SAVEDATE SECTION SECTIONPAGES
+    SEQ SET SHAPE SKIPIF STYLEREF SUBJECT SYMBOL TA TC TEMPLATE TIME TITLE TOA TOC
+    USERADDRESS USERINITIALS USERNAME XE
+    """.split()
+)
+# The field types above that are not allowed, refused wherever they stand as
+# a word of their own, in case a word that Word skips came first.
+_RTF_RUNNING_FIELDS = frozenset(
+    "DDE DDEAUTO INCLUDE INCLUDEPICTURE INCLUDETEXT IMPORT LINK DATABASE RD EMBED"
+    " MACROBUTTON".split()
+)
+# Destinations: a group that starts with one of these is not instruction
+# text. \pict (picture data) is skipped, as Word skips it; any other
+# destination inside an instruction refuses the file. A group that starts
+# with \* (an ignorable destination) is skipped too.
+_RTF_SKIPPED_DESTINATIONS = frozenset({b"pict"})
+_RTF_DESTINATIONS = frozenset(
+    b"""
+    annotation atnauthor atndate atnicn atnid atnparent atnref atntime atrfend
+    atrfstart author bkmkend bkmkstart buptim category colortbl comment company
+    creatim datafield do doccomm docvar dptxbxtext falt ffdeftext ffentrymcr
+    ffexitmcr ffformat ffhelptext ffl ffname ffstattext field fldinst fldrslt
+    fonttbl footer footerf footerl footerr footnote formfield ftncn ftnsep ftnsepc
+    generator header headerf headerl headerr hlinkbase info keywords leveltext
+    levelnumbers listtable listoverridetable listtext manager mmathpr nextfile
+    nonshppict object operator pgdsctbl pict pntext pntxta pntxtb printim private
+    result revtbl revtim rsidtbl rxe shp shpinst shppict shprslt shptxt sn sp
+    stylesheet subject sv tc template title txe ud upr userprops xe xmlnstbl
+    """.split()
+)
+# \uc with its number: how many fallback characters follow each \u.
+_RTF_UC = re.compile(rb"\\uc(?![A-Za-z])(-?\d*)", re.IGNORECASE)
+
+
+def _field_instruction(data: bytes, pos: int, uc_is_one: bool) -> tuple[str, int]:
+    """The text of the field instruction that starts at pos, read up to the
+    end of its group: hex escapes and \\u characters decoded, and the text of
+    ignorable destinations ({\\* ...}) and pictures left out, as Word leaves
+    it out. A \\u is read only where every \\uc in the file is 1 (uc_is_one)
+    and one plain character or hex escape follows it, so the fallback that
+    Word skips is never in doubt.
+    Raises InvalidFile for what would make the instruction unreadable: a
+    field or instruction inside it (QUOTE fields can compute the type), any
+    other destination, raw \\bin data, a broken escape, a \\u that breaks the
+    rule above, or an instruction longer than FIELD_INSTRUCTION_MAX bytes.
+    Returns the text and the position where reading stopped."""
+    text: list[str] = []
+    # One entry per open group: whether its text is left out.
+    skipping = [False]
+    group_start = False
+    fallback = False  # a \u was just read: its one fallback character is next
+    end = pos + FIELD_INSTRUCTION_MAX
+    while pos < len(data):
+        if pos > end:
+            raise InvalidFile(_LINKS)
+        token = _RTF_TOKEN.match(data, pos)
+        if token is None:  # a backslash at the very end
+            raise InvalidFile(_LINKS)
+        pos = token.end()
+        word, number, hex_digits, symbol, brace, run = token.groups()
+        opens_group, group_start = group_start, False
+        if fallback:
+            fallback = False
+            if hex_digits is not None:
+                continue
+            if run is None:
+                raise InvalidFile(_LINKS)
+            run = run[1:]
+            if not run:
+                continue
+        if brace is not None:
+            if brace == b"{":
+                skipping.append(skipping[-1])
+                group_start = True
+                continue
+            skipping.pop()
+            if not skipping:
+                break
+            continue
+        if word is not None:
+            name = word.lower()
+            if name in (b"field", b"fldinst", b"bin"):
+                raise InvalidFile(_LINKS)
+            if name in _RTF_SKIPPED_DESTINATIONS:
+                skipping[-1] = True
+                continue
+            if name in _RTF_DESTINATIONS and not skipping[-1]:
+                raise InvalidFile(_LINKS)
+        if symbol == b"*":
+            if not opens_group:
+                raise InvalidFile(_LINKS)
+            skipping[-1] = True
+            continue
+        if run is not None:
+            if not skipping[-1]:
+                text.append(run.decode("latin-1"))
+        elif word is not None:
+            if name == b"uc" and number not in (None, b"1"):
+                raise InvalidFile(_LINKS)
+            if name == b"u":
+                if not uc_is_one or number is None:
+                    raise InvalidFile(_LINKS)
+                fallback = True
+                if not skipping[-1]:
+                    text.append(chr(int(number) % 0x10000))
+        elif skipping[-1]:
+            continue
+        elif hex_digits is not None:
+            text.append(chr(int(hex_digits, 16)))
+        elif symbol == b"'":  # \' without two hex digits
+            raise InvalidFile(_LINKS)
+        elif symbol in (b"\\", b"{", b"}"):
+            text.append(symbol.decode())
+    return "".join(text), pos
+
+
+def _is_linking(instruction: str) -> bool:
+    """Whether a field with this instruction may run a program or fetch a
+    file: its first word is not a field type on the allowlist (a formula,
+    "= ...", is fine), or one of its words is a refused field type."""
+    words = instruction.upper().split()
+    if any(word in _RTF_RUNNING_FIELDS for word in words):
+        return True
+    first = re.split(r'[\\"]', words[0])[0] if words else ""
+    if not first or first.startswith("="):
+        return False
+    return first not in _RTF_FIELD_TYPES
+
+
+def _has_linking_field(data: bytes) -> bool:
+    uc_is_one = all(number in (b"", b"1") for number in _RTF_UC.findall(data))
+    done = 0
+    for match in _RTF_FIELD_INSTRUCTION.finditer(data):
+        # A match inside text already read (an escaped "\\fldinst") was a
+        # token of that read: a real \fldinst there would have refused the
+        # file. Skipping it keeps the scan linear.
+        if match.start() < done:
+            continue
+        text, done = _field_instruction(data, match.end(), uc_is_one)
+        if _is_linking(unicodedata.normalize("NFKC", text)):
+            return True
+    return False
+
+
 def _rtf(data: bytes) -> bool:
     """An RTF file with no OLE object in it (#333). Every control word of an
     embedded or linked object starts with "obj" (\\object, \\objemb, \\objdata,
@@ -117,17 +475,23 @@ def _rtf(data: bytes) -> bool:
     case and wherever it stands (in \\bin data or after an escaped backslash
     too, so the text "\\\\object" is refused as well). Pictures (\\pict) and
     Word's \\datastore, the store of custom XML that Word writes into most
-    files it saves, are not objects and pass."""
+    files it saves, are not objects and pass.
+
+    Also refused: fields that start a program or fetch another file (DDE,
+    INCLUDEPICTURE and the rest: any field type not in _RTF_FIELD_TYPES),
+    and what makes Word open another file, maybe on another computer: a
+    \\template, a mail merge data source, a subdocument, a shape's linked
+    picture. Fields such as PAGE or HYPERLINK pass."""
     if not data.startswith(b"{\\rtf"):
         return False
     # RTF readers skip CR and LF, and some skip NUL; Word may do so inside a
     # control word too, so look through them. A backslash, a line break and
     # then "object" is refused as well.
-    if _RTF_OBJECT_WORD.search(data.translate(None, b"\r\n\x00")):
-        raise InvalidFile(
-            "Files with embedded objects cannot be attached: "
-            "remove the object, or save the file as .pdf or .docx"
-        )
+    data = data.translate(None, b"\r\n\x00")
+    if _RTF_OBJECT_WORD.search(data):
+        raise InvalidFile(_EMBEDDED)
+    if _RTF_LINKING_WORDS.search(data) or _has_linked_picture(data) or _has_linking_field(data):
+        raise InvalidFile(_LINKS)
     return True
 
 

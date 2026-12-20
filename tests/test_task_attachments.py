@@ -2,6 +2,8 @@
 and how they are sent back."""
 
 import io
+import time
+import warnings
 import zipfile
 
 import pytest
@@ -23,25 +25,90 @@ def rtf(body: bytes) -> bytes:
 OLE_OBJECT = rb"{\object\objemb{\*\objclass Equation.3}{\*\objdata 0105000002000000}}"
 
 
-def ooxml(folder: str, *, macros: bool = False) -> bytes:
+def ooxml(
+    folder: str,
+    *,
+    macros: bool = False,
+    content_types: str = "<Types/>",
+    parts: dict[str, bytes] | None = None,
+) -> bytes:
+    """An OOXML zip; parts adds more entries by name, such as an embedding."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("[Content_Types].xml", content_types)
         archive.writestr(f"{folder}document.xml", "<doc/>")
         if macros:
             archive.writestr(f"{folder}vbaProject.bin", b"\x00" * 10)
+        for name, data in (parts or {}).items():
+            archive.writestr(name, data)
     return buffer.getvalue()
 
 
-def opendocument(mimetype: str, *extra: str) -> bytes:
-    """An OpenDocument zip; extra names more entries, such as a macro module."""
+def opendocument(mimetype: str, *extra: str, parts: dict[str, bytes] | None = None) -> bytes:
+    """An OpenDocument zip; extra names more entries, such as a macro module,
+    and parts adds entries with their own bytes."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("mimetype", mimetype, compress_type=zipfile.ZIP_STORED)
         archive.writestr("content.xml", "<office/>")
         for name in extra:
             archive.writestr(name, "<macro/>")
+        for name, data in (parts or {}).items():
+            archive.writestr(name, data)
     return buffer.getvalue()
+
+
+# An OLE compound file, as an embedded object or ActiveX control is stored.
+OLE_STORAGE = files.OLE2 + b"\x00" * 504
+
+
+def corrupt(data: bytes, name: str) -> bytes:
+    """The zip with the deflate stream of entry name broken."""
+    at = data.index(name.encode()) + len(name)
+    return data[:at] + b"\xff\xff\xff\xff" + data[at + 4 :]
+
+
+def twice(name: str, first: str, second: str) -> bytes:
+    """An OOXML zip with two entries called name (zipfile warns, Office may
+    read either)."""
+    buffer = io.BytesIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(name, first)
+            archive.writestr("word/document.xml", "<doc/>")
+            archive.writestr(name, second)
+    return buffer.getvalue()
+
+
+def deflated_ooxml(folder: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr(f"{folder}document.xml", "<doc/>" * 1000)
+    return buffer.getvalue()
+
+
+def rels(*relationships: tuple[str, str, str]) -> bytes:
+    """A .rels part with (type, target, target mode) relationships."""
+    items = "".join(
+        f'<Relationship Id="r{i}" Type="http://schemas.openxmlformats.org/officeDocument/'
+        f'2006/relationships/{kind}" Target="{target}"{mode}/>'
+        for i, (kind, target, mode) in enumerate(relationships)
+    )
+    return (
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org'
+        f'/package/2006/relationships">{items}</Relationships>'
+    ).encode()
+
+
+EXTERNAL = ' TargetMode="External"'
+DOCUMENT_RELS = "word/_rels/document.xml.rels"
+
+
+def field(instruction: bytes) -> bytes:
+    """An RTF field with this instruction and "x" as its shown result."""
+    return rb"{\field{\*\fldinst " + instruction + rb"}{\fldrslt x}}"
 
 
 async def _task(client, headers) -> int:
@@ -115,7 +182,50 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         # Pictures and Word's data store are not embedded objects (#333).
         ("photo.rtf", rtf(rb"{\pict\pngblip 89504e47}"), "application/rtf"),
         ("word.rtf", rtf(rb"{\*\datastore 0105000002000000}"), "application/rtf"),
+        # A shape with ordinary properties is not a linked picture.
+        ("shape.rtf", rtf(rb"{\shp{\*\shpinst{\sp{\sn fillColor}{\sv 255}}}}"), "application/rtf"),
         ("lines.rtf", rtf(b"one\\par\r\ntwo\\\r\nthree"), "application/rtf"),
+        # Ordinary fields: a page number and a link the reader can click.
+        ("page.rtf", rtf(field(b"PAGE")), "application/rtf"),
+        ("hyperlink.rtf", rtf(field(b'HYPERLINK "https://example.com"')), "application/rtf"),
+        # As Word writes them: split into runs, with a switch, a form field's
+        # data, a formula, and a link whose address has "link" in it.
+        (
+            "word.fields.rtf",
+            rtf(
+                field(rb"{\rtlch\insrsid1  PAGE }{\insrsid1 \\* MERGEFORMAT }")
+                + field(rb"{ FORMTEXT }{{\*\datafield 8001000000}}")
+                + field(rb" = Linkage * 2 ")
+                + field(rb"SEQ \uc1 Figure\u8211 ?\u8212 \'3f\\* ARABIC")
+                + field(rb' HYPERLINK "https://example.com/link/dde" \\o "Print this" ')
+            ),
+            "application/rtf",
+        ),
+        # Links the reader opens by clicking, and images in the file itself.
+        (
+            "links.docx",
+            ooxml(
+                "word/",
+                parts={
+                    DOCUMENT_RELS: rels(
+                        ("hyperlink", "https://example.com", EXTERNAL),
+                        ("image", "media/image1.png", ""),
+                    )
+                },
+            ),
+            files.KINDS["docx"].content_type,
+        ),
+        # A chart keeps its data as an xlsx package, not an OLE object.
+        (
+            "chart.docx",
+            ooxml("word/", parts={"word/embeddings/Microsoft_Excel_Worksheet.xlsx": ooxml("xl/")}),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "chart.ods",
+            opendocument(files.KINDS["ods"].content_type, "Object 1/content.xml"),
+            files.KINDS["ods"].content_type,
+        ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
         ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
@@ -180,12 +290,167 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("escaped.rtf", rtf(rb"see \\object and \\objdata"), "embedded objects"),
         # Line breaks and NUL bytes inside the word are looked through.
         ("split.rtf", rtf(b"{\\o\r\nbject\\ob\x00jdata 01}"), "embedded objects"),
+        # RTF fields that run a program or fetch another file, however the
+        # instruction is spelled, and a template fetched from elsewhere.
+        ("dde.rtf", rtf(field(rb"DDEAUTO c:\\windows\\system32\\cmd.exe")), "links"),
+        ("split.dde.rtf", rtf(field(rb"{D}{\i DE} cmd")), "links"),
+        ("hex.dde.rtf", rtf(field(rb"\'44\'44E cmd")), "links"),
+        ("unicode.dde.rtf", rtf(field(rb"D\uc1\u68 xE cmd")), "links"),
+        # Where \uc is not 1, or the fallback is not one plain character,
+        # Word may skip other characters than the check: \u is refused there.
+        ("uc7.rtf", b"{\\rtf1\\uc7 " + field(rb"\u32 PPAGE xDDEAUTO cmd") + b"}", "links"),
+        ("uc0.rtf", b"{\\rtf1\\uc0 " + field(rb"\u68 DEAUTO cmd") + b"}", "links"),
+        ("uc.inside.rtf", rtf(field(rb"{\uc5 }\u68 ?DEAUTO cmd")), "links"),
+        ("no.fallback.rtf", rtf(field(rb"PAGE\u32 {}x")), "links"),
+        ("lower.rtf", rtf(field(rb" includepicture \"http://example.com/a.png\"")), "links"),
+        ("text.rtf", rtf(field(rb'INCLUDETEXT "\\\\host\\share\\a.doc"')), "links"),
+        ("import.rtf", rtf(field(rb"IMPORT http://example.com/a.wmf")), "links"),
+        ("ole.link.rtf", rtf(field(rb"LINK Excel.Sheet.8 book.xls")), "links"),
+        # A field inside an instruction computes it, so it cannot be read.
+        ("nested.rtf", rtf(field(rb"{\field{\*\fldinst QUOTE 68 68 69}}")), "links"),
+        ("bin.field.rtf", rtf(field(rb"\bin3 DDE")), "links"),
+        # Text that Word leaves out does not hide the field type (#338 review).
+        ("ignorable.rtf", rtf(field(rb"{\*\foo ABC}DDEAUTO cmd")), "links"),
+        ("picture.rtf", rtf(field(rb"{\pict\wmetafile8 AB}DDEAUTO cmd")), "links"),
+        ("bookmark.rtf", rtf(field(rb"{\bkmkstart X}DDEAUTO cmd")), "links"),
+        ("after.page.rtf", rtf(field(rb"PAGE {\*\x x}DDEAUTO cmd")), "links"),
+        # Fields not on the allowlist, and two instructions in one field.
+        ("database.rtf", rtf(field(rb"DATABASE \d c:\\data.mdb")), "links"),
+        ("macro.rtf", rtf(field(rb"MACROBUTTON Run Click")), "links"),
+        ("unknown.rtf", rtf(field(rb"NOSUCHFIELD x")), "links"),
+        ("two.rtf", rtf(rb"{\field{\*\fldinst D}{\*\fldinst DEAUTO cmd}{\fldrslt x}}"), "links"),
+        ("template.rtf", rtf(rb"{\*\template http://example.com/t.dot}"), "links"),
+        # Other ways RTF has Word open a file elsewhere (#338 review).
+        (
+            "mailmerge.rtf",
+            rtf(rb"{\*\mailmerge\mmmaintypeform{\*\mmdatasource \\\\host\\s\\a.mdb}}"),
+            "links",
+        ),
+        ("subdocument.rtf", rtf(rb"{\*\filetbl{\file\fid1 sub.doc;}}\subdocument1"), "links"),
+        (
+            "linked.picture.rtf",
+            rtf(rb"{\shp{\*\shpinst{\sp{\sn pib\'4eame}{\sv \\\\host\\s\\a.png}}}}"),
+            "links",
+        ),
+        ("long.rtf", rtf(field(b"PAGE " + b"x" * files.FIELD_INSTRUCTION_MAX)), "links"),
+        # OLE objects and ActiveX controls inside Office and OpenDocument
+        # files, under any name, and embedded files with macros.
+        (
+            "ole.docx",
+            ooxml("word/", parts={"word/embeddings/oleObject1.bin": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "renamed.xlsx",
+            ooxml("xl/", parts={"xl/media/image1.png": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "activex.pptx",
+            ooxml("ppt/", parts={"ppt/activeX/activeX1.bin": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "macro.inside.docx",
+            ooxml(
+                "word/",
+                content_types='<Default Extension="xlsm" '
+                'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
+            ),
+            "macros",
+        ),
+        # An ActiveX control kept as XML only, and parts that Office fetches
+        # from another computer or imports from another format (#338 review).
+        (
+            "activex.xml.docx",
+            ooxml(
+                "word/",
+                content_types='<Default Extension="xml" '
+                'ContentType="application/vnd.ms-office.activeX+xml"/>',
+                parts={"word/activeX/activeX1.xml": b"<ax/>"},
+            ),
+            "embedded objects",
+        ),
+        (
+            "linked.ole.docx",
+            ooxml("word/", parts={DOCUMENT_RELS: rels(("oleObject", "http://x/a.rtf", EXTERNAL))}),
+            "links",
+        ),
+        (
+            "template.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/_rels/settings.xml.rels": rels(
+                        ("attachedTemplate", "http://x/t.dotm", EXTERNAL)
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "encoded.docx",
+            ooxml(
+                "word/",
+                parts={
+                    DOCUMENT_RELS: rels(
+                        ("oleObject", "http://x/a.rtf", ' TargetMode="&#69;xternal"')
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "altchunk.docx",
+            ooxml("word/", parts={DOCUMENT_RELS: rels(("aFChunk", "afchunk.rtf", ""))}),
+            "embedded objects",
+        ),
+        (
+            "doctype.docx",
+            ooxml(
+                "word/", parts={DOCUMENT_RELS: b'<!DOCTYPE r [<!ENTITY a "b">]><Relationships/>'}
+            ),
+            "not a valid .docx",
+        ),
+        (
+            "ole.odt",
+            opendocument(files.KINDS["odt"].content_type, parts={"Object 1": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "renamed.odp",
+            opendocument(files.KINDS["odp"].content_type, parts={"Pictures/a.png": OLE_STORAGE}),
+            "embedded objects",
+        ),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
         ("old.ppt", files.OLE2 + b"\x00" * 100, "save the file as .pptx"),
         ("fake.pdf", b"MZ\x90\x00 not a pdf", "not a valid .pdf"),
         ("fake.docx", b"PK\x03\x04 broken zip", "not a valid .docx"),
+        # Two entries of one name: the macro content type in the first one
+        # must not hide behind a clean second one (#338 review).
+        (
+            "twice.docx",
+            twice(
+                "[Content_Types].xml",
+                '<Default Extension="xlsm" '
+                'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
+                "<Types/>",
+            ),
+            "not a valid .docx",
+        ),
+        (
+            "case.docx",
+            ooxml("word/", parts={"WORD/DOCUMENT.XML": b"<other/>"}),
+            "not a valid .docx",
+        ),
+        # A damaged entry is a refused file, not a server error (#338 review).
+        (
+            "damaged.docx",
+            corrupt(deflated_ooxml("word/"), "word/document.xml"),
+            "not a valid .docx",
+        ),
         ("sheet.docx", ooxml("xl/"), "not a valid .docx"),
         ("binary.txt", b"abc\x00def", "not a valid .txt"),
         ("noext", PDF, "extension"),
@@ -199,6 +464,36 @@ async def test_refused_files(client, auth_headers, filename, data, message):
     assert message in r.json()["error"]["message"]
     r = await client.get(_url(task_id), headers=auth_headers)
     assert r.json() == []
+
+
+def test_the_rtf_field_scan_is_linear():
+    # Escaped "\\fldinst" text once made each match read its whole group
+    # again: this took over a minute (#338 review).
+    group = b"{" + b"\\\\fldinst " * 6000 + b"}"
+    started = time.monotonic()
+    assert files.check_file("a.rtf", rtf(group * 3)) == "application/rtf"
+    assert time.monotonic() - started < 5
+
+
+async def test_a_zip_with_too_many_entries_is_refused(client, auth_headers, monkeypatch):
+    # Each entry is opened to look for OLE objects, so their number is capped.
+    monkeypatch.setattr(files, "ZIP_ENTRIES_MAX", 3)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={"word/a.xml": b"<a/>", "word/b.xml": b"<b/>"})
+    r = await _upload(client, auth_headers, task_id, "many.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):
+    # Every .rels part is parsed, so all of them together are capped.
+    part = rels(("hyperlink", "https://example.com", EXTERNAL))
+    monkeypatch.setattr(files, "RELS_MAX", len(part) + 10)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={DOCUMENT_RELS: part, "word/_rels/b.xml.rels": part})
+    r = await _upload(client, auth_headers, task_id, "rels.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
 
 
 async def test_an_old_office_file_attached_earlier_still_downloads(client, auth_headers, db_engine):
