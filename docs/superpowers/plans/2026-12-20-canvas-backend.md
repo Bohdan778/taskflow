@@ -4,7 +4,7 @@
 
 **Goal:** the backend of Canvas stage A: a user keeps up to 100 canvases, puts their own tasks on them as cards (up to 2000 items a canvas) and saves every change of a canvas in one atomic, safely repeatable batch. Nothing in Tasks, Dashboard or Projects changes.
 
-**Architecture:** a new module `app/modules/canvases/` (models, schemas, service, router). Three new tables (`canvases`, `canvas_items`, `canvas_connectors`) in one migration, NOT NULL at once (the tables are new). `kind` is a Postgres enum with all six values (spec 8.3); the request schemas are a discriminated union by `kind` that has only `task` for now, so any other kind is a 422. The service owns every query and lock; the router maps service errors to HTTP. A batch locks the canvas row (FOR NO KEY UPDATE), so batches of one canvas run one after another and the item limit and the one-card-per-task rule are checked against committed rows; each new card's task goes through `task_service.ensure_linkable` (FOR KEY SHARE, #81). Creating and duplicating take an advisory lock of the user's canvases (`CANVASES_LOCK = 215`) for the 100-canvas limit.
+**Architecture:** a new module `app/modules/canvases/` (models, schemas, service, router). Three new tables (`canvases`, `canvas_items`, `canvas_connectors`) in one migration, NOT NULL at once (the tables are new). `kind` is a Postgres enum with all six values (spec 8.3); the request schemas are a discriminated union by `kind` that has only `task` for now, so any other kind is a 422. The service owns every query and lock; the router maps service errors to HTTP. A batch locks the canvas row (FOR NO KEY UPDATE), so batches of one canvas run one after another and the item limit and the one-card-per-task rule are checked against committed rows; the new cards' tasks go through `task_service.ensure_all_linkable`, `ensure_linkable` for many tasks in one query (FOR KEY SHARE in id order, #81). Creating and duplicating take an advisory lock of the user's canvases (`CANVASES_LOCK = 215`) for the 100-canvas limit.
 
 **Tech Stack:** FastAPI, SQLAlchemy 2 async, Alembic, Pydantic 2, pytest; the frontend only regenerates `openapi.json` and `schema.d.ts`.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Existing tables and endpoints do not change (plan principle 5). `ensure_linkable` is reused as is.
+- Existing tables and endpoints do not change (plan principle 5). `ensure_linkable` stays as is; `ensure_all_linkable` beside it checks a batch's tasks in one query (review of #345: 2000 calls took 0.8 s locally).
 - `GET /canvases/{id}` returns `tasks` (TaskRead of every card), not `projects`.
 - Batch shape, forward-compatible with connectors (B4) and other kinds (B1, C1): `{"items": {"create": [...], "update": [...], "delete": [...]}}`; B4 adds `"connectors"` with the same three lists. The answer: `items` (every created, replayed or updated item as saved), `ids` (`client_id → id` of the created and replayed ones) and `skipped` (ids of updates whose item is no longer on the canvas).
 - Order inside a batch: delete, then create, then update (review of #345: a card removed and put back in one batch must stay). Repeat of a `client_id` already on the canvas returns that item and changes nothing; the same `client_id` twice in one batch, or the same id twice in `update`, is a 422.

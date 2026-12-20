@@ -9,7 +9,7 @@ cycle:
    so the batches of one canvas run one after another and each sees the
    items the others committed (ITEMS_MAX, one card per task); FOR SHARE by
    a duplicate, so it copies no half-applied batch.
-3. Task rows, FOR KEY SHARE (task_service.ensure_linkable): a task being
+3. Task rows, FOR KEY SHARE (task_service.ensure_all_linkable): a task being
    deleted is either gone when its card is written or waits for it (#81).
 4. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
 Deleting a task takes the task row and then its cards (the cascade), never a
@@ -416,10 +416,9 @@ async def _create_items(
     task_ids = [c.task_id for c in new]
     if len(set(task_ids)) != len(task_ids):
         raise TaskAlreadyOnCanvas(task_ids)
-    # Ownership first (404), in id order; then a card of the task already
-    # here is a 409.
-    for task_id in sorted(set(task_ids)):
-        await task_service.ensure_linkable(session, user_id, task_id)
+    # Ownership first (404), the rows locked in id order in one query; then
+    # a card of the task already here is a 409.
+    await task_service.ensure_all_linkable(session, user_id, task_ids)
     on_canvas = await session.scalar(
         select(CanvasItem.task_id)
         .where(CanvasItem.canvas_id == canvas.id, CanvasItem.task_id.in_(task_ids))
