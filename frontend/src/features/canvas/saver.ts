@@ -196,13 +196,19 @@ export class CanvasSaver {
     try {
       const result = await this.options.send(this.options.canvasId, batch.body)
       // A reload that set out before the batch was saved would bring the
-      // old items back over the saved ones.
+      // old items back over the saved ones, so it is cancelled. It may have
+      // been asked for a reason of its own (a task changed or was deleted
+      // meanwhile), so it runs again once the saved items are in.
+      const reloading = queryClient.isFetching({ queryKey: this.key }) > 0
       void queryClient.cancelQueries({ queryKey: this.key })
       queryClient.setQueryData<CanvasDetail>(this.key, (detail) =>
         detail
           ? { ...detail, items: applyResult(detail.items, batch.body!, result) }
           : detail
       )
+      if (reloading) {
+        void queryClient.refetchQueries({ queryKey: this.key, exact: true })
+      }
       this.inFlight = false
       this.attempt = 0
       const overlay = settle(this.state.overlay, batch.covers)

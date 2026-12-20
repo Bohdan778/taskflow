@@ -299,4 +299,45 @@ describe("CanvasSaver", () => {
     expect(send).toHaveBeenCalledTimes(2)
     expect(saver.getSnapshot().status).toBe("saved")
   })
+
+  it("reloads the canvas again when its save cancelled a reload", async () => {
+    let loads = 0
+    const queryFn = vi.fn(async () => {
+      loads += 1
+      return detail([item(1, 7)])
+    })
+    await queryClient.fetchQuery({ queryKey: canvasKey(3), queryFn })
+    let answer: (
+      value: Awaited<ReturnType<ReturnType<typeof savingServer>>>
+    ) => void = () => {}
+    const send = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<ReturnType<typeof savingServer>>>>(
+          (resolve) => {
+            answer = resolve
+          }
+        )
+    )
+    const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+    saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
+    await vi.advanceTimersByTimeAsync(500)
+    // A task changed elsewhere meanwhile: the app reloads the canvas (an
+    // invalidation of ["tasks"] does that where the editor observes it).
+    let finish: () => void = () => {}
+    queryFn.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          loads += 1
+          finish = () => resolve(detail([]))
+        })
+    )
+    void queryClient.refetchQueries({ queryKey: canvasKey(3) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loads).toBe(2)
+    answer({ items: [{ ...item(1, 7), x: 5 }], ids: {}, skipped: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    finish()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(loads).toBe(3)
+  })
 })
