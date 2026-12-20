@@ -860,6 +860,16 @@ async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monke
     assert "not a valid .docx" in r.json()["error"]["message"]
 
 
+async def test_too_much_xml_to_read_is_said(client, auth_headers, monkeypatch):
+    # The XML of an Office file is read up to XML_MAX bytes (#339 review).
+    monkeypatch.setattr(files, "XML_MAX", 100)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", document=word(simple_field(" PAGE ") * 10))
+    r = await _upload(client, auth_headers, task_id, "big.docx", data)
+    assert r.status_code == 422, r.text
+    assert "too much text to check" in r.json()["error"]["message"]
+
+
 async def test_an_old_office_file_attached_earlier_still_downloads(client, auth_headers, db_engine):
     """Only new uploads of .doc/.xls/.ppt are refused (#262): one attached
     before keeps downloading, with the same safety headers."""

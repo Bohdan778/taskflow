@@ -81,6 +81,9 @@ _EMBEDDED = (
     "Files with embedded objects cannot be attached: "
     "remove the object, or save the file as .pdf or .docx"
 )
+_TOO_MUCH_XML = (
+    "The file has too much text to check: save it as .pdf, or split it into smaller files"
+)
 _LINKS = (
     "Files with links to other files or programs cannot be attached: "
     "remove them, or save the file as .pdf or .docx"
@@ -244,8 +247,9 @@ _XML_ERRORS: tuple[type[Exception], ...] = (expat.ExpatError, *_ZIP_ERRORS)
 
 def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bool:
     """Parse each named entry with a fresh scan(), reading it in chunks.
-    False if an entry is not well-formed XML, has a DOCTYPE, cannot be read,
-    or all of them come to more than XML_MAX bytes."""
+    False if an entry is not well-formed XML, has a DOCTYPE or cannot be
+    read. Raises InvalidFile if all of them come to more than XML_MAX
+    bytes, with a message that says so."""
     budget = XML_MAX
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -260,7 +264,7 @@ def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bo
                     while chunk := entry.read(64 * 1024):
                         budget -= len(chunk)
                         if budget < 0:
-                            return False
+                            raise InvalidFile(_TOO_MUCH_XML)
                         parser.Parse(chunk, False)
                 parser.Parse(b"", True)
                 handlers.finish()
