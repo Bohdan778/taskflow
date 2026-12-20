@@ -1,0 +1,478 @@
+"""Canvas business logic (#215, docs/canvas/spec.md sections 8-9). Every
+lookup is scoped to the owning user.
+
+Locks, always taken in this order, so no two of them wait on each other in a
+cycle:
+1. CANVASES_LOCK (advisory, per user): creating and duplicating a canvas, so
+   two of them at once cannot both pass the CANVASES_MAX check.
+2. The canvas row: FOR NO KEY UPDATE by a batch of changes (apply_changes),
+   so the batches of one canvas run one after another and each sees the
+   items the others committed (ITEMS_MAX, one card per task); FOR SHARE by
+   a duplicate, so it copies no half-applied batch.
+3. Task rows, FOR KEY SHARE (task_service.ensure_linkable): a task being
+   deleted is either gone when its card is written or waits for it (#81).
+4. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
+Deleting a task takes the task row and then its cards (the cascade), never a
+canvas row, so it cannot close a cycle with a batch either."""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import and_, delete, func, insert, literal, or_, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import UNIQUE_VIOLATION, violates
+from app.modules.canvases.models import (
+    NAME_MAX,
+    UNIQUE_ITEM_CLIENT_ID,
+    UNIQUE_TASK,
+    Canvas,
+    CanvasConnector,
+    CanvasItem,
+    CanvasItemKind,
+)
+from app.modules.canvases.schemas import (
+    CANVASES_MAX,
+    CARD_MAX_WIDTH,
+    CARD_MIN_HEIGHT,
+    CARD_MIN_WIDTH,
+    ITEMS_MAX,
+    PREVIEW_MAX,
+    ItemChanges,
+    ItemUpdate,
+    TaskCardData,
+)
+from app.modules.tasks import service as task_service
+from app.modules.tasks.models import Task
+
+# Advisory lock class id of a user's canvases: pg_advisory_xact_lock(CANVASES_LOCK, user_id).
+CANVASES_LOCK = 215
+COPY_SUFFIX = " (copy)"
+
+
+class CanvasNotFound(LookupError):
+    """The canvas does not exist or belongs to another user."""
+
+
+class TooManyCanvases(ValueError):
+    """The user already has CANVASES_MAX canvases."""
+
+
+class TooManyItems(ValueError):
+    """The batch would leave more than ITEMS_MAX items on the canvas."""
+
+
+class TaskAlreadyOnCanvas(ValueError):
+    """A card of this task is already on the canvas (or twice in the batch)."""
+
+
+class ClientIdTaken(ValueError):
+    """Another writer saved an item with this client_id while the batch ran."""
+
+
+class InvalidItem(ValueError):
+    """An update leaves an item that its kind does not allow (a card too
+    narrow, data a card does not keep)."""
+
+
+@dataclass
+class CanvasSummary:
+    """A canvas as schemas.CanvasRead shows it."""
+
+    id: int
+    name: str
+    description: str | None
+    created_at: Any
+    updated_at: Any
+    items_count: int = 0
+    preview: list[Any] = field(default_factory=list)
+
+
+@dataclass
+class CanvasContent:
+    canvas: Canvas
+    items: list[CanvasItem]
+    connectors: list[CanvasConnector]
+    tasks: list[Task]
+
+
+@dataclass
+class ChangesResult:
+    items: list[CanvasItem]
+    ids: dict[uuid.UUID, int]
+    skipped: list[int]
+
+
+async def _lock_user_canvases(session: AsyncSession, user_id: int) -> None:
+    await session.execute(select(func.pg_advisory_xact_lock(CANVASES_LOCK, user_id)))
+
+
+async def _user_canvas(
+    session: AsyncSession, user_id: int, canvas_id: int, *, lock: str | None = None
+) -> Canvas:
+    """The user's canvas; lock "update" takes its row FOR NO KEY UPDATE,
+    "share" FOR SHARE, until the transaction ends. A DELETE in progress
+    finishes first and the canvas is not found. Raises CanvasNotFound."""
+    query = select(Canvas).where(Canvas.id == canvas_id, Canvas.user_id == user_id)
+    if lock == "update":
+        query = query.with_for_update(key_share=True)
+    elif lock == "share":
+        query = query.with_for_update(read=True)
+    canvas = await session.scalar(query.execution_options(populate_existing=True))
+    if canvas is None:
+        raise CanvasNotFound(canvas_id)
+    return canvas
+
+
+async def _summaries(session: AsyncSession, canvases: Sequence[Canvas]) -> list[CanvasSummary]:
+    """Each canvas with its item count and its preview: the PREVIEW_MAX
+    lowest items (by layer, then id)."""
+    by_id = {
+        c.id: CanvasSummary(c.id, c.name, c.description, c.created_at, c.updated_at)
+        for c in canvases
+    }
+    if not by_id:
+        return []
+    ranked = (
+        select(
+            CanvasItem.canvas_id,
+            CanvasItem.kind,
+            CanvasItem.x,
+            CanvasItem.y,
+            CanvasItem.width,
+            CanvasItem.height,
+            func.row_number()
+            .over(partition_by=CanvasItem.canvas_id, order_by=(CanvasItem.z, CanvasItem.id))
+            .label("rank"),
+            func.count().over(partition_by=CanvasItem.canvas_id).label("total"),
+        )
+        .where(CanvasItem.canvas_id.in_(by_id))
+        .subquery()
+    )
+    rows = await session.execute(
+        select(ranked)
+        .where(ranked.c.rank <= PREVIEW_MAX)
+        .order_by(ranked.c.canvas_id, ranked.c.rank)
+    )
+    for row in rows:
+        summary = by_id[row.canvas_id]
+        summary.items_count = row.total
+        summary.preview.append(row)
+    return [by_id[c.id] for c in canvases]
+
+
+async def list_canvases(session: AsyncSession, user_id: int) -> list[CanvasSummary]:
+    """GET /canvases: the user's canvases, last changed first."""
+    canvases = await session.scalars(
+        select(Canvas)
+        .where(Canvas.user_id == user_id)
+        .order_by(Canvas.updated_at.desc(), Canvas.id.desc())
+    )
+    return await _summaries(session, list(canvases))
+
+
+async def _check_room_for_canvas(session: AsyncSession, user_id: int) -> None:
+    count = await session.scalar(
+        select(func.count()).select_from(Canvas).where(Canvas.user_id == user_id)
+    )
+    if (count or 0) >= CANVASES_MAX:
+        raise TooManyCanvases(user_id)
+
+
+async def create_canvas(
+    session: AsyncSession, user_id: int, name: str, description: str | None
+) -> CanvasSummary:
+    """POST /canvases. Raises TooManyCanvases. Does not commit."""
+    await _lock_user_canvases(session, user_id)
+    await _check_room_for_canvas(session, user_id)
+    canvas = Canvas(user_id=user_id, name=name, description=description)
+    session.add(canvas)
+    await session.flush()
+    await session.refresh(canvas)
+    return (await _summaries(session, [canvas]))[0]
+
+
+async def get_summary(session: AsyncSession, user_id: int, canvas_id: int) -> CanvasSummary:
+    """One canvas as the list shows it. Raises CanvasNotFound."""
+    canvas = await _user_canvas(session, user_id, canvas_id)
+    return (await _summaries(session, [canvas]))[0]
+
+
+async def update_canvas(
+    session: AsyncSession, user_id: int, canvas_id: int, fields: dict[str, Any]
+) -> CanvasSummary:
+    """PATCH /canvases/{id}: name, description. The row is locked first, so a
+    DELETE in progress ends in CanvasNotFound, not in an UPDATE of nothing.
+    Does not commit."""
+    canvas = await _user_canvas(session, user_id, canvas_id, lock="update")
+    for key, value in fields.items():
+        setattr(canvas, key, value)
+    await session.flush()
+    await session.refresh(canvas)
+    return (await _summaries(session, [canvas]))[0]
+
+
+async def delete_canvas(session: AsyncSession, user_id: int, canvas_id: int) -> None:
+    """DELETE /canvases/{id}: its items and connectors go with it, the tasks
+    stay. Raises CanvasNotFound. Does not commit."""
+    await _user_canvas(session, user_id, canvas_id, lock="update")
+    await session.execute(delete(Canvas).where(Canvas.id == canvas_id))
+
+
+def _copy_name(name: str) -> str:
+    return name[: NAME_MAX - len(COPY_SUFFIX)].rstrip() + COPY_SUFFIX
+
+
+async def duplicate_canvas(session: AsyncSession, user_id: int, canvas_id: int) -> CanvasSummary:
+    """POST /canvases/{id}/duplicate: a new canvas "<name> (copy)" with a
+    copy of every item and connector. Copies keep their client_id (unique
+    per canvas), which is how sections and connector ends find their copies.
+    Raises CanvasNotFound, TooManyCanvases. Does not commit."""
+    await _lock_user_canvases(session, user_id)
+    source = await _user_canvas(session, user_id, canvas_id, lock="share")
+    await _check_room_for_canvas(session, user_id)
+    # The tasks of the cards, as ensure_linkable locks them: a task being
+    # deleted is gone (and so is its card) before the copy reads the items,
+    # or waits until the copy is saved. Without it the copy could insert a
+    # card of a task deleted meanwhile and fail its foreign key check (#81).
+    await session.execute(
+        select(Task.id)
+        .join(CanvasItem, CanvasItem.task_id == Task.id)
+        .where(CanvasItem.canvas_id == source.id)
+        .with_for_update(of=Task, read=True, key_share=True)
+    )
+    copy = Canvas(user_id=user_id, name=_copy_name(source.name), description=source.description)
+    session.add(copy)
+    await session.flush()
+    # Every column but the ids, the canvas, parent_id (set below) and the
+    # timestamps (new ones).
+    columns = (
+        "kind",
+        "task_id",
+        "project_id",
+        "client_id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "z",
+        "data",
+    )
+    await session.execute(
+        insert(CanvasItem).from_select(
+            ("canvas_id", *columns),
+            select(
+                literal(copy.id).label("canvas_id"),
+                *(getattr(CanvasItem, c) for c in columns),
+            ).where(CanvasItem.canvas_id == source.id),
+        )
+    )
+    params = {"source": source.id, "copy": copy.id}
+    # Sections: each copy's parent is the copy of the original's parent.
+    await session.execute(
+        text(
+            "UPDATE canvas_items AS item SET parent_id = new_parent.id "
+            "FROM canvas_items AS original "
+            "JOIN canvas_items AS old_parent ON old_parent.id = original.parent_id "
+            "JOIN canvas_items AS new_parent "
+            "  ON new_parent.canvas_id = :copy AND new_parent.client_id = old_parent.client_id "
+            "WHERE item.canvas_id = :copy AND original.canvas_id = :source "
+            "  AND original.client_id = item.client_id"
+        ),
+        params,
+    )
+    await session.execute(
+        text(
+            "INSERT INTO canvas_connectors (canvas_id, client_id, source_id, target_id, data) "
+            "SELECT :copy, c.client_id, new_source.id, new_target.id, c.data "
+            "FROM canvas_connectors AS c "
+            "JOIN canvas_items AS old_source ON old_source.id = c.source_id "
+            "JOIN canvas_items AS old_target ON old_target.id = c.target_id "
+            "JOIN canvas_items AS new_source "
+            "  ON new_source.canvas_id = :copy AND new_source.client_id = old_source.client_id "
+            "JOIN canvas_items AS new_target "
+            "  ON new_target.canvas_id = :copy AND new_target.client_id = old_target.client_id "
+            "WHERE c.canvas_id = :source"
+        ),
+        params,
+    )
+    await session.refresh(copy)
+    return (await _summaries(session, [copy]))[0]
+
+
+def _shown_items(user_id: int):
+    """Items whose task, if any, is the user's and visible: a card written
+    past the API for someone else's task shows neither the task nor itself."""
+    return or_(
+        CanvasItem.task_id.is_(None),
+        and_(Task.user_id == user_id, task_service.visible_tasks()),
+    )
+
+
+async def get_canvas(session: AsyncSession, user_id: int, canvas_id: int) -> CanvasContent:
+    """GET /canvases/{id}: the canvas, its items by layer, its connectors and
+    the task of each card. Raises CanvasNotFound."""
+    canvas = await _user_canvas(session, user_id, canvas_id)
+    items = await session.scalars(
+        select(CanvasItem)
+        .outerjoin(Task, Task.id == CanvasItem.task_id)
+        .where(CanvasItem.canvas_id == canvas.id, _shown_items(user_id))
+        .order_by(CanvasItem.z, CanvasItem.id)
+    )
+    connectors = await session.scalars(
+        select(CanvasConnector)
+        .where(CanvasConnector.canvas_id == canvas.id)
+        .order_by(CanvasConnector.id)
+    )
+    tasks = await session.scalars(
+        select(Task)
+        .join(CanvasItem, CanvasItem.task_id == Task.id)
+        .where(
+            CanvasItem.canvas_id == canvas.id,
+            Task.user_id == user_id,
+            task_service.visible_tasks(),
+        )
+        .order_by(Task.id)
+    )
+    return CanvasContent(canvas, list(items), list(connectors), list(tasks))
+
+
+def _check_item(item: CanvasItem) -> None:
+    """What an item's kind allows, checked after an update."""
+    if item.kind == CanvasItemKind.TASK:
+        if not CARD_MIN_WIDTH <= item.width <= CARD_MAX_WIDTH:
+            raise InvalidItem(
+                f"A task card is {CARD_MIN_WIDTH} to {CARD_MAX_WIDTH} wide (item {item.id})"
+            )
+        if item.height < CARD_MIN_HEIGHT:
+            raise InvalidItem(f"A task card is at least {CARD_MIN_HEIGHT} high (item {item.id})")
+        try:
+            TaskCardData.model_validate(item.data)
+        except ValidationError as e:
+            raise InvalidItem(f"A task card keeps no data (item {item.id})") from e
+
+
+async def _create_items(
+    session: AsyncSession, user_id: int, canvas: Canvas, changes: ItemChanges
+) -> tuple[list[CanvasItem], int, dict[uuid.UUID, int]]:
+    """The batch's creates: a client_id already on the canvas is a repeat
+    and gives back that item unchanged; the rest are new. Returns every
+    item, the number of new ones and each item's id by client_id."""
+    client_ids = [c.client_id for c in changes.create]
+    existing = {
+        item.client_id: item
+        for item in await session.scalars(
+            select(CanvasItem).where(
+                CanvasItem.canvas_id == canvas.id, CanvasItem.client_id.in_(client_ids)
+            )
+        )
+    }
+    new = [c for c in changes.create if c.client_id not in existing]
+    task_ids = [c.task_id for c in new]
+    if len(set(task_ids)) != len(task_ids):
+        raise TaskAlreadyOnCanvas(task_ids)
+    # Ownership first (404), in id order; then a card of the task already
+    # here is a 409.
+    for task_id in sorted(set(task_ids)):
+        await task_service.ensure_linkable(session, user_id, task_id)
+    on_canvas = await session.scalar(
+        select(CanvasItem.task_id)
+        .where(CanvasItem.canvas_id == canvas.id, CanvasItem.task_id.in_(task_ids))
+        .limit(1)
+    )
+    if on_canvas is not None:
+        raise TaskAlreadyOnCanvas(on_canvas)
+    created = [
+        CanvasItem(canvas_id=canvas.id, **c.model_dump(exclude={"data"}), data=c.data.model_dump())
+        for c in new
+    ]
+    session.add_all(created)
+    try:
+        await session.flush()
+    except IntegrityError as e:
+        # A writer past the API (no canvas lock) saved the same task or
+        # client_id while this batch waited on the unique index.
+        if violates(e, UNIQUE_VIOLATION, UNIQUE_TASK):
+            raise TaskAlreadyOnCanvas(task_ids) from e
+        if violates(e, UNIQUE_VIOLATION, UNIQUE_ITEM_CLIENT_ID):
+            raise ClientIdTaken(client_ids) from e
+        raise
+    items = [*existing.values(), *created]
+    return items, len(created), {item.client_id: item.id for item in items}
+
+
+async def _update_items(
+    session: AsyncSession, canvas: Canvas, updates: list[ItemUpdate]
+) -> tuple[list[CanvasItem], list[int]]:
+    """The batch's updates. The rows are locked first: an item a task's
+    delete is removing finishes going and lands in skipped, instead of an
+    UPDATE that changes nothing."""
+    found = {
+        item.id: item
+        for item in await session.scalars(
+            select(CanvasItem)
+            .where(CanvasItem.canvas_id == canvas.id, CanvasItem.id.in_([u.id for u in updates]))
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    }
+    updated, skipped = [], []
+    for change in updates:
+        item = found.get(change.id)
+        if item is None:
+            skipped.append(change.id)
+            continue
+        for key, value in change.model_dump(exclude={"id"}, exclude_unset=True).items():
+            setattr(item, key, value)
+        _check_item(item)
+        updated.append(item)
+    return updated, skipped
+
+
+async def apply_changes(
+    session: AsyncSession, user_id: int, canvas_id: int, changes: ItemChanges
+) -> ChangesResult:
+    """POST /canvases/{id}/changes: creates, then updates, then deletes, all
+    under the canvas lock. Any error leaves the whole batch unsaved (the
+    caller does not commit). A delete of an item not on the canvas does
+    nothing. Raises CanvasNotFound, TaskNotFound, TaskAlreadyOnCanvas,
+    ClientIdTaken, InvalidItem, TooManyItems. Does not commit."""
+    canvas = await _user_canvas(session, user_id, canvas_id, lock="update")
+    created, new, ids = await _create_items(session, user_id, canvas, changes)
+    updated, skipped = await _update_items(session, canvas, changes.update)
+    deleted: set[int] = set()
+    if changes.delete:
+        deleted = set(
+            await session.scalars(
+                delete(CanvasItem)
+                .where(CanvasItem.canvas_id == canvas.id, CanvasItem.id.in_(changes.delete))
+                .returning(CanvasItem.id)
+            )
+        )
+    await session.flush()
+    count = await session.scalar(
+        select(func.count()).select_from(CanvasItem).where(CanvasItem.canvas_id == canvas.id)
+    )
+    if (count or 0) > ITEMS_MAX:
+        raise TooManyItems(count)
+    if new or updated or deleted:
+        canvas.updated_at = func.now()
+        await session.flush()
+    shown = {item.id for item in (*created, *updated)} - deleted
+    items = list(
+        await session.scalars(
+            select(CanvasItem)
+            .where(CanvasItem.id.in_(shown))
+            .order_by(CanvasItem.z, CanvasItem.id)
+            .execution_options(populate_existing=True)
+        )
+    )
+    return ChangesResult(
+        items=items,
+        ids={client_id: id_ for client_id, id_ in ids.items() if id_ not in deleted},
+        skipped=skipped,
+    )

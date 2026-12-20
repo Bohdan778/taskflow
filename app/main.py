@@ -13,6 +13,7 @@ from app.core.request_context import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.core.security import make_hash_of_nobody
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
+from app.modules.canvases.router import router as canvases_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.habits.router import router as habits_router
 from app.modules.health import logging as health_logging
@@ -94,6 +95,7 @@ for _router in (
     dashboard_router,
     telegram_router,
     integrations_router,
+    canvases_router,
 ):
     api_v1.include_router(_router)
 app.include_router(api_v1)
