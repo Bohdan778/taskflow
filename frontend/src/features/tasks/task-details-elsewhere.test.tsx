@@ -163,4 +163,15 @@ describe("task details over another page", () => {
     ).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/board/8/tasks/5")
   })
+
+  it("says a missing task is not found and goes back to the page", async () => {
+    const router = renderBoard("/board/7/tasks/abc")
+    const panel = within(
+      await screen.findByRole("dialog", { name: "Task not found" })
+    )
+
+    await userEvent.click(panel.getByRole("button", { name: "Back" }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(PAGE))
+  })
 })

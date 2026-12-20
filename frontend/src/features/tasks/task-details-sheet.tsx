@@ -171,7 +171,7 @@ export function TaskDetailsSheet({
                 }
               >
                 {id === null ? (
-                  <NotFound onClose={close} />
+                  <NotFound page={page} onClose={close} />
                 ) : (
                   <TaskDetails
                     id={id}
@@ -263,7 +263,7 @@ function CloseButton() {
   )
 }
 
-function NotFound({ onClose }: { onClose(): void }) {
+function NotFound({ page, onClose }: { page: string; onClose(): void }) {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-start justify-between gap-2">
@@ -276,7 +276,7 @@ function NotFound({ onClose }: { onClose(): void }) {
         It may have been deleted, or the link is wrong.
       </Dialog.Description>
       <Button className="self-start" onClick={onClose}>
-        Back to tasks
+        {page === TASKS_PAGE ? "Back to tasks" : "Back"}
       </Button>
     </div>
   )
@@ -325,7 +325,7 @@ function TaskDetails({
     )
   }
   if (error instanceof ApiError && error.status === 404) {
-    return <NotFound onClose={onClose} />
+    return <NotFound page={page} onClose={onClose} />
   }
   if (showsError) {
     return (
