@@ -5,7 +5,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query"
 
-import { api, type components } from "@/lib/api"
+import { api, ApiError, type components } from "@/lib/api"
 
 export type Canvas = components["schemas"]["CanvasRead"]
 export type CanvasCreate = components["schemas"]["CanvasCreate"]
@@ -104,14 +104,21 @@ export function useDuplicateCanvas() {
   })
 }
 
-/** Deletes a canvas with its items (DELETE /canvases/{id}); tasks stay. */
+/**
+ * Deletes a canvas with its items (DELETE /canvases/{id}); tasks stay. A 404
+ * (deleted in another tab) is done too: the canvas is gone either way.
+ */
 export function useDeleteCanvas() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: number) => {
-      await api.DELETE("/api/v1/canvases/{canvas_id}", {
-        params: { path: { canvas_id: id } },
-      })
+      try {
+        await api.DELETE("/api/v1/canvases/{canvas_id}", {
+          params: { path: { canvas_id: id } },
+        })
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error
+      }
     },
     onSuccess: (_, id) => storeCanvas(queryClient, { remove: id }),
   })

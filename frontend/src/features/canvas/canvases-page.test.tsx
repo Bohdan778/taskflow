@@ -447,3 +447,34 @@ describe("Delete failures", () => {
     ])
   })
 })
+
+describe("A canvas that is already gone", () => {
+  const gone = () => apiError(404, "not_found", "Canvas not found")
+
+  it("counts a delete of it as done", async () => {
+    // Deleted in another tab: the server no longer lists it either.
+    const stub = stubCanvases([learning, launch], {
+      refuse: {
+        DELETE: () => {
+          stub.canvases.splice(
+            stub.canvases.findIndex((c) => c.id === 2),
+            1
+          )
+          return gone()
+        },
+      },
+    })
+    renderCanvases()
+
+    await choose("Learning plan", "Delete")
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete canvas" })
+    )
+
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+    expect(await cards()).toHaveLength(1)
+    expect(screen.getByText('Deleted "Learning plan"')).toBeInTheDocument()
+  })
+})
