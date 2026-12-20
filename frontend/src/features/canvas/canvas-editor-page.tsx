@@ -37,6 +37,7 @@ import {
 import {
   ArrowLeftIcon,
   CloudAlertIcon,
+  FolderIcon,
   FolderInputIcon,
   CloudCheckIcon,
   LoaderCircleIcon,
@@ -1850,7 +1851,24 @@ function Editor({
                             (i) => i.parent === section.clientId
                           )}
                           onClick={() => moveTo(section.clientId)}
+                          // A project section moves the task too: the
+                          // menu says which sections are.
+                          aria-label={
+                            section.projectId !== null
+                              ? `Project section: ${section.data.name}`
+                              : undefined
+                          }
                         >
+                          {section.projectId !== null && (
+                            <FolderIcon
+                              aria-hidden="true"
+                              style={{
+                                color:
+                                  projectById.get(section.projectId)?.color ??
+                                  undefined,
+                              }}
+                            />
+                          )}
                           <span className="truncate">{section.data.name}</span>
                         </DropdownMenuItem>
                       ))}

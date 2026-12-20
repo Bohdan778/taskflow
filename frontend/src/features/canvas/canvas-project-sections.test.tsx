@@ -96,7 +96,11 @@ async function moveWithMenu(title: string, target: string) {
   await userEvent.click(
     await screen.findByRole("button", { name: "Move to section…" })
   )
-  await userEvent.click(await screen.findByRole("menuitem", { name: target }))
+  await userEvent.click(
+    await screen.findByRole("menuitem", {
+      name: target === "Backend" ? "Project section: Backend" : target,
+    })
+  )
 }
 
 describe("project sections", () => {
@@ -301,8 +305,8 @@ describe("project sections", () => {
     expect(
       within(menu)
         .getAllByRole("menuitem")
-        .map((i) => i.textContent)
-    ).toEqual(["Backend", "Gone"])
+        .map((i) => i.getAttribute("aria-label") ?? i.textContent)
+    ).toEqual(["Project section: Backend", "Gone"])
   })
 
   it("marks a card whose task is in another project, and offers both ways out", async () => {
