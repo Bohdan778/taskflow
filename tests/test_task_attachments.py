@@ -61,6 +61,20 @@ def opendocument(mimetype: str, *extra: str, parts: dict[str, bytes] | None = No
 OLE_STORAGE = files.OLE2 + b"\x00" * 504
 
 
+def corrupt(data: bytes, name: str) -> bytes:
+    """The zip with the deflate stream of entry name broken."""
+    at = data.index(name.encode()) + len(name)
+    return data[:at] + b"\xff\xff\xff\xff" + data[at + 4 :]
+
+
+def deflated_ooxml(folder: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr(f"{folder}document.xml", "<doc/>" * 1000)
+    return buffer.getvalue()
+
+
 def field(instruction: bytes) -> bytes:
     """An RTF field with this instruction and "x" as its shown result."""
     return rb"{\field{\*\fldinst " + instruction + rb"}{\fldrslt x}}"
@@ -302,6 +316,12 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("old.ppt", files.OLE2 + b"\x00" * 100, "save the file as .pptx"),
         ("fake.pdf", b"MZ\x90\x00 not a pdf", "not a valid .pdf"),
         ("fake.docx", b"PK\x03\x04 broken zip", "not a valid .docx"),
+        # A damaged entry is a refused file, not a server error (#338 review).
+        (
+            "damaged.docx",
+            corrupt(deflated_ooxml("word/"), "word/document.xml"),
+            "not a valid .docx",
+        ),
         ("sheet.docx", ooxml("xl/"), "not a valid .docx"),
         ("binary.txt", b"abc\x00def", "not a valid .txt"),
         ("noext", PDF, "extension"),

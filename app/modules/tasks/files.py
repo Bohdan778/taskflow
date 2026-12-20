@@ -28,6 +28,7 @@ import io
 import re
 import unicodedata
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -38,6 +39,27 @@ MIMETYPE_MAX = 100
 CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
 ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
 FIELD_INSTRUCTION_MAX = 64 * 1024  # bytes; a field instruction is a line or two
+
+try:
+    import lzma
+
+    _LZMA_ERRORS: tuple[type[Exception], ...] = (lzma.LZMAError,)
+except ImportError:  # Python built without lzma: zipfile cannot read it either
+    _LZMA_ERRORS = ()
+
+# What reading a broken, encrypted or unsupported zip entry can raise: a
+# damaged deflate or LZMA stream raises its own error, not BadZipFile.
+_ZIP_ERRORS: tuple[type[Exception], ...] = (
+    zipfile.BadZipFile,
+    KeyError,
+    ValueError,
+    OSError,
+    RuntimeError,
+    EOFError,
+    NotImplementedError,
+    zlib.error,
+    *_LZMA_ERRORS,
+)
 
 OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # how .doc, .xls and .ppt start
 ZIP = b"PK\x03\x04"
@@ -64,7 +86,7 @@ def _zip_names(data: bytes) -> list[str] | None:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             return archive.namelist()
-    except (zipfile.BadZipFile, ValueError, OSError):
+    except _ZIP_ERRORS:
         return None
 
 
@@ -83,7 +105,7 @@ def _starts_of_entries(data: bytes) -> list[bytes] | None:
                 with archive.open(info) as entry:
                     starts.append(entry.read(len(OLE2)))
             return starts
-    except (zipfile.BadZipFile, ValueError, OSError, RuntimeError, EOFError):
+    except _ZIP_ERRORS:
         return None
 
 
@@ -104,7 +126,7 @@ def _read_entry(data: bytes, name: str, limit: int) -> bytes | None:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             with archive.open(name) as entry:
                 return entry.read(limit)
-    except (zipfile.BadZipFile, KeyError, ValueError, OSError, RuntimeError, EOFError):
+    except _ZIP_ERRORS:
         return None
 
 
@@ -172,7 +194,7 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 with archive.open("mimetype") as entry:
                     found = entry.read(MIMETYPE_MAX)
-        except (zipfile.BadZipFile, ValueError, OSError, RuntimeError):
+        except _ZIP_ERRORS:
             return False
         return found == mimetype.encode()
 
