@@ -833,7 +833,7 @@ async def test_refused_files(client, auth_headers, filename, data, message):
 def test_the_rtf_field_scan_is_linear():
     # Escaped "\\fldinst" text once made each match read its whole group
     # again: this took over a minute (#338 review).
-    group = b"{" + b"\\\\fldinst " * 6000 + b"}"
+    group = b"{" + b"\\\\fldinst PAGE " * 4000 + b"}"
     started = time.monotonic()
     assert files.check_file("a.rtf", rtf(group * 3)) == "application/rtf"
     assert time.monotonic() - started < 5
