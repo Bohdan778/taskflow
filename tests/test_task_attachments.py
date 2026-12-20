@@ -23,25 +23,46 @@ def rtf(body: bytes) -> bytes:
 OLE_OBJECT = rb"{\object\objemb{\*\objclass Equation.3}{\*\objdata 0105000002000000}}"
 
 
-def ooxml(folder: str, *, macros: bool = False) -> bytes:
+def ooxml(
+    folder: str,
+    *,
+    macros: bool = False,
+    content_types: str = "<Types/>",
+    parts: dict[str, bytes] | None = None,
+) -> bytes:
+    """An OOXML zip; parts adds more entries by name, such as an embedding."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("[Content_Types].xml", content_types)
         archive.writestr(f"{folder}document.xml", "<doc/>")
         if macros:
             archive.writestr(f"{folder}vbaProject.bin", b"\x00" * 10)
+        for name, data in (parts or {}).items():
+            archive.writestr(name, data)
     return buffer.getvalue()
 
 
-def opendocument(mimetype: str, *extra: str) -> bytes:
-    """An OpenDocument zip; extra names more entries, such as a macro module."""
+def opendocument(mimetype: str, *extra: str, parts: dict[str, bytes] | None = None) -> bytes:
+    """An OpenDocument zip; extra names more entries, such as a macro module,
+    and parts adds entries with their own bytes."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("mimetype", mimetype, compress_type=zipfile.ZIP_STORED)
         archive.writestr("content.xml", "<office/>")
         for name in extra:
             archive.writestr(name, "<macro/>")
+        for name, data in (parts or {}).items():
+            archive.writestr(name, data)
     return buffer.getvalue()
+
+
+# An OLE compound file, as an embedded object or ActiveX control is stored.
+OLE_STORAGE = files.OLE2 + b"\x00" * 504
+
+
+def field(instruction: bytes) -> bytes:
+    """An RTF field with this instruction and "x" as its shown result."""
+    return rb"{\field{\*\fldinst " + instruction + rb"}{\fldrslt x}}"
 
 
 async def _task(client, headers) -> int:
@@ -116,6 +137,20 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         ("photo.rtf", rtf(rb"{\pict\pngblip 89504e47}"), "application/rtf"),
         ("word.rtf", rtf(rb"{\*\datastore 0105000002000000}"), "application/rtf"),
         ("lines.rtf", rtf(b"one\\par\r\ntwo\\\r\nthree"), "application/rtf"),
+        # Ordinary fields: a page number and a link the reader can click.
+        ("page.rtf", rtf(field(b"PAGE")), "application/rtf"),
+        ("hyperlink.rtf", rtf(field(b'HYPERLINK "https://example.com"')), "application/rtf"),
+        # A chart keeps its data as an xlsx package, not an OLE object.
+        (
+            "chart.docx",
+            ooxml("word/", parts={"word/embeddings/Microsoft_Excel_Worksheet.xlsx": ooxml("xl/")}),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "chart.ods",
+            opendocument(files.KINDS["ods"].content_type, "Object 1/content.xml"),
+            files.KINDS["ods"].content_type,
+        ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
         ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
@@ -180,6 +215,57 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("escaped.rtf", rtf(rb"see \\object and \\objdata"), "embedded objects"),
         # Line breaks and NUL bytes inside the word are looked through.
         ("split.rtf", rtf(b"{\\o\r\nbject\\ob\x00jdata 01}"), "embedded objects"),
+        # RTF fields that run a program or fetch another file, however the
+        # instruction is spelled, and a template fetched from elsewhere.
+        ("dde.rtf", rtf(field(rb"DDEAUTO c:\\windows\\system32\\cmd.exe")), "links"),
+        ("split.dde.rtf", rtf(field(rb"{D}{\i DE} cmd")), "links"),
+        ("hex.dde.rtf", rtf(field(rb"\'44\'44E cmd")), "links"),
+        ("unicode.dde.rtf", rtf(field(rb"D\uc1\u68 xE cmd")), "links"),
+        ("lower.rtf", rtf(field(rb" includepicture \"http://example.com/a.png\"")), "links"),
+        ("text.rtf", rtf(field(rb'INCLUDETEXT "\\\\host\\share\\a.doc"')), "links"),
+        ("import.rtf", rtf(field(rb"IMPORT http://example.com/a.wmf")), "links"),
+        ("ole.link.rtf", rtf(field(rb"LINK Excel.Sheet.8 book.xls")), "links"),
+        # A field inside an instruction computes it, so it cannot be read.
+        ("nested.rtf", rtf(field(rb"{\field{\*\fldinst QUOTE 68 68 69}}")), "links"),
+        ("bin.field.rtf", rtf(field(rb"\bin3 DDE")), "links"),
+        ("template.rtf", rtf(rb"{\*\template http://example.com/t.dot}"), "links"),
+        ("long.rtf", rtf(field(b"PAGE " + b"x" * files.FIELD_INSTRUCTION_MAX)), "links"),
+        # OLE objects and ActiveX controls inside Office and OpenDocument
+        # files, under any name, and embedded files with macros.
+        (
+            "ole.docx",
+            ooxml("word/", parts={"word/embeddings/oleObject1.bin": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "renamed.xlsx",
+            ooxml("xl/", parts={"xl/media/image1.png": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "activex.pptx",
+            ooxml("ppt/", parts={"ppt/activeX/activeX1.bin": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "macro.inside.docx",
+            ooxml(
+                "word/",
+                content_types='<Default Extension="xlsm" '
+                'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
+            ),
+            "macros",
+        ),
+        (
+            "ole.odt",
+            opendocument(files.KINDS["odt"].content_type, parts={"Object 1": OLE_STORAGE}),
+            "embedded objects",
+        ),
+        (
+            "renamed.odp",
+            opendocument(files.KINDS["odp"].content_type, parts={"Pictures/a.png": OLE_STORAGE}),
+            "embedded objects",
+        ),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
@@ -199,6 +285,16 @@ async def test_refused_files(client, auth_headers, filename, data, message):
     assert message in r.json()["error"]["message"]
     r = await client.get(_url(task_id), headers=auth_headers)
     assert r.json() == []
+
+
+async def test_a_zip_with_too_many_entries_is_refused(client, auth_headers, monkeypatch):
+    # Each entry is opened to look for OLE objects, so their number is capped.
+    monkeypatch.setattr(files, "ZIP_ENTRIES_MAX", 3)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={"word/a.xml": b"<a/>", "word/b.xml": b"<b/>"})
+    r = await _upload(client, auth_headers, task_id, "many.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
 
 
 async def test_an_old_office_file_attached_earlier_still_downloads(client, auth_headers, db_engine):
