@@ -75,6 +75,23 @@ def deflated_ooxml(folder: str) -> bytes:
     return buffer.getvalue()
 
 
+def rels(*relationships: tuple[str, str, str]) -> bytes:
+    """A .rels part with (type, target, target mode) relationships."""
+    items = "".join(
+        f'<Relationship Id="r{i}" Type="http://schemas.openxmlformats.org/officeDocument/'
+        f'2006/relationships/{kind}" Target="{target}"{mode}/>'
+        for i, (kind, target, mode) in enumerate(relationships)
+    )
+    return (
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org'
+        f'/package/2006/relationships">{items}</Relationships>'
+    ).encode()
+
+
+EXTERNAL = ' TargetMode="External"'
+DOCUMENT_RELS = "word/_rels/document.xml.rels"
+
+
 def field(instruction: bytes) -> bytes:
     """An RTF field with this instruction and "x" as its shown result."""
     return rb"{\field{\*\fldinst " + instruction + rb"}{\fldrslt x}}"
@@ -167,6 +184,20 @@ async def test_upload_list_download_and_delete(client, auth_headers):
                 + field(rb' HYPERLINK "https://example.com/link/dde" \\o "Print this" ')
             ),
             "application/rtf",
+        ),
+        # Links the reader opens by clicking, and images in the file itself.
+        (
+            "links.docx",
+            ooxml(
+                "word/",
+                parts={
+                    DOCUMENT_RELS: rels(
+                        ("hyperlink", "https://example.com", EXTERNAL),
+                        ("image", "media/image1.png", ""),
+                    )
+                },
+            ),
+            files.KINDS["docx"].content_type,
         ),
         # A chart keeps its data as an xlsx package, not an OLE object.
         (
@@ -299,6 +330,59 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
                 'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
             ),
             "macros",
+        ),
+        # An ActiveX control kept as XML only, and parts that Office fetches
+        # from another computer or imports from another format (#338 review).
+        (
+            "activex.xml.docx",
+            ooxml(
+                "word/",
+                content_types='<Default Extension="xml" '
+                'ContentType="application/vnd.ms-office.activeX+xml"/>',
+                parts={"word/activeX/activeX1.xml": b"<ax/>"},
+            ),
+            "embedded objects",
+        ),
+        (
+            "linked.ole.docx",
+            ooxml("word/", parts={DOCUMENT_RELS: rels(("oleObject", "http://x/a.rtf", EXTERNAL))}),
+            "links",
+        ),
+        (
+            "template.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/_rels/settings.xml.rels": rels(
+                        ("attachedTemplate", "http://x/t.dotm", EXTERNAL)
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "encoded.docx",
+            ooxml(
+                "word/",
+                parts={
+                    DOCUMENT_RELS: rels(
+                        ("oleObject", "http://x/a.rtf", ' TargetMode="&#69;xternal"')
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "altchunk.docx",
+            ooxml("word/", parts={DOCUMENT_RELS: rels(("aFChunk", "afchunk.rtf", ""))}),
+            "embedded objects",
+        ),
+        (
+            "doctype.docx",
+            ooxml(
+                "word/", parts={DOCUMENT_RELS: b'<!DOCTYPE r [<!ENTITY a "b">]><Relationships/>'}
+            ),
+            "not a valid .docx",
         ),
         (
             "ole.odt",

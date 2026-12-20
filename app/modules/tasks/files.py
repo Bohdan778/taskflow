@@ -31,12 +31,14 @@ import zipfile
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from xml.etree import ElementTree
 
 MAX_SIZE = 10 * 1024 * 1024  # bytes, per file
 MAX_PER_TASK = 20
 FILENAME_MAX = 255  # task_attachments.filename is String(255)
 MIMETYPE_MAX = 100
 CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
+RELS_MAX = 1024 * 1024  # per .rels part, also a few KB at most
 ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
 FIELD_INSTRUCTION_MAX = 64 * 1024  # bytes; a field instruction is a line or two
 
@@ -73,6 +75,10 @@ _MACROS = "Files with macros cannot be attached"
 _EMBEDDED = (
     "Files with embedded objects cannot be attached: "
     "remove the object, or save the file as .pdf or .docx"
+)
+_LINKS = (
+    "Files with links to other files or programs cannot be attached: "
+    "remove them, or save the file as .pdf or .docx"
 )
 
 
@@ -130,12 +136,61 @@ def _read_entry(data: bytes, name: str, limit: int) -> bytes | None:
         return None
 
 
+# Relationship types (the last part of the Type URI, lower case) that Office
+# follows to another computer when the target is external: a linked OLE
+# object (the CVE-2017-0199 pattern), a template, a subdocument or a frame.
+_EXTERNAL_RELATIONSHIPS = frozenset({"oleobject", "attachedtemplate", "subdocument", "frame"})
+# Refused whatever the target: an ActiveX control and an altChunk, a part in
+# another format (RTF, HTML, MHT) that Word imports, so none of the checks
+# above would read it.
+_ACTIVE_RELATIONSHIPS = frozenset({"control", "afchunk"})
+
+
+def _relationships(part: bytes) -> list[tuple[str, str]] | None:
+    """(type, target mode) of every relationship in a .rels part, lower
+    case; None if it is not plain XML. A DOCTYPE is never in a .rels part,
+    so one is refused before parsing, and with it any entity expansion."""
+    if b"<!doctype" in part.lower():
+        return None
+    try:
+        root = ElementTree.fromstring(part)
+    except ElementTree.ParseError:
+        return None
+    found = []
+    for element in root.iter():
+        if element.tag.rsplit("}", 1)[-1] == "Relationship":
+            kind = element.get("Type", "").rstrip("/").rsplit("/", 1)[-1].lower()
+            found.append((kind, element.get("TargetMode", "").lower()))
+    return found
+
+
+def _ooxml_links(data: bytes, names: list[str]) -> str | None:
+    """Why the package's relationships refuse it (_LINKS or _EMBEDDED), ""
+    if they don't, None if a .rels part cannot be read."""
+    for name in names:
+        if not name.lower().endswith(".rels"):
+            continue
+        part = _read_entry(data, name, RELS_MAX + 1)
+        if part is None or len(part) > RELS_MAX:
+            return None
+        relationships = _relationships(part)
+        if relationships is None:
+            return None
+        for kind, mode in relationships:
+            if kind in _ACTIVE_RELATIONSHIPS:
+                return _EMBEDDED
+            if kind in _EXTERNAL_RELATIONSHIPS and mode == "external":
+                return _LINKS
+    return ""
+
+
 def _ooxml(folder: str) -> Callable[[bytes], bool]:
     """A Word, Excel or PowerPoint file of 2007 and later: a zip with
     [Content_Types].xml and its part folder, no macro project, no part with a
-    macro-enabled content type (such as an embedded .xlsm, #333) and no OLE
-    object or ActiveX control in it. A chart's data, an embedded .xlsx, is
-    not an OLE object and passes."""
+    macro-enabled content type (such as an embedded .xlsm, #333), no OLE
+    object, ActiveX control or altChunk in it, and no linked OLE object,
+    template, subdocument or frame on another computer. A chart's data, an
+    embedded .xlsx, is not an OLE object and passes, and so do hyperlinks."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
@@ -149,6 +204,14 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
         lowered = content_types.lower()
         if b"macroenabled" in lowered or b"vbaproject" in lowered:
             raise InvalidFile(_MACROS)
+        # An ActiveX control kept as XML only has no OLE storage to find.
+        if b"activex" in lowered or any("activex/" in name.lower() for name in names):
+            raise InvalidFile(_EMBEDDED)
+        links = _ooxml_links(data, names)
+        if links is None:
+            return False
+        if links:
+            raise InvalidFile(links)
         ole = _has_ole_storage(data)
         if ole is None:
             return False
@@ -263,10 +326,6 @@ _RTF_DESTINATIONS = frozenset(
 )
 # \uc with its number: how many fallback characters follow each \u.
 _RTF_UC = re.compile(rb"\\uc(?![A-Za-z])(-?\d*)", re.IGNORECASE)
-_LINKS = (
-    "RTF files with links to other files or programs cannot be attached: "
-    "remove them, or save the file as .pdf or .docx"
-)
 
 
 def _field_instruction(data: bytes, pos: int, uc_is_one: bool) -> tuple[str, int]:
