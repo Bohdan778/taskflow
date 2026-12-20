@@ -8,27 +8,39 @@ import { Link, useLocation } from "react-router"
 import { dayStart, today } from "@/features/calendar/dates"
 import type { Project } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
+import {
+  openedFromPageState,
+  TASKS_PAGE,
+  taskDetailsPath,
+} from "@/features/tasks/task-details-route"
 import { browserTimezone } from "@/lib/timezone"
 
-/** Marks the link to a task on the page, for focus after its details close. */
+/**
+ * Marks what opens a task's details on a page (TaskLink, or any focusable
+ * element a page gives it): focus returns there when the details close.
+ */
 export const taskLinkAttribute = "data-task-link"
 
 /**
- * A link that opens the task's details over the board, keeping the board's
- * view and filters (the search) for when the details close.
+ * A link that opens the task's details over the page it is on (the Tasks
+ * board unless `page` says otherwise), keeping the page's view and filters
+ * (the search) for when the details close.
  */
 export function TaskLink({
   task,
+  page = TASKS_PAGE,
   className,
 }: {
   task: Task
+  /** The page under the details, as TaskDetailsSheet's `page`. */
+  page?: string
   className?: string
 }) {
   const { search } = useLocation()
   return (
     <Link
-      to={{ pathname: `/tasks/${task.id}`, search }}
-      state={{ fromTasks: true }}
+      to={{ pathname: taskDetailsPath(page, task.id), search }}
+      state={openedFromPageState}
       className={className}
       {...{ [taskLinkAttribute]: task.id }}
     >
