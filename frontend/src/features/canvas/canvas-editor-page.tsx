@@ -473,7 +473,7 @@ function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
 }
 
 /**
- * Over the canvas while the Section tool is on: a drag draws a section's
+ * Over the canvas (under its panels) while the Section tool is on: a drag draws a section's
  * frame, a click puts one of the usual size there. In screen pixels of the
  * pane; the editor turns the frame into canvas coordinates.
  */
@@ -496,7 +496,9 @@ function SectionDrawer({
   return (
     <div
       ref={box}
-      className="absolute inset-0 z-[5] cursor-crosshair touch-none"
+      // Inside React Flow, above the nodes (4) and under its panels (5): the
+      // tool bar, zoom buttons and selection bar stay usable.
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1284,6 +1286,7 @@ function Editor({
             aria-label="Canvas"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+            {tool === "section" && <SectionDrawer onDraw={onDraw} />}
             <ToolBar tool={tool} onTool={setTool} />
             <ZoomControls
               minimap={minimap}
@@ -1392,7 +1395,6 @@ function Editor({
               </Panel>
             )}
           </ReactFlow>
-          {tool === "section" && <SectionDrawer onDraw={onDraw} />}
           {items.length === 0 && tool === "select" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
               <p className="max-w-xs rounded-lg border bg-card/90 p-4 text-center text-sm text-muted-foreground shadow-xs">
