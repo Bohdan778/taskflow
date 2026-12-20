@@ -82,8 +82,9 @@ export class CanvasSaver {
   private inFlight = false
   private attempt = 0
   private disposed = false
-  private readonly options: Required<Omit<SaverOptions, "onDropped">> &
-    Pick<SaverOptions, "onDropped">
+  private readonly options: Required<Omit<SaverOptions, "onDropped">>
+  /** Said when added cards had to be forgotten; the editor sets it. */
+  private onDropped: ((count: number) => void) | undefined
 
   constructor(options: SaverOptions) {
     this.options = {
@@ -93,6 +94,11 @@ export class CanvasSaver {
       retryDelays: [1000, 2000, 4000],
       ...options,
     }
+    this.onDropped = options.onDropped
+  }
+
+  setOnDropped(listener: ((count: number) => void) | undefined) {
+    this.onDropped = listener
   }
 
   subscribe = (listener: () => void) => {
@@ -137,6 +143,16 @@ export class CanvasSaver {
     this.attempt = 0
     this.set({ status: "saving", error: null })
     this.schedule(0)
+  }
+
+  /** Whether a failed batch waits for its next try. */
+  get retrying(): boolean {
+    return this.attempt > 0
+  }
+
+  /** The editor is open (again: React runs effects twice in dev). */
+  start() {
+    this.disposed = false
   }
 
   /** Whether something is not saved yet (waiting, in flight or failed). */
@@ -255,7 +271,7 @@ export class CanvasSaver {
     )
     if (dropped === 0) return false
     this.set({ overlay })
-    this.options.onDropped?.(dropped)
+    this.onDropped?.(dropped)
     return true
   }
 

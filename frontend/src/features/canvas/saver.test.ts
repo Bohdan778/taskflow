@@ -163,9 +163,9 @@ describe("CanvasSaver", () => {
   })
 
   it("retries three times, then says Not saved and waits for Retry", async () => {
-    const send = vi.fn(async () => {
-      throw new NetworkError("offline")
-    })
+    const send = vi
+      .fn(savingServer())
+      .mockRejectedValue(new NetworkError("offline"))
     const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
     saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
     await vi.advanceTimersByTimeAsync(500)
@@ -181,10 +181,10 @@ describe("CanvasSaver", () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(send).toHaveBeenCalledTimes(4)
 
-    send.mockImplementation(savingServer())
+    send.mockReset().mockImplementation(savingServer())
     saver.retry()
     await vi.advanceTimersByTimeAsync(0)
-    expect(send).toHaveBeenCalledTimes(5)
+    expect(send).toHaveBeenCalledTimes(1)
     expect(saver.getSnapshot().status).toBe("saved")
   })
 

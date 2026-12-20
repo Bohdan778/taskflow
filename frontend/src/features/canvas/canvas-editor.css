@@ -1,0 +1,51 @@
+/*
+ * React Flow's own colours point at our shadcn tokens (spike-213 1), so the
+ * pane, dots, minimap and selection follow the light and dark themes from
+ * index.css. The --xy-* variables win over the library's defaults and its
+ * colorMode classes. The dots take --muted-foreground at a low strength:
+ * --border alone was hard to see, above all in the dark theme.
+ */
+.canvas-editor .react-flow {
+  --xy-background-color: var(--background);
+  --xy-background-pattern-color: color-mix(
+    in oklch,
+    var(--muted-foreground) 35%,
+    transparent
+  );
+  --xy-node-background-color: transparent;
+  --xy-node-border: none;
+  --xy-node-color: var(--card-foreground);
+  --xy-node-boxshadow-selected: none;
+  --xy-selection-background-color: color-mix(
+    in oklch,
+    var(--primary) 12%,
+    transparent
+  );
+  --xy-selection-border: 1px solid var(--primary);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(
+    in oklch,
+    var(--muted) 70%,
+    transparent
+  );
+  --xy-minimap-node-background-color: var(--muted-foreground);
+  --xy-attribution-background-color: transparent;
+}
+
+/* Our card draws its own box; React Flow's default node padding goes. */
+.canvas-editor .react-flow__node-task {
+  padding: 0;
+  border-radius: var(--radius);
+}
+
+.canvas-editor .react-flow__node-task:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent);
+  outline-offset: 2px;
+  border-radius: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-editor .react-flow__viewport {
+    transition: none !important;
+  }
+}

@@ -147,12 +147,13 @@ export type CanvasChangesResult = components["schemas"]["CanvasChangesResult"]
  */
 export const canvasKey = (id: number) => ["tasks", "canvas", id] as const
 
-export function useCanvas(id: number) {
+export function useCanvas(id: number | null) {
   return useQuery({
-    queryKey: canvasKey(id),
+    queryKey: canvasKey(id ?? 0),
+    enabled: id !== null,
     queryFn: async ({ signal }): Promise<CanvasDetail> => {
       const { data } = await api.GET("/api/v1/canvases/{canvas_id}", {
-        params: { path: { canvas_id: id } },
+        params: { path: { canvas_id: id! } },
         signal,
       })
       return data!
