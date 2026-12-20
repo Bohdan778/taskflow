@@ -150,9 +150,8 @@ async def test_delete_removes_items_and_ignores_ids_not_on_the_canvas(client, au
     assert (await client.get(f"{TASKS}/{t2['id']}", headers=auth_headers)).status_code == 200
 
 
-async def test_an_item_created_and_deleted_in_one_batch_is_gone(client, auth_headers, canvas):
-    """Deletes come last, so the item is created and then removed; the
-    answer does not report it."""
+async def test_an_item_updated_and_deleted_in_one_batch_is_gone(client, auth_headers, canvas):
+    """Deletes come first, so the update finds no item and is skipped."""
     t = await _task(client, auth_headers)
     c = card(t["id"])
     first = (await _post(client, auth_headers, canvas["id"], create=[c])).json()
@@ -162,8 +161,36 @@ async def test_an_item_created_and_deleted_in_one_batch_is_gone(client, auth_hea
         client, auth_headers, canvas["id"], update=[{"id": item_id, "x": 5}], delete=[item_id]
     )
 
-    assert r.json() == {"items": [], "ids": {}, "skipped": []}
+    assert r.json() == {"items": [], "ids": {}, "skipped": [item_id]}
     assert (await _content(client, auth_headers, canvas["id"]))["items"] == []
+
+
+@pytest.mark.parametrize("same_client_id", [True, False])
+async def test_a_card_removed_and_put_back_in_one_batch_stays(
+    client, auth_headers, canvas, same_client_id
+):
+    """Remove a card, then undo, both in one batch: the card is on the
+    canvas afterwards (a new item), not refused as a second card of its
+    task nor lost as a repeat of the deleted one."""
+    t = await _task(client, auth_headers)
+    c = card(t["id"])
+    item_id = (await _post(client, auth_headers, canvas["id"], create=[c])).json()["ids"][
+        c["client_id"]
+    ]
+    again = card(t["id"], x=50)
+    if same_client_id:
+        again["client_id"] = c["client_id"]
+
+    r = await _post(client, auth_headers, canvas["id"], delete=[item_id], create=[again])
+
+    assert r.status_code == 200, r.text
+    [item] = r.json()["items"]
+    assert item["id"] != item_id
+    assert r.json()["ids"] == {again["client_id"]: item["id"]}
+    content = await _content(client, auth_headers, canvas["id"])
+    assert [(i["id"], i["task_id"], i["x"]) for i in content["items"]] == [
+        (item["id"], t["id"], 50)
+    ]
 
 
 async def test_an_empty_batch_changes_nothing(client, auth_headers, canvas):
@@ -310,15 +337,13 @@ async def test_one_bad_change_leaves_the_canvas_untouched(client, auth_headers, 
     item = first["items"][0]
     before = await _content(client, auth_headers, canvas["id"])
 
-    # A valid create, a valid update, a valid delete and one card of a task
-    # already on the canvas.
+    # A valid delete, a valid create and a second card of the same task.
     r = await _post(
         client,
         auth_headers,
         canvas["id"],
-        create=[card(t2["id"]), card(t1["id"])],
-        update=[{"id": item["id"], "x": 500}],
         delete=[item["id"]],
+        create=[card(t1["id"]), card(t2["id"]), card(t2["id"])],
     )
     assert r.status_code == 409, r.text
     # A bad update after valid creates.

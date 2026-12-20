@@ -146,11 +146,12 @@ async def apply_changes(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """A batch of item changes, saved all or nothing: creates, then updates,
-    then deletes. A create whose client_id is already on the canvas returns
-    that item and changes nothing, so a repeated batch is safe. An update of
-    an item no longer on the canvas is skipped (its id is in `skipped`); a
-    delete of one does nothing. Kinds other than `task` are not taken yet."""
+    """A batch of item changes, saved all or nothing: deletes, then creates,
+    then updates (a card removed and put back in one batch stays). A create
+    whose client_id is already on the canvas returns that item and changes
+    nothing, so a repeated batch is safe. An update of an item no longer on
+    the canvas is skipped (its id is in `skipped`); a delete of one does
+    nothing. Kinds other than `task` are not taken yet."""
     try:
         result = await canvas_service.apply_changes(session, current_user.id, canvas_id, data.items)
     except _ERRORS as e:

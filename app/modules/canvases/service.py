@@ -436,14 +436,15 @@ async def _update_items(
 async def apply_changes(
     session: AsyncSession, user_id: int, canvas_id: int, changes: ItemChanges
 ) -> ChangesResult:
-    """POST /canvases/{id}/changes: creates, then updates, then deletes, all
-    under the canvas lock. Any error leaves the whole batch unsaved (the
-    caller does not commit). A delete of an item not on the canvas does
-    nothing. Raises CanvasNotFound, TaskNotFound, TaskAlreadyOnCanvas,
-    ClientIdTaken, InvalidItem, TooManyItems. Does not commit."""
+    """POST /canvases/{id}/changes: deletes, then creates, then updates, all
+    under the canvas lock. Deletes go first, so a batch that removes a card
+    and puts its task back (an undo of the removal, merged into one batch)
+    leaves the card on the canvas. Any error leaves the whole batch unsaved
+    (the caller does not commit). A delete of an item not on the canvas
+    does nothing; an update of one is skipped. Raises CanvasNotFound,
+    TaskNotFound, TaskAlreadyOnCanvas, ClientIdTaken, InvalidItem,
+    TooManyItems. Does not commit."""
     canvas = await _user_canvas(session, user_id, canvas_id, lock="update")
-    created, new, ids = await _create_items(session, user_id, canvas, changes)
-    updated, skipped = await _update_items(session, canvas, changes.update)
     deleted: set[int] = set()
     if changes.delete:
         deleted = set(
@@ -453,6 +454,8 @@ async def apply_changes(
                 .returning(CanvasItem.id)
             )
         )
+    created, new, ids = await _create_items(session, user_id, canvas, changes)
+    updated, skipped = await _update_items(session, canvas, changes.update)
     await session.flush()
     count = await session.scalar(
         select(func.count()).select_from(CanvasItem).where(CanvasItem.canvas_id == canvas.id)
@@ -462,7 +465,7 @@ async def apply_changes(
     if new or updated or deleted:
         canvas.updated_at = func.now()
         await session.flush()
-    shown = {item.id for item in (*created, *updated)} - deleted
+    shown = {item.id for item in (*created, *updated)}
     items = list(
         await session.scalars(
             select(CanvasItem)
@@ -471,8 +474,4 @@ async def apply_changes(
             .execution_options(populate_existing=True)
         )
     )
-    return ChangesResult(
-        items=items,
-        ids={client_id: id_ for client_id, id_ in ids.items() if id_ not in deleted},
-        skipped=skipped,
-    )
+    return ChangesResult(items=items, ids=ids, skipped=skipped)

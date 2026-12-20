@@ -783,11 +783,12 @@ export interface paths {
         put?: never;
         /**
          * Apply Changes
-         * @description A batch of item changes, saved all or nothing: creates, then updates,
-         *     then deletes. A create whose client_id is already on the canvas returns
-         *     that item and changes nothing, so a repeated batch is safe. An update of
-         *     an item no longer on the canvas is skipped (its id is in `skipped`); a
-         *     delete of one does nothing. Kinds other than `task` are not taken yet.
+         * @description A batch of item changes, saved all or nothing: deletes, then creates,
+         *     then updates (a card removed and put back in one batch stays). A create
+         *     whose client_id is already on the canvas returns that item and changes
+         *     nothing, so a repeated batch is safe. An update of an item no longer on
+         *     the canvas is skipped (its id is in `skipped`); a delete of one does
+         *     nothing. Kinds other than `task` are not taken yet.
          */
         post: operations["apply_changes_api_v1_canvases__canvas_id__changes_post"];
         delete?: never;
@@ -947,8 +948,8 @@ export interface components {
         };
         /**
          * CanvasChanges
-         * @description Body of POST /canvases/{id}/changes: applied all or nothing, creates
-         *     first, then updates, then deletes. Connectors get a field of their own
+         * @description Body of POST /canvases/{id}/changes: applied all or nothing, deletes
+         *     first, then creates, then updates. Connectors get a field of their own
          *     in stage B.
          */
         CanvasChanges: {

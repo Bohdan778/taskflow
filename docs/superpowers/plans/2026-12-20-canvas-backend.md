@@ -15,7 +15,7 @@
 - Existing tables and endpoints do not change (plan principle 5). `ensure_linkable` is reused as is.
 - `GET /canvases/{id}` returns `tasks` (TaskRead of every card), not `projects`.
 - Batch shape, forward-compatible with connectors (B4) and other kinds (B1, C1): `{"items": {"create": [...], "update": [...], "delete": [...]}}`; B4 adds `"connectors"` with the same three lists. The answer: `items` (every created, replayed or updated item as saved), `ids` (`client_id → id` of the created and replayed ones) and `skipped` (ids of updates whose item is no longer on the canvas).
-- Order inside a batch: create, then update, then delete. Repeat of a `client_id` already on the canvas returns that item and changes nothing; the same `client_id` twice in one batch, or the same id twice in `update`, is a 422.
+- Order inside a batch: delete, then create, then update (review of #345: a card removed and put back in one batch must stay). Repeat of a `client_id` already on the canvas returns that item and changes nothing; the same `client_id` twice in one batch, or the same id twice in `update`, is a 422.
 - Limits from spec 8.2 that apply now: 100 canvases a user, 2000 items a canvas (counted after the batch), coordinates within ±1,000,000 and finite, `data` at most 64 KB (a CHECK too), a task card 200–480 wide and at least 72 high (spec 6.2).
 - Errors: foreign or missing canvas or task → 404; card for a task already on the canvas → 409 `task_already_on_canvas`, also when the UNIQUE index catches it; limits → 409 `canvas_limit` / `canvas_items_limit`.
 

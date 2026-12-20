@@ -213,8 +213,8 @@ class ItemChanges(BaseModel):
 
 
 class CanvasChanges(BaseModel):
-    """Body of POST /canvases/{id}/changes: applied all or nothing, creates
-    first, then updates, then deletes. Connectors get a field of their own
+    """Body of POST /canvases/{id}/changes: applied all or nothing, deletes
+    first, then creates, then updates. Connectors get a field of their own
     in stage B."""
 
     items: ItemChanges = Field(default_factory=ItemChanges)
