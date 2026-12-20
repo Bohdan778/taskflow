@@ -130,7 +130,21 @@ async def _user_canvas(
     return canvas
 
 
-async def _summaries(session: AsyncSession, canvases: Sequence[Canvas]) -> list[CanvasSummary]:
+def _shown_items(user_id: int):
+    """Items whose task, if any, is the user's and visible, for a query that
+    outer-joins Task on the item's task_id. A card written past the API for
+    someone else's task is shown, counted, changed and copied nowhere: the
+    list, GET, a batch's repeats and updates and a duplicate skip it (a
+    delete of it, on the user's own canvas, still removes it)."""
+    return or_(
+        CanvasItem.task_id.is_(None),
+        and_(Task.user_id == user_id, task_service.visible_tasks()),
+    )
+
+
+async def _summaries(
+    session: AsyncSession, user_id: int, canvases: Sequence[Canvas]
+) -> list[CanvasSummary]:
     """Each canvas with its item count and its preview: the PREVIEW_MAX
     lowest items (by layer, then id)."""
     by_id = {
@@ -152,7 +166,8 @@ async def _summaries(session: AsyncSession, canvases: Sequence[Canvas]) -> list[
             .label("rank"),
             func.count().over(partition_by=CanvasItem.canvas_id).label("total"),
         )
-        .where(CanvasItem.canvas_id.in_(by_id))
+        .outerjoin(Task, Task.id == CanvasItem.task_id)
+        .where(CanvasItem.canvas_id.in_(by_id), _shown_items(user_id))
         .subquery()
     )
     rows = await session.execute(
@@ -174,7 +189,7 @@ async def list_canvases(session: AsyncSession, user_id: int) -> list[CanvasSumma
         .where(Canvas.user_id == user_id)
         .order_by(Canvas.updated_at.desc(), Canvas.id.desc())
     )
-    return await _summaries(session, list(canvases))
+    return await _summaries(session, user_id, list(canvases))
 
 
 async def _check_room_for_canvas(session: AsyncSession, user_id: int) -> None:
@@ -195,13 +210,13 @@ async def create_canvas(
     session.add(canvas)
     await session.flush()
     await session.refresh(canvas)
-    return (await _summaries(session, [canvas]))[0]
+    return (await _summaries(session, user_id, [canvas]))[0]
 
 
 async def get_summary(session: AsyncSession, user_id: int, canvas_id: int) -> CanvasSummary:
     """One canvas as the list shows it. Raises CanvasNotFound."""
     canvas = await _user_canvas(session, user_id, canvas_id)
-    return (await _summaries(session, [canvas]))[0]
+    return (await _summaries(session, user_id, [canvas]))[0]
 
 
 async def update_canvas(
@@ -215,7 +230,7 @@ async def update_canvas(
         setattr(canvas, key, value)
     await session.flush()
     await session.refresh(canvas)
-    return (await _summaries(session, [canvas]))[0]
+    return (await _summaries(session, user_id, [canvas]))[0]
 
 
 async def delete_canvas(session: AsyncSession, user_id: int, canvas_id: int) -> None:
@@ -244,7 +259,7 @@ async def duplicate_canvas(session: AsyncSession, user_id: int, canvas_id: int) 
     await session.execute(
         select(Task.id)
         .join(CanvasItem, CanvasItem.task_id == Task.id)
-        .where(CanvasItem.canvas_id == source.id)
+        .where(CanvasItem.canvas_id == source.id, Task.user_id == user_id)
         .with_for_update(of=Task, read=True, key_share=True)
     )
     copy = Canvas(user_id=user_id, name=_copy_name(source.name), description=source.description)
@@ -270,7 +285,9 @@ async def duplicate_canvas(session: AsyncSession, user_id: int, canvas_id: int) 
             select(
                 literal(copy.id).label("canvas_id"),
                 *(getattr(CanvasItem, c) for c in columns),
-            ).where(CanvasItem.canvas_id == source.id),
+            )
+            .outerjoin(Task, Task.id == CanvasItem.task_id)
+            .where(CanvasItem.canvas_id == source.id, _shown_items(user_id)),
         )
     )
     params = {"source": source.id, "copy": copy.id}
@@ -303,16 +320,7 @@ async def duplicate_canvas(session: AsyncSession, user_id: int, canvas_id: int) 
         params,
     )
     await session.refresh(copy)
-    return (await _summaries(session, [copy]))[0]
-
-
-def _shown_items(user_id: int):
-    """Items whose task, if any, is the user's and visible: a card written
-    past the API for someone else's task shows neither the task nor itself."""
-    return or_(
-        CanvasItem.task_id.is_(None),
-        and_(Task.user_id == user_id, task_service.visible_tasks()),
-    )
+    return (await _summaries(session, user_id, [copy]))[0]
 
 
 async def get_canvas(session: AsyncSession, user_id: int, canvas_id: int) -> CanvasContent:
@@ -368,8 +376,12 @@ async def _create_items(
     existing = {
         item.client_id: item
         for item in await session.scalars(
-            select(CanvasItem).where(
-                CanvasItem.canvas_id == canvas.id, CanvasItem.client_id.in_(client_ids)
+            select(CanvasItem)
+            .outerjoin(Task, Task.id == CanvasItem.task_id)
+            .where(
+                CanvasItem.canvas_id == canvas.id,
+                CanvasItem.client_id.in_(client_ids),
+                _shown_items(user_id),
             )
         )
     }
@@ -414,7 +426,7 @@ async def _create_items(
 
 
 async def _update_items(
-    session: AsyncSession, canvas: Canvas, updates: list[ItemUpdate]
+    session: AsyncSession, user_id: int, canvas: Canvas, updates: list[ItemUpdate]
 ) -> tuple[list[CanvasItem], list[int]]:
     """The batch's updates. The rows are locked first: an item a task's
     delete is removing finishes going and lands in skipped, instead of an
@@ -423,8 +435,13 @@ async def _update_items(
         item.id: item
         for item in await session.scalars(
             select(CanvasItem)
-            .where(CanvasItem.canvas_id == canvas.id, CanvasItem.id.in_([u.id for u in updates]))
-            .with_for_update(key_share=True)
+            .outerjoin(Task, Task.id == CanvasItem.task_id)
+            .where(
+                CanvasItem.canvas_id == canvas.id,
+                CanvasItem.id.in_([u.id for u in updates]),
+                _shown_items(user_id),
+            )
+            .with_for_update(of=CanvasItem, key_share=True)
             .execution_options(populate_existing=True)
         )
     }
@@ -463,7 +480,7 @@ async def apply_changes(
             )
         )
     created, new, ids = await _create_items(session, user_id, canvas, changes)
-    updated, skipped = await _update_items(session, canvas, changes.update)
+    updated, skipped = await _update_items(session, user_id, canvas, changes.update)
     await session.flush()
     count = await session.scalar(
         select(func.count()).select_from(CanvasItem).where(CanvasItem.canvas_id == canvas.id)

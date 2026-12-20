@@ -455,21 +455,29 @@ async def test_a_card_of_a_foreign_task_written_past_the_api_does_not_leak(
     own = await _task(client, auth_headers, "mine")
     await _post(client, auth_headers, canvas["id"], create=[card(own["id"])])
     foreign = await _task(client, other_auth_headers, "secret")
+    client_id = uuid.uuid4()
     async with db_engine.begin() as conn:
-        await conn.execute(
+        foreign_item = await conn.scalar(
             text(
                 "INSERT INTO canvas_items (canvas_id, kind, task_id, client_id,"
                 " x, y, width, height, z, data)"
-                " VALUES (:c, 'task', :t, :cid, 0, 0, 240, 96, 0, '{}')"
+                " VALUES (:c, 'task', :t, :cid, 0, 0, 240, 96, 0, '{}') RETURNING id"
             ),
-            {"c": canvas["id"], "t": foreign["id"], "cid": uuid.uuid4()},
+            {"c": canvas["id"], "t": foreign["id"], "cid": client_id},
         )
 
     content = await _content(client, auth_headers, canvas["id"])
-
     assert [t["title"] for t in content["tasks"]] == ["mine"]
     assert [i["task_id"] for i in content["items"]] == [own["id"]]
     assert "secret" not in str(content)
+    # Nor in the list, a batch's update or a duplicate.
+    [listed] = (await client.get(URL, headers=auth_headers)).json()
+    assert listed["items_count"] == len(listed["preview"]) == 1
+    r = await _post(client, auth_headers, canvas["id"], update=[{"id": foreign_item, "x": 1}])
+    assert r.json() == {"items": [], "ids": {}, "skipped": [foreign_item]}
+    copy = (await client.post(f"{URL}/{canvas['id']}/duplicate", headers=auth_headers)).json()
+    copied = await _content(client, auth_headers, copy["id"])
+    assert [i["task_id"] for i in copied["items"]] == [own["id"]]
 
 
 async def test_status_change_in_tasks_shows_on_the_card(client, auth_headers, canvas):
