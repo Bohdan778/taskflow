@@ -256,6 +256,7 @@ def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bo
             for name in names:
                 handlers = scan()
                 parser = expat.ParserCreate(namespace_separator=" ")
+                parser.buffer_text = True  # fewer, longer text callbacks
                 parser.StartElementHandler = handlers.start
                 parser.EndElementHandler = handlers.end
                 parser.CharacterDataHandler = handlers.text
@@ -453,27 +454,49 @@ class _ExcelFormulas(_XmlScan):
             self.formula.append(chars)
 
 
+# The only elements the two scans below act on, by full expat name: every
+# other element is skipped with one set lookup, which keeps a part of
+# millions of runs fast.
+_OFFICE_ELEMENTS = frozenset(
+    f"{namespace} {local}"
+    for namespaces, locals_ in (
+        (
+            _WORD_NAMESPACES,
+            ("fldSimple", "fldChar", "instrText", "delInstrText", *_WORD_MAIL_MERGE_SOURCES),
+        ),
+        (_EXCEL_NAMESPACES, ("f", "definedName")),
+    )
+    for namespace in namespaces
+    for local in locals_
+)
+
+
 class _OfficeScan(_XmlScan):
     """Word fields and Excel formulas, in one pass over a part."""
 
     def __init__(self) -> None:
-        self.scans = (_WordFields(), _ExcelFormulas())
+        self.word = _WordFields()
+        self.excel = _ExcelFormulas()
 
     def start(self, name: str, attributes: dict[str, str]) -> None:
-        for scan in self.scans:
-            scan.start(name, attributes)
+        if name in _OFFICE_ELEMENTS:
+            self.word.start(name, attributes)
+            self.excel.start(name, attributes)
 
     def end(self, name: str) -> None:
-        for scan in self.scans:
-            scan.end(name)
+        if name in _OFFICE_ELEMENTS:
+            self.word.end(name)
+            self.excel.end(name)
 
     def text(self, chars: str) -> None:
-        for scan in self.scans:
-            scan.text(chars)
+        if self.word.instruction_text is not None:
+            self.word.text(chars)
+        if self.excel.formula is not None:
+            self.excel.text(chars)
 
     def finish(self) -> None:
-        for scan in self.scans:
-            scan.finish()
+        self.word.finish()
+        self.excel.finish()
 
 
 # OpenDocument elements that link to another program (DDE) or pull a
