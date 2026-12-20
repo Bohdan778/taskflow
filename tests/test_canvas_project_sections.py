@@ -57,7 +57,7 @@ async def test_a_project_not_yours_is_404(
     r = await _post(client, auth_headers, canvas["id"], create=[section(project_id=project_id)])
 
     assert r.status_code == 404, r.text
-    assert r.json()["error"]["message"] == "Project not found"
+    assert r.json()["error"]["code"] == "project_not_found"
     assert (await _content(client, auth_headers, canvas["id"]))["items"] == []
 
 

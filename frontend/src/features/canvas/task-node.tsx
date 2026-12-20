@@ -50,6 +50,16 @@ export type TaskNodeData = {
   onOpen(taskId: number): void
   /** Says that the Done toggle failed. */
   onStatusError(task: Task, error: unknown): void
+  /**
+   * The card lies in a project section while its task is in another
+   * project (#219, spec 6.5): it says so and offers to move the task back
+   * (not to an archived project) or to take the card out of the section.
+   */
+  elsewhere?: {
+    project: Project
+    onMoveBack?(): void
+    onTakeOut(): void
+  }
 }
 
 export type TaskNode = Node<TaskNodeData, "task">
@@ -196,6 +206,33 @@ export const TaskCardNode = memo(function TaskCardNode({
               <span>No project</span>
             )}
           </div>
+          {data.elsewhere && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
+              <span className="font-medium text-amber-700 dark:text-amber-400">
+                In another project
+              </span>
+              {data.elsewhere.onMoveBack && (
+                <button
+                  type="button"
+                  aria-label={`Move task back to ${data.elsewhere.project.name}: ${task.title}`}
+                  onClick={data.elsewhere.onMoveBack}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  className="nodrag rounded-md px-1.5 py-0.5 font-medium underline-offset-2 outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  Move task back
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={`Take card out of section: ${task.title}`}
+                onClick={data.elsewhere.onTakeOut}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className="nodrag rounded-md px-1.5 py-0.5 font-medium underline-offset-2 outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                Take card out of section
+              </button>
+            </div>
+          )}
         </div>
       </article>
       {selected && (

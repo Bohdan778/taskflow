@@ -93,7 +93,8 @@ export function shownRect(item: Item): Rect {
 
 /**
  * Whether `section` may hold `item` by spec 6.3: not the item itself or a
- * section inside it, not collapsed, and not three deep.
+ * section inside it, not collapsed, and not three deep. A closed section
+ * (an archived project's, spec 6.5) takes no task card.
  */
 export function canHold(
   items: readonly Item[],
@@ -101,6 +102,7 @@ export function canHold(
   item: Item
 ): boolean {
   if (!isSection(section) || section.data.collapsed) return false
+  if (section.closed && item.kind === "task") return false
   if (section.clientId === item.clientId) return false
   if (descendants(items, item.clientId).includes(section.clientId)) {
     return false

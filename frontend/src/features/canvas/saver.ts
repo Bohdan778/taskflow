@@ -5,12 +5,14 @@
  * server is sent again after 1, 2 and 4 s; after that the editor says
  * "Not saved" and the user can try again.
  *
- * Three answers can be put right here, without the user: a 409
+ * Four answers can be put right here, without the user: a 409
  * task_already_on_canvas (the task was put on this canvas in another tab)
  * and a 404 for a task (it was deleted meanwhile): the cards added here for
  * those tasks are forgotten; and a 422 section_nesting (another tab nested
  * sections meanwhile, so a section move here would make them three deep):
- * the sections' moves are taken back (#218). Then the rest goes out again.
+ * the sections' moves are taken back (#218); and a 404 project_not_found
+ * (a project deleted while its new section waited to be saved): that
+ * section becomes a plain one (#219). Then the rest goes out again.
  *
  * It lives outside React (useCanvasSaver holds one per canvas), so the
  * timers and the request in flight do not depend on renders.
@@ -29,6 +31,7 @@ import {
   buildBatch,
   dropAddedCards,
   dropSectionMoves,
+  dropSectionProjects,
   emptyOverlay,
   settle,
   type Overlay,
@@ -91,6 +94,7 @@ export class CanvasSaver {
   private onDropped: ((count: number) => void) | undefined
   /** Said when sections' moves were taken back; the editor sets it. */
   private onUnnested: ((count: number) => void) | undefined
+  private onUnprojected: ((count: number) => void) | undefined
 
   constructor(options: SaverOptions) {
     this.options = {
@@ -109,6 +113,11 @@ export class CanvasSaver {
 
   setOnUnnested(listener: ((count: number) => void) | undefined) {
     this.onUnnested = listener
+  }
+
+  /** Said when new project sections became plain ones (#219). */
+  setOnUnprojected(listener: ((count: number) => void) | undefined) {
+    this.onUnprojected = listener
   }
 
   subscribe = (listener: () => void) => {
@@ -259,6 +268,23 @@ export class CanvasSaver {
     }
     if (
       error instanceof ApiError &&
+      error.status === 404 &&
+      error.code === "project_not_found"
+    ) {
+      try {
+        if (await this.unproject()) {
+          this.schedule(0)
+          return
+        }
+      } catch (reloadError) {
+        this.giveUp(reloadError)
+        return
+      }
+      this.giveUp(error)
+      return
+    }
+    if (
+      error instanceof ApiError &&
       ((error.status === 409 && error.code === "task_already_on_canvas") ||
         error.status === 404)
     ) {
@@ -323,6 +349,23 @@ export class CanvasSaver {
     if (dropped === 0) return false
     this.set({ overlay })
     this.onUnnested?.(dropped)
+    return true
+  }
+
+  /**
+   * Makes the new project sections plain ones after their project was
+   * deleted. True if any changed, so the rest can go out again.
+   */
+  private async unproject(): Promise<boolean> {
+    const { queryClient } = this.options
+    await queryClient.refetchQueries({ queryKey: this.key, exact: true })
+    const { overlay, dropped } = dropSectionProjects(
+      this.serverItems(),
+      this.state.overlay
+    )
+    if (dropped === 0) return false
+    this.set({ overlay })
+    this.onUnprojected?.(dropped)
     return true
   }
 

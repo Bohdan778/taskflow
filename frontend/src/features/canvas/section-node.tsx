@@ -8,6 +8,11 @@
  * section and the cards in it stay easy to reach. The chevron collapses
  * the section to its header with "N items"; a double click on the name or
  * the pencil renames it. Selected and open, the corner handle resizes it.
+ *
+ * A project section (#219, spec 6.5) shows its project's name and colour,
+ * a folder icon and "Project section"; its name follows the project's, so
+ * it is not renamed here. An archived project's section is grey, says
+ * "Archived project" and takes no task card.
  */
 import {
   NodeResizeControl,
@@ -16,7 +21,12 @@ import {
   type NodeProps,
 } from "@xyflow/react"
 import { cn } from "cn"
-import { ChevronDownIcon, ChevronRightIcon, PencilIcon } from "lucide-react"
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  PencilIcon,
+} from "lucide-react"
 import { memo, useRef, useState, type KeyboardEvent } from "react"
 
 import { SECTION_HEADER } from "@/features/canvas/sections"
@@ -32,6 +42,10 @@ export type SectionNodeData = {
   count: number
   /** An item dragged over it would land in it. */
   target: boolean
+  /** What landing there does, when it moves a task ("Move to Backend"). */
+  targetLabel?: string
+  /** A project section's project, as the project list has it now. */
+  project?: { color: string | null; archived: boolean }
   /** The name is being edited. */
   editing: boolean
   onEdit(clientId: string): void
@@ -90,19 +104,30 @@ export const SectionCardNode = memo(function SectionCardNode({
   data,
   selected,
 }: NodeProps<SectionNode>) {
-  const { name, collapsed, count, target, editing } = data
+  const { name, collapsed, count, target, editing, project } = data
   const Chevron = collapsed ? ChevronRightIcon : ChevronDownIcon
+  const archived = project?.archived ?? false
   return (
     <>
       <section
-        aria-label={`Section: ${name}`}
+        aria-label={`${project ? "Project section" : "Section"}: ${name}`}
         data-collapsed={collapsed || undefined}
+        data-project={project ? (archived ? "archived" : "active") : undefined}
         className={cn(
           "canvas-section flex h-full w-full flex-col rounded-xl border-2 border-dashed border-muted-foreground/40 bg-muted/30",
+          project && !archived && "border-solid",
+          archived &&
+            "border-muted-foreground/30 bg-muted/60 text-muted-foreground",
           collapsed && "border-solid bg-card",
           selected && "border-solid border-ring",
           target && "border-solid border-primary bg-primary/10"
         )}
+        // The project's own colour, chosen by the user, on the frame.
+        style={
+          project?.color && !archived && !target && !selected
+            ? { borderColor: project.color }
+            : undefined
+        }
       >
         <header
           className="canvas-section-header flex shrink-0 items-center gap-1.5 px-2"
@@ -119,7 +144,25 @@ export const SectionCardNode = memo(function SectionCardNode({
           >
             <Chevron aria-hidden="true" className="size-4" />
           </button>
-          {editing ? (
+          {project && (
+            <FolderIcon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground"
+              style={
+                project.color && !archived
+                  ? { color: project.color }
+                  : undefined
+              }
+            />
+          )}
+          {project ? (
+            <>
+              <h3 className="min-w-0 truncate text-sm font-semibold">{name}</h3>
+              <span className="shrink-0 rounded-sm border px-1.5 text-xs whitespace-nowrap text-muted-foreground">
+                {archived ? "Archived project" : "Project section"}
+              </span>
+            </>
+          ) : editing ? (
             <NameField name={name} onDone={(next) => data.onRename(id, next)} />
           ) : (
             <>
@@ -151,7 +194,7 @@ export const SectionCardNode = memo(function SectionCardNode({
           )}
           {target && !collapsed && (
             <span className="ml-auto shrink-0 text-xs font-medium text-primary">
-              Move here
+              {data.targetLabel ?? "Move here"}
             </span>
           )}
         </header>

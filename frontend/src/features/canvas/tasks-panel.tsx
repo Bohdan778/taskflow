@@ -1,5 +1,6 @@
-import { PlusIcon, SearchIcon } from "lucide-react"
-import { useId, useMemo, useState } from "react"
+import { FolderIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { cn } from "cn"
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,12 +12,17 @@ import {
   type PanelProject,
   type PanelStatus,
 } from "@/features/canvas/panel"
+import { openTasksOf } from "@/features/canvas/project-sections"
 import type { Project } from "@/features/tasks/api"
 import type { Task } from "@/features/tasks/board"
 import { ProjectLabel } from "@/features/tasks/task-card"
 
 /** The drag type of a task from the panel (HTML5 drag, spike-213 4). */
 export const TASK_DRAG_TYPE = "application/x-taskflow-task"
+/** The drag type of a project from the panel's Projects tab (#219). */
+export const PROJECT_DRAG_TYPE = "application/x-taskflow-project"
+
+type Tab = "tasks" | "projects"
 
 const STATUS_OPTIONS: { value: PanelStatus; label: string }[] = [
   { value: "open", label: "Open" },
@@ -35,6 +41,98 @@ type TasksPanelProps = {
   projects: Project[] | undefined
   /** Puts the task on the canvas, in the middle of the view. */
   onAdd(task: Task): void
+  /** The projects that have a section on this canvas. */
+  projectsOnCanvas: ReadonlySet<number>
+  /** Puts a project section on the canvas, in the middle of the view. */
+  onAddProject(project: Project): void
+}
+
+/**
+ * The panel's Projects tab (#219, spec 6.4): the active projects, each with
+ * how many of its open tasks are not on the canvas. Dragging a project onto
+ * the canvas, or its + button, makes a section of it.
+ */
+function ProjectsTab({
+  tasks,
+  projects,
+  onCanvas,
+  projectsOnCanvas,
+  onAddProject,
+}: {
+  tasks: Task[] | undefined
+  projects: Project[] | undefined
+  onCanvas: ReadonlySet<number>
+  projectsOnCanvas: ReadonlySet<number>
+  onAddProject(project: Project): void
+}) {
+  const active = (projects ?? []).filter((p) => p.status === "active")
+  if (projects === undefined) {
+    return <p className="text-sm text-muted-foreground">Loading projects…</p>
+  }
+  return (
+    <>
+      <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        Active projects · {active.length}
+      </p>
+      {active.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No active projects. Make one in Projects.
+        </p>
+      ) : (
+        <ul aria-label="Active projects" className="flex flex-col gap-2">
+          {active.map((project) => {
+            const open = openTasksOf(tasks ?? [], project.id, onCanvas).length
+            return (
+              <li
+                key={project.id}
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(
+                    PROJECT_DRAG_TYPE,
+                    String(project.id)
+                  )
+                  event.dataTransfer.effectAllowed = "copy"
+                }}
+                className="flex cursor-grab items-start gap-2 rounded-lg border bg-background p-2 text-sm active:cursor-grabbing"
+              >
+                <FolderIcon
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  // The project's own colour, chosen by the user.
+                  style={project.color ? { color: project.color } : undefined}
+                />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="font-medium wrap-break-word">
+                    {project.name}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {open === 1
+                      ? "1 open task not on the canvas"
+                      : `${open} open tasks not on the canvas`}
+                    {projectsOnCanvas.has(project.id) &&
+                      " · Has a section here"}
+                  </span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Add project section: ${project.name}`}
+                  title="Add a section of this project"
+                  onClick={() => onAddProject(project)}
+                >
+                  <PlusIcon aria-hidden="true" />
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <p className="mt-auto pt-2 text-xs text-muted-foreground">
+        Drag a project onto the canvas, or press +, to make a section of it. A
+        task card dropped in it moves to that project.
+      </p>
+    </>
+  )
 }
 
 /**
@@ -49,9 +147,24 @@ export function TasksPanel({
   onCanvas,
   projects,
   onAdd,
+  projectsOnCanvas,
+  onAddProject,
 }: TasksPanelProps) {
   const [filters, setFilters] = useState<PanelFilters>(defaultPanelFilters)
-  const headingId = useId()
+  const [tab, setTab] = useState<Tab>("tasks")
+  const id = useId()
+  const tabIds = { tasks: `${id}-tasks`, projects: `${id}-projects` }
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
+    tasks: null,
+    projects: null,
+  })
+  function onTabKey(event: KeyboardEvent) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    const next = tab === "tasks" ? "projects" : "tasks"
+    setTab(next)
+    tabRefs.current[next]?.focus()
+  }
   const shown = useMemo(
     () => panelTasks(tasks ?? [], onCanvas, filters),
     [tasks, onCanvas, filters]
@@ -64,68 +177,112 @@ export function TasksPanel({
 
   return (
     <aside
-      aria-labelledby={headingId}
+      aria-labelledby={tabIds[tab]}
       className="flex w-72 shrink-0 flex-col border-r bg-card"
     >
       <div className="flex flex-col gap-2 border-b p-3">
-        <h2 id={headingId} className="text-sm font-semibold">
-          Tasks
-        </h2>
-        <div className="relative">
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            aria-label="Search tasks"
-            placeholder="Search tasks"
-            value={filters.query}
-            onChange={(event) =>
-              setFilters((f) => ({ ...f, query: event.target.value }))
-            }
-            className="pl-8"
-          />
+        <div
+          role="tablist"
+          aria-label="Side panel"
+          className="flex gap-1 rounded-lg bg-muted p-0.5"
+          onKeyDown={onTabKey}
+        >
+          {(["tasks", "projects"] as const).map((t) => (
+            <button
+              key={t}
+              ref={(el) => {
+                tabRefs.current[t] = el
+              }}
+              id={tabIds[t]}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              aria-controls={`${id}-panel`}
+              tabIndex={tab === t ? 0 : -1}
+              onClick={() => setTab(t)}
+              className={cn(
+                "flex-1 rounded-md px-2 py-1 text-sm font-semibold text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                tab === t && "bg-background text-foreground shadow-xs"
+              )}
+            >
+              {t === "tasks" ? "Tasks" : "Projects"}
+            </button>
+          ))}
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <NativeSelect
-            aria-label="Project"
-            value={String(filters.project)}
-            onChange={(event) => {
-              const value = event.target.value
-              const project: PanelProject =
-                value === "all" || value === "none" ? value : Number(value)
-              setFilters((f) => ({ ...f, project }))
-            }}
-          >
-            <NativeSelectOption value="all">All projects</NativeSelectOption>
-            <NativeSelectOption value="none">No project</NativeSelectOption>
-            {activeProjects.map((p) => (
-              <NativeSelectOption key={p.id} value={String(p.id)}>
-                {p.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="Status"
-            value={filters.status}
-            onChange={(event) =>
-              setFilters((f) => ({
-                ...f,
-                status: event.target.value as PanelStatus,
-              }))
-            }
-          >
-            {STATUS_OPTIONS.map((o) => (
-              <NativeSelectOption key={o.value} value={o.value}>
-                {o.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
+        {tab === "tasks" && (
+          <>
+            <div className="relative">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Search tasks"
+                placeholder="Search tasks"
+                value={filters.query}
+                onChange={(event) =>
+                  setFilters((f) => ({ ...f, query: event.target.value }))
+                }
+                className="pl-8"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <NativeSelect
+                aria-label="Project"
+                value={String(filters.project)}
+                onChange={(event) => {
+                  const value = event.target.value
+                  const project: PanelProject =
+                    value === "all" || value === "none" ? value : Number(value)
+                  setFilters((f) => ({ ...f, project }))
+                }}
+              >
+                <NativeSelectOption value="all">
+                  All projects
+                </NativeSelectOption>
+                <NativeSelectOption value="none">No project</NativeSelectOption>
+                {activeProjects.map((p) => (
+                  <NativeSelectOption key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <NativeSelect
+                aria-label="Status"
+                value={filters.status}
+                onChange={(event) =>
+                  setFilters((f) => ({
+                    ...f,
+                    status: event.target.value as PanelStatus,
+                  }))
+                }
+              >
+                {STATUS_OPTIONS.map((o) => (
+                  <NativeSelectOption key={o.value} value={o.value}>
+                    {o.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+          </>
+        )}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-        {failed ? (
+      <div
+        id={`${id}-panel`}
+        role="tabpanel"
+        aria-labelledby={tabIds[tab]}
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3"
+      >
+        {tab === "projects" ? (
+          <ProjectsTab
+            tasks={tasks}
+            projects={projects}
+            onCanvas={onCanvas}
+            projectsOnCanvas={projectsOnCanvas}
+            onAddProject={onAddProject}
+          />
+        ) : failed ? (
           <p role="alert" className="text-sm text-destructive">
             Could not load tasks.
           </p>

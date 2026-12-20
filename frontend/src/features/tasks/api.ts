@@ -280,6 +280,31 @@ export function useUpdateTask(id: number) {
 }
 
 /**
+ * Moves a task to a project, or to none (PATCH /tasks/{id} with project_id
+ * only), for the task named in each call: a card dropped in a canvas's
+ * project section and its Undo (#219). A 409 means the project is archived.
+ */
+export function useChangeTaskProject() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      taskId,
+      projectId,
+    }: {
+      taskId: number
+      projectId: number | null
+    }) => {
+      const { data } = await api.PATCH("/api/v1/tasks/{task_id}", {
+        params: { path: { task_id: taskId } },
+        body: { project_id: projectId },
+      })
+      return data!
+    },
+    onSuccess: (task) => storeTask(queryClient, task),
+  })
+}
+
+/**
  * Changes only the status (PATCH /tasks/{id}/status): "Mark as done" and
  * back. The server records the change and sets completed_at.
  */

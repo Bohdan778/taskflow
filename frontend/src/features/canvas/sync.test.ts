@@ -10,6 +10,7 @@ import {
   changeItems,
   dropAddedCards,
   dropSectionMoves,
+  dropSectionProjects,
   emptyOverlay,
   itemsOf,
   removeCards,
@@ -436,5 +437,73 @@ describe("dropSectionMoves", () => {
       overlay,
       dropped: 0,
     })
+  })
+})
+
+describe("project sections (#219)", () => {
+  const data = { name: "Backend", collapsed: false }
+
+  it("draws a section's project from the server and from the overlay", () => {
+    const items = [
+      item(1, 0, { kind: "section", task_id: null, project_id: 4, data }),
+    ]
+    const overlay = addSection(emptyOverlay, {
+      clientId: "new",
+      parent: null,
+      data,
+      projectId: 5,
+      ...geometry,
+    })
+    expect(itemsOf(items, overlay)).toEqual([
+      expect.objectContaining({ clientId: "c-1", projectId: 4 }),
+      expect.objectContaining({ clientId: "new", projectId: 5 }),
+    ])
+    expect(
+      itemsOf(
+        items,
+        addSection(emptyOverlay, {
+          clientId: "p",
+          parent: null,
+          data,
+          ...geometry,
+        })
+      )[1]
+    ).toEqual(expect.objectContaining({ clientId: "p", projectId: null }))
+  })
+
+  it("sends the project of a new project section, none for a plain one", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "proj",
+      parent: null,
+      data,
+      projectId: 5,
+      ...geometry,
+    })
+    overlay = addSection(overlay, {
+      clientId: "plain",
+      parent: null,
+      data,
+      ...geometry,
+    })
+    const create = buildBatch([], overlay).body!.items!.create!
+    expect(create[0]).toEqual(expect.objectContaining({ project_id: 5 }))
+    expect(create[1]).not.toHaveProperty("project_id")
+  })
+
+  it("makes new project sections the server lacks plain after a 404", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "proj",
+      parent: null,
+      data,
+      projectId: 5,
+      ...geometry,
+    })
+    overlay = buildBatch([], overlay).overlay
+    const { overlay: next, dropped } = dropSectionProjects([], overlay)
+    expect(dropped).toBe(1)
+    const create = buildBatch([], next).body!.items!.create!
+    expect(create[0]).not.toHaveProperty("project_id")
+    expect(create[0]).toEqual(expect.objectContaining({ data }))
+    expect(dropSectionProjects([], next).dropped).toBe(0)
   })
 })

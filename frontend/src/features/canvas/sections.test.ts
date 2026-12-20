@@ -32,6 +32,7 @@ function section(
     width: 1000,
     height: 600,
     z: 0,
+    projectId: null,
     ...rect,
     data: { name: clientId, collapsed: false, ...data },
   }
@@ -300,5 +301,22 @@ describe("topmost, withContents and landings (dragging)", () => {
       ["b", { x: 3000, y: 3000 }],
     ])
     expect(landings(items, places, { first: true })).toHaveLength(1)
+  })
+})
+
+describe("a closed section (an archived project's, #219)", () => {
+  const closed = section("closed", { x: 3000, projectId: 7, closed: true })
+  const inClosed = card("in-closed", { x: 3100, y: 100 })
+  const all: Item[] = [closed, inClosed]
+
+  it("takes no task card, by drop or by the menu", () => {
+    expect(canHold(all, closed, inClosed)).toBe(false)
+    expect(dropTarget(all, inClosed, shownRect(inClosed))).toBeNull()
+    expect(sectionTargets(all, [inClosed])).toEqual([])
+  })
+
+  it("still takes a section, which changes no task", () => {
+    const plain = section("plain", { x: 3100, y: 100, width: 200, height: 200 })
+    expect(canHold([closed, plain], closed, plain)).toBe(true)
   })
 })

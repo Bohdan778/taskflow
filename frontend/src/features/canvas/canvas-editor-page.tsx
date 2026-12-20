@@ -1,7 +1,8 @@
 /**
  * /canvas/:canvasId (and /canvas/:canvasId/tasks/:taskId with a task's
  * details open over it): the canvas editor with task cards (stage A3 of
- * docs/canvas/plan.md, #217) and sections (B1, #218).
+ * docs/canvas/plan.md, #217), sections (B1, #218) and project sections
+ * (B2, #219).
  *
  * The items are itemsOf(the canvas's items, the unsaved overlay); React
  * Flow gets them as controlled nodes, sections first and below the cards.
@@ -9,6 +10,12 @@
  * and hands the end result to the CanvasSaver, which saves in batches (spec
  * 6.9). Every item keeps canvas coordinates: a dragged section moves the
  * items in it by the same amount, here, in the same batch (sections.ts).
+ *
+ * A card that lands in an active project's section from somewhere else
+ * moves its task to that project (PATCH /tasks/{id}); the notice under the
+ * canvas offers Undo, which puts the task back in its previous project and
+ * the card back where it was. A failed move puts the card back at once.
+ * Nothing else on the canvas changes a task's project (project-sections.ts).
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -83,6 +90,15 @@ import { Input } from "@/components/ui/input"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
 import { freeSpot } from "@/features/canvas/placement"
+import {
+  gridIn,
+  isClosed,
+  openTasksOf,
+  otherProjectSection,
+  projectMoves,
+  sectionProject,
+  type ProjectMove,
+} from "@/features/canvas/project-sections"
 import { CanvasSaver, type SaverState } from "@/features/canvas/saver"
 import {
   dropTarget,
@@ -123,7 +139,11 @@ import {
   type Item,
   type Section,
 } from "@/features/canvas/sync"
-import { TASK_DRAG_TYPE, TasksPanel } from "@/features/canvas/tasks-panel"
+import {
+  PROJECT_DRAG_TYPE,
+  TASK_DRAG_TYPE,
+  TasksPanel,
+} from "@/features/canvas/tasks-panel"
 import { TaskCardNode, type TaskNode } from "@/features/canvas/task-node"
 import {
   MAX_ZOOM,
@@ -133,6 +153,7 @@ import {
 } from "@/features/canvas/viewport"
 import {
   useBoardTasks,
+  useChangeTaskProject,
   useProjectOptions,
   type Project,
 } from "@/features/tasks/api"
@@ -235,13 +256,15 @@ export function CanvasEditorPage() {
 function useCanvasSaver(
   canvasId: number,
   onDropped: (count: number) => void,
-  onUnnested: (count: number) => void
+  onUnnested: (count: number) => void,
+  onUnprojected: (count: number) => void
 ): [CanvasSaver, SaverState] {
   const queryClient = useQueryClient()
   const [saver] = useState(() => new CanvasSaver({ canvasId, queryClient }))
   useEffect(() => {
     saver.setOnDropped(onDropped)
     saver.setOnUnnested(onUnnested)
+    saver.setOnUnprojected(onUnprojected)
   })
   useEffect(() => {
     saver.start()
@@ -264,6 +287,48 @@ function useTasksById(detail: CanvasDetail, board: Task[] | undefined) {
 }
 
 type Live = Partial<Pick<Geometry, "x" | "y" | "width" | "height">>
+
+/** The notice under the canvas: what just happened, and its Undo or offer. */
+type Notice = { text: string; action?: { label: string; run(): void } }
+
+/** Where a card lay before a move, to put it back; null: it was not on the canvas. */
+type Before = { x: number; y: number; parent: string | null } | null
+
+/** "“title”" for one move, "N tasks" for more. */
+function whatMoved(moves: readonly ProjectMove[]) {
+  return moves.length === 1 ? `“${moves[0].title}”` : `${moves.length} tasks`
+}
+
+/** The one project of these moves, or "their sections' projects". */
+function whereTo(moves: readonly ProjectMove[]) {
+  const names = new Set(moves.map((m) => m.to.name))
+  return names.size === 1 ? [...names][0] : "their sections' projects"
+}
+
+function NoticeBar({ notice, onClose }: { notice: Notice; onClose(): void }) {
+  return (
+    <div
+      role="region"
+      aria-label="Notice"
+      className="absolute bottom-3 left-1/2 z-10 flex max-w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card p-1.5 pl-3 text-sm shadow-sm"
+    >
+      <span className="min-w-0 flex-1">{notice.text}</span>
+      {notice.action && (
+        <Button size="sm" variant="outline" onClick={notice.action.run}>
+          {notice.action.label}
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Dismiss notice"
+        onClick={onClose}
+      >
+        <XIcon aria-hidden="true" />
+      </Button>
+    </div>
+  )
+}
 
 function SaveIndicator({
   state,
@@ -563,8 +628,22 @@ function Editor({
     () =>
       setProblem(
         "Sections changed in another tab, so a section could not go where you put it. It stays where it was."
+      ),
+    (count) =>
+      setProblem(
+        count === 1
+          ? "Its project was deleted, so the new project section is a plain section."
+          : "Their projects were deleted, so the new project sections are plain sections."
       )
   )
+  const changeProject = useChangeTaskProject()
+  // The cards' "Move task back" and "Take card out of section", read when
+  // pressed: the nodes keep the same data between renders (memo).
+  const cardActions = useRef<{
+    moveBack(card: Card, project: Project): void
+    takeOut(card: Card): void
+  }>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
   const [minimap, setMinimap] = useState(true)
   const [measured, setMeasured] = useState<
@@ -577,6 +656,8 @@ function Editor({
   const [renaming, setRenaming] = useState<string | null>(null)
   /** The section a dragged item would land in. */
   const [target, setTarget] = useState<string | null>(null)
+  /** What landing there does, if it moves a task ("Move to Backend"). */
+  const [targetLabel, setTargetLabel] = useState<string | undefined>()
   /** Items waiting for "Remove section only / and its contents". */
   const [removing, setRemoving] = useState<string[] | null>(null)
   const paneRef = useRef<HTMLDivElement>(null)
@@ -589,10 +670,21 @@ function Editor({
   )
   const items = useMemo(
     () =>
-      itemsOf(detail.items, saved.overlay).filter(
-        (i) => i.kind !== "task" || tasksById.has(i.taskId)
-      ),
-    [detail.items, saved.overlay, tasksById]
+      itemsOf(detail.items, saved.overlay)
+        .filter((i) => i.kind !== "task" || tasksById.has(i.taskId))
+        // A project section shows its project's name, and an archived
+        // project's takes no task card (spec 6.5).
+        .map((i) => {
+          if (i.kind !== "section") return i
+          const project = sectionProject(i, projectById)
+          if (!project) return i
+          return {
+            ...i,
+            data: { ...i.data, name: project.name },
+            ...(isClosed(i, projectById) ? { closed: true } : {}),
+          }
+        }),
+    [detail.items, saved.overlay, tasksById, projectById]
   )
   const cards = useMemo(
     () => items.filter((i): i is Card => i.kind === "task"),
@@ -624,6 +716,13 @@ function Editor({
     [items, measured]
   )
   const onCanvas = useMemo(() => new Set(cards.map((c) => c.taskId)), [cards])
+  const projectsOnCanvas = useMemo(
+    () =>
+      new Set(
+        sections.flatMap((s) => (s.projectId !== null ? [s.projectId] : []))
+      ),
+    [sections]
+  )
 
   const open = useCallback(
     (id: number) =>
@@ -675,6 +774,17 @@ function Editor({
     [itemById, items, saver, deselect]
   )
 
+  /** Edits a section's name; a project section's name is its project's. */
+  const editName = useCallback(
+    (clientId: string) => {
+      const section = itemById.get(clientId)
+      if (isSection(section) && section.projectId === null) {
+        setRenaming(clientId)
+      }
+    },
+    [itemById]
+  )
+
   const renameSection = useCallback(
     (clientId: string, name: string | null) => {
       setRenaming(null)
@@ -705,29 +815,62 @@ function Editor({
     // A section is drawn before what it holds, the outer ones first.
     const sectionNodes = sections
       .toSorted((a, b) => Number(a.parent !== null) - Number(b.parent !== null))
-      .map((section): SectionNode => ({
-        ...placed(section),
-        type: "section",
-        width: live[section.clientId]?.width ?? section.width,
-        height: section.data.collapsed
-          ? SECTION_HEADER
-          : (live[section.clientId]?.height ?? section.height),
-        zIndex: section.parent === null ? SECTION_LAYER : INNER_SECTION_LAYER,
-        ariaLabel: `Section: ${section.data.name}`,
-        data: {
-          name: section.data.name,
-          collapsed: section.data.collapsed,
-          count: counts.get(section.clientId) ?? 0,
-          target: target === section.clientId,
-          editing: renaming === section.clientId,
-          onEdit: setRenaming,
-          onRename: renameSection,
-          onToggle: toggleSection,
-        },
-      }))
+      .map((section): SectionNode => {
+        const project =
+          section.projectId !== null
+            ? projectById.get(section.projectId)
+            : undefined
+        const name = project?.name ?? section.data.name
+        return {
+          ...placed(section),
+          type: "section",
+          width: live[section.clientId]?.width ?? section.width,
+          height: section.data.collapsed
+            ? SECTION_HEADER
+            : (live[section.clientId]?.height ?? section.height),
+          zIndex: section.parent === null ? SECTION_LAYER : INNER_SECTION_LAYER,
+          ariaLabel: `${project ? "Project section" : "Section"}: ${name}`,
+          data: {
+            name,
+            collapsed: section.data.collapsed,
+            count: counts.get(section.clientId) ?? 0,
+            target: target === section.clientId,
+            targetLabel: target === section.clientId ? targetLabel : undefined,
+            project: project
+              ? {
+                  color: project.color,
+                  archived: project.status === "archived",
+                }
+              : undefined,
+            editing: renaming === section.clientId,
+            onEdit: editName,
+            onRename: renameSection,
+            onToggle: toggleSection,
+          },
+        }
+      })
     const cardNodes = cards.flatMap((card): TaskNode[] => {
-      const data = dataByTask.get(card.taskId)
-      if (!data) return []
+      const shared = dataByTask.get(card.taskId)
+      if (!shared) return []
+      const other = otherProjectSection(
+        card,
+        itemById,
+        shared.task,
+        projectById
+      )
+      const data = other
+        ? {
+            ...shared,
+            elsewhere: {
+              project: other,
+              onMoveBack:
+                other.status === "active"
+                  ? () => cardActions.current?.moveBack(card, other)
+                  : undefined,
+              onTakeOut: () => cardActions.current?.takeOut(card),
+            },
+          }
+        : shared
       return [
         {
           ...placed(card),
@@ -750,9 +893,13 @@ function Editor({
     selected,
     hidden,
     target,
+    targetLabel,
     renaming,
     renameSection,
     toggleSection,
+    editName,
+    projectById,
+    itemById,
   ])
 
   function onNodesChange(changes: NodeChange<CanvasNode>[]) {
@@ -817,11 +964,13 @@ function Editor({
       for (const [id, at] of places) nextLive[id] = at
       // The first dragged item's landing only: this runs on every move.
       const [landing] = landings(laid, places, { first: true })
-      setTarget(
+      const lands =
         landing && landing.section !== itemById.get(landing.clientId)?.parent
-          ? landing.section
-          : null
-      )
+      setTarget(lands ? landing.section : null)
+      const [move] = lands
+        ? projectMoves([landing], itemById, tasksById, projectById)
+        : []
+      setTargetLabel(move ? `Move to ${move.to.name}` : undefined)
     }
     if (dropped.size > 0) {
       const places = withContents(laid, dropped)
@@ -829,12 +978,16 @@ function Editor({
         moved.set(id, { ...moved.get(id), ...at })
         nextLive[id] = null
       }
-      for (const { clientId, section } of landings(laid, places)) {
+      const landed = landings(laid, places)
+      for (const { clientId, section } of landed) {
         if (section !== itemById.get(clientId)?.parent) {
           moved.set(clientId, { ...moved.get(clientId), parent: section })
         }
       }
+      const moves = projectMoves(landed, itemById, tasksById, projectById)
+      void moveTasks(moves, beforeOf(moves))
       setTarget(null)
+      setTargetLabel(undefined)
     }
     if (Object.keys(nextMeasured).length > 0) {
       setMeasured((m) => ({ ...m, ...nextMeasured }))
@@ -867,6 +1020,138 @@ function Editor({
       })
     }
     if (removed.length > 0) requestRemove(removed)
+  }
+
+  /** Where the moved cards lie now, to put them back. */
+  function beforeOf(moves: readonly ProjectMove[]): Map<string, Before> {
+    return new Map(
+      moves.map((m) => {
+        const card = itemById.get(m.clientId)
+        return [
+          m.clientId,
+          card ? { x: card.x, y: card.y, parent: card.parent } : null,
+        ]
+      })
+    )
+  }
+
+  /** Puts cards back where they lay; one that was not on the canvas goes. */
+  function putBack(clientIds: readonly string[], before: Map<string, Before>) {
+    const back = clientIds.flatMap((id) => {
+      const at = before.get(id)
+      return at ? [{ clientId: id, fields: at }] : []
+    })
+    const gone = clientIds.filter((id) => before.get(id) === null)
+    saver.change((o) => removeItems(changeItems(o, back), gone))
+  }
+
+  /**
+   * Moves the tasks of cards dropped in project sections to those projects
+   * (spec 6.5). A move that fails puts its card back; those done get a
+   * notice with Undo.
+   */
+  async function moveTasks(
+    moves: readonly ProjectMove[],
+    before: Map<string, Before>
+  ) {
+    if (moves.length === 0) return
+    const results = await Promise.allSettled(
+      moves.map((m) =>
+        changeProject.mutateAsync({ taskId: m.taskId, projectId: m.to.id })
+      )
+    )
+    const done = moves.filter((_, i) => results[i].status === "fulfilled")
+    const failed = moves.flatMap((m, i) => {
+      const r = results[i]
+      return r.status === "rejected" ? [{ move: m, error: r.reason }] : []
+    })
+    if (failed.length > 0) {
+      putBack(
+        failed.map((f) => f.move.clientId),
+        before
+      )
+      const [first] = failed
+      setProblem(
+        failed.length === 1
+          ? `Could not move “${first.move.title}” to ${first.move.to.name}: ${describeError(first.error)} The card is back where it was.`
+          : `Could not move ${failed.length} tasks: ${describeError(first.error)} Their cards are back where they were.`
+      )
+    }
+    if (done.length === 0) return
+    const text = `Moved ${whatMoved(done)} to ${whereTo(done)}.`
+    setAnnouncement(text)
+    setNotice({
+      text,
+      action: { label: "Undo", run: () => void undoMoves(done, before) },
+    })
+  }
+
+  /**
+   * Undo of moveTasks: each task back in its previous project (none
+   * included), and its card back where it lay if it is still in the
+   * section it was dropped in. A previous project archived meanwhile
+   * answers 409: the task and the card stay where they are.
+   */
+  async function undoMoves(
+    moves: readonly ProjectMove[],
+    before: Map<string, Before>
+  ) {
+    setNotice(null)
+    const results = await Promise.allSettled(
+      moves.map((m) =>
+        changeProject.mutateAsync({ taskId: m.taskId, projectId: m.from })
+      )
+    )
+    const undone = moves.filter((_, i) => results[i].status === "fulfilled")
+    putBack(
+      undone
+        .filter((m) => {
+          const card = itemById.get(m.clientId)
+          const section = card?.parent ? itemById.get(card.parent) : undefined
+          return (
+            section === undefined ||
+            sectionProject(section, projectById)?.id === m.to.id
+          )
+        })
+        .map((m) => m.clientId),
+      before
+    )
+    const failed = moves.flatMap((m, i) => {
+      const r = results[i]
+      return r.status === "rejected" ? [{ move: m, error: r.reason }] : []
+    })
+    if (failed.length > 0) {
+      const [{ move, error }] = failed
+      const from = move.from !== null ? projectById.get(move.from) : undefined
+      setProblem(
+        error instanceof ApiError && error.status === 409
+          ? `“${from?.name ?? "The previous project"}” is archived, so “${move.title}” stays in ${move.to.name}.`
+          : `Could not undo the move of “${move.title}”: ${describeError(error)}`
+      )
+    }
+    if (undone.length > 0) {
+      setAnnouncement(
+        `Moved ${whatMoved(undone)} back to ${undone.length === 1 ? "its" : "their"} previous project.`
+      )
+    }
+  }
+
+  /** "Move task back": the task of a card in another project goes to the section's. */
+  function onMoveBack(card: Card, project: Project) {
+    const task = tasksById.get(card.taskId)
+    if (!task) return
+    void moveTasks(
+      [
+        {
+          clientId: card.clientId,
+          taskId: task.id,
+          title: task.title,
+          from: task.project_id ?? null,
+          to: project,
+        },
+      ],
+      new Map([[card.clientId, { x: card.x, y: card.y, parent: card.parent }]])
+    )
   }
 
   /**
@@ -957,6 +1242,97 @@ function Editor({
         ? `Added “${task.title}” to the canvas, in the section “${section.data.name}”.`
         : `Added “${task.title}” to the canvas.`
     )
+    // A task dropped in a project section moves to its project; if that
+    // fails, or is undone, the card leaves the canvas again.
+    const moves = projectMoves(
+      [{ clientId, section: parent }],
+      new Map(itemById).set(clientId, card),
+      tasksById,
+      projectById
+    )
+    void moveTasks(moves, new Map([[clientId, null]]))
+  }
+
+  /**
+   * A section of `project` with its middle at a point, at a free place
+   * among the items that lie in no section; then the notice offers its
+   * open tasks not on the canvas yet.
+   */
+  function addProjectSection(
+    project: Project,
+    point: { x: number; y: number }
+  ) {
+    setTool("select")
+    const size = { width: SECTION_WIDTH, height: SECTION_HEIGHT }
+    const spot = freeSpot(
+      laid.filter((i) => i.parent === null).map(shownRect),
+      point,
+      size
+    )
+    const clientId = crypto.randomUUID()
+    const section: Section = {
+      kind: "section",
+      clientId,
+      id: null,
+      parent: null,
+      ...spot,
+      ...size,
+      z: 0,
+      data: { name: project.name, collapsed: false },
+      projectId: project.id,
+    }
+    saver.change((o) => addSection(o, section))
+    setSelected(new Set([clientId]))
+    const open = openTasksOf(board.data ?? [], project.id, onCanvas)
+    const text = `Added a section of the project ${project.name}.`
+    setAnnouncement(text)
+    setNotice(
+      open.length > 0
+        ? {
+            text,
+            action: {
+              label:
+                open.length === 1
+                  ? "Add 1 open task"
+                  : `Add ${open.length} open tasks`,
+              run: () => addOpenTasks(section, project),
+            },
+          }
+        : { text: `${text} It has no open tasks off the canvas.` }
+    )
+  }
+
+  /** "Add N open tasks": the project's open tasks not on the canvas, in a grid in its section. */
+  function addOpenTasks(section: Section, project: Project) {
+    setNotice(null)
+    const open = openTasksOf(board.data ?? [], project.id, onCanvas)
+    if (open.length === 0) return
+    const current =
+      (itemById.get(section.clientId) as Section | undefined) ?? section
+    const { places, grow } = gridIn(laid, current, open.length)
+    const z = cards.reduce((top, c) => Math.max(top, c.z), 0) + 1
+    saver.change((o) => {
+      let next = grow
+        ? changeItems(o, [{ clientId: section.clientId, fields: grow }])
+        : o
+      open.forEach((task, i) => {
+        next = addCard(next, {
+          clientId: crypto.randomUUID(),
+          taskId: task.id,
+          parent: section.clientId,
+          ...places[i],
+          width: CARD_WIDTH,
+          height: CARD_HEIGHT,
+          z: z + i,
+        })
+      })
+      return next
+    })
+    setAnnouncement(
+      open.length === 1
+        ? `Added 1 open task of ${project.name} to its section.`
+        : `Added ${open.length} open tasks of ${project.name} to its section.`
+    )
   }
 
   /** A section over `frame` (canvas coordinates), taking in what it covers. */
@@ -1029,12 +1405,25 @@ function Editor({
   }
 
   function onDragOver(event: DragEvent) {
-    if (!event.dataTransfer.types.includes(TASK_DRAG_TYPE)) return
+    const types = event.dataTransfer.types
+    if (!types.includes(TASK_DRAG_TYPE) && !types.includes(PROJECT_DRAG_TYPE)) {
+      return
+    }
     event.preventDefault()
     event.dataTransfer.dropEffect = "copy"
   }
 
   function onDrop(event: DragEvent) {
+    const projectId = Number(event.dataTransfer.getData(PROJECT_DRAG_TYPE))
+    const project = projectId ? projectById.get(projectId) : undefined
+    if (project) {
+      event.preventDefault()
+      addProjectSection(
+        project,
+        flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+      )
+      return
+    }
     const id = Number(event.dataTransfer.getData(TASK_DRAG_TYPE))
     const task = board.data?.find((t) => t.id === id)
     if (!task) return
@@ -1059,7 +1448,7 @@ function Editor({
    * free place inside the section, which grows if needed; or, for "No
    * section", out to the right of the section it was in.
    */
-  function moveTo(sectionId: string | null) {
+  function moveTo(sectionId: string | null, which: readonly Item[] = moving) {
     let work: Item[] = laid
     const changes = new Map<string, Fields>()
     const set = (id: string, fields: Fields) => {
@@ -1077,7 +1466,7 @@ function Editor({
         set(inside, { x: it.x + dx, y: it.y + dy })
       }
     }
-    const roots = moving.filter((i) => i.parent !== sectionId)
+    const roots = which.filter((i) => i.parent !== sectionId)
     for (const root of roots) {
       const item = find(root.clientId)
       const size = shownRect(item)
@@ -1132,7 +1521,24 @@ function Editor({
         ? `Moved ${what} to the section “${into.data.name}”.`
         : `Took ${what} out of the section.`
     )
+    const moves = projectMoves(
+      roots.map((r) => ({ clientId: r.clientId, section: sectionId })),
+      itemById,
+      tasksById,
+      projectById
+    )
+    void moveTasks(moves, beforeOf(moves))
   }
+
+  /** "Take card out of section": out to the right of it; the task stays. */
+  function onTakeOut(card: Card) {
+    setSelected(new Set([card.clientId]))
+    moveTo(null, [card])
+  }
+
+  useEffect(() => {
+    cardActions.current = { moveBack: onMoveBack, takeOut: onTakeOut }
+  })
 
   /**
    * Keys with focus on the canvas: Enter opens the focused card or renames
@@ -1184,7 +1590,7 @@ function Editor({
         open(item.taskId)
       } else if (item) {
         event.preventDefault()
-        setRenaming(item.clientId)
+        editName(item.clientId)
       }
       return
     }
@@ -1257,6 +1663,10 @@ function Editor({
             onCanvas={onCanvas}
             projects={projects.data}
             onAdd={(task) => addAt(task, middleOfView())}
+            projectsOnCanvas={projectsOnCanvas}
+            onAddProject={(project) =>
+              addProjectSection(project, middleOfView())
+            }
           />
         )}
         <div
@@ -1274,9 +1684,7 @@ function Editor({
             onNodesChange={onNodesChange}
             nodeTypes={nodeTypes}
             onNodeDoubleClick={(_, node) =>
-              node.type === "task"
-                ? open(node.data.task.id)
-                : setRenaming(node.id)
+              node.type === "task" ? open(node.data.task.id) : editName(node.id)
             }
             onMoveEnd={(_, viewport: Viewport) =>
               storeViewport(canvasId, viewport)
@@ -1417,6 +1825,9 @@ function Editor({
                 next to it to put it in the middle of the view.
               </p>
             </div>
+          )}
+          {notice && (
+            <NoticeBar notice={notice} onClose={() => setNotice(null)} />
           )}
           {problem && (
             <div

@@ -5098,7 +5098,7 @@
           "name"
         ],
         "title": "SectionData",
-        "description": "What a section keeps: its name and whether it is collapsed to its\nheader (spec 6.3). A project section's project is B2 (#219)."
+        "description": "What a section keeps: its name and whether it is collapsed to its\nheader (spec 6.3). A project section (#219) keeps its project's name\nhere, which the server sets and keeps up to date, so the section still\nhas a name once the project is deleted."
       },
       "SectionItemCreate": {
         "properties": {
@@ -5136,6 +5136,19 @@
             "type": "string",
             "format": "uuid",
             "title": "Client Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "x": {
             "type": "number",
@@ -5184,7 +5197,7 @@
           "data"
         ],
         "title": "SectionItemCreate",
-        "description": "A plain section (#218). project_id comes with B2 and is a 422 here."
+        "description": "A section (#218); with project_id, a project section (#219, spec\n6.5) of one of the user's projects, archived ones too. Its data.name is\nthe project's name whatever the client sends. The project of a section\nnever changes: an update has no project_id."
       },
       "StreakUnit": {
         "type": "string",
