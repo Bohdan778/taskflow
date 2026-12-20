@@ -226,9 +226,9 @@ export function TaskDetailsSheet({
  * panel stays open (a dependency changed), and then cancels its own return
  * (pendingReturnFocusRef in FloatingFocusManager). So the page gets focus
  * only if the panel is really closed: on every close that stays on the
- * page under the panel the route has changed by then, so open is false. Leaving the
- * page with the panel open skips it; FocusMainOnNavigate focuses the new
- * page then.
+ * page under the panel the route has changed by then, so open is false.
+ * Leaving the page with the panel open skips it; FocusMainOnNavigate
+ * focuses the new page then.
  *
  * Base UI also skips its return after a press outside the panel where the
  * browser lacks focus({ preventScroll }), to avoid scrolling to a far-off
