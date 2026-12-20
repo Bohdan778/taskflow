@@ -9,6 +9,7 @@ the bottom one step above the last. Clients never send positions for a move,
 only the card it goes under, so a stale client view cannot produce a
 collision."""
 
+import asyncio
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Literal
@@ -514,7 +515,9 @@ async def add_attachment(
     # Ownership first: someone else's task is a 404 whatever the file is.
     await _user_task(session, user_id, task_id, lock=True)
     name = files.clean_filename(filename)
-    content_type = files.check_file(name, data)
+    # Reading an Office file's XML can take a second or two on a hostile
+    # file: in a thread, so other requests are served meanwhile.
+    content_type = await asyncio.to_thread(files.check_file, name, data)
     count = await session.scalar(
         select(func.count()).select_from(TaskAttachment).where(TaskAttachment.task_id == task_id)
     )

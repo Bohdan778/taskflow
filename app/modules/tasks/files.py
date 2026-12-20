@@ -32,6 +32,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 MAX_SIZE = 10 * 1024 * 1024  # bytes, per file
 MAX_PER_TASK = 20
@@ -40,6 +41,10 @@ MIMETYPE_MAX = 100
 CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
 RELS_MAX = 1024 * 1024  # bytes, all .rels parts together; each is a few KB
 ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
+# Bytes of XML read from one file to find fields and DDE links: far more
+# than the text of any document that fits in MAX_SIZE, and a zip bomb of
+# XML parts stops here.
+XML_MAX = 32 * 1024 * 1024
 FIELD_INSTRUCTION_MAX = 64 * 1024  # bytes; a field instruction is a line or two
 
 try:
@@ -150,6 +155,9 @@ _EXTERNAL_RELATIONSHIPS = frozenset({"oleobject", "attachedtemplate", "subdocume
 # another format (RTF, HTML, MHT) that Word imports, so none of the checks
 # above would read it.
 _ACTIVE_RELATIONSHIPS = frozenset({"control", "afchunk"})
+# Refused whatever the target too: Excel's links to other workbooks or DDE
+# servers, and its data connections to databases and web queries.
+_LINKING_RELATIONSHIPS = frozenset({"externallink", "connections"})
 
 
 def _relationships(part: bytes) -> list[tuple[str, str]] | None:
@@ -188,9 +196,137 @@ def _ooxml_links(data: bytes, names: list[str]) -> str | None:
         for kind, mode in relationships:
             if kind in _ACTIVE_RELATIONSHIPS:
                 return _EMBEDDED
+            if kind in _LINKING_RELATIONSHIPS:
+                return _LINKS
             if kind in _EXTERNAL_RELATIONSHIPS and mode == "external":
                 return _LINKS
     return ""
+
+
+class _XmlScan:
+    """Expat handlers for one kind of part. A handler raises InvalidFile to
+    refuse the file; names come as "namespace local"."""
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        pass
+
+    def end(self, name: str) -> None:
+        pass
+
+    def text(self, chars: str) -> None:
+        pass
+
+
+def _no_doctype(*_: object) -> None:
+    # An Office or OpenDocument part never has a DOCTYPE: refusing it keeps
+    # entity expansion out of the parse.
+    raise expat.ExpatError("DOCTYPE")
+
+
+_XML_ERRORS: tuple[type[Exception], ...] = (expat.ExpatError, *_ZIP_ERRORS)
+
+
+def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bool:
+    """Parse each named entry with a fresh scan(), reading it in chunks.
+    False if an entry is not well-formed XML, has a DOCTYPE, cannot be read,
+    or all of them come to more than XML_MAX bytes."""
+    budget = XML_MAX
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for name in names:
+                handlers = scan()
+                parser = expat.ParserCreate(namespace_separator=" ")
+                parser.StartElementHandler = handlers.start
+                parser.EndElementHandler = handlers.end
+                parser.CharacterDataHandler = handlers.text
+                parser.StartDoctypeDeclHandler = _no_doctype
+                with archive.open(name) as entry:
+                    while chunk := entry.read(64 * 1024):
+                        budget -= len(chunk)
+                        if budget < 0:
+                            return False
+                        parser.Parse(chunk, False)
+                parser.Parse(b"", True)
+    except InvalidFile:  # a ValueError, raised by a handler: not a broken zip
+        raise
+    except _XML_ERRORS:
+        return False
+    return True
+
+
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main "
+
+
+def _check_instruction(instruction: str) -> None:
+    if _is_linking(unicodedata.normalize("NFKC", instruction)):
+        raise InvalidFile(_LINKS)
+
+
+class _WordFields(_XmlScan):
+    """Word's fields: w:fldSimple with its w:instr, and complex fields whose
+    instruction is the w:instrText of the runs between a w:fldChar begin and
+    separate (or end). Each instruction is checked as an RTF one is. A field
+    that begins inside another's instruction is refused: its result could
+    make up the instruction (QUOTE), as in RTF."""
+
+    def __init__(self) -> None:
+        # One entry per open complex field: its instruction so far, or None
+        # once the instruction is over.
+        self.fields: list[list[str] | None] = []
+        self.instruction_text: list[str] | None = None
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        if not name.startswith(_W):
+            return
+        local = name[len(_W) :]
+        if local == "fldSimple":
+            _check_instruction(attributes.get(_W + "instr", ""))
+        elif local == "fldChar":
+            kind = attributes.get(_W + "fldCharType", "")
+            if kind == "begin":
+                if self.fields and self.fields[-1] is not None:
+                    raise InvalidFile(_LINKS)
+                self.fields.append([])
+            elif kind in ("separate", "end") and self.fields:
+                instruction = self.fields[-1]
+                if instruction is not None:
+                    _check_instruction("".join(instruction))
+                    self.fields[-1] = None
+                if kind == "end":
+                    self.fields.pop()
+        elif local in ("instrText", "delInstrText"):
+            self.instruction_text = []
+
+    def end(self, name: str) -> None:
+        if name in (_W + "instrText", _W + "delInstrText") and self.instruction_text is not None:
+            text = "".join(self.instruction_text)
+            self.instruction_text = None
+            if self.fields and self.fields[-1] is not None:
+                self.fields[-1].append(text)
+            else:  # an instruction with no field around it: checked alone
+                _check_instruction(text)
+
+    def text(self, chars: str) -> None:
+        if self.instruction_text is not None:
+            self.instruction_text.append(chars)
+
+
+_ODF_NAMESPACES = tuple(
+    f"urn:oasis:names:tc:opendocument:xmlns:{kind}:1.0 "
+    for kind in ("office", "text", "table", "drawing")
+)
+# OpenDocument elements that link to another program (DDE) or pull a
+# section, table or cell range from another file.
+_ODF_LINKING_ELEMENTS = frozenset({"section-source", "table-source", "cell-range-source"})
+
+
+class _OdfLinks(_XmlScan):
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        for local in (name, *attributes):
+            if local.startswith(_ODF_NAMESPACES):
+                local = local.split(" ", 1)[1]
+                if local.startswith("dde-") or local in _ODF_LINKING_ELEMENTS:
+                    raise InvalidFile(_LINKS)
 
 
 def _ooxml(folder: str) -> Callable[[bytes], bool]:
@@ -198,8 +334,11 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
     [Content_Types].xml and its part folder, no macro project, no part with a
     macro-enabled content type (such as an embedded .xlsm, #333), no OLE
     object, ActiveX control or altChunk in it, and no linked OLE object,
-    template, subdocument or frame on another computer. A chart's data, an
-    embedded .xlsx, is not an OLE object and passes, and so do hyperlinks."""
+    template, subdocument or frame on another computer. Word fields are
+    read as RTF ones are (DDE and the rest refused), and Excel's external
+    links (other workbooks, DDE) and data connections are refused. A
+    chart's data, an embedded .xlsx, is not an OLE object and passes, and so
+    do hyperlinks."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
@@ -216,6 +355,15 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
         # An ActiveX control kept as XML only has no OLE storage to find.
         if b"activex" in lowered or any("activex/" in name.lower() for name in names):
             raise InvalidFile(_EMBEDDED)
+        if (
+            b"externallink" in lowered
+            or b"spreadsheetml.connections" in lowered
+            or any(
+                "externallinks/" in name.lower() or name.lower().endswith("/connections.xml")
+                for name in names
+            )
+        ):
+            raise InvalidFile(_LINKS)
         links = _ooxml_links(data, names)
         if links is None:
             return False
@@ -226,6 +374,11 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
             return False
         if ole:
             raise InvalidFile(_EMBEDDED)
+        word_parts = [
+            name for name in names if name.startswith("word/") and name.lower().endswith(".xml")
+        ]
+        if not _scan_xml(data, word_parts, _WordFields):
+            return False
         return any(name.startswith(folder) for name in names)
 
     return check
@@ -248,8 +401,10 @@ def _has_odf_macros(names: list[str]) -> bool:
 
 
 def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
-    """An OpenDocument file: a zip whose "mimetype" entry names the type,
-    and no macros."""
+    """An OpenDocument file: a zip whose "mimetype" entry names the type, no
+    macros, no OLE object, and no DDE link or section, table or cell range
+    pulled from another file in its content or styles (also of an object
+    embedded in it, Object 1/content.xml and the like)."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
@@ -262,6 +417,9 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
             return False
         if ole:
             raise InvalidFile(_EMBEDDED)
+        parts = [name for name in names if name.rsplit("/", 1)[-1] in ("content.xml", "styles.xml")]
+        if not _scan_xml(data, parts, _OdfLinks):
+            return False
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 with archive.open("mimetype") as entry:
