@@ -561,6 +561,9 @@ async def _update_items(
                 CanvasItem.id.in_([u.id for u in updates]),
                 _shown_items(user_id),
             )
+            # In id order, as a project's rename locks its sections, so the
+            # two never lock two rows in opposite orders.
+            .order_by(CanvasItem.id)
             .with_for_update(of=CanvasItem, key_share=True)
             .execution_options(populate_existing=True)
         )

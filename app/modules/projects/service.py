@@ -109,7 +109,19 @@ async def update_project(
 async def _rename_sections(session: AsyncSession, project: Project) -> None:
     """Every canvas section of the project takes its new name (#219, spec
     7): the name stays in the section's data, so the section keeps it once
-    the project is deleted and becomes a plain section."""
+    the project is deleted and becomes a plain section.
+
+    The sections are locked in id order first, as a canvas batch locks the
+    items it updates, so the two never lock two rows in opposite orders."""
+    await session.execute(
+        select(CanvasItem.id)
+        .where(
+            CanvasItem.project_id == project.id,
+            CanvasItem.kind == CanvasItemKind.SECTION,
+        )
+        .order_by(CanvasItem.id)
+        .with_for_update(key_share=True)
+    )
     await session.execute(
         update(CanvasItem)
         .where(
