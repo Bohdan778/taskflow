@@ -1362,7 +1362,7 @@
           "tasks"
         ],
         "summary": "Upload Attachment",
-        "description": "Attach a file: the body is the file's bytes, ?filename= its name.\nOffice documents (Word, Excel, PowerPoint, OpenDocument), PDF, RTF,\ntext (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at\nmost 20 per task. The server checks the content against the extension\n(422 if it is not a valid file of that type, or has macros); 413 if too\nbig, 409 if the task has 20 files already or all the user's files\ntogether would go over their quota (500 MB by default); 429 after too\nmany uploads in an hour.",
+        "description": "Attach a file: the body is the file's bytes, ?filename= its name.\nOffice documents (Word, Excel, PowerPoint, OpenDocument), PDF, RTF,\ntext (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at\nmost 20 per task. The server checks the content against the extension\n(422 if it is not a valid file of that type, or has macros or embedded objects); 413 if too\nbig, 409 if the task has 20 files already or all the user's files\ntogether would go over their quota (500 MB by default); 429 after too\nmany uploads in an hour.",
         "operationId": "upload_attachment_api_v1_tasks__task_id__attachments_post",
         "security": [
           {

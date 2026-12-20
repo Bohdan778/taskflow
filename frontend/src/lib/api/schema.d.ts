@@ -368,7 +368,7 @@ export interface paths {
          *     Office documents (Word, Excel, PowerPoint, OpenDocument), PDF, RTF,
          *     text (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at
          *     most 20 per task. The server checks the content against the extension
-         *     (422 if it is not a valid file of that type, or has macros); 413 if too
+         *     (422 if it is not a valid file of that type, or has macros or embedded objects); 413 if too
          *     big, 409 if the task has 20 files already or all the user's files
          *     together would go over their quota (500 MB by default); 429 after too
          *     many uploads in an hour.

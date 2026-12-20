@@ -15,6 +15,14 @@ from tests.locks import run_after_commit_of
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
 
 
+def rtf(body: bytes) -> bytes:
+    return b"{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0 " + body + b"\\par}"
+
+
+# An OLE object as Word writes it (#333): the class, then its data in hex.
+OLE_OBJECT = rb"{\object\objemb{\*\objclass Equation.3}{\*\objdata 0105000002000000}}"
+
+
 def ooxml(folder: str, *, macros: bool = False) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -103,6 +111,12 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             opendocument(files.KINDS["ods"].content_type, "Pictures/basic.png"),
             files.KINDS["ods"].content_type,
         ),
+        ("letter.rtf", rtf(b"Hello"), "application/rtf"),
+        # Pictures, a literal backslash before the word "object" and Word's
+        # data store are not embedded objects (#333).
+        ("photo.rtf", rtf(rb"{\pict\pngblip 89504e47}"), "application/rtf"),
+        ("escaped.rtf", rtf(rb"see \\object and \\objdata"), "application/rtf"),
+        ("word.rtf", rtf(rb"{\*\datastore 0105000002000000}"), "application/rtf"),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
         ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
@@ -152,6 +166,15 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             opendocument(files.KINDS["odt"].content_type, "Basic\\Standard\\Module1.xml"),
             "macros",
         ),
+        # RTF with an embedded or linked OLE object (#333): in a group, alone,
+        # after an escaped backslash, in capitals, or with a number after it.
+        ("ole.rtf", rtf(OLE_OBJECT), "embedded objects"),
+        ("data.rtf", rtf(rb"{\*\objdata 0105000002000000}"), "embedded objects"),
+        ("link.rtf", rtf(rb"{\object\objautlink\objupdate}"), "embedded objects"),
+        ("after.rtf", rtf(rb"\\\object"), "embedded objects"),
+        ("upper.rtf", rtf(rb"{\OBJECT\OBJDATA 01}"), "embedded objects"),
+        ("sized.rtf", rtf(rb"{\object\objw300\objh200}"), "embedded objects"),
+        ("bare.rtf", b"{\\rtf1" + OLE_OBJECT + b"}", "embedded objects"),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),

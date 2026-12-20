@@ -8,16 +8,18 @@ from this list, never from the client. Not accepted: anything executable or
 that a browser would run (html, svg, js), archives, and Office files with
 macros (.docm and the like, an OOXML file that carries vbaProject.bin, or
 an OpenDocument file with LibreOffice Basic or script macros, #332),
-and the legacy binary formats (.doc, .xls, .ppt, #262): they can hold
-macros too (VBA, Excel 4.0 macro sheets, a PowerPoint project packed into
-the document stream) that a signature check cannot see, so the user is
-asked to save the file in the current format instead.
+RTF files with an embedded or linked OLE object (#333), and the legacy
+binary formats (.doc, .xls, .ppt, #262): they can hold macros too (VBA,
+Excel 4.0 macro sheets, a PowerPoint project packed into the document
+stream) that a signature check cannot see, so the user is asked to save
+the file in the current format instead.
 
 Zip files are read through their central directory only: no entry is
 decompressed except an OpenDocument's mimetype, which is read at most
 MIMETYPE_MAX bytes, so a zip bomb costs nothing."""
 
 import io
+import re
 import unicodedata
 import zipfile
 from collections.abc import Callable
@@ -102,6 +104,27 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
     return check
 
 
+# An escaped backslash, or a control word that starts with "obj" in any case.
+# The pair is matched first, so in "\\object" the word is text, not a control.
+_RTF_OBJECT_WORD = re.compile(rb"\\(?:\\|[Oo][Bb][Jj])")
+
+
+def _rtf(data: bytes) -> bool:
+    """An RTF file with no OLE object in it (#333). Every control word of an
+    embedded or linked object starts with "obj" (\\object, \\objemb, \\objdata,
+    \\objlink and the rest), so any such word refuses the file, whatever its
+    case. Pictures (\\pict) and Word's \\datastore, the store of custom XML that
+    Word writes into most files it saves, are not objects and pass. Data
+    after \\bin is not skipped: a match there refuses the file, which errs
+    on the safe side."""
+    if not data.startswith(b"{\\rtf"):
+        return False
+    for match in _RTF_OBJECT_WORD.finditer(data):
+        if match.group() != b"\\\\":
+            raise InvalidFile("Files with embedded objects cannot be attached")
+    return True
+
+
 def _text(data: bytes) -> bool:
     """UTF-8 text (a BOM is fine) without NUL bytes."""
     if b"\x00" in data:
@@ -134,7 +157,7 @@ KINDS: dict[str, Kind] = {
     "odt": Kind(_ODT, _opendocument(_ODT)),
     "ods": Kind(_ODS, _opendocument(_ODS)),
     "odp": Kind(_ODP, _opendocument(_ODP)),
-    "rtf": Kind("application/rtf", _starts(b"{\\rtf")),
+    "rtf": Kind("application/rtf", _rtf),
     "txt": Kind("text/plain; charset=utf-8", _text),
     "csv": Kind("text/csv; charset=utf-8", _text),
     "md": Kind("text/markdown; charset=utf-8", _text),
