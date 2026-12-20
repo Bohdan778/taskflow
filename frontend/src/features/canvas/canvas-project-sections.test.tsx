@@ -473,3 +473,20 @@ describe("Add N open tasks, pressed later", () => {
 function canvasClient(id: number) {
   return canvasItem(id, 0).client_id
 }
+
+describe("a project section while the projects load", () => {
+  it("has no rename button", async () => {
+    stubCanvasEditor(3, {
+      items: [canvasSection(10, "Backend", { project_id: 4 })],
+      tasks: [],
+      projects: [],
+    })
+    renderCanvasEditor()
+    const section = await screen.findByRole("region", {
+      name: "Section: Backend",
+    })
+    expect(
+      within(section).queryByRole("button", { name: /Rename/ })
+    ).not.toBeInTheDocument()
+  })
+})

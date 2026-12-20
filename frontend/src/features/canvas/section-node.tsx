@@ -46,6 +46,11 @@ export type SectionNodeData = {
   targetLabel?: string
   /** A project section's project, as the project list has it now. */
   project?: { color: string | null; archived: boolean }
+  /**
+   * A project section (it has a project_id), also while the project list
+   * loads: its name is the project's, so it is never renamed here.
+   */
+  isProject?: boolean
   /** The name is being edited. */
   editing: boolean
   onEdit(clientId: string): void
@@ -162,8 +167,10 @@ export const SectionCardNode = memo(function SectionCardNode({
                 {archived ? "Archived project" : "Project section"}
               </span>
             </>
-          ) : editing ? (
+          ) : editing && !data.isProject ? (
             <NameField name={name} onDone={(next) => data.onRename(id, next)} />
+          ) : data.isProject ? (
+            <h3 className="min-w-0 truncate text-sm font-semibold">{name}</h3>
           ) : (
             <>
               <h3

@@ -850,6 +850,7 @@ function Editor({
                   archived: project.status === "archived",
                 }
               : undefined,
+            isProject: section.projectId !== null,
             editing: renaming === section.clientId,
             onEdit: editName,
             onRename: renameSection,
