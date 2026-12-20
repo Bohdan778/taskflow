@@ -558,10 +558,23 @@ function Editor({
     )
   }
 
-  /** Enter opens the focused card; Shift+1, Shift+0 and Ctrl+0 (spec 6.1). */
+  const selectedCards = cards.filter((c) => selected.has(c.clientId))
+
+  /**
+   * Keys with focus on the canvas: Enter opens the focused card, Delete and
+   * Backspace take the selected ones off; Shift+1, Shift+0 and Ctrl+0
+   * (spec 6.1).
+   */
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
     if (target.closest("input, textarea, select, button")) return
+    if (event.key === "Delete" || event.key === "Backspace") {
+      if (taskId === undefined && selectedCards.length > 0) {
+        event.preventDefault()
+        removeFromCanvas(selectedCards.map((c) => c.clientId))
+      }
+      return
+    }
     if (event.key === "Enter") {
       const node = target.closest<HTMLElement>(".react-flow__node")
       const card = node?.dataset.id ? cardById.get(node.dataset.id) : undefined
@@ -600,8 +613,6 @@ function Editor({
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [saved.status, saver])
-
-  const selectedCards = cards.filter((c) => selected.has(c.clientId))
 
   return (
     <main className="flex h-[calc(100svh-3.5rem)] min-h-96 flex-col">
@@ -664,7 +675,10 @@ function Editor({
             panOnDrag={[1]}
             selectionKeyCode={null}
             multiSelectionKeyCode="Shift"
-            deleteKeyCode={["Delete", "Backspace"]}
+            // React Flow would listen on the whole page: a key pressed in the
+            // task's details or the panel would take cards off behind them.
+            // onKeyDown on the pane handles Delete and Backspace instead.
+            deleteKeyCode={null}
             zoomOnDoubleClick={false}
             aria-label="Canvas"
           >

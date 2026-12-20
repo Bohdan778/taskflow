@@ -186,6 +186,45 @@ describe("canvas editor", () => {
     await waitFor(() => expect(batches).toEqual([{ items: { delete: [2] } }]))
   })
 
+  it("takes selected cards off with Delete only when focus is on the canvas", async () => {
+    const { batches } = setup()
+    renderCanvasEditor("/canvas/3/tasks/1")
+    const dialog = await screen.findByRole("dialog", {
+      name: "API authentication",
+    })
+    const tokens = await screen.findByRole("article", {
+      name: "Refresh tokens",
+      hidden: true,
+    })
+    fireEvent.click(tokens)
+    expect(await screen.findByText("1 card selected")).toBeInTheDocument()
+    // Backspace in the details window leaves the card behind it alone.
+    fireEvent.keyDown(within(dialog).getByRole("button", { name: "Close" }), {
+      key: "Backspace",
+    })
+    fireEvent.keyDown(document.body, { key: "Delete" })
+    // React Flow takes nodes off a tick after the key, not in the event.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(
+      screen.getByRole("article", { name: "Refresh tokens", hidden: true })
+    ).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    const node = (await card("Refresh tokens")).closest<HTMLElement>(
+      ".react-flow__node"
+    )!
+    fireEvent.click(node)
+    fireEvent.keyDown(node, { key: "Delete" })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("article", { name: "Refresh tokens" })
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() => expect(batches).toEqual([{ items: { delete: [2] } }]))
+  })
+
   it("opens a card's details over the canvas and goes back to it", async () => {
     setup()
     const { router } = renderCanvasEditor()
