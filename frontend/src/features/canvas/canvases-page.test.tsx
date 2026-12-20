@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
 import { canvas, renderCanvases, stubCanvases } from "@/test/canvas"
-import { apiError } from "@/test/render-app"
+import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders } from "@/test/tasks"
 
 allowSlowBoardRenders()
@@ -312,5 +312,138 @@ describe("Canvas menu", () => {
     )
     expect(await cards()).toHaveLength(1)
     expect(writes).toEqual([])
+  })
+})
+
+describe("Canvas dialog checks", () => {
+  async function openNew() {
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Create your first canvas" })
+    )
+    return screen.findByRole("dialog", { name: "New canvas" })
+  }
+
+  it("counts the name in characters, as the server does", async () => {
+    const { writes } = stubCanvases([])
+    renderCanvases()
+    const dialog = await openNew()
+    const name = within(dialog).getByLabelText("Name")
+
+    // 100 emoji are 200 UTF-16 units but 100 characters.
+    await userEvent.click(name)
+    await userEvent.paste("🎨".repeat(101))
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create canvas" })
+    )
+    expect(
+      within(dialog).getByText("Keep the name to 100 characters.")
+    ).toBeVisible()
+
+    await userEvent.clear(name)
+    await userEvent.paste("🎨".repeat(100))
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create canvas" })
+    )
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(writes[0].body).toEqual({ name: "🎨".repeat(100) })
+  })
+
+  it("keeps the description to 5000 characters", async () => {
+    const { writes } = stubCanvases([])
+    renderCanvases()
+    const dialog = await openNew()
+
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Ideas")
+    await userEvent.click(within(dialog).getByLabelText("Description"))
+    await userEvent.paste("x".repeat(5001))
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create canvas" })
+    )
+
+    expect(
+      within(dialog).getByText("Keep the description to 5000 characters.")
+    ).toBeVisible()
+    expect(within(dialog).getByLabelText("Description")).toHaveFocus()
+    expect(writes).toEqual([])
+  })
+
+  it("shows the server's 422 under the field it is about", async () => {
+    stubCanvases([], {
+      refuse: {
+        POST: () =>
+          json(422, {
+            error: {
+              code: "validation_error",
+              message: "Invalid request",
+              details: [
+                {
+                  loc: ["body", "name"],
+                  msg: "String should have at most 100 characters",
+                },
+              ],
+            },
+          }),
+      },
+    })
+    renderCanvases()
+    const dialog = await openNew()
+    const name = within(dialog).getByLabelText("Name")
+
+    await userEvent.type(name, "Ideas")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create canvas" })
+    )
+
+    expect(
+      await within(dialog).findByText(
+        "String should have at most 100 characters"
+      )
+    ).toBeVisible()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveFocus()
+  })
+})
+
+describe("Delete failures", () => {
+  it("keeps the dialog and the card when the delete fails", async () => {
+    stubCanvases([launch], {
+      refuse: {
+        DELETE: () => apiError(500, "internal_error", "Server error"),
+      },
+    })
+    renderCanvases()
+
+    await choose("TaskFlow launch", "Delete")
+    const dialog = await screen.findByRole("alertdialog")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete canvas" })
+    )
+
+    expect(
+      await within(dialog).findByText("Something went wrong. Try again.")
+    ).toBeVisible()
+    expect(screen.getByRole("alertdialog")).toBeVisible()
+    // Behind the modal dialog, so hidden from the accessibility tree.
+    const list = screen.getByRole("list", { name: "Canvases", hidden: true })
+    expect(
+      within(list).getAllByRole("listitem", { hidden: true })
+    ).toHaveLength(1)
+  })
+
+  it("acts on a canvas made in this visit", async () => {
+    const { writes } = stubCanvases([launch])
+    renderCanvases()
+
+    await choose("TaskFlow launch", "Duplicate")
+    await choose("TaskFlow launch (copy)", "Delete")
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete canvas" })
+    )
+
+    await waitFor(async () => expect(await cards()).toHaveLength(1))
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([
+      "POST /api/v1/canvases/1/duplicate",
+      "DELETE /api/v1/canvases/100",
+    ])
   })
 })

@@ -26,7 +26,7 @@ const notFound = () => apiError(404, "not_found", "Canvas not found")
  * Stubs the canvases API over a list it keeps up to date, as the server
  * would: POST adds a canvas, PATCH changes one, duplicate copies one as
  * "<name> (copy)", DELETE removes it; each write makes the canvas the last
- * changed. `refuse` answers a write instead ("POST", "PATCH", "DELETE",
+ * changed. Canvases made in the test get handlers too. `refuse` answers a write instead ("POST", "PATCH", "DELETE",
  * "DUPLICATE"); `list` answers GET /canvases instead. Writes are recorded
  * with their bodies.
  */
@@ -70,7 +70,13 @@ export function stubCanvases(
       return json(201, created)
     },
   }
-  for (const { id } of initial) {
+  // stubApi matches exact paths, and takes its handlers once: the ids that
+  // POST and duplicate hand out (from 100) get theirs up front too.
+  const ids = [
+    ...initial.map((c) => c.id),
+    ...Array.from({ length: 20 }, (_, i) => 100 + i),
+  ]
+  for (const id of ids) {
     const path = `/api/v1/canvases/${id}`
     const index = () => canvases.findIndex((c) => c.id === id)
     extra[`PATCH ${path}`] = async (request) => {
