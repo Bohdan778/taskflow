@@ -564,9 +564,14 @@ function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
     })
   }
 
+  // A save or status change on its way would put the task back into the
+  // cache once it answers, after the delete: the delete waits for it.
+  const deleteWaits =
+    remove.isPending || update.isPending || setStatus.isPending
+
   function confirmDelete() {
-    // A second press while the delete runs sends nothing.
-    if (remove.isPending) return
+    // A press while the delete or a save runs sends nothing.
+    if (deleteWaits) return
     setDeleteError(null)
     remove.mutate(undefined, {
       onSuccess() {
@@ -861,8 +866,8 @@ function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              // aria-disabled while it runs: focus stays on it.
-              disabled={remove.isPending}
+              // aria-disabled while it waits: focus stays on it.
+              disabled={deleteWaits}
               focusableWhenDisabled
               onClick={confirmDelete}
             >

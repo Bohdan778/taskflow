@@ -884,6 +884,37 @@ describe("task details panel", () => {
       ).not.toBeInTheDocument()
     })
 
+    it("waits for a save on its way before it deletes", async () => {
+      let answer: (response: Response) => void = () => {}
+      const tasks = [milk()]
+      const { requests } = serve(tasks, {
+        patch: () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      })
+      renderTasks()
+      const panel = within(await openFromBoard())
+      await userEvent.type(panel.getByLabelText("Title"), " today")
+      await userEvent.click(panel.getByRole("button", { name: "Save changes" }))
+
+      const confirm = await askToDelete(panel)
+      const button = confirm.getByRole("button", { name: "Delete task" })
+      expect(button).toHaveAttribute("aria-disabled", "true")
+      await userEvent.click(button)
+      expect(requestsOf(requests, "DELETE", "/api/v1/tasks/5")).toHaveLength(0)
+
+      answer(json(200, { ...tasks[0], title: "Buy milk today" }))
+      await waitFor(() =>
+        expect(button).toHaveAttribute("aria-disabled", "false")
+      )
+      await userEvent.click(button)
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+      expect(requestsOf(requests, "DELETE", "/api/v1/tasks/5")).toHaveLength(1)
+    })
+
     it("sends the delete once while it runs", async () => {
       let answer: (response: Response) => void = () => {}
       const { requests } = serve([milk()], {
