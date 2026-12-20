@@ -41,7 +41,11 @@ _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
         "This task is already on the canvas",
         "task_already_on_canvas",
     ),
-    canvas_service.ClientIdTaken: (409, "The canvas changed meanwhile: reload it", None),
+    canvas_service.ClientIdTaken: (
+        409,
+        "This client_id belongs to another item of the canvas",
+        "client_id_taken",
+    ),
 }
 _ERRORS: tuple[type[Exception], ...] = (*_HTTP, canvas_service.InvalidItem)
 

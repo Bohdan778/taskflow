@@ -83,6 +83,18 @@ async def test_a_repeat_returns_the_item_as_it_is_now(client, auth_headers, canv
     assert again["items"][0]["x"] == 99
 
 
+async def test_a_client_id_reused_for_another_task_is_409(client, auth_headers, canvas):
+    t1, t2 = await _task(client, auth_headers), await _task(client, auth_headers)
+    c = card(t1["id"])
+    first = (await _post(client, auth_headers, canvas["id"], create=[c])).json()
+
+    r = await _post(client, auth_headers, canvas["id"], create=[{**c, "task_id": t2["id"]}])
+
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "client_id_taken"
+    assert (await _content(client, auth_headers, canvas["id"]))["items"] == first["items"]
+
+
 async def test_update_moves_resizes_and_relayers(client, auth_headers, canvas):
     t = await _task(client, auth_headers)
     c = card(t["id"])

@@ -71,7 +71,9 @@ class TaskAlreadyOnCanvas(ValueError):
 
 
 class ClientIdTaken(ValueError):
-    """Another writer saved an item with this client_id while the batch ran."""
+    """The client_id belongs to an item that is not this one: of another
+    kind or task (a client bug, not a repeat), or saved by another writer
+    while the batch ran."""
 
 
 class InvalidItem(ValueError):
@@ -371,6 +373,12 @@ async def _create_items(
             )
         )
     }
+    for c in changes.create:
+        same = existing.get(c.client_id)
+        # A repeat is the same item: a client_id reused for something else
+        # would otherwise answer 200 with an item the client did not ask for.
+        if same is not None and (same.kind, same.task_id) != (c.kind, c.task_id):
+            raise ClientIdTaken(c.client_id)
     new = [c for c in changes.create if c.client_id not in existing]
     task_ids = [c.task_id for c in new]
     if len(set(task_ids)) != len(task_ids):
