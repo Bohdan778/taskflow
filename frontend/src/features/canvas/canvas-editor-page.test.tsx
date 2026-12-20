@@ -288,6 +288,8 @@ describe("canvas editor", () => {
       })
     )
     expect(await screen.findByText("Not saved")).toBeInTheDocument()
+    // The server's reason is on screen, not only for screen readers.
+    expect(screen.getByText("Bad card")).toBeVisible()
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
 
     // Opening and closing a task's details on the canvas is not leaving it.

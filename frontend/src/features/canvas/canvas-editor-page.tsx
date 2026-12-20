@@ -222,7 +222,7 @@ function SaveIndicator({
     <div className="flex items-center gap-2 text-sm">
       <span
         role="status"
-        className="flex items-center gap-1.5 text-muted-foreground"
+        className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
         title={state.error ?? undefined}
       >
         {state.status === "saved" && (
@@ -241,10 +241,15 @@ function SaveIndicator({
           </>
         )}
         {state.status === "error" && (
-          <span className="flex items-center gap-1.5 font-medium text-destructive">
-            <CloudAlertIcon aria-hidden="true" className="size-4" />
-            Not saved
-            {state.error && <span className="sr-only">: {state.error}</span>}
+          <span className="flex min-w-0 items-center gap-1.5 text-destructive">
+            <CloudAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+            <span className="font-medium whitespace-nowrap">Not saved</span>
+            {state.error && (
+              <span className="max-w-72 truncate">
+                <span className="sr-only">: </span>
+                {state.error}
+              </span>
+            )}
           </span>
         )}
       </span>
