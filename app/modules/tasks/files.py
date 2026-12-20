@@ -87,13 +87,19 @@ def _starts(*signatures: bytes) -> Callable[[bytes], bool]:
 
 
 def _zip_names(data: bytes) -> list[str] | None:
+    """The zip's entry names; None if it cannot be read or two entries have
+    the same name, compared as Office does (case and the slash ignored): a
+    reader could then take either one, and a check the other."""
     if not data.startswith(ZIP):
         return None
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            return archive.namelist()
+            names = archive.namelist()
     except _ZIP_ERRORS:
         return None
+    if len({name.replace("\\", "/").lower() for name in names}) < len(names):
+        return None
+    return names
 
 
 def _starts_of_entries(data: bytes) -> list[bytes] | None:

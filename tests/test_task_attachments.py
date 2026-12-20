@@ -3,6 +3,7 @@ and how they are sent back."""
 
 import io
 import time
+import warnings
 import zipfile
 
 import pytest
@@ -65,6 +66,19 @@ def corrupt(data: bytes, name: str) -> bytes:
     """The zip with the deflate stream of entry name broken."""
     at = data.index(name.encode()) + len(name)
     return data[:at] + b"\xff\xff\xff\xff" + data[at + 4 :]
+
+
+def twice(name: str, first: str, second: str) -> bytes:
+    """An OOXML zip with two entries called name (zipfile warns, Office may
+    read either)."""
+    buffer = io.BytesIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(name, first)
+            archive.writestr("word/document.xml", "<doc/>")
+            archive.writestr(name, second)
+    return buffer.getvalue()
 
 
 def deflated_ooxml(folder: str) -> bytes:
@@ -414,6 +428,23 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("old.ppt", files.OLE2 + b"\x00" * 100, "save the file as .pptx"),
         ("fake.pdf", b"MZ\x90\x00 not a pdf", "not a valid .pdf"),
         ("fake.docx", b"PK\x03\x04 broken zip", "not a valid .docx"),
+        # Two entries of one name: the macro content type in the first one
+        # must not hide behind a clean second one (#338 review).
+        (
+            "twice.docx",
+            twice(
+                "[Content_Types].xml",
+                '<Default Extension="xlsm" '
+                'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
+                "<Types/>",
+            ),
+            "not a valid .docx",
+        ),
+        (
+            "case.docx",
+            ooxml("word/", parts={"WORD/DOCUMENT.XML": b"<other/>"}),
+            "not a valid .docx",
+        ),
         # A damaged entry is a refused file, not a server error (#338 review).
         (
             "damaged.docx",
