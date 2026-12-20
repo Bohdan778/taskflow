@@ -822,7 +822,9 @@ function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
           }}
         >
           <Trash2Icon data-icon="inline-start" aria-hidden="true" />
-          Delete task
+          {/* Only the icon on a phone: the row also holds the status line
+              and Save changes. The words stay its accessible name. */}
+          <span className="max-sm:sr-only">Delete task</span>
         </Button>
         <p role="status" className="mr-auto text-muted-foreground">
           {notice}
