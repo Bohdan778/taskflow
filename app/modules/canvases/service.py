@@ -9,10 +9,11 @@ cycle:
    so the batches of one canvas run one after another and each sees the
    items the others committed (ITEMS_MAX, one card per task); FOR SHARE by
    a duplicate, so it copies no half-applied batch.
-3. Project rows of the batch's project sections, FOR KEY SHARE, before the
-   batch deletes anything: a project being deleted is gone first (a 404) or
-   waits for the batch. A rename (FOR NO KEY UPDATE) does not wait on it,
-   so it can then wait on the batch's items without closing a cycle.
+3. Project rows of the batch's new project sections, FOR SHARE, before the
+   batch locks or deletes any item: a project being deleted is gone first
+   (a 404) or waits for the batch, and a rename (FOR NO KEY UPDATE) waits
+   for the batch's new sections or is seen first, so they get its new
+   name. Whichever waits holds no lock the other needs at that point.
 4. Task rows, FOR KEY SHARE (task_service.ensure_all_linkable): a task being
    deleted is either gone when its card is written or waits for it (#81).
 5. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
@@ -434,7 +435,7 @@ async def _lock_projects(
     session: AsyncSession, user_id: int, changes: ItemChanges
 ) -> dict[int, str]:
     """The name of each project the batch's creates make a section of, the
-    rows locked FOR KEY SHARE in id order (order 3 of the module's locks).
+    rows locked FOR SHARE in id order (order 3 of the module's locks).
     Raises ProjectNotFound for one that is not the user's."""
     wanted = sorted(
         {
@@ -450,7 +451,7 @@ async def _lock_projects(
             select(Project.id, Project.name)
             .where(Project.id.in_(wanted), Project.user_id == user_id)
             .order_by(Project.id)
-            .with_for_update(key_share=True, read=True)
+            .with_for_update(read=True)
         )
     ).all()
     names = {row.id: row.name for row in rows}

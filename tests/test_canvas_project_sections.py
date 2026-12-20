@@ -4,7 +4,9 @@ the project's last name when the project is deleted. The canvas never
 changes a task's project itself: the client does that with PATCH /tasks."""
 
 import pytest
+from sqlalchemy import text
 
+from tests.locks import run_after_commit_of
 from tests.test_canvas_changes import _content, _post
 from tests.test_canvas_sections import _one, _save, section
 from tests.test_canvases import TASKS, URL, _canvas, _task, card
@@ -162,3 +164,30 @@ async def test_a_duplicate_keeps_the_project_sections(client, auth_headers, canv
 
     copy = await _content(client, auth_headers, r.json()["id"])
     assert [i["project_id"] for i in copy["items"]] == [p["id"]]
+
+
+async def test_a_section_made_during_a_rename_gets_the_new_name(
+    client, auth_headers, canvas, db_engine
+):
+    """The batch waits for the rename (FOR SHARE against its row lock), so
+    it reads the new name; the rename's UPDATE of the sections could not see
+    the section the batch was adding."""
+    p = await _project(client, auth_headers, "Backend")
+    async with db_engine.connect() as conn:
+        await conn.execute(text("UPDATE projects SET name = 'API' WHERE id = :id"), {"id": p["id"]})
+        r = await run_after_commit_of(
+            conn, _post(client, auth_headers, canvas["id"], create=[section(project_id=p["id"])])
+        )
+    assert r.status_code == 200, r.text
+    assert r.json()["items"][0]["data"]["name"] == "API"
+
+
+async def test_a_section_of_a_project_being_deleted_is_404(client, auth_headers, canvas, db_engine):
+    p = await _project(client, auth_headers)
+    async with db_engine.connect() as conn:
+        await conn.execute(text("DELETE FROM projects WHERE id = :id"), {"id": p["id"]})
+        r = await run_after_commit_of(
+            conn, _post(client, auth_headers, canvas["id"], create=[section(project_id=p["id"])])
+        )
+    assert r.status_code == 404, r.text
+    assert (await _content(client, auth_headers, canvas["id"]))["items"] == []
