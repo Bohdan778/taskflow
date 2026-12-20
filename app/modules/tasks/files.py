@@ -120,7 +120,10 @@ def _rtf(data: bytes) -> bool:
     files it saves, are not objects and pass."""
     if not data.startswith(b"{\\rtf"):
         return False
-    if _RTF_OBJECT_WORD.search(data):
+    # RTF readers skip CR and LF, and some skip NUL; Word may do so inside a
+    # control word too, so look through them. A backslash, a line break and
+    # then "object" is refused as well.
+    if _RTF_OBJECT_WORD.search(data.translate(None, b"\r\n\x00")):
         raise InvalidFile("Files with embedded objects cannot be attached")
     return True
 

@@ -115,6 +115,7 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         # Pictures and Word's data store are not embedded objects (#333).
         ("photo.rtf", rtf(rb"{\pict\pngblip 89504e47}"), "application/rtf"),
         ("word.rtf", rtf(rb"{\*\datastore 0105000002000000}"), "application/rtf"),
+        ("lines.rtf", rtf(b"one\\par\r\ntwo\\\r\nthree"), "application/rtf"),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
         ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
@@ -177,6 +178,8 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         # can end in a backslash that would pair with the next control word.
         ("bin.rtf", rtf(rb"{\bin1 \\object\bin1 \\objdata 0105}"), "embedded objects"),
         ("escaped.rtf", rtf(rb"see \\object and \\objdata"), "embedded objects"),
+        # Line breaks and NUL bytes inside the word are looked through.
+        ("split.rtf", rtf(b"{\\o\r\nbject\\ob\x00jdata 01}"), "embedded objects"),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
