@@ -438,8 +438,10 @@ async def _create_items(
 
 async def _update_items(
     session: AsyncSession, user_id: int, canvas: Canvas, updates: list[ItemUpdate]
-) -> tuple[list[CanvasItem], list[int]]:
-    """The batch's updates. The rows are locked first: an item a task's
+) -> tuple[list[CanvasItem], list[int], bool]:
+    """The batch's updates: the items found, the ids skipped and whether any
+    value changed (a repeat of the same values does not touch the item or
+    move the canvas up the list). The rows are locked first: an item a task's
     delete is removing finishes going and lands in skipped, instead of an
     UPDATE that changes nothing."""
     found = {
@@ -456,17 +458,19 @@ async def _update_items(
             .execution_options(populate_existing=True)
         )
     }
-    updated, skipped = [], []
+    updated, skipped, changed = [], [], False
     for change in updates:
         item = found.get(change.id)
         if item is None:
             skipped.append(change.id)
             continue
         for key, value in change.model_dump(exclude={"id"}, exclude_unset=True).items():
-            setattr(item, key, value)
+            if getattr(item, key) != value:
+                setattr(item, key, value)
+                changed = True
         _check_item(item)
         updated.append(item)
-    return updated, skipped
+    return updated, skipped, changed
 
 
 async def apply_changes(
@@ -491,14 +495,14 @@ async def apply_changes(
             )
         )
     created, new, ids = await _create_items(session, user_id, canvas, changes)
-    updated, skipped = await _update_items(session, user_id, canvas, changes.update)
+    updated, skipped, changed = await _update_items(session, user_id, canvas, changes.update)
     await _flush(session)
     count = await session.scalar(
         select(func.count()).select_from(CanvasItem).where(CanvasItem.canvas_id == canvas.id)
     )
     if (count or 0) > ITEMS_MAX:
         raise TooManyItems(count)
-    if new or updated or deleted:
+    if new or changed or deleted:
         canvas.updated_at = func.now()
         await session.flush()
     shown = {item.id for item in (*created, *updated)}

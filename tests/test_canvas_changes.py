@@ -121,6 +121,28 @@ async def test_update_moves_resizes_and_relayers(client, auth_headers, canvas):
     assert r.json()["ids"] == {}
 
 
+async def test_an_update_that_changes_nothing_leaves_the_canvas_where_it_was(
+    client, auth_headers, canvas
+):
+    t = await _task(client, auth_headers)
+    item = (await _post(client, auth_headers, canvas["id"], create=[card(t["id"])])).json()[
+        "items"
+    ][0]
+    before = await _content(client, auth_headers, canvas["id"])
+
+    r = await _post(
+        client,
+        auth_headers,
+        canvas["id"],
+        update=[{"id": item["id"], "x": item["x"], "width": 240}],
+    )
+    r2 = await _post(client, auth_headers, canvas["id"], update=[{"id": item["id"]}])
+
+    assert r.status_code == r2.status_code == 200, (r.text, r2.text)
+    assert r.json()["items"] == r2.json()["items"] == [item]
+    assert await _content(client, auth_headers, canvas["id"]) == before
+
+
 async def test_update_of_an_item_not_on_the_canvas_is_skipped(client, auth_headers, canvas):
     other = await _canvas(client, auth_headers, name="Other")
     t1, t2 = await _task(client, auth_headers), await _task(client, auth_headers)
