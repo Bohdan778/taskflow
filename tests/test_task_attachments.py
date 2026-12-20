@@ -31,12 +31,13 @@ def ooxml(
     macros: bool = False,
     content_types: str = "<Types/>",
     parts: dict[str, bytes] | None = None,
+    document: str = "<doc/>",
 ) -> bytes:
     """An OOXML zip; parts adds more entries by name, such as an embedding."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("[Content_Types].xml", content_types)
-        archive.writestr(f"{folder}document.xml", "<doc/>")
+        archive.writestr(f"{folder}document.xml", document)
         if macros:
             archive.writestr(f"{folder}vbaProject.bin", b"\x00" * 10)
         for name, data in (parts or {}).items():
@@ -44,13 +45,18 @@ def ooxml(
     return buffer.getvalue()
 
 
-def opendocument(mimetype: str, *extra: str, parts: dict[str, bytes] | None = None) -> bytes:
+def opendocument(
+    mimetype: str,
+    *extra: str,
+    parts: dict[str, bytes] | None = None,
+    content: str = "<office/>",
+) -> bytes:
     """An OpenDocument zip; extra names more entries, such as a macro module,
     and parts adds entries with their own bytes."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("mimetype", mimetype, compress_type=zipfile.ZIP_STORED)
-        archive.writestr("content.xml", "<office/>")
+        archive.writestr("content.xml", content)
         for name in extra:
             archive.writestr(name, "<macro/>")
         for name, data in (parts or {}).items():
@@ -104,6 +110,67 @@ def rels(*relationships: tuple[str, str, str]) -> bytes:
 
 EXTERNAL = ' TargetMode="External"'
 DOCUMENT_RELS = "word/_rels/document.xml.rels"
+
+
+W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def word(body: str) -> str:
+    """A Word document part with this body."""
+    return f"<w:document {W}><w:body><w:p>{body}</w:p></w:body></w:document>"
+
+
+def simple_field(instruction: str) -> str:
+    return f'<w:fldSimple w:instr="{instruction}"><w:r><w:t>x</w:t></w:r></w:fldSimple>'
+
+
+def complex_field(*pieces: str) -> str:
+    """A field as Word writes most of them: its instruction in runs between
+    fldChar begin and separate. A piece "<" opens a field inside it."""
+    runs = ['<w:r><w:fldChar w:fldCharType="begin"/></w:r>']
+    for piece in pieces:
+        if piece == "<":
+            runs.append('<w:r><w:fldChar w:fldCharType="begin"/></w:r>')
+        else:
+            runs.append(f'<w:r><w:instrText xml:space="preserve">{piece}</w:instrText></w:r>')
+    runs.append('<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>x</w:t></w:r>')
+    runs.append('<w:r><w:fldChar w:fldCharType="end"/></w:r>')
+    return "".join(runs)
+
+
+ODF_NAMESPACES = (
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+    'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+    'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+    'xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'
+)
+
+
+def odf_content(body: str) -> str:
+    return (
+        f"<office:document-content {ODF_NAMESPACES}><office:body>{body}"
+        "</office:body></office:document-content>"
+    )
+
+
+def sheet(
+    *formulas: str, namespace: str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+) -> dict[str, bytes]:
+    """An Excel sheet part with these cell formulas."""
+    cells = "".join(f"<c><f>{formula}</f></c>" for formula in formulas)
+    return {
+        "xl/worksheets/sheet1.xml": (
+            f'<worksheet xmlns="{namespace}"><sheetData><row>{cells}</row></sheetData></worksheet>'
+        ).encode()
+    }
+
+
+def ods_formula(formula: str) -> str:
+    return odf_content(
+        f'<table:table><table:table-row><table:table-cell table:formula="{formula}"/>'
+        "</table:table-row></table:table>"
+    )
 
 
 def field(instruction: bytes) -> bytes:
@@ -214,6 +281,89 @@ async def test_upload_list_download_and_delete(client, auth_headers):
                 },
             ),
             files.KINDS["docx"].content_type,
+        ),
+        # Ordinary Word fields, and ODF and Excel files without links.
+        (
+            "fields.docx",
+            ooxml(
+                "word/",
+                document=word(
+                    simple_field(" PAGE ")
+                    + complex_field(' HYPERLINK "https://example.com/dde" ', r"\h")
+                ),
+            ),
+            files.KINDS["docx"].content_type,
+        ),
+        # Citations and mail merge as Word writes them: a refused word in a
+        # title or a field name, and a field inside an IF or a formula.
+        (
+            "citations.docx",
+            ooxml(
+                "word/",
+                document=word(
+                    complex_field(
+                        ' ADDIN ZOTERO_ITEM CSL_CITATION {"title":"A Link Prediction Survey"} '
+                    )
+                    + simple_field(" MERGEFIELD Database ")
+                    + complex_field(" IF ", "<", " MERGEFIELD x ", " = 1 a b")
+                    + complex_field(" = ", "<", " NUMPAGES ", " - 1 ")
+                ),
+            ),
+            files.KINDS["docx"].content_type,
+        ),
+        # Ordinary formulas: a table column, a quoted sheet, a "|" in a string.
+        (
+            "formulas.xlsx",
+            ooxml(
+                "xl/",
+                parts=sheet(
+                    "SUM(Table1[Col])+Sheet2!A1",
+                    "'My Sheet'!A1",
+                    'IF(A1="a|b",1,2)',
+                    'HYPERLINK("https://example.com","x")',
+                ),
+            ),
+            files.KINDS["xlsx"].content_type,
+        ),
+        (
+            "formulas.ods",
+            opendocument(
+                files.KINDS["ods"].content_type, content=ods_formula("of:=SUM([.A1:.A2])")
+            ),
+            files.KINDS["ods"].content_type,
+        ),
+        (
+            "picture.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content(
+                    '<draw:image xlink:href="Pictures/a.png"/>'
+                    '<draw:object xlink:href="./Object 1"/>'
+                ),
+            ),
+            files.KINDS["odt"].content_type,
+        ),
+        # A mail merge query with no data source has nothing to run against.
+        (
+            "query.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/settings.xml": (
+                        f'<w:settings {W}><w:mailMerge><w:query w:val="SELECT * FROM t"/>'
+                        "</w:mailMerge></w:settings>"
+                    ).encode()
+                },
+            ),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "text.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content("<office:text><text:p>Hello</text:p></office:text>"),
+            ),
+            files.KINDS["odt"].content_type,
         ),
         # A chart keeps its data as an xlsx package, not an OLE object.
         (
@@ -412,6 +562,220 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ),
             "not a valid .docx",
         ),
+        # DDE and fields that fetch files in Word, however the instruction is
+        # split into runs, in the body or a header; a field inside another.
+        (
+            "dde.docx",
+            ooxml("word/", document=word(simple_field(" DDEAUTO c:\\windows\\cmd.exe "))),
+            "links",
+        ),
+        (
+            "split.dde.docx",
+            ooxml("word/", document=word(complex_field(" DD", "EAUTO cmd /c calc "))),
+            "links",
+        ),
+        (
+            "header.dde.docx",
+            ooxml("word/", parts={"word/header1.xml": word(complex_field("DDE cmd")).encode()}),
+            "links",
+        ),
+        (
+            "include.docx",
+            ooxml(
+                "word/", document=word(simple_field("INCLUDEPICTURE &quot;http://x/a.png&quot;"))
+            ),
+            "links",
+        ),
+        (
+            "quoted.docx",
+            ooxml("word/", document=word(simple_field("&quot;DDEAUTO&quot; c:\\x"))),
+            "links",
+        ),
+        (
+            "nested.docx",
+            ooxml("word/", document=word(complex_field("<", "QUOTE 68 68 69", " cmd"))),
+            "links",
+        ),
+        # Other namespaces and places Office reads the same way (#339 review):
+        # strict OOXML, a main part outside word/ or not named .xml, UTF-16,
+        # and ODF namespaces of another version.
+        (
+            "strict.docx",
+            ooxml(
+                "word/",
+                document=word(simple_field("DDEAUTO cmd")).replace(
+                    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                    "http://purl.oclc.org/ooxml/wordprocessingml/main",
+                ),
+            ),
+            "links",
+        ),
+        (
+            "elsewhere.docx",
+            ooxml("word/", parts={"main/doc.bin": word(simple_field("DDEAUTO cmd")).encode()}),
+            "links",
+        ),
+        (
+            "utf16.docx",
+            ooxml(
+                "word/",
+                parts={"word/header1.xml": word(simple_field("DDEAUTO cmd")).encode("utf-16")},
+            ),
+            "links",
+        ),
+        (
+            "version.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content(
+                    "<t:dde-connection-decl "
+                    'xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.2"/>'
+                ),
+            ),
+            "links",
+        ),
+        # A field left open, and an instruction too long to read (#339 review).
+        (
+            "open.docx",
+            ooxml(
+                "word/",
+                document=word(
+                    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+                    "<w:r><w:instrText>DDEAUTO cmd</w:instrText></w:r>"
+                ),
+            ),
+            "links",
+        ),
+        (
+            "long.docx",
+            ooxml(
+                "word/", document=word(complex_field("PAGE " + "ab " * files.FIELD_INSTRUCTION_MAX))
+            ),
+            "links",
+        ),
+        # DDE links and sections or tables fetched from another file in ODF.
+        (
+            "dde.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content(
+                    "<text:dde-connection-decls><text:dde-connection-decl "
+                    'office:dde-application="cmd" text:name="a"/></text:dde-connection-decls>'
+                ),
+            ),
+            "links",
+        ),
+        (
+            "dde.ods",
+            opendocument(
+                files.KINDS["ods"].content_type,
+                content=odf_content("<table:dde-links><table:dde-link/></table:dde-links>"),
+            ),
+            "links",
+        ),
+        (
+            "section.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content('<text:section-source xlink:href="http://x/a.odt"/>'),
+            ),
+            "links",
+        ),
+        (
+            "table.source.ods",
+            opendocument(
+                files.KINDS["ods"].content_type,
+                parts={
+                    "styles.xml": odf_content(
+                        '<table:table-source xlink:href="file:///c:/a.ods"/>'
+                    ).encode()
+                },
+            ),
+            "links",
+        ),
+        # Links in formulas, with no external link part (#339 review).
+        ("dde.formula.xlsx", ooxml("xl/", parts=sheet("cmd|' /C calc'!A0")), "links"),
+        (
+            "book.xlsx",
+            ooxml("xl/", parts=sheet("'file:///c:/[other.xlsx]Sheet1'!A1")),
+            "links",
+        ),
+        ("index.xlsx", ooxml("xl/", parts=sheet("[1]Sheet1!A1")), "links"),
+        ("web.xlsx", ooxml("xl/", parts=sheet('_xlfn.WEBSERVICE("http://x")')), "links"),
+        (
+            "strict.xlsx",
+            ooxml(
+                "xl/",
+                parts=sheet(
+                    "cmd|'x'!A0", namespace="http://purl.oclc.org/ooxml/spreadsheetml/main"
+                ),
+            ),
+            "links",
+        ),
+        (
+            "dde.formula.ods",
+            opendocument(
+                files.KINDS["ods"].content_type,
+                content=ods_formula("of:=DDE(&quot;soffice&quot;;&quot;a&quot;;&quot;b&quot;)"),
+            ),
+            "links",
+        ),
+        (
+            "book.ods",
+            opendocument(
+                files.KINDS["ods"].content_type,
+                content=ods_formula("of:=['file:///c:/a.ods'#$Sheet1.A1]"),
+            ),
+            "links",
+        ),
+        # A Word mail merge data source, and pictures or objects loaded from
+        # another file in Word and ODF (#339 review).
+        (
+            "mailmerge.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/settings.xml": (
+                        f"<w:settings {W}><w:mailMerge>"
+                        '<w:query w:val="SELECT * FROM t"/><w:connectString w:val="DSN=x"/>'
+                        "</w:mailMerge></w:settings>"
+                    ).encode()
+                },
+            ),
+            "links",
+        ),
+        (
+            "linked.image.docx",
+            ooxml("word/", parts={DOCUMENT_RELS: rels(("image", "http://x/a.png", EXTERNAL))}),
+            "links",
+        ),
+        (
+            "linked.image.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content('<draw:image xlink:href="http://x/a.png"/>'),
+            ),
+            "links",
+        ),
+        (
+            "frame.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content('<draw:floating-frame xlink:href="../outside.odt"/>'),
+            ),
+            "links",
+        ),
+        # Excel links to other workbooks or DDE servers, and data connections.
+        (
+            "external.xlsx",
+            ooxml("xl/", parts={"xl/externalLinks/externalLink1.xml": b"<externalLink/>"}),
+            "links",
+        ),
+        (
+            "connections.xlsx",
+            ooxml("xl/", parts={"xl/connections.xml": b"<connections/>"}),
+            "links",
+        ),
         (
             "ole.odt",
             opendocument(files.KINDS["odt"].content_type, parts={"Object 1": OLE_STORAGE}),
@@ -469,7 +833,7 @@ async def test_refused_files(client, auth_headers, filename, data, message):
 def test_the_rtf_field_scan_is_linear():
     # Escaped "\\fldinst" text once made each match read its whole group
     # again: this took over a minute (#338 review).
-    group = b"{" + b"\\\\fldinst " * 6000 + b"}"
+    group = b"{" + b"\\\\fldinst PAGE " * 4000 + b"}"
     started = time.monotonic()
     assert files.check_file("a.rtf", rtf(group * 3)) == "application/rtf"
     assert time.monotonic() - started < 5
@@ -494,6 +858,16 @@ async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monke
     r = await _upload(client, auth_headers, task_id, "rels.docx", data)
     assert r.status_code == 422, r.text
     assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_too_much_xml_to_read_is_said(client, auth_headers, monkeypatch):
+    # The XML of an Office file is read up to XML_MAX bytes (#339 review).
+    monkeypatch.setattr(files, "XML_MAX", 100)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", document=word(simple_field(" PAGE ") * 10))
+    r = await _upload(client, auth_headers, task_id, "big.docx", data)
+    assert r.status_code == 422, r.text
+    assert "too much text to check" in r.json()["error"]["message"]
 
 
 async def test_an_old_office_file_attached_earlier_still_downloads(client, auth_headers, db_engine):

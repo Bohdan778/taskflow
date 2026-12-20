@@ -32,6 +32,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from xml.etree import ElementTree
+from xml.parsers import expat
 
 MAX_SIZE = 10 * 1024 * 1024  # bytes, per file
 MAX_PER_TASK = 20
@@ -40,6 +41,10 @@ MIMETYPE_MAX = 100
 CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
 RELS_MAX = 1024 * 1024  # bytes, all .rels parts together; each is a few KB
 ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
+# Bytes of XML read from one file to find fields and DDE links: far more
+# than the text of any document that fits in MAX_SIZE, and a zip bomb of
+# XML parts stops here.
+XML_MAX = 32 * 1024 * 1024
 FIELD_INSTRUCTION_MAX = 64 * 1024  # bytes; a field instruction is a line or two
 
 try:
@@ -76,6 +81,9 @@ _EMBEDDED = (
     "Files with embedded objects cannot be attached: "
     "remove the object, or save the file as .pdf or .docx"
 )
+_TOO_MUCH_XML = (
+    "The file has too much text to check: save it as .pdf, or split it into smaller files"
+)
 _LINKS = (
     "Files with links to other files or programs cannot be attached: "
     "remove them, or save the file as .pdf or .docx"
@@ -102,7 +110,7 @@ def _zip_names(data: bytes) -> list[str] | None:
     return names
 
 
-def _starts_of_entries(data: bytes) -> list[bytes] | None:
+def _starts_of_entries(data: bytes, size: int = len(OLE2)) -> list[bytes] | None:
     """The first bytes of every file in the zip, read through the entry's own
     stream so that only those bytes are decompressed; None if the zip cannot
     be read (an encrypted entry among the reasons) or has more than
@@ -115,7 +123,7 @@ def _starts_of_entries(data: bytes) -> list[bytes] | None:
             starts = []
             for info in infos:  # folders and tiny entries too
                 with archive.open(info) as entry:
-                    starts.append(entry.read(len(OLE2)))
+                    starts.append(entry.read(size))
             return starts
     except _ZIP_ERRORS:
         return None
@@ -144,12 +152,28 @@ def _read_entry(data: bytes, name: str, limit: int) -> bytes | None:
 
 # Relationship types (the last part of the Type URI, lower case) that Office
 # follows to another computer when the target is external: a linked OLE
-# object (the CVE-2017-0199 pattern), a template, a subdocument or a frame.
-_EXTERNAL_RELATIONSHIPS = frozenset({"oleobject", "attachedtemplate", "subdocument", "frame"})
+# object (the CVE-2017-0199 pattern), a template, a subdocument, a frame,
+# a mail merge data source or a linked picture.
+_EXTERNAL_RELATIONSHIPS = frozenset(
+    {
+        "oleobject",
+        "attachedtemplate",
+        "subdocument",
+        "frame",
+        # A mail merge's data source and a picture linked from elsewhere
+        # (#339 review): RTF's \mailmerge and pibName are refused too.
+        "mailmergesource",
+        "mailmergeheadersource",
+        "image",
+    }
+)
 # Refused whatever the target: an ActiveX control and an altChunk, a part in
 # another format (RTF, HTML, MHT) that Word imports, so none of the checks
 # above would read it.
 _ACTIVE_RELATIONSHIPS = frozenset({"control", "afchunk"})
+# Refused whatever the target too: Excel's links to other workbooks or DDE
+# servers, and its data connections to databases and web queries.
+_LINKING_RELATIONSHIPS = frozenset({"externallink", "connections"})
 
 
 def _relationships(part: bytes) -> list[tuple[str, str]] | None:
@@ -188,9 +212,336 @@ def _ooxml_links(data: bytes, names: list[str]) -> str | None:
         for kind, mode in relationships:
             if kind in _ACTIVE_RELATIONSHIPS:
                 return _EMBEDDED
+            if kind in _LINKING_RELATIONSHIPS:
+                return _LINKS
             if kind in _EXTERNAL_RELATIONSHIPS and mode == "external":
                 return _LINKS
     return ""
+
+
+class _XmlScan:
+    """Expat handlers for one kind of part. A handler raises InvalidFile to
+    refuse the file; names come as "namespace local"."""
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        pass
+
+    def end(self, name: str) -> None:
+        pass
+
+    def text(self, chars: str) -> None:
+        pass
+
+    def finish(self) -> None:
+        """Called once the part has been read to its end."""
+
+
+def _no_doctype(*_: object) -> None:
+    # An Office or OpenDocument part never has a DOCTYPE: refusing it keeps
+    # entity expansion out of the parse.
+    raise expat.ExpatError("DOCTYPE")
+
+
+_XML_ERRORS: tuple[type[Exception], ...] = (expat.ExpatError, *_ZIP_ERRORS)
+
+
+def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bool:
+    """Parse each named entry with a fresh scan(), reading it in chunks.
+    False if an entry is not well-formed XML, has a DOCTYPE or cannot be
+    read. Raises InvalidFile if all of them come to more than XML_MAX
+    bytes, with a message that says so."""
+    budget = XML_MAX
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for name in names:
+                handlers = scan()
+                parser = expat.ParserCreate(namespace_separator=" ")
+                parser.buffer_text = True  # fewer, longer text callbacks
+                parser.StartElementHandler = handlers.start
+                parser.EndElementHandler = handlers.end
+                parser.CharacterDataHandler = handlers.text
+                parser.StartDoctypeDeclHandler = _no_doctype
+                with archive.open(name) as entry:
+                    while chunk := entry.read(64 * 1024):
+                        budget -= len(chunk)
+                        if budget < 0:
+                            raise InvalidFile(_TOO_MUCH_XML)
+                        parser.Parse(chunk, False)
+                parser.Parse(b"", True)
+                handlers.finish()
+    except InvalidFile:  # a ValueError, raised by a handler: not a broken zip
+        raise
+    except _XML_ERRORS:
+        return False
+    return True
+
+
+# Word's namespace, transitional and strict: Word opens both.
+_WORD_NAMESPACES = (
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://purl.oclc.org/ooxml/wordprocessingml/main",
+)
+
+
+def _local(name: str, namespaces: tuple[str, ...]) -> str | None:
+    """The local part of an expat name ("namespace local") in one of these
+    namespaces, else None."""
+    namespace, _, local = name.rpartition(" ")
+    return local if namespace in namespaces else None
+
+
+def _attribute(attributes: dict[str, str], local: str, namespaces: tuple[str, ...]) -> str:
+    for namespace in namespaces:
+        value = attributes.get(f"{namespace} {local}")
+        if value is not None:
+            return value
+    return ""
+
+
+def _xml_parts(data: bytes, names: list[str]) -> list[str] | None:
+    """The entries to parse as XML: every one that starts with "<" (after a
+    BOM or spaces), whatever its name, since Office finds a part through its
+    relationships, not by its name. .rels parts and [Content_Types].xml are
+    read on their own. None if the zip cannot be read."""
+    starts = _starts_of_entries(data, 64)
+    if starts is None:
+        return None
+    parts = []
+    for name, start in zip(names, starts, strict=True):
+        lowered = name.lower()
+        if lowered.endswith(".rels") or lowered == "[content_types].xml":
+            continue
+        # UTF-16 too: drop NUL bytes and byte order marks before looking.
+        start = start.replace(b"\x00", b"")
+        for mark in (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"):
+            start = start.removeprefix(mark)
+        if start.lstrip().startswith(b"<"):
+            parts.append(name)
+    return parts
+
+
+def _check_instruction(instruction: str) -> None:
+    if len(instruction) > FIELD_INSTRUCTION_MAX:
+        raise InvalidFile(_LINKS)
+    if _is_linking(unicodedata.normalize("NFKC", instruction), exact=True):
+        raise InvalidFile(_LINKS)
+
+
+# Parts of w:mailMerge that point Word at a data source to query when it
+# opens the document: the connection and the source itself. A w:query alone
+# has nothing to run against (LibreOffice writes one into documents made
+# from some of its templates) and passes.
+_WORD_MAIL_MERGE_SOURCES = frozenset({"connectString", "dataSource"})
+
+
+class _WordFields(_XmlScan):
+    """Word's fields: w:fldSimple with its w:instr, and complex fields whose
+    instruction is the w:instrText of the runs between a w:fldChar begin and
+    separate (or end). Each instruction is checked against the allowlist of
+    field types. A field inside another's instruction is checked on its
+    own, and refused where it comes before the outer field's type, since
+    its result could make up that type (QUOTE)."""
+
+    def __init__(self) -> None:
+        # One entry per open complex field: its instruction so far, or None
+        # once the instruction is over.
+        self.fields: list[list[str] | None] = []
+        self.instruction_text: list[str] | None = None
+        # Characters in the open instruction so far, capped like an RTF one.
+        self.length = 0
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        local = _local(name, _WORD_NAMESPACES)
+        if local is None:
+            return
+        if local == "fldSimple":
+            _check_instruction(_attribute(attributes, "instr", _WORD_NAMESPACES))
+        elif local in _WORD_MAIL_MERGE_SOURCES:
+            raise InvalidFile(_LINKS)
+        elif local == "fldChar":
+            kind = _attribute(attributes, "fldCharType", _WORD_NAMESPACES)
+            if kind == "begin":
+                outer = self.fields[-1] if self.fields else None
+                # A field inside another's instruction (IF with MERGEFIELD) is
+                # fine once the outer type is known; one that would make up
+                # the type (the QUOTE trick) is refused.
+                if outer is not None and _field_type("".join(outer)) in (None, ""):
+                    raise InvalidFile(_LINKS)
+                self.fields.append([])
+                self.length = 0
+            elif kind in ("separate", "end") and self.fields:
+                instruction = self.fields[-1]
+                if instruction is not None:
+                    _check_instruction("".join(instruction))
+                    self.fields[-1] = None
+                if kind == "end":
+                    self.fields.pop()
+        elif local in ("instrText", "delInstrText"):
+            self.instruction_text = []
+            if not self.fields or self.fields[-1] is None:
+                self.length = 0  # checked alone, so counted alone
+
+    def end(self, name: str) -> None:
+        local = _local(name, _WORD_NAMESPACES)
+        if local in ("instrText", "delInstrText") and self.instruction_text is not None:
+            text = "".join(self.instruction_text)
+            self.instruction_text = None
+            if self.fields and self.fields[-1] is not None:
+                self.fields[-1].append(text)
+            else:  # an instruction with no field around it: checked alone
+                _check_instruction(text)
+
+    def text(self, chars: str) -> None:
+        if self.instruction_text is not None:
+            self.length += len(chars)
+            if self.length > FIELD_INSTRUCTION_MAX:
+                raise InvalidFile(_LINKS)
+            self.instruction_text.append(chars)
+
+    def finish(self) -> None:
+        # A field left open at the end of the part: its instruction so far.
+        for instruction in self.fields:
+            if instruction is not None:
+                _check_instruction("".join(instruction))
+
+
+# Excel's namespace, transitional and strict.
+_EXCEL_NAMESPACES = (
+    "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    "http://purl.oclc.org/ooxml/spreadsheetml/main",
+)
+# A string literal in a formula ("" is a quote inside it), taken out first.
+_FORMULA_STRING = re.compile(r'"(?:[^"]|"")*"')
+# A reference to another workbook: [book.xlsx]Sheet1!A1 or
+# 'C:\path\[book.xlsx]Sheet 1'!A1 or 'file:///...'#$Sheet1.A1 (ODF).
+_FORMULA_OTHER_BOOK = re.compile(r"\[[^\[\]]+\][\w.]+!|'[^']*\[[^\]']*\][^']*'!|'[^']*'#")
+# Functions that fetch from elsewhere when the sheet is calculated: a web
+# address, a real-time data server, a picture by its address, DDE in ODF.
+_FORMULA_FETCHING = re.compile(r"\b(?:_xlfn\.)?(?:WEBSERVICE|RTD|IMAGE|DDE)\s*\(", re.IGNORECASE)
+
+
+def _formula_links(formula: str) -> bool:
+    """Whether a spreadsheet formula links to another program (DDE:
+    app|topic!item), another workbook or a web address."""
+    code = _FORMULA_STRING.sub('""', formula)
+    return "|" in code or bool(_FORMULA_OTHER_BOOK.search(code) or _FORMULA_FETCHING.search(code))
+
+
+class _ExcelFormulas(_XmlScan):
+    """The formulas of an Excel workbook: cell formulas (f) and defined
+    names, checked by _formula_links."""
+
+    def __init__(self) -> None:
+        self.formula: list[str] | None = None
+        self.length = 0
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        if _local(name, _EXCEL_NAMESPACES) in ("f", "definedName"):
+            self.formula = []
+            self.length = 0
+
+    def end(self, name: str) -> None:
+        if _local(name, _EXCEL_NAMESPACES) in ("f", "definedName") and self.formula is not None:
+            formula, self.formula = "".join(self.formula), None
+            if _formula_links(formula):
+                raise InvalidFile(_LINKS)
+
+    def text(self, chars: str) -> None:
+        if self.formula is not None:
+            self.length += len(chars)
+            if self.length > FIELD_INSTRUCTION_MAX:
+                raise InvalidFile(_LINKS)
+            self.formula.append(chars)
+
+
+# The only elements the two scans below act on, by full expat name: every
+# other element is skipped with one set lookup, which keeps a part of
+# millions of runs fast.
+_OFFICE_ELEMENTS = frozenset(
+    f"{namespace} {local}"
+    for namespaces, locals_ in (
+        (
+            _WORD_NAMESPACES,
+            ("fldSimple", "fldChar", "instrText", "delInstrText", *_WORD_MAIL_MERGE_SOURCES),
+        ),
+        (_EXCEL_NAMESPACES, ("f", "definedName")),
+    )
+    for namespace in namespaces
+    for local in locals_
+)
+
+
+class _OfficeScan(_XmlScan):
+    """Word fields and Excel formulas, in one pass over a part."""
+
+    def __init__(self) -> None:
+        self.word = _WordFields()
+        self.excel = _ExcelFormulas()
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        if name in _OFFICE_ELEMENTS:
+            self.word.start(name, attributes)
+            self.excel.start(name, attributes)
+
+    def end(self, name: str) -> None:
+        if name in _OFFICE_ELEMENTS:
+            self.word.end(name)
+            self.excel.end(name)
+
+    def text(self, chars: str) -> None:
+        if self.word.instruction_text is not None:
+            self.word.text(chars)
+        if self.excel.formula is not None:
+            self.excel.text(chars)
+
+    def finish(self) -> None:
+        self.word.finish()
+        self.excel.finish()
+
+
+# OpenDocument elements that link to another program (DDE) or pull a
+# section, table or cell range from another file.
+_ODF_LINKING_ELEMENTS = frozenset({"section-source", "table-source", "cell-range-source"})
+# OpenDocument elements whose xlink:href LibreOffice follows to load an
+# object, a frame or a picture (#339 review). Inside the file such an
+# address is relative ("./Object 1", "Pictures/a.png"); an absolute one, with
+# a scheme, a drive or a leading slash, or one that climbs out with "..",
+# is another file.
+_ODF_LOADED_ELEMENTS = frozenset(
+    {
+        "object",
+        "object-ole",
+        "floating-frame",
+        "image",
+        "plugin",
+        "applet",
+        "fill-image",
+        "background-image",
+    }
+)
+
+
+def _is_outside(href: str) -> bool:
+    href = href.strip().replace("\\", "/")
+    return ":" in href or href.startswith("/") or ".." in href.split("/")
+
+
+class _OdfLinks(_XmlScan):
+    """Matched by local name in any namespace: LibreOffice reads other
+    versions of the OpenDocument namespaces (text:1.2, openoffice's) as 1.0."""
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        for qualified in (name, *attributes):
+            local = qualified.rpartition(" ")[2]
+            if local.startswith("dde-") or local in _ODF_LINKING_ELEMENTS:
+                raise InvalidFile(_LINKS)
+        loads = name.rpartition(" ")[2] in _ODF_LOADED_ELEMENTS
+        for qualified, value in attributes.items():
+            local = qualified.rpartition(" ")[2]
+            if local == "formula" and _formula_links(value):
+                raise InvalidFile(_LINKS)
+            if loads and local == "href" and _is_outside(value):
+                raise InvalidFile(_LINKS)
 
 
 def _ooxml(folder: str) -> Callable[[bytes], bool]:
@@ -198,8 +549,11 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
     [Content_Types].xml and its part folder, no macro project, no part with a
     macro-enabled content type (such as an embedded .xlsm, #333), no OLE
     object, ActiveX control or altChunk in it, and no linked OLE object,
-    template, subdocument or frame on another computer. A chart's data, an
-    embedded .xlsx, is not an OLE object and passes, and so do hyperlinks."""
+    template, subdocument or frame on another computer. Word fields are
+    read as RTF ones are (DDE and the rest refused), and Excel's external
+    links (other workbooks, DDE) and data connections are refused. A
+    chart's data, an embedded .xlsx, is not an OLE object and passes, and so
+    do hyperlinks."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
@@ -216,6 +570,15 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
         # An ActiveX control kept as XML only has no OLE storage to find.
         if b"activex" in lowered or any("activex/" in name.lower() for name in names):
             raise InvalidFile(_EMBEDDED)
+        if (
+            b"externallink" in lowered
+            or b"spreadsheetml.connections" in lowered
+            or any(
+                "externallinks/" in name.lower() or name.lower().endswith("/connections.xml")
+                for name in names
+            )
+        ):
+            raise InvalidFile(_LINKS)
         links = _ooxml_links(data, names)
         if links is None:
             return False
@@ -226,6 +589,9 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
             return False
         if ole:
             raise InvalidFile(_EMBEDDED)
+        parts = _xml_parts(data, names)
+        if parts is None or not _scan_xml(data, parts, _OfficeScan):
+            return False
         return any(name.startswith(folder) for name in names)
 
     return check
@@ -248,8 +614,10 @@ def _has_odf_macros(names: list[str]) -> bool:
 
 
 def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
-    """An OpenDocument file: a zip whose "mimetype" entry names the type,
-    and no macros."""
+    """An OpenDocument file: a zip whose "mimetype" entry names the type, no
+    macros, no OLE object, and no DDE link or section, table or cell range
+    pulled from another file in its content or styles (also of an object
+    embedded in it, Object 1/content.xml and the like)."""
 
     def check(data: bytes) -> bool:
         names = _zip_names(data)
@@ -262,6 +630,9 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
             return False
         if ole:
             raise InvalidFile(_EMBEDDED)
+        parts = _xml_parts(data, names)
+        if parts is None or not _scan_xml(data, parts, _OdfLinks):
+            return False
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 with archive.open("mimetype") as entry:
@@ -440,17 +811,34 @@ def _field_instruction(data: bytes, pos: int, uc_is_one: bool) -> tuple[str, int
     return "".join(text), pos
 
 
-def _is_linking(instruction: str) -> bool:
-    """Whether a field with this instruction may run a program or fetch a
-    file: its first word is not a field type on the allowlist (a formula,
-    "= ...", is fine), or one of its words is a refused field type."""
+def _field_type(instruction: str) -> str | None:
+    """The field type, upper case: the first word, up to a switch or quote.
+    "" for an empty instruction, "=" for a formula, None if the instruction
+    starts with a quote or backslash, which no field type does."""
     words = instruction.upper().split()
-    if any(word in _RTF_RUNNING_FIELDS for word in words):
+    if not words:
+        return ""
+    if words[0].startswith(('"', "\\")):
+        return None
+    first = re.split(r'[\\"]', words[0])[0]
+    return "=" if first.startswith("=") else first
+
+
+def _is_linking(instruction: str, *, exact: bool = False) -> bool:
+    """Whether a field with this instruction may run a program or fetch a
+    file: its type is not on the allowlist (an empty instruction and a
+    formula are fine), or, unless exact, one of its words is a refused field
+    type. Word XML gives the instruction exactly as Word reads it, so there
+    (exact) the type decides: a citation titled "Link Prediction" passes.
+    RTF is read with less certainty, so any refused word there refuses."""
+    kind = _field_type(instruction)
+    if kind is None:
         return True
-    first = re.split(r'[\\"]', words[0])[0] if words else ""
-    if not first or first.startswith("="):
+    if kind not in ("", "=") and kind not in _RTF_FIELD_TYPES:
+        return True
+    if exact and kind not in ("", "="):
         return False
-    return first not in _RTF_FIELD_TYPES
+    return any(word in _RTF_RUNNING_FIELDS for word in instruction.upper().split())
 
 
 def _has_linking_field(data: bytes) -> bool:
