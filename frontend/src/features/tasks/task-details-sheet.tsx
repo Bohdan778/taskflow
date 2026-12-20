@@ -100,6 +100,13 @@ type TaskDetailsSheetProps = {
  * /tasks/:taskId; full screen on a phone). Closing goes back to the page it
  * came from (its view and filters are in the URL's search), asking first if
  * edits are unsaved.
+ *
+ * Focus comes back to what opened the details only if the router takes the
+ * page and its details for one page: the page's route and its
+ * `tasks/:taskId` route share a `handle.page` (RouteHandle in
+ * document-title.tsx), or are one route ending in `tasks/:taskId?`.
+ * Otherwise FocusMainOnNavigate moves focus to the page on every open and
+ * close. That `page` is a name; the prop `page` here is a pathname.
  */
 export function TaskDetailsSheet({
   taskId,
