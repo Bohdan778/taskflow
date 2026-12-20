@@ -44,9 +44,14 @@ from app.modules.canvases.schemas import (
     CARD_MIN_WIDTH,
     ITEMS_MAX,
     PREVIEW_MAX,
+    SECTION_MIN_HEIGHT,
+    SECTION_MIN_WIDTH,
     ItemChanges,
     ItemUpdate,
+    SectionData,
+    SectionItemCreate,
     TaskCardData,
+    TaskItemCreate,
 )
 from app.modules.tasks import service as task_service
 from app.modules.tasks.models import Task
@@ -80,7 +85,18 @@ class ClientIdTaken(ValueError):
 
 class InvalidItem(ValueError):
     """An update leaves an item that its kind does not allow (a card too
-    narrow, data a card does not keep)."""
+    narrow, data a card does not keep), or puts an item in something that
+    is not a section, or sections deeper than spec 6.3 allows."""
+
+
+class SectionsTooDeep(InvalidItem):
+    """The batch nests sections three deep (spec 6.3), or a section in a
+    section of its own. A stale batch can do it: another tab nested the
+    sections meanwhile, so the client may drop its section moves and send
+    the rest."""
+
+
+NESTING = "Sections nest at most two deep: a section can lie in a section that lies in none"
 
 
 @dataclass
@@ -366,6 +382,20 @@ def _check_item(item: CanvasItem) -> None:
             TaskCardData.model_validate(item.data)
         except ValidationError as e:
             raise InvalidItem(f"A task card keeps no data (item {item.id})") from e
+    elif item.kind == CanvasItemKind.SECTION:
+        if item.width < SECTION_MIN_WIDTH or item.height < SECTION_MIN_HEIGHT:
+            raise InvalidItem(
+                f"A section is at least {SECTION_MIN_WIDTH} by {SECTION_MIN_HEIGHT} "
+                f"(item {item.id})"
+            )
+        try:
+            data = SectionData.model_validate(item.data).model_dump()
+        except ValidationError as e:
+            raise InvalidItem(
+                f"A section keeps a name of 1 to 100 characters and collapsed (item {item.id})"
+            ) from e
+        if item.data != data:
+            item.data = data  # the name stripped, collapsed filled in
 
 
 async def _flush(session: AsyncSession) -> None:
@@ -387,12 +417,26 @@ async def _flush(session: AsyncSession) -> None:
         raise
 
 
+_PARENT_FIELDS = {"parent_id", "parent_client_id"}
+
+
+def _new_item(canvas: Canvas, c: TaskItemCreate | SectionItemCreate) -> CanvasItem:
+    """The row of a create, without its parent (set once every create of
+    the batch has an id)."""
+    return CanvasItem(
+        canvas_id=canvas.id,
+        **c.model_dump(exclude={"data", *_PARENT_FIELDS}),
+        data=c.data.model_dump(),
+    )
+
+
 async def _create_items(
     session: AsyncSession, user_id: int, canvas: Canvas, changes: ItemChanges
-) -> tuple[list[CanvasItem], int, dict[uuid.UUID, int]]:
+) -> tuple[list[CanvasItem], list[tuple[CanvasItem, Any]], dict[uuid.UUID, int]]:
     """The batch's creates: a client_id already on the canvas is a repeat
     and gives back that item unchanged; the rest are new. Returns every
-    item, the number of new ones and each item's id by client_id."""
+    item, each new item with the create that asked for it, and each item's
+    id by client_id."""
     client_ids = [c.client_id for c in changes.create]
     existing = {
         item.client_id: item
@@ -410,10 +454,11 @@ async def _create_items(
         same = existing.get(c.client_id)
         # A repeat is the same item: a client_id reused for something else
         # would otherwise answer 200 with an item the client did not ask for.
-        if same is not None and (same.kind, same.task_id) != (c.kind, c.task_id):
+        task_id = c.task_id if isinstance(c, TaskItemCreate) else None
+        if same is not None and (same.kind, same.task_id) != (c.kind, task_id):
             raise ClientIdTaken(c.client_id)
     new = [c for c in changes.create if c.client_id not in existing]
-    task_ids = [c.task_id for c in new]
+    task_ids = [c.task_id for c in new if isinstance(c, TaskItemCreate)]
     if len(set(task_ids)) != len(task_ids):
         raise TaskAlreadyOnCanvas(task_ids)
     # Ownership first (404), the rows locked in id order in one query; then
@@ -426,19 +471,16 @@ async def _create_items(
     )
     if on_canvas is not None:
         raise TaskAlreadyOnCanvas(on_canvas)
-    created = [
-        CanvasItem(canvas_id=canvas.id, **c.model_dump(exclude={"data"}), data=c.data.model_dump())
-        for c in new
-    ]
-    session.add_all(created)
+    created = [(_new_item(canvas, c), c) for c in new]
+    session.add_all(item for item, _ in created)
     await _flush(session)
-    items = [*existing.values(), *created]
-    return items, len(created), {item.client_id: item.id for item in items}
+    items = [*existing.values(), *(item for item, _ in created)]
+    return items, created, {item.client_id: item.id for item in items}
 
 
 async def _update_items(
     session: AsyncSession, user_id: int, canvas: Canvas, updates: list[ItemUpdate]
-) -> tuple[list[CanvasItem], list[int], bool]:
+) -> tuple[list[tuple[CanvasItem, ItemUpdate]], list[int], bool]:
     """The batch's updates: the items found, the ids skipped and whether any
     value changed (a repeat of the same values does not touch the item or
     move the canvas up the list). The rows are locked first: an item a task's
@@ -464,13 +506,79 @@ async def _update_items(
         if item is None:
             skipped.append(change.id)
             continue
-        for key, value in change.model_dump(exclude={"id"}, exclude_unset=True).items():
+        fields = change.model_dump(exclude={"id", *_PARENT_FIELDS}, exclude_unset=True)
+        for key, value in fields.items():
             if getattr(item, key) != value:
                 setattr(item, key, value)
                 changed = True
         _check_item(item)
-        updated.append(item)
+        updated.append((item, change))
     return updated, skipped, changed
+
+
+async def _set_parents(
+    session: AsyncSession,
+    user_id: int,
+    canvas: Canvas,
+    placed: list[tuple[CanvasItem, Any]],
+) -> bool:
+    """Puts each item in the section its change names, once every create of
+    the batch has an id, then checks the nesting of spec 6.3 on the canvas
+    as the whole batch leaves it, so the order of the changes does not
+    matter. A parent not on the canvas (removed in another tab) leaves the
+    item in no section, as removing a section does: a stale batch is saved,
+    not refused forever. Returns whether a parent changed. Raises
+    InvalidItem, and SectionsTooDeep for the nesting."""
+    asked = [(item, c) for item, c in placed if c.parent_given()]
+    if not asked:
+        return False
+    rows = (
+        await session.execute(
+            select(CanvasItem.id, CanvasItem.client_id, CanvasItem.kind)
+            .outerjoin(Task, Task.id == CanvasItem.task_id)
+            .where(CanvasItem.canvas_id == canvas.id, _shown_items(user_id))
+        )
+    ).all()
+    by_id = {row.id: row for row in rows}
+    by_client_id = {row.client_id: row for row in rows}
+    changed = False
+    for item, c in asked:
+        parent = (
+            by_client_id.get(c.parent_client_id)
+            if c.parent_client_id is not None
+            else by_id.get(c.parent_id)
+            if c.parent_id is not None
+            else None
+        )
+        if parent is not None and parent.kind != CanvasItemKind.SECTION:
+            raise InvalidItem(f"Only a section can hold items (item {item.id})")
+        if parent is not None and parent.id == item.id:
+            raise InvalidItem(f"A section cannot lie in itself (item {item.id})")
+        parent_id = parent.id if parent is not None else None
+        if item.parent_id != parent_id:
+            item.parent_id = parent_id
+            changed = True
+    await _flush(session)
+    nesting = {
+        row.id: row
+        for row in await session.execute(
+            select(CanvasItem.id, CanvasItem.kind, CanvasItem.parent_id).where(
+                CanvasItem.canvas_id == canvas.id
+            )
+        )
+    }
+    holders = {
+        row.parent_id
+        for row in nesting.values()
+        if row.kind == CanvasItemKind.SECTION and row.parent_id is not None
+    }
+    for item, _ in asked:
+        if item.kind != CanvasItemKind.SECTION or item.parent_id is None:
+            continue
+        # Its section lies in another, or it holds sections itself: three deep.
+        if nesting[item.parent_id].parent_id is not None or item.id in holders:
+            raise SectionsTooDeep(f"{NESTING} (item {item.id})")
+    return changed
 
 
 async def apply_changes(
@@ -494,18 +602,20 @@ async def apply_changes(
                 .returning(CanvasItem.id)
             )
         )
-    created, new, ids = await _create_items(session, user_id, canvas, changes)
+    found, created, ids = await _create_items(session, user_id, canvas, changes)
     updated, skipped, changed = await _update_items(session, user_id, canvas, changes.update)
     await _flush(session)
+    if await _set_parents(session, user_id, canvas, [*created, *updated]):
+        changed = True
     count = await session.scalar(
         select(func.count()).select_from(CanvasItem).where(CanvasItem.canvas_id == canvas.id)
     )
     if (count or 0) > ITEMS_MAX:
         raise TooManyItems(count)
-    if new or changed or deleted:
+    if created or changed or deleted:
         canvas.updated_at = func.now()
         await session.flush()
-    shown = {item.id for item in (*created, *updated)}
+    shown = {item.id for item in (*found, *(item for item, _ in updated))}
     items = list(
         await session.scalars(
             select(CanvasItem)

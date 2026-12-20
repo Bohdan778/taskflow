@@ -788,7 +788,8 @@ export interface paths {
          *     whose client_id is already on the canvas returns that item and changes
          *     nothing, so a repeated batch is safe. An update of an item no longer on
          *     the canvas is skipped (its id is in `skipped`); a delete of one does
-         *     nothing. Kinds other than `task` are not taken yet.
+         *     nothing. Items are task cards and sections; parent_client_id or
+         *     parent_id puts an item in a section, null takes it out.
          */
         post: operations["apply_changes_api_v1_canvases__canvas_id__changes_post"];
         delete?: never;
@@ -1458,7 +1459,7 @@ export interface components {
         /** ItemChanges */
         ItemChanges: {
             /** Create */
-            create?: components["schemas"]["TaskItemCreate"][];
+            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"])[];
             /** Update */
             update?: components["schemas"]["ItemUpdate"][];
             /** Delete */
@@ -1467,10 +1468,15 @@ export interface components {
         /**
          * ItemUpdate
          * @description Fields of one item to change; those left out stay. Whether a value
-         *     fits the item's kind (a card's width) is checked against the item. The
-         *     kind, the task and the client_id of an item never change.
+         *     fits the item's kind (a card's width, a section's data) is checked
+         *     against the item. The kind, the task and the client_id of an item never
+         *     change. A section's data is replaced whole.
          */
         ItemUpdate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
             /** Id */
             id: number;
             /** X */
@@ -1669,6 +1675,54 @@ export interface components {
             task_id?: number | null;
         };
         /**
+         * SectionData
+         * @description What a section keeps: its name and whether it is collapsed to its
+         *     header (spec 6.3). A project section's project is B2 (#219).
+         */
+        SectionData: {
+            /** Name */
+            name: string;
+            /**
+             * Collapsed
+             * @default false
+             */
+            collapsed: boolean;
+        };
+        /**
+         * SectionItemCreate
+         * @description A plain section (#218). project_id comes with B2 and is a 422 here.
+         */
+        SectionItemCreate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "section";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Z
+             * @default 0
+             */
+            z: number;
+            data: components["schemas"]["SectionData"];
+        };
+        /**
          * StreakUnit
          * @description What a streak counts: due days, or weeks for a weekly_count habit.
          * @enum {string}
@@ -1717,6 +1771,10 @@ export interface components {
         };
         /** TaskItemCreate */
         TaskItemCreate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

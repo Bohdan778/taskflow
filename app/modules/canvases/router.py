@@ -51,6 +51,8 @@ _ERRORS: tuple[type[Exception], ...] = (*_HTTP, canvas_service.InvalidItem)
 
 
 def _http_error(e: Exception) -> ApiError:
+    if isinstance(e, canvas_service.SectionsTooDeep):
+        return ApiError(422, str(e), code="section_nesting")
     if isinstance(e, canvas_service.InvalidItem):
         return ApiError(422, str(e))
     status, message, code = _HTTP[type(e)]
@@ -155,7 +157,8 @@ async def apply_changes(
     whose client_id is already on the canvas returns that item and changes
     nothing, so a repeated batch is safe. An update of an item no longer on
     the canvas is skipped (its id is in `skipped`); a delete of one does
-    nothing. Kinds other than `task` are not taken yet."""
+    nothing. Items are task cards and sections; parent_client_id or
+    parent_id puts an item in a section, null takes it out."""
     try:
         result = await canvas_service.apply_changes(session, current_user.id, canvas_id, data.items)
     except _ERRORS as e:

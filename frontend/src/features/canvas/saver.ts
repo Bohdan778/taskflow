@@ -5,10 +5,12 @@
  * server is sent again after 1, 2 and 4 s; after that the editor says
  * "Not saved" and the user can try again.
  *
- * Two answers can be put right here, without the user: a 409
+ * Three answers can be put right here, without the user: a 409
  * task_already_on_canvas (the task was put on this canvas in another tab)
- * and a 404 for a task (it was deleted meanwhile). The cards added here for
- * those tasks are forgotten, and the rest goes out again.
+ * and a 404 for a task (it was deleted meanwhile): the cards added here for
+ * those tasks are forgotten; and a 422 section_nesting (another tab nested
+ * sections meanwhile, so a section move here would make them three deep):
+ * the sections' moves are taken back (#218). Then the rest goes out again.
  *
  * It lives outside React (useCanvasSaver holds one per canvas), so the
  * timers and the request in flight do not depend on renders.
@@ -26,6 +28,7 @@ import {
   applyResult,
   buildBatch,
   dropAddedCards,
+  dropSectionMoves,
   emptyOverlay,
   settle,
   type Overlay,
@@ -86,6 +89,8 @@ export class CanvasSaver {
   private readonly options: Required<Omit<SaverOptions, "onDropped">>
   /** Said when added cards had to be forgotten; the editor sets it. */
   private onDropped: ((count: number) => void) | undefined
+  /** Said when sections' moves were taken back; the editor sets it. */
+  private onUnnested: ((count: number) => void) | undefined
 
   constructor(options: SaverOptions) {
     this.options = {
@@ -100,6 +105,10 @@ export class CanvasSaver {
 
   setOnDropped(listener: ((count: number) => void) | undefined) {
     this.onDropped = listener
+  }
+
+  setOnUnnested(listener: ((count: number) => void) | undefined) {
+    this.onUnnested = listener
   }
 
   subscribe = (listener: () => void) => {
@@ -235,6 +244,21 @@ export class CanvasSaver {
     }
     if (
       error instanceof ApiError &&
+      error.status === 422 &&
+      error.code === "section_nesting"
+    ) {
+      try {
+        if (await this.unnest()) {
+          this.schedule(0)
+          return
+        }
+      } catch (reloadError) {
+        this.giveUp(reloadError)
+        return
+      }
+    }
+    if (
+      error instanceof ApiError &&
       ((error.status === 409 && error.code === "task_already_on_canvas") ||
         error.status === 404)
     ) {
@@ -281,6 +305,24 @@ export class CanvasSaver {
     if (dropped === 0) return false
     this.set({ overlay })
     this.onDropped?.(dropped)
+    return true
+  }
+
+  /**
+   * Takes back the sections' moves after a nesting refusal, with the canvas
+   * reloaded so they show where the server has them. True if any went, so
+   * the rest can go out again; a second refusal then gives up.
+   */
+  private async unnest(): Promise<boolean> {
+    const { queryClient } = this.options
+    await queryClient.refetchQueries({ queryKey: this.key, exact: true })
+    const { overlay, dropped } = dropSectionMoves(
+      this.serverItems(),
+      this.state.overlay
+    )
+    if (dropped === 0) return false
+    this.set({ overlay })
+    this.onUnnested?.(dropped)
     return true
   }
 

@@ -10,6 +10,7 @@ import { CanvasSaver } from "@/features/canvas/saver"
 import {
   addCard,
   changeCards,
+  changeItems,
   removeCards,
   type ServerItem,
 } from "@/features/canvas/sync"
@@ -87,7 +88,7 @@ function savingServer() {
   let nextId = 50
   return vi.fn(async (_id: number, body: CanvasChanges) => {
     const created = (body.items?.create ?? []).map((c) =>
-      item(nextId++, c.task_id, c.client_id)
+      item(nextId++, c.kind === "task" ? c.task_id : 0, c.client_id)
     )
     const updated = (body.items?.update ?? []).map((u) => ({
       ...item(u.id, 7),
@@ -225,6 +226,62 @@ describe("CanvasSaver", () => {
     expect(saver.getSnapshot().status).toBe("saved")
   })
 
+  it("takes back sections' moves the server refuses as too deep, once", async () => {
+    const server = savingServer()
+    const send = vi
+      .fn(server)
+      .mockRejectedValueOnce(
+        new ApiError(
+          422,
+          "section_nesting",
+          "Sections nest at most two deep",
+          null
+        )
+      )
+    const s = (id: number): ServerItem => ({
+      ...item(id, 0),
+      kind: "section",
+      task_id: null,
+      data: { name: `S${id}`, collapsed: false },
+    })
+    await loadsAs([item(1, 7), s(2), s(3)])
+    queryClient.setQueryData(canvasKey(3), detail([item(1, 7), s(2), s(3)]))
+    const onUnnested = vi.fn()
+    const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+    saver.setOnUnnested(onUnnested)
+    saver.change((o) =>
+      changeItems(o, [
+        { clientId: "c-3", fields: { parent: "c-2" } },
+        { clientId: "c-1", fields: { parent: "c-3", x: 5 } },
+      ])
+    )
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(onUnnested).toHaveBeenCalledWith(1)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith(3, {
+      items: { update: [{ id: 1, x: 5, parent_client_id: "c-3" }] },
+    })
+    expect(saver.getSnapshot().status).toBe("saved")
+  })
+
+  it("says Not saved if a nesting refusal comes back after that", async () => {
+    const refusal = () =>
+      new ApiError(
+        422,
+        "section_nesting",
+        "Sections nest at most two deep",
+        null
+      )
+    const send = vi.fn().mockRejectedValue(refusal())
+    const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+    saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(saver.getSnapshot().status).toBe("error")
+  })
+
   it("forgets a card whose task was deleted meanwhile", async () => {
     const server = savingServer()
     const send = vi
@@ -250,7 +307,9 @@ describe("CanvasSaver", () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(send).toHaveBeenCalledTimes(2)
     expect(
-      send.mock.lastCall?.[1].items?.create?.map((c) => c.task_id)
+      send.mock.lastCall?.[1].items?.create?.map((c) =>
+        c.kind === "task" ? c.task_id : null
+      )
     ).toEqual([10])
   })
 

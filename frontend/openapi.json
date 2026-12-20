@@ -2867,7 +2867,7 @@
           "canvases"
         ],
         "summary": "Apply Changes",
-        "description": "A batch of item changes, saved all or nothing: deletes, then creates,\nthen updates (a card removed and put back in one batch stays). A create\nwhose client_id is already on the canvas returns that item and changes\nnothing, so a repeated batch is safe. An update of an item no longer on\nthe canvas is skipped (its id is in `skipped`); a delete of one does\nnothing. Kinds other than `task` are not taken yet.",
+        "description": "A batch of item changes, saved all or nothing: deletes, then creates,\nthen updates (a card removed and put back in one batch stays). A create\nwhose client_id is already on the canvas returns that item and changes\nnothing, so a repeated batch is safe. An update of an item no longer on\nthe canvas is skipped (its id is in `skipped`); a delete of one does\nnothing. Items are task cards and sections; parent_client_id or\nparent_id puts an item in a section, null takes it out.",
         "operationId": "apply_changes_api_v1_canvases__canvas_id__changes_post",
         "security": [
           {
@@ -4497,11 +4497,15 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/TaskItemCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/SectionItemCreate"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
+                  "section": "#/components/schemas/SectionItemCreate",
                   "task": "#/components/schemas/TaskItemCreate"
                 }
               }
@@ -4534,6 +4538,31 @@
       },
       "ItemUpdate": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
           "id": {
             "type": "integer",
             "maximum": 2147483647.0,
@@ -4582,7 +4611,7 @@
           "id"
         ],
         "title": "ItemUpdate",
-        "description": "Fields of one item to change; those left out stay. Whether a value\nfits the item's kind (a card's width) is checked against the item. The\nkind, the task and the client_id of an item never change."
+        "description": "Fields of one item to change; those left out stay. Whether a value\nfits the item's kind (a card's width, a section's data) is checked\nagainst the item. The kind, the task and the client_id of an item never\nchange. A section's data is replaced whole."
       },
       "Liveness": {
         "properties": {
@@ -5049,6 +5078,114 @@
         "title": "ScheduleEventUpdate",
         "description": "Only the fields sent change. null clears description and task_id;\ntitle, start_time and end_time cannot be null. end_time must stay after\nstart_time, the stored value standing in for the one not sent."
       },
+      "SectionData": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "collapsed": {
+            "type": "boolean",
+            "title": "Collapsed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SectionData",
+        "description": "What a section keeps: its name and whether it is collapsed to its\nheader (spec 6.3). A project section's project is B2 (#219)."
+      },
+      "SectionItemCreate": {
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "section",
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 160.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 96.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z",
+            "default": 0
+          },
+          "data": {
+            "$ref": "#/components/schemas/SectionData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "client_id",
+          "x",
+          "y",
+          "width",
+          "height",
+          "data"
+        ],
+        "title": "SectionItemCreate",
+        "description": "A plain section (#218). project_id comes with B2 and is a 422 here."
+      },
       "StreakUnit": {
         "type": "string",
         "enum": [
@@ -5213,6 +5350,31 @@
       },
       "TaskItemCreate": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
           "kind": {
             "type": "string",
             "const": "task",

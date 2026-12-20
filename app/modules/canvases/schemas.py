@@ -1,9 +1,14 @@
 """Canvas API schemas (#215, docs/canvas/spec.md section 9).
 
 Items come in a union discriminated by `kind`: it has only the kinds the API
-takes at this stage (task cards), so any other kind is a 422 while the
-database already knows all six (spec 8.3). Stage B adds sections, stage C
-notes, text, shapes and drawings as new members."""
+takes at this stage (task cards and, from #218, sections), so any other kind
+is a 422 while the database already knows all six (spec 8.3). Stage C adds
+notes, text, shapes and drawings as new members.
+
+Every item may lie in a section: its parent is given by `parent_client_id`
+(also a section created in the same batch) or `parent_id`, and null takes it
+out. The service checks that the parent is a section and how deep sections
+nest (spec 6.3)."""
 
 import json
 import uuid
@@ -34,6 +39,9 @@ COORD_MAX = 1_000_000
 CARD_MIN_WIDTH = 200
 CARD_MAX_WIDTH = 480
 CARD_MIN_HEIGHT = 72
+SECTION_MIN_WIDTH = 160
+SECTION_MIN_HEIGHT = 96
+SECTION_NAME_MAX = 100
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)]
 Coordinate = Annotated[float, Field(ge=-COORD_MAX, le=COORD_MAX, allow_inf_nan=False)]
@@ -153,9 +161,40 @@ class TaskCardData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class TaskItemCreate(BaseModel):
-    # A field of a later stage (project_id, parent_id) is a 422, not ignored.
+class SectionData(BaseModel):
+    """What a section keeps: its name and whether it is collapsed to its
+    header (spec 6.3). A project section's project is B2 (#219)."""
+
     model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=SECTION_NAME_MAX)
+    ]
+    collapsed: bool = False
+
+
+class _Parent(BaseModel):
+    """The section an item lies in, given once: by the section's client_id
+    (also one created in the same batch) or by its id; null for none. A
+    field left out of an update keeps the parent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    parent_id: BodyId | None = None
+    parent_client_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def one_parent(self):
+        if {"parent_id", "parent_client_id"} <= self.model_fields_set:
+            raise ValueError("give parent_id or parent_client_id, not both")
+        return self
+
+    def parent_given(self) -> bool:
+        return bool({"parent_id", "parent_client_id"} & self.model_fields_set)
+
+
+class TaskItemCreate(_Parent):
+    # A field of a later stage (project_id) is a 422, not ignored.
 
     kind: Literal[CanvasItemKind.TASK]
     client_id: uuid.UUID
@@ -168,16 +207,28 @@ class TaskItemCreate(BaseModel):
     data: TaskCardData = Field(default_factory=TaskCardData)
 
 
-# One member for now; each stage adds its kinds here.
-ItemCreate = Annotated[TaskItemCreate, Field(discriminator="kind")]
+class SectionItemCreate(_Parent):
+    """A plain section (#218). project_id comes with B2 and is a 422 here."""
+
+    kind: Literal[CanvasItemKind.SECTION]
+    client_id: uuid.UUID
+    x: Coordinate
+    y: Coordinate
+    width: Annotated[float, Field(ge=SECTION_MIN_WIDTH, le=COORD_MAX, allow_inf_nan=False)]
+    height: Annotated[float, Field(ge=SECTION_MIN_HEIGHT, le=COORD_MAX, allow_inf_nan=False)]
+    z: Layer = 0
+    data: SectionData
 
 
-class ItemUpdate(BaseModel):
+# Each stage adds its kinds here.
+ItemCreate = Annotated[TaskItemCreate | SectionItemCreate, Field(discriminator="kind")]
+
+
+class ItemUpdate(_Parent):
     """Fields of one item to change; those left out stay. Whether a value
-    fits the item's kind (a card's width) is checked against the item. The
-    kind, the task and the client_id of an item never change."""
-
-    model_config = ConfigDict(extra="forbid")
+    fits the item's kind (a card's width, a section's data) is checked
+    against the item. The kind, the task and the client_id of an item never
+    change. A section's data is replaced whole."""
 
     id: BodyId
     x: Coordinate | NotSent = None
