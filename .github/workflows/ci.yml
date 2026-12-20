@@ -135,6 +135,8 @@ jobs:
           exit 1
       - name: Measure in Chrome
         run: node scripts/spike/canvas-perf.mjs http://127.0.0.1:4173 spike-results
+        env:
+          PRINT_SHOTS: "1"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

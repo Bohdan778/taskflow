@@ -15,7 +15,13 @@
  * Needs playwright-core and Google Chrome (CI: ubuntu-latest has both after
  * `npm i --no-save playwright-core`).
  */
-import { mkdirSync, writeFileSync, appendFileSync } from "node:fs"
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 
 import { chromium } from "playwright-core"
@@ -205,6 +211,24 @@ for (const colorScheme of ["light", "dark"]) {
   await context.close()
 }
 await browser.close()
+
+// The artifact's storage may be out of reach for whoever reads the run, so
+// the screenshots also go to the log as small JPEGs in base64.
+if (process.env.PRINT_SHOTS) {
+  const shots = await chromium.launch({ channel: "chrome" })
+  const page = await shots.newPage({ viewport: VIEWPORT })
+  for (const file of readdirSync(out).filter((f) => f.endsWith(".png"))) {
+    const png = readFileSync(join(out, file)).toString("base64")
+    await page.setContent(
+      `<img src="data:image/png;base64,${png}" style="width:960px;display:block">`
+    )
+    const jpeg = await page
+      .locator("img")
+      .screenshot({ type: "jpeg", quality: 60 })
+    console.log(`SHOT ${file} ${jpeg.toString("base64")}`)
+  }
+  await shots.close()
+}
 
 writeFileSync(
   join(out, "results.json"),
