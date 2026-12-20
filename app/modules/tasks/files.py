@@ -107,7 +107,7 @@ def _zip_names(data: bytes) -> list[str] | None:
     return names
 
 
-def _starts_of_entries(data: bytes) -> list[bytes] | None:
+def _starts_of_entries(data: bytes, size: int = len(OLE2)) -> list[bytes] | None:
     """The first bytes of every file in the zip, read through the entry's own
     stream so that only those bytes are decompressed; None if the zip cannot
     be read (an encrypted entry among the reasons) or has more than
@@ -120,7 +120,7 @@ def _starts_of_entries(data: bytes) -> list[bytes] | None:
             starts = []
             for info in infos:  # folders and tiny entries too
                 with archive.open(info) as entry:
-                    starts.append(entry.read(len(OLE2)))
+                    starts.append(entry.read(size))
             return starts
     except _ZIP_ERRORS:
         return None
@@ -254,7 +254,48 @@ def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bo
     return True
 
 
-_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main "
+# Word's namespace, transitional and strict: Word opens both.
+_WORD_NAMESPACES = (
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://purl.oclc.org/ooxml/wordprocessingml/main",
+)
+
+
+def _local(name: str, namespaces: tuple[str, ...]) -> str | None:
+    """The local part of an expat name ("namespace local") in one of these
+    namespaces, else None."""
+    namespace, _, local = name.rpartition(" ")
+    return local if namespace in namespaces else None
+
+
+def _attribute(attributes: dict[str, str], local: str, namespaces: tuple[str, ...]) -> str:
+    for namespace in namespaces:
+        value = attributes.get(f"{namespace} {local}")
+        if value is not None:
+            return value
+    return ""
+
+
+def _xml_parts(data: bytes, names: list[str]) -> list[str] | None:
+    """The entries to parse as XML: every one that starts with "<" (after a
+    BOM or spaces), whatever its name, since Office finds a part through its
+    relationships, not by its name. .rels parts and [Content_Types].xml are
+    read on their own. None if the zip cannot be read."""
+    starts = _starts_of_entries(data, 64)
+    if starts is None:
+        return None
+    parts = []
+    for name, start in zip(names, starts, strict=True):
+        lowered = name.lower()
+        if lowered.endswith(".rels") or lowered == "[content_types].xml":
+            continue
+        # UTF-16 too: drop NUL bytes and byte order marks before looking.
+        start = start.replace(b"\x00", b"")
+        for mark in (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"):
+            start = start.removeprefix(mark)
+        if start.lstrip().startswith(b"<"):
+            parts.append(name)
+    return parts
 
 
 def _check_instruction(instruction: str) -> None:
@@ -276,13 +317,13 @@ class _WordFields(_XmlScan):
         self.instruction_text: list[str] | None = None
 
     def start(self, name: str, attributes: dict[str, str]) -> None:
-        if not name.startswith(_W):
+        local = _local(name, _WORD_NAMESPACES)
+        if local is None:
             return
-        local = name[len(_W) :]
         if local == "fldSimple":
-            _check_instruction(attributes.get(_W + "instr", ""))
+            _check_instruction(_attribute(attributes, "instr", _WORD_NAMESPACES))
         elif local == "fldChar":
-            kind = attributes.get(_W + "fldCharType", "")
+            kind = _attribute(attributes, "fldCharType", _WORD_NAMESPACES)
             if kind == "begin":
                 if self.fields and self.fields[-1] is not None:
                     raise InvalidFile(_LINKS)
@@ -298,7 +339,8 @@ class _WordFields(_XmlScan):
             self.instruction_text = []
 
     def end(self, name: str) -> None:
-        if name in (_W + "instrText", _W + "delInstrText") and self.instruction_text is not None:
+        local = _local(name, _WORD_NAMESPACES)
+        if local in ("instrText", "delInstrText") and self.instruction_text is not None:
             text = "".join(self.instruction_text)
             self.instruction_text = None
             if self.fields and self.fields[-1] is not None:
@@ -311,22 +353,20 @@ class _WordFields(_XmlScan):
             self.instruction_text.append(chars)
 
 
-_ODF_NAMESPACES = tuple(
-    f"urn:oasis:names:tc:opendocument:xmlns:{kind}:1.0 "
-    for kind in ("office", "text", "table", "drawing")
-)
 # OpenDocument elements that link to another program (DDE) or pull a
 # section, table or cell range from another file.
 _ODF_LINKING_ELEMENTS = frozenset({"section-source", "table-source", "cell-range-source"})
 
 
 class _OdfLinks(_XmlScan):
+    """Matched by local name in any namespace: LibreOffice reads other
+    versions of the OpenDocument namespaces (text:1.2, openoffice's) as 1.0."""
+
     def start(self, name: str, attributes: dict[str, str]) -> None:
-        for local in (name, *attributes):
-            if local.startswith(_ODF_NAMESPACES):
-                local = local.split(" ", 1)[1]
-                if local.startswith("dde-") or local in _ODF_LINKING_ELEMENTS:
-                    raise InvalidFile(_LINKS)
+        for qualified in (name, *attributes):
+            local = qualified.rpartition(" ")[2]
+            if local.startswith("dde-") or local in _ODF_LINKING_ELEMENTS:
+                raise InvalidFile(_LINKS)
 
 
 def _ooxml(folder: str) -> Callable[[bytes], bool]:
@@ -374,10 +414,8 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
             return False
         if ole:
             raise InvalidFile(_EMBEDDED)
-        word_parts = [
-            name for name in names if name.startswith("word/") and name.lower().endswith(".xml")
-        ]
-        if not _scan_xml(data, word_parts, _WordFields):
+        parts = _xml_parts(data, names)
+        if parts is None or not _scan_xml(data, parts, _WordFields):
             return False
         return any(name.startswith(folder) for name in names)
 
@@ -417,8 +455,8 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
             return False
         if ole:
             raise InvalidFile(_EMBEDDED)
-        parts = [name for name in names if name.rsplit("/", 1)[-1] in ("content.xml", "styles.xml")]
-        if not _scan_xml(data, parts, _OdfLinks):
+        parts = _xml_parts(data, names)
+        if parts is None or not _scan_xml(data, parts, _OdfLinks):
             return False
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:

@@ -508,6 +508,44 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ooxml("word/", document=word(complex_field("IF ", "<", "QUOTE 68"))),
             "links",
         ),
+        # Other namespaces and places Office reads the same way (#339 review):
+        # strict OOXML, a main part outside word/ or not named .xml, UTF-16,
+        # and ODF namespaces of another version.
+        (
+            "strict.docx",
+            ooxml(
+                "word/",
+                document=word(simple_field("DDEAUTO cmd")).replace(
+                    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                    "http://purl.oclc.org/ooxml/wordprocessingml/main",
+                ),
+            ),
+            "links",
+        ),
+        (
+            "elsewhere.docx",
+            ooxml("word/", parts={"main/doc.bin": word(simple_field("DDEAUTO cmd")).encode()}),
+            "links",
+        ),
+        (
+            "utf16.docx",
+            ooxml(
+                "word/",
+                parts={"word/header1.xml": word(simple_field("DDEAUTO cmd")).encode("utf-16")},
+            ),
+            "links",
+        ),
+        (
+            "version.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                content=odf_content(
+                    "<t:dde-connection-decl "
+                    'xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.2"/>'
+                ),
+            ),
+            "links",
+        ),
         # DDE links and sections or tables fetched from another file in ODF.
         (
             "dde.odt",
