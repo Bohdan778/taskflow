@@ -243,10 +243,10 @@ async def upload_attachment(
     Office documents (Word, Excel, PowerPoint, OpenDocument), PDF, RTF,
     text (txt, csv, md) and images (png, jpg, gif, webp), up to 10 MB, at
     most 20 per task. The server checks the content against the extension
-    (422 if it is not a valid file of that type, or has macros); 413 if too
-    big, 409 if the task has 20 files already or all the user's files
-    together would go over their quota (500 MB by default); 429 after too
-    many uploads in an hour."""
+    (422 if it is not a valid file of that type, or has macros or embedded
+    objects); 413 if too big, 409 if the task has 20 files already or all
+    the user's files together would go over their quota (500 MB by
+    default); 429 after too many uploads in an hour."""
     # Counted before the body is read: each upload holds up to 10 MB in memory.
     await rate_limit.hit((rate_limit.upload_per_user(), str(current_user.id)))
     body = await _read_body(request, files.MAX_SIZE)
