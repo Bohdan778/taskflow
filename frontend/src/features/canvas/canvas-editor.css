@@ -60,3 +60,32 @@
   background: transparent;
   cursor: ew-resize;
 }
+
+/*
+ * A section (#218) takes the pointer only on its header and its resize
+ * handle: the inside lets clicks through to the canvas, so a selection
+ * rectangle can start in a section and the cards in it stay easy to reach.
+ */
+.canvas-editor .react-flow__node-section {
+  padding: 0;
+  border-radius: 0.75rem;
+  pointer-events: none !important;
+}
+
+.canvas-editor .react-flow__node-section .canvas-section-header,
+.canvas-editor .react-flow__node-section .react-flow__resize-control {
+  pointer-events: all;
+}
+
+.canvas-editor .react-flow__node-section:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent);
+  outline-offset: 2px;
+}
+
+.canvas-editor .react-flow__resize-control.handle.canvas-section-resize {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--ring);
+  border-radius: 4px;
+  background: var(--card);
+}
