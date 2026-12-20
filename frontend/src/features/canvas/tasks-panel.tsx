@@ -86,6 +86,8 @@ function ProjectsTab({
               <li
                 key={project.id}
                 draggable
+                // The + button does the same without dragging.
+                title="Drag onto the canvas to make a section of this project"
                 onDragStart={(event) => {
                   event.dataTransfer.setData(
                     PROJECT_DRAG_TYPE,
