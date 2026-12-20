@@ -23,15 +23,16 @@ const PAGE = "/board/7"
 const milk = task({ id: 5, title: "Buy milk" })
 
 function Board() {
-  const { taskId } = useParams()
+  const { boardId, taskId } = useParams()
+  const page = `/board/${boardId}`
   return (
     <main id="main-content" tabIndex={-1}>
-      <TaskLink task={milk} page={PAGE} />
+      <TaskLink task={milk} page={page} />
       <TaskDetailsSheet
         taskId={taskId}
         tz="Europe/Kyiv"
         projects={[]}
-        page={PAGE}
+        page={page}
       />
     </main>
   )
@@ -44,8 +45,8 @@ function renderBoard(entry: InitialEntry = PAGE) {
   tokenStore.setToken("t")
   const router = createMemoryRouter(
     [
-      { path: "/board/7", element: <Board /> },
-      { path: "/board/7/tasks/:taskId", element: <Board /> },
+      { path: "/board/:boardId", element: <Board /> },
+      { path: "/board/:boardId/tasks/:taskId", element: <Board /> },
       { path: "/elsewhere", element: <p>Elsewhere</p> },
     ],
     { initialEntries: [entry] }
@@ -144,5 +145,22 @@ describe("task details over another page", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/elsewhere")
     )
+  })
+
+  it("guards unsaved changes after moving to the same task on another page", async () => {
+    const router = renderBoard("/board/7/tasks/5")
+    const panel = within(
+      await screen.findByRole("dialog", { name: "Buy milk" })
+    )
+    // Same route, same task: the panel and its form stay mounted.
+    await act(() => router.navigate("/board/8/tasks/5"))
+    await userEvent.type(panel.getByLabelText("Title"), " today")
+
+    await act(() => router.navigate("/elsewhere"))
+
+    expect(
+      await screen.findByRole("alertdialog", { name: "Discard changes?" })
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/board/8/tasks/5")
   })
 })

@@ -56,6 +56,7 @@ import { PriorityBadge, taskLinkAttribute } from "@/features/tasks/task-card"
 import {
   isOpenedFromPage,
   TASKS_PAGE,
+  taskDetailsPath,
 } from "@/features/tasks/task-details-route"
 import {
   changes,
@@ -174,6 +175,7 @@ export function TaskDetailsSheet({
                 ) : (
                   <TaskDetails
                     id={id}
+                    page={page}
                     tz={tz}
                     projects={projects}
                     onClose={close}
@@ -282,6 +284,8 @@ function NotFound({ onClose }: { onClose(): void }) {
 
 type TaskDetailsProps = {
   id: number
+  /** The page under the details, as TaskDetailsSheet's. */
+  page: string
   tz: string
   projects: Project[] | undefined
   onClose(): void
@@ -299,6 +303,7 @@ type TaskDetailsProps = {
  */
 function TaskDetails({
   id,
+  page,
   tz,
   projects,
   onClose,
@@ -312,6 +317,7 @@ function TaskDetails({
       <TaskForm
         key={id}
         task={data}
+        page={page}
         tz={tz}
         projects={projects}
         onDeleted={onDeleted}
@@ -426,6 +432,8 @@ function refusalOf(
 
 type TaskFormProps = {
   task: Task
+  /** The page under the details, as TaskDetailsSheet's. */
+  page: string
   tz: string
   projects: Project[] | undefined
   onDeleted(task: Task): void
@@ -436,7 +444,7 @@ type TaskFormProps = {
  * here, over the task as the server last sent it: a reload shows other
  * changes, and saving sends only what differs (changes()).
  */
-function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
+function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
   const [edits, setEdits] = useState<Partial<FormValues>>({})
   const [errors, setErrors] = useState<FormErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -463,16 +471,14 @@ function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
   )
   const done = task.status === "done"
 
-  // The task's address under whichever page it opened over, as when the
-  // form first showed: once the panel has closed the edits are no longer
-  // guarded, even while the panel is still on its way out.
-  const { pathname } = useLocation()
-  const [taskPath] = useState(pathname)
+  // Guards the task's address under the page it is open over: once the
+  // panel has closed, the edits are no longer guarded, even while the
+  // panel is still on its way out.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty &&
       !deleted.current &&
-      currentLocation.pathname === taskPath &&
+      currentLocation.pathname === taskDetailsPath(page, task.id) &&
       nextLocation.pathname !== currentLocation.pathname
   )
 
