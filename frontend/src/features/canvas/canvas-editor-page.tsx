@@ -234,12 +234,14 @@ export function CanvasEditorPage() {
 /** One CanvasSaver for the open canvas, and its state. */
 function useCanvasSaver(
   canvasId: number,
-  onDropped: (count: number) => void
+  onDropped: (count: number) => void,
+  onUnnested: (count: number) => void
 ): [CanvasSaver, SaverState] {
   const queryClient = useQueryClient()
   const [saver] = useState(() => new CanvasSaver({ canvasId, queryClient }))
   useEffect(() => {
     saver.setOnDropped(onDropped)
+    saver.setOnUnnested(onUnnested)
   })
   useEffect(() => {
     saver.start()
@@ -548,12 +550,18 @@ function Editor({
   const projects = useProjectOptions()
   const [announcement, setAnnouncement] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
-  const [saver, saved] = useCanvasSaver(canvasId, (count) =>
-    setAnnouncement(
-      count === 1
-        ? "A card could not be added: its task is gone or already on the canvas."
-        : `${count} cards could not be added: their tasks are gone or already on the canvas.`
-    )
+  const [saver, saved] = useCanvasSaver(
+    canvasId,
+    (count) =>
+      setAnnouncement(
+        count === 1
+          ? "A card could not be added: its task is gone or already on the canvas."
+          : `${count} cards could not be added: their tasks are gone or already on the canvas.`
+      ),
+    () =>
+      setProblem(
+        "Sections changed in another tab, so a section could not go where you put it. It stays where it was."
+      )
   )
   const [panelOpen, setPanelOpen] = useState(true)
   const [minimap, setMinimap] = useState(true)

@@ -247,8 +247,11 @@ async def test_a_third_level_is_422_whichever_way_it_is_made(client, auth_header
         client, auth_headers, canvas["id"], create=[section(parent_client_id=inner["client_id"])]
     )
 
+    # A code of its own: the client can tell a stale nesting (another tab
+    # nested meanwhile) from other 422s and put it right.
     for r in (into_inner, holder_into_lone, new_deep):
         assert r.status_code == 422, r.text
+        assert r.json()["error"]["code"] == "section_nesting"
         assert "two" in r.json()["error"]["message"]
     assert await _content(client, auth_headers, canvas["id"]) == before
 
@@ -268,6 +271,7 @@ async def test_a_cycle_of_two_sections_is_422(client, auth_headers, canvas):
     )
 
     assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "section_nesting"
 
 
 async def test_the_nesting_is_judged_after_the_whole_batch(client, auth_headers, canvas):

@@ -89,6 +89,13 @@ class InvalidItem(ValueError):
     is not a section, or sections deeper than spec 6.3 allows."""
 
 
+class SectionsTooDeep(InvalidItem):
+    """The batch nests sections three deep (spec 6.3), or a section in a
+    section of its own. A stale batch can do it: another tab nested the
+    sections meanwhile, so the client may drop its section moves and send
+    the rest."""
+
+
 NESTING = "Sections nest at most two deep: a section can lie in a section that lies in none"
 
 
@@ -521,7 +528,7 @@ async def _set_parents(
     matter. A parent not on the canvas (removed in another tab) leaves the
     item in no section, as removing a section does: a stale batch is saved,
     not refused forever. Returns whether a parent changed. Raises
-    InvalidItem."""
+    InvalidItem, and SectionsTooDeep for the nesting."""
     asked = [(item, c) for item, c in placed if c.parent_given()]
     if not asked:
         return False
@@ -570,7 +577,7 @@ async def _set_parents(
             continue
         # Its section lies in another, or it holds sections itself: three deep.
         if nesting[item.parent_id].parent_id is not None or item.id in holders:
-            raise InvalidItem(f"{NESTING} (item {item.id})")
+            raise SectionsTooDeep(f"{NESTING} (item {item.id})")
     return changed
 
 

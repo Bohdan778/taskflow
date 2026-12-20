@@ -9,6 +9,7 @@ import {
   changeCards,
   changeItems,
   dropAddedCards,
+  dropSectionMoves,
   emptyOverlay,
   itemsOf,
   removeCards,
@@ -386,6 +387,42 @@ describe("sections (#218)", () => {
     const saved = [section(60, { client_id: "s-new" })]
     expect(buildBatch(saved, again.overlay).body).toEqual({
       items: { delete: [60] },
+    })
+  })
+})
+
+describe("dropSectionMoves", () => {
+  it("takes back the sections' moves into sections, nothing else", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "s-new",
+      parent: "c-2",
+      data: { name: "New", collapsed: false },
+      ...geometry,
+    })
+    overlay = changeItems(overlay, [
+      { clientId: "c-2", fields: { parent: "c-3" } },
+      { clientId: "c-3", fields: { parent: null, x: 5 } },
+      { clientId: "c-1", fields: { parent: "c-2" } },
+    ])
+    const items = [item(1, 7), section(2), section(3)]
+    const { overlay: next, dropped } = dropSectionMoves(items, overlay)
+    expect(dropped).toBe(3)
+    expect(next.has("c-2")).toBe(false)
+    expect(next.get("c-3")?.fields).toEqual({ x: 5 })
+    expect(next.get("c-1")?.fields).toEqual({ parent: "c-2" })
+    expect(next.get("s-new")?.fields.parent).toBeUndefined()
+    expect(buildBatch(items, next).body?.items?.create?.[0]).not.toHaveProperty(
+      "parent_client_id"
+    )
+  })
+
+  it("changes nothing without section moves", () => {
+    const overlay = changeItems(emptyOverlay, [
+      { clientId: "c-1", fields: { parent: "c-2" } },
+    ])
+    expect(dropSectionMoves([item(1, 7), section(2)], overlay)).toEqual({
+      overlay,
+      dropped: 0,
     })
   })
 })

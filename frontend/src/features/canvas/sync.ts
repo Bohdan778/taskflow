@@ -307,6 +307,37 @@ export function itemsOf(
   return drawn
 }
 
+/**
+ * Takes back the sections' moves into or out of sections, after the server
+ * refused the nesting (409-like 422 section_nesting): another tab nested
+ * the sections meanwhile, so these moves would make them three deep. The
+ * sections stay where the server has them, which is always within the
+ * rule; their other changes, and every card's, still go out.
+ */
+export function dropSectionMoves(
+  items: readonly ServerItem[],
+  overlay: Overlay
+): { overlay: Overlay; dropped: number } {
+  const sections = new Set(
+    items.filter((i) => i.kind === "section").map((i) => i.client_id)
+  )
+  const next = new Map(overlay)
+  let dropped = 0
+  for (const [clientId, edit] of overlay) {
+    if (edit.fields.parent === undefined) continue
+    if (!edit.section && !sections.has(clientId)) continue
+    const fields = { ...edit.fields }
+    delete fields.parent
+    dropped += 1
+    if (!isAdded(edit) && !edit.removed && Object.keys(fields).length === 0) {
+      next.delete(clientId)
+    } else {
+      next.set(clientId, { ...edit, version: edit.version + 1, fields })
+    }
+  }
+  return { overlay: dropped === 0 ? overlay : next, dropped }
+}
+
 /** The task cards to draw (#217): itemsOf without the sections. */
 export function cardsOf(
   items: readonly ServerItem[],

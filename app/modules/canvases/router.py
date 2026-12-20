@@ -51,6 +51,8 @@ _ERRORS: tuple[type[Exception], ...] = (*_HTTP, canvas_service.InvalidItem)
 
 
 def _http_error(e: Exception) -> ApiError:
+    if isinstance(e, canvas_service.SectionsTooDeep):
+        return ApiError(422, str(e), code="section_nesting")
     if isinstance(e, canvas_service.InvalidItem):
         return ApiError(422, str(e))
     status, message, code = _HTTP[type(e)]
