@@ -46,6 +46,16 @@ function storeCanvas(
   void queryClient.invalidateQueries({ queryKey: canvasesKey })
 }
 
+/**
+ * After a write that failed: a 404 means the canvas was deleted elsewhere
+ * (another tab), so its card leaves the list now, not at the next reload.
+ */
+function forgetIfGone(queryClient: QueryClient, id: number, error: unknown) {
+  if (error instanceof ApiError && error.status === 404) {
+    storeCanvas(queryClient, { remove: id })
+  }
+}
+
 /** The user's canvases, last changed first. */
 export function useCanvases() {
   return useQuery({
@@ -81,6 +91,7 @@ export function useUpdateCanvas(id: number) {
       return data!
     },
     onSuccess: (canvas) => storeCanvas(queryClient, { canvas }),
+    onError: (error) => forgetIfGone(queryClient, id, error),
   })
 }
 
@@ -101,6 +112,7 @@ export function useDuplicateCanvas() {
       return data!
     },
     onSuccess: (canvas) => storeCanvas(queryClient, { canvas }),
+    onError: (error, id) => forgetIfGone(queryClient, id, error),
   })
 }
 

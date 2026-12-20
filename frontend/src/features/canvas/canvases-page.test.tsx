@@ -449,21 +449,57 @@ describe("Delete failures", () => {
 })
 
 describe("A canvas that is already gone", () => {
-  const gone = () => apiError(404, "not_found", "Canvas not found")
-
-  it("counts a delete of it as done", async () => {
-    // Deleted in another tab: the server no longer lists it either.
+  /**
+   * "Learning plan" was deleted in another tab: `write` on it answers 404,
+   * and the server no longer lists it.
+   */
+  function stubGone(write: "PATCH" | "DELETE" | "DUPLICATE") {
     const stub = stubCanvases([learning, launch], {
       refuse: {
-        DELETE: () => {
-          stub.canvases.splice(
-            stub.canvases.findIndex((c) => c.id === 2),
-            1
-          )
-          return gone()
+        [write]: () => {
+          const index = stub.canvases.findIndex((c) => c.id === 2)
+          if (index >= 0) stub.canvases.splice(index, 1)
+          return apiError(404, "not_found", "Canvas not found")
         },
       },
     })
+  }
+
+  it("takes its card out when a rename finds it gone", async () => {
+    stubGone("PATCH")
+    renderCanvases()
+
+    await choose("Learning plan", "Rename")
+    const dialog = await screen.findByRole("dialog", { name: "Rename canvas" })
+    await userEvent.type(within(dialog).getByLabelText("Name"), "!")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    )
+    expect(
+      await within(dialog).findByText("This canvas no longer exists.")
+    ).toBeVisible()
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel" })
+    )
+
+    await waitFor(async () => expect(await cards()).toHaveLength(1))
+    expect((await cards())[0]).toHaveTextContent("TaskFlow launch")
+  })
+
+  it("takes its card out when a duplicate finds it gone", async () => {
+    stubGone("DUPLICATE")
+    renderCanvases()
+
+    await choose("Learning plan", "Duplicate")
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This canvas no longer exists."
+    )
+    await waitFor(async () => expect(await cards()).toHaveLength(1))
+  })
+
+  it("counts a delete of it as done", async () => {
+    stubGone("DELETE")
     renderCanvases()
 
     await choose("Learning plan", "Delete")
