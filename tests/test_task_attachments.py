@@ -274,6 +274,23 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             ),
             files.KINDS["docx"].content_type,
         ),
+        # Citations and mail merge as Word writes them: a refused word in a
+        # title or a field name, and a field inside an IF or a formula.
+        (
+            "citations.docx",
+            ooxml(
+                "word/",
+                document=word(
+                    complex_field(
+                        ' ADDIN ZOTERO_ITEM CSL_CITATION {"title":"A Link Prediction Survey"} '
+                    )
+                    + simple_field(" MERGEFIELD Database ")
+                    + complex_field(" IF ", "<", " MERGEFIELD x ", " = 1 a b")
+                    + complex_field(" = ", "<", " NUMPAGES ", " - 1 ")
+                ),
+            ),
+            files.KINDS["docx"].content_type,
+        ),
         (
             "text.odt",
             opendocument(
@@ -504,8 +521,13 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             "links",
         ),
         (
+            "quoted.docx",
+            ooxml("word/", document=word(simple_field("&quot;DDEAUTO&quot; c:\\x"))),
+            "links",
+        ),
+        (
             "nested.docx",
-            ooxml("word/", document=word(complex_field("IF ", "<", "QUOTE 68"))),
+            ooxml("word/", document=word(complex_field("<", "QUOTE 68 68 69", " cmd"))),
             "links",
         ),
         # Other namespaces and places Office reads the same way (#339 review):

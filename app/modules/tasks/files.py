@@ -305,16 +305,17 @@ def _xml_parts(data: bytes, names: list[str]) -> list[str] | None:
 def _check_instruction(instruction: str) -> None:
     if len(instruction) > FIELD_INSTRUCTION_MAX:
         raise InvalidFile(_LINKS)
-    if _is_linking(unicodedata.normalize("NFKC", instruction)):
+    if _is_linking(unicodedata.normalize("NFKC", instruction), exact=True):
         raise InvalidFile(_LINKS)
 
 
 class _WordFields(_XmlScan):
     """Word's fields: w:fldSimple with its w:instr, and complex fields whose
     instruction is the w:instrText of the runs between a w:fldChar begin and
-    separate (or end). Each instruction is checked as an RTF one is. A field
-    that begins inside another's instruction is refused: its result could
-    make up the instruction (QUOTE), as in RTF."""
+    separate (or end). Each instruction is checked against the allowlist of
+    field types. A field inside another's instruction is checked on its
+    own, and refused where it comes before the outer field's type, since
+    its result could make up that type (QUOTE)."""
 
     def __init__(self) -> None:
         # One entry per open complex field: its instruction so far, or None
@@ -333,7 +334,11 @@ class _WordFields(_XmlScan):
         elif local == "fldChar":
             kind = _attribute(attributes, "fldCharType", _WORD_NAMESPACES)
             if kind == "begin":
-                if self.fields and self.fields[-1] is not None:
+                outer = self.fields[-1] if self.fields else None
+                # A field inside another's instruction (IF with MERGEFIELD) is
+                # fine once the outer type is known; one that would make up
+                # the type (the QUOTE trick) is refused.
+                if outer is not None and _field_type("".join(outer)) in (None, ""):
                     raise InvalidFile(_LINKS)
                 self.fields.append([])
                 self.length = 0
@@ -656,17 +661,34 @@ def _field_instruction(data: bytes, pos: int, uc_is_one: bool) -> tuple[str, int
     return "".join(text), pos
 
 
-def _is_linking(instruction: str) -> bool:
-    """Whether a field with this instruction may run a program or fetch a
-    file: its first word is not a field type on the allowlist (a formula,
-    "= ...", is fine), or one of its words is a refused field type."""
+def _field_type(instruction: str) -> str | None:
+    """The field type, upper case: the first word, up to a switch or quote.
+    "" for an empty instruction, "=" for a formula, None if the instruction
+    starts with a quote or backslash, which no field type does."""
     words = instruction.upper().split()
-    if any(word in _RTF_RUNNING_FIELDS for word in words):
+    if not words:
+        return ""
+    if words[0].startswith(('"', "\\")):
+        return None
+    first = re.split(r'[\\"]', words[0])[0]
+    return "=" if first.startswith("=") else first
+
+
+def _is_linking(instruction: str, *, exact: bool = False) -> bool:
+    """Whether a field with this instruction may run a program or fetch a
+    file: its type is not on the allowlist (an empty instruction and a
+    formula are fine), or, unless exact, one of its words is a refused field
+    type. Word XML gives the instruction exactly as Word reads it, so there
+    (exact) the type decides: a citation titled "Link Prediction" passes.
+    RTF is read with less certainty, so any refused word there refuses."""
+    kind = _field_type(instruction)
+    if kind is None:
         return True
-    first = re.split(r'[\\"]', words[0])[0] if words else ""
-    if not first or first.startswith("="):
+    if kind not in ("", "=") and kind not in _RTF_FIELD_TYPES:
+        return True
+    if exact and kind not in ("", "="):
         return False
-    return first not in _RTF_FIELD_TYPES
+    return any(word in _RTF_RUNNING_FIELDS for word in instruction.upper().split())
 
 
 def _has_linking_field(data: bytes) -> bool:
