@@ -135,3 +135,42 @@ export function useDeleteCanvas() {
     onSuccess: (_, id) => storeCanvas(queryClient, { remove: id }),
   })
 }
+
+export type CanvasDetail = components["schemas"]["CanvasDetail"]
+export type CanvasChanges = components["schemas"]["CanvasChanges"]
+export type CanvasChangesResult = components["schemas"]["CanvasChangesResult"]
+
+/**
+ * One canvas in the editor (GET /canvases/{id}). The key starts with
+ * ["tasks"] (spec 10): every write of a task in the app reloads it, so its
+ * cards show the task as it is now, and a deleted task's card is gone.
+ */
+export const canvasKey = (id: number) => ["tasks", "canvas", id] as const
+
+export function useCanvas(id: number | null) {
+  return useQuery({
+    queryKey: canvasKey(id ?? 0),
+    enabled: id !== null,
+    queryFn: async ({ signal }): Promise<CanvasDetail> => {
+      const { data } = await api.GET("/api/v1/canvases/{canvas_id}", {
+        params: { path: { canvas_id: id! } },
+        signal,
+      })
+      return data!
+    },
+    // Back on the tab, the canvas may have changed in another one (spec 6.9).
+    refetchOnWindowFocus: "always",
+  })
+}
+
+/** One batch of the editor's changes (POST /canvases/{id}/changes). */
+export async function sendCanvasChanges(
+  id: number,
+  body: CanvasChanges
+): Promise<CanvasChangesResult> {
+  const { data } = await api.POST("/api/v1/canvases/{canvas_id}/changes", {
+    params: { path: { canvas_id: id } },
+    body,
+  })
+  return data!
+}

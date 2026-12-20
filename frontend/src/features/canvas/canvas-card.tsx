@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Link } from "react-router"
 
 import {
   Card,
@@ -23,14 +24,21 @@ type CanvasCardProps = {
 
 /**
  * A canvas in the list: its preview, name, item count and when it was last
- * changed. The name becomes a link to the editor with #217.
+ * changed. The name opens the canvas in the editor.
  */
 export function CanvasCard({ canvas, tz, now, actions }: CanvasCardProps) {
   return (
     <Card className="h-full gap-3 pt-0">
       <CanvasPreview rects={canvas.preview} />
       <CardHeader>
-        <CardTitle className="truncate font-semibold">{canvas.name}</CardTitle>
+        <CardTitle className="truncate font-semibold">
+          <Link
+            to={`/canvas/${canvas.id}`}
+            className="rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {canvas.name}
+          </Link>
+        </CardTitle>
         {actions && <CardAction>{actions}</CardAction>}
       </CardHeader>
       <CardContent className="flex flex-col gap-1 text-sm text-muted-foreground">

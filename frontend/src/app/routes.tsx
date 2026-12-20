@@ -30,6 +30,10 @@ const pages = {
     ),
   canvas: () =>
     import("@/features/canvas/canvases-page").then((m) => m.CanvasesPage),
+  canvasEditor: () =>
+    import("@/features/canvas/canvas-editor-page").then(
+      (m) => m.CanvasEditorPage
+    ),
   calendar: () =>
     import("@/features/calendar/calendar-page").then((m) => m.CalendarPage),
   habits: () =>
@@ -151,10 +155,32 @@ export const routes: RouteObject[] = [
                     handle: { title: "Project details" } satisfies RouteHandle,
                   },
                   {
-                    // The list of canvases (#216); the editor comes in #217.
+                    // The list of canvases (#216).
                     path: "/canvas",
                     lazy: page(pages.canvas),
                     handle: { title: "Canvas" } satisfies RouteHandle,
+                  },
+                  {
+                    // The editor (#217); the page names the tab after the
+                    // canvas. tasks/:taskId opens a task's details over it:
+                    // a child without an element, so the editor stays
+                    // mounted (its view, selection and unsaved changes) and
+                    // reads :taskId itself.
+                    path: "/canvas/:canvasId",
+                    lazy: page(pages.canvasEditor),
+                    handle: {
+                      title: "Canvas",
+                      page: "canvas-editor",
+                    } satisfies RouteHandle,
+                    children: [
+                      {
+                        path: "tasks/:taskId",
+                        handle: {
+                          title: "Canvas",
+                          page: "canvas-editor",
+                        } satisfies RouteHandle,
+                      },
+                    ],
                   },
                   {
                     path: "/calendar",

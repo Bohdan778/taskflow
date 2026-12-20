@@ -11,7 +11,7 @@ import {
   type FormEvent,
   type RefObject,
 } from "react"
-import { useBlocker, useLocation, useNavigate } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
 
 import { PageTitle } from "@/app/document-title"
@@ -71,6 +71,7 @@ import {
 import { ApiError } from "@/lib/api"
 import { bodyFieldError, describeError } from "@/lib/api/errors"
 import { parseRouteId } from "@/lib/route-id"
+import { EnsureSharedBlocker, useSharedBlocker } from "@/lib/shared-blocker"
 
 // The window grows in from the middle of the screen and fades its backdrop;
 // leaving is a little quicker than arriving. MotionConfig turns both off for
@@ -144,73 +145,75 @@ export function TaskDetailsSheet({
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <Dialog.Root
-        open={open}
-        onOpenChange={(next) => {
-          if (!next) close()
-        }}
-      >
-        <AnimatePresence>
-          {open && (
-            <Dialog.Portal keepMounted>
-              <Dialog.Backdrop
-                className="fixed inset-0 z-50 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
-                render={
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1, transition: ENTER }}
-                    exit={{ opacity: 0, transition: EXIT }}
-                  />
-                }
-              />
-              <Dialog.Popup
-                finalFocus={() => focusAfterClose(id, openRef)}
-                // Centred with inset-0 and m-auto, not a translate: motion
-                // owns the transform for the scale.
-                className="fixed inset-0 z-50 m-auto flex h-full w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10"
-                render={
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1, transition: ENTER }}
-                    exit={{ opacity: 0, scale: 0.96, transition: EXIT }}
-                  />
-                }
-              >
-                {id === null ? (
-                  <NotFound page={page} onClose={close} />
-                ) : (
-                  <TaskDetails
-                    id={id}
-                    page={page}
-                    tz={tz}
-                    projects={projects}
-                    onClose={close}
-                    onDeleted={(task) => {
-                      setAnnouncement(`Deleted “${task.title}”`)
-                      close()
-                    }}
-                  />
-                )}
-              </Dialog.Popup>
-            </Dialog.Portal>
-          )}
-        </AnimatePresence>
-      </Dialog.Root>
-      {/* In the page from the start: a live region added with its text
+    <EnsureSharedBlocker>
+      <MotionConfig reducedMotion="user">
+        <Dialog.Root
+          open={open}
+          onOpenChange={(next) => {
+            if (!next) close()
+          }}
+        >
+          <AnimatePresence>
+            {open && (
+              <Dialog.Portal keepMounted>
+                <Dialog.Backdrop
+                  className="fixed inset-0 z-50 bg-black/10 supports-backdrop-filter:backdrop-blur-xs"
+                  render={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1, transition: ENTER }}
+                      exit={{ opacity: 0, transition: EXIT }}
+                    />
+                  }
+                />
+                <Dialog.Popup
+                  finalFocus={() => focusAfterClose(id, openRef)}
+                  // Centred with inset-0 and m-auto, not a translate: motion
+                  // owns the transform for the scale.
+                  className="fixed inset-0 z-50 m-auto flex h-full w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10"
+                  render={
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.96 }}
+                      animate={{ opacity: 1, scale: 1, transition: ENTER }}
+                      exit={{ opacity: 0, scale: 0.96, transition: EXIT }}
+                    />
+                  }
+                >
+                  {id === null ? (
+                    <NotFound page={page} onClose={close} />
+                  ) : (
+                    <TaskDetails
+                      id={id}
+                      page={page}
+                      tz={tz}
+                      projects={projects}
+                      onClose={close}
+                      onDeleted={(task) => {
+                        setAnnouncement(`Deleted “${task.title}”`)
+                        close()
+                      }}
+                    />
+                  )}
+                </Dialog.Popup>
+              </Dialog.Portal>
+            )}
+          </AnimatePresence>
+        </Dialog.Root>
+        {/* In the page from the start: a live region added with its text
           would not be read. Its text comes while the dialogs are still
           open, and Base UI hides everything outside them from screen
           readers but [aria-live] elements: role="status" alone is not
           enough. */}
-      <p
-        id="task-details-announcement"
-        role="status"
-        aria-live="polite"
-        className="sr-only"
-      >
-        {announcement}
-      </p>
-    </MotionConfig>
+        <p
+          id="task-details-announcement"
+          role="status"
+          aria-live="polite"
+          className="sr-only"
+        >
+          {announcement}
+        </p>
+      </MotionConfig>
+    </EnsureSharedBlocker>
   )
 }
 
@@ -480,8 +483,9 @@ function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
 
   // Guards the task's address under the page it is open over: once the
   // panel has closed, the edits are no longer guarded, even while the
-  // panel is still on its way out.
-  const blocker = useBlocker(
+  // panel is still on its way out. Through the page's shared blocker: the
+  // canvas guards its own changes on the same route (spec 6.9).
+  const blocker = useSharedBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty &&
       !deleted.current &&

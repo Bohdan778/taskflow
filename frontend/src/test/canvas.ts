@@ -117,3 +117,118 @@ export function stubCanvases(
 export function renderCanvases() {
   return renderApp("/canvas", { token: "tok" })
 }
+
+type CanvasDetail = components["schemas"]["CanvasDetail"]
+type CanvasItem = components["schemas"]["CanvasItemRead"]
+type CanvasChanges = components["schemas"]["CanvasChanges"]
+type Task = components["schemas"]["TaskRead"]
+type Project = components["schemas"]["ProjectRead"]
+
+/** A task card on a canvas, as GET /canvases/{id} returns it. */
+export function canvasItem(
+  id: number,
+  taskId: number,
+  overrides: Partial<CanvasItem> = {}
+): CanvasItem {
+  return {
+    id,
+    client_id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
+    kind: "task",
+    task_id: taskId,
+    project_id: null,
+    parent_id: null,
+    x: id * 300,
+    y: 40,
+    width: 240,
+    height: 112,
+    z: id,
+    data: {},
+    created_at: "2026-12-20T10:00:00Z",
+    updated_at: "2026-12-20T10:00:00Z",
+    ...overrides,
+  }
+}
+
+/**
+ * Stubs the editor's API for canvas `id`: GET /canvases/{id} answers with
+ * the items (read at call time, so a test can change them) and the tasks of
+ * their cards; POST .../changes applies a batch to the items as the server
+ * would, unless `changes` answers instead. GET /tasks (the board) answers
+ * with `tasks`; PATCH /tasks/{id}/status changes one. Batches are recorded.
+ */
+export function stubCanvasEditor(
+  id: number,
+  {
+    items,
+    tasks,
+    projects = [],
+    changes,
+  }: {
+    items: CanvasItem[]
+    tasks: Task[]
+    projects?: Project[]
+    changes?: Handler
+  }
+) {
+  const batches: CanvasChanges[] = []
+  let nextId = 500
+  const detail = (): CanvasDetail => ({
+    canvas: {
+      id,
+      name: "Launch",
+      description: null,
+      created_at: "2026-12-20T10:00:00Z",
+      updated_at: "2026-12-20T10:00:00Z",
+    },
+    items: [...items],
+    connectors: [],
+    tasks: tasks.filter((t) => items.some((i) => i.task_id === t.id)),
+  })
+  const extra: Record<string, Handler> = {
+    // A canvas the server does not know (or no longer has).
+    "GET /api/v1/canvases/404": () => notFound(),
+    [`GET /api/v1/canvases/${id}`]: () => json(200, detail()),
+    [`POST /api/v1/canvases/${id}/changes`]: async (request) => {
+      const body = (await request.clone().json()) as CanvasChanges
+      batches.push(body)
+      if (changes) return changes(request)
+      const { create = [], update = [], delete: del = [] } = body.items ?? {}
+      for (const gone of del) {
+        const at = items.findIndex((i) => i.id === gone)
+        if (at >= 0) items.splice(at, 1)
+      }
+      const saved: CanvasItem[] = []
+      const ids: Record<string, number> = {}
+      for (const c of create) {
+        const made = canvasItem(nextId++, c.task_id, { ...c, data: {} })
+        items.push(made)
+        saved.push(made)
+        ids[c.client_id] = made.id
+      }
+      for (const u of update) {
+        const at = items.findIndex((i) => i.id === u.id)
+        if (at < 0) continue
+        items[at] = { ...items[at], ...u, data: items[at].data }
+        saved.push(items[at])
+      }
+      return json(200, { items: saved, ids, skipped: [] })
+    },
+  }
+  for (const task of tasks) {
+    extra[`GET /api/v1/tasks/${task.id}`] = () => json(200, task)
+    extra[`PATCH /api/v1/tasks/${task.id}/status`] = async (request) => {
+      const { status } = (await request.json()) as { status: Task["status"] }
+      Object.assign(task, {
+        status,
+        updated_at: new Date().toISOString(),
+      })
+      return json(200, task)
+    }
+  }
+  const stub = stubTasks(tasks, { projects, extra })
+  return { ...stub, batches, items }
+}
+
+export function renderCanvasEditor(path = "/canvas/3") {
+  return renderApp(path, { token: "tok" })
+}
