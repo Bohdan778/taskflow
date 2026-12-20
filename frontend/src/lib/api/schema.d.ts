@@ -704,6 +704,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/canvases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Canvases
+         * @description The user's canvases, last changed first, each with items_count and a
+         *     preview of where its items lie.
+         */
+        get: operations["list_canvases_api_v1_canvases_get"];
+        put?: never;
+        /** Create Canvas */
+        post: operations["create_canvas_api_v1_canvases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/canvases/{canvas_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Canvas
+         * @description Everything the editor draws: the canvas, its items by layer, its
+         *     connectors and the task of every card.
+         */
+        get: operations["get_canvas_api_v1_canvases__canvas_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Canvas
+         * @description Deletes the canvas with its items and connectors; the tasks stay.
+         */
+        delete: operations["delete_canvas_api_v1_canvases__canvas_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Canvas */
+        patch: operations["update_canvas_api_v1_canvases__canvas_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/canvases/{canvas_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate Canvas
+         * @description A new canvas "<name> (copy)" with a copy of every item and connector.
+         */
+        post: operations["duplicate_canvas_api_v1_canvases__canvas_id__duplicate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/canvases/{canvas_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Changes
+         * @description A batch of item changes, saved all or nothing: deletes, then creates,
+         *     then updates (a card removed and put back in one batch stays). A create
+         *     whose client_id is already on the canvas returns that item and changes
+         *     nothing, so a repeated batch is safe. An update of an item no longer on
+         *     the canvas is skipped (its id is in `skipped`); a delete of one does
+         *     nothing. Kinds other than `task` are not taken yet.
+         */
+        post: operations["apply_changes_api_v1_canvases__canvas_id__changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -852,6 +945,173 @@ export interface components {
             total: number;
             /** Tasks */
             tasks: components["schemas"]["TaskRead"][];
+        };
+        /**
+         * CanvasChanges
+         * @description Body of POST /canvases/{id}/changes: applied all or nothing, deletes
+         *     first, then creates, then updates. Connectors get a field of their own
+         *     in stage B.
+         */
+        CanvasChanges: {
+            items?: components["schemas"]["ItemChanges"];
+        };
+        /**
+         * CanvasChangesResult
+         * @description items: every created, repeated or updated item as saved. ids: the
+         *     client_id of each created or repeated item and its id. skipped: ids of
+         *     updates whose item is no longer on the canvas (the client drops them).
+         */
+        CanvasChangesResult: {
+            /** Items */
+            items: components["schemas"]["CanvasItemRead"][];
+            /** Ids */
+            ids: {
+                [key: string]: number;
+            };
+            /** Skipped */
+            skipped: number[];
+        };
+        /** CanvasConnectorRead */
+        CanvasConnectorRead: {
+            /** Id */
+            id: number;
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** Source Id */
+            source_id: number;
+            /** Target Id */
+            target_id: number;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        /** CanvasCreate */
+        CanvasCreate: {
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+        };
+        /**
+         * CanvasDetail
+         * @description GET /canvases/{id}: everything the editor draws. tasks holds the task
+         *     of every card; projects come from the client's own list (spec 9).
+         */
+        CanvasDetail: {
+            canvas: components["schemas"]["CanvasInfo"];
+            /** Items */
+            items: components["schemas"]["CanvasItemRead"][];
+            /** Connectors */
+            connectors: components["schemas"]["CanvasConnectorRead"][];
+            /** Tasks */
+            tasks: components["schemas"]["TaskRead"][];
+        };
+        /** CanvasInfo */
+        CanvasInfo: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CanvasItemKind
+         * @description Every kind the spec plans, created at once (spec 8.3): a value added
+         *     by a later migration could not be used in the same Alembic run, nor
+         *     dropped in a downgrade. The API takes only the kinds of the current
+         *     stage (schemas.ItemCreate).
+         * @enum {string}
+         */
+        CanvasItemKind: "task" | "section" | "note" | "text" | "shape" | "drawing";
+        /** CanvasItemRead */
+        CanvasItemRead: {
+            /** Id */
+            id: number;
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            kind: components["schemas"]["CanvasItemKind"];
+            /** Task Id */
+            task_id: number | null;
+            /** Project Id */
+            project_id: number | null;
+            /** Parent Id */
+            parent_id: number | null;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Z */
+            z: number;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CanvasRead
+         * @description A canvas as the list shows it: items_count and a preview of where its
+         *     items lie (at most PREVIEW_MAX, the lowest layers first).
+         */
+        CanvasRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Items Count */
+            items_count: number;
+            /** Preview */
+            preview: components["schemas"]["PreviewRect"][];
+        };
+        /** CanvasUpdate */
+        CanvasUpdate: {
+            /** Name */
+            name?: string;
+            /** Description */
+            description?: string | null;
         };
         /**
          * DailyProgress
@@ -1195,6 +1455,39 @@ export interface components {
          * @enum {string}
          */
         IntegrationStatus: "connected" | "reconnect_required";
+        /** ItemChanges */
+        ItemChanges: {
+            /** Create */
+            create?: components["schemas"]["TaskItemCreate"][];
+            /** Update */
+            update?: components["schemas"]["ItemUpdate"][];
+            /** Delete */
+            delete?: number[];
+        };
+        /**
+         * ItemUpdate
+         * @description Fields of one item to change; those left out stay. Whether a value
+         *     fits the item's kind (a card's width) is checked against the item. The
+         *     kind, the task and the client_id of an item never change.
+         */
+        ItemUpdate: {
+            /** Id */
+            id: number;
+            /** X */
+            x?: number;
+            /** Y */
+            y?: number;
+            /** Width */
+            width?: number;
+            /** Height */
+            height?: number;
+            /** Z */
+            z?: number;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            };
+        };
         /** Liveness */
         Liveness: {
             /**
@@ -1209,6 +1502,18 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /** PreviewRect */
+        PreviewRect: {
+            kind: components["schemas"]["CanvasItemKind"];
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -1369,6 +1674,12 @@ export interface components {
          * @enum {string}
          */
         StreakUnit: "day" | "week";
+        /**
+         * TaskCardData
+         * @description What a task card keeps besides its place: nothing yet. The task's own
+         *     fields come from the task.
+         */
+        TaskCardData: Record<string, never>;
         /** TaskCreate */
         TaskCreate: {
             /** Title */
@@ -1403,6 +1714,35 @@ export interface components {
             completion_rate: number | null;
             /** Overdue */
             overdue: number;
+        };
+        /** TaskItemCreate */
+        TaskItemCreate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "task";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** Task Id */
+            task_id: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Z
+             * @default 0
+             */
+            z: number;
+            data?: components["schemas"]["TaskCardData"];
         };
         /**
          * TaskPage
@@ -3238,6 +3578,220 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_canvases_api_v1_canvases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasRead"][];
+                };
+            };
+        };
+    };
+    create_canvas_api_v1_canvases_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CanvasCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_canvas_api_v1_canvases__canvas_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                canvas_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_canvas_api_v1_canvases__canvas_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                canvas_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_canvas_api_v1_canvases__canvas_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                canvas_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CanvasUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    duplicate_canvas_api_v1_canvases__canvas_id__duplicate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                canvas_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_changes_api_v1_canvases__canvas_id__changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                canvas_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CanvasChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanvasChangesResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

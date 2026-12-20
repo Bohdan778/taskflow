@@ -61,7 +61,7 @@
     - [x] **20.** [#213](https://github.com/Bohdan778/taskflow/issues/213) Спайк React Flow (без мерджу в main). Паралельно з [#214](https://github.com/Bohdan778/taskflow/issues/214)
     - [x] **21.** [#214](https://github.com/Bohdan778/taskflow/issues/214) Деталі задачі відкриваються не лише з `/tasks`
   - **Етап A. Полотно задач**
-    - [ ] **22.** [#215](https://github.com/Bohdan778/taskflow/issues/215) A1 backend: полотна, картки, пакетний `/changes`. Після [#213](https://github.com/Bohdan778/taskflow/issues/213), [#214](https://github.com/Bohdan778/taskflow/issues/214)
+    - [x] **22.** [#215](https://github.com/Bohdan778/taskflow/issues/215) A1 backend: полотна, картки, пакетний `/changes`. Після [#213](https://github.com/Bohdan778/taskflow/issues/213), [#214](https://github.com/Bohdan778/taskflow/issues/214)
     - [ ] **23.** [#216](https://github.com/Bohdan778/taskflow/issues/216) A2 список полотен. Після [#215](https://github.com/Bohdan778/taskflow/issues/215)
     - [ ] **24.** [#217](https://github.com/Bohdan778/taskflow/issues/217) A3 редактор полотна. Після [#216](https://github.com/Bohdan778/taskflow/issues/216) і [#249](https://github.com/Bohdan778/taskflow/issues/249)
   - **Етап B. Організація** (після [#217](https://github.com/Bohdan778/taskflow/issues/217))

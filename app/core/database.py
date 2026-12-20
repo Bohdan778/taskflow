@@ -29,6 +29,7 @@ UTC_SESSION = {"server_settings": {"timezone": "UTC"}}
 # SQLSTATEs of the constraint violations a service turns into its own error.
 UNIQUE_VIOLATION = "23505"
 EXCLUSION_VIOLATION = "23P01"
+CHECK_VIOLATION = "23514"
 
 
 def violates(e: IntegrityError, sqlstate: str, constraint: str) -> bool:

@@ -2588,6 +2588,339 @@
         ]
       }
     },
+    "/api/v1/canvases": {
+      "get": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "List Canvases",
+        "description": "The user's canvases, last changed first, each with items_count and a\npreview of where its items lie.",
+        "operationId": "list_canvases_api_v1_canvases_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CanvasRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Canvases Api V1 Canvases Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "Create Canvas",
+        "operationId": "create_canvas_api_v1_canvases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CanvasCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/canvases/{canvas_id}": {
+      "get": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "Get Canvas",
+        "description": "Everything the editor draws: the canvas, its items by layer, its\nconnectors and the task of every card.",
+        "operationId": "get_canvas_api_v1_canvases__canvas_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvas_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Canvas Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "Update Canvas",
+        "operationId": "update_canvas_api_v1_canvases__canvas_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvas_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Canvas Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CanvasUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "Delete Canvas",
+        "description": "Deletes the canvas with its items and connectors; the tasks stay.",
+        "operationId": "delete_canvas_api_v1_canvases__canvas_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvas_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Canvas Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/canvases/{canvas_id}/duplicate": {
+      "post": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "Duplicate Canvas",
+        "description": "A new canvas \"<name> (copy)\" with a copy of every item and connector.",
+        "operationId": "duplicate_canvas_api_v1_canvases__canvas_id__duplicate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvas_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Canvas Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/canvases/{canvas_id}/changes": {
+      "post": {
+        "tags": [
+          "canvases"
+        ],
+        "summary": "Apply Changes",
+        "description": "A batch of item changes, saved all or nothing: deletes, then creates,\nthen updates (a card removed and put back in one batch stays). A create\nwhose client_id is already on the canvas returns that item and changes\nnothing, so a repeated batch is safe. An update of an item no longer on\nthe canvas is skipped (its id is in `skipped`); a delete of one does\nnothing. Kinds other than `task` are not taken yet.",
+        "operationId": "apply_changes_api_v1_canvases__canvas_id__changes_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvas_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Canvas Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CanvasChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanvasChangesResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -2854,6 +3187,388 @@
         ],
         "title": "BoardColumn",
         "description": "A Kanban column: its first cards in board order and its task count."
+      },
+      "CanvasChanges": {
+        "properties": {
+          "items": {
+            "$ref": "#/components/schemas/ItemChanges"
+          }
+        },
+        "type": "object",
+        "title": "CanvasChanges",
+        "description": "Body of POST /canvases/{id}/changes: applied all or nothing, deletes\nfirst, then creates, then updates. Connectors get a field of their own\nin stage B."
+      },
+      "CanvasChangesResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CanvasItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "ids": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Ids"
+          },
+          "skipped": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "ids",
+          "skipped"
+        ],
+        "title": "CanvasChangesResult",
+        "description": "items: every created, repeated or updated item as saved. ids: the\nclient_id of each created or repeated item and its id. skipped: ids of\nupdates whose item is no longer on the canvas (the client drops them)."
+      },
+      "CanvasConnectorRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "source_id": {
+            "type": "integer",
+            "title": "Source Id"
+          },
+          "target_id": {
+            "type": "integer",
+            "title": "Target Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "client_id",
+          "source_id",
+          "target_id",
+          "data"
+        ],
+        "title": "CanvasConnectorRead"
+      },
+      "CanvasCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CanvasCreate"
+      },
+      "CanvasDetail": {
+        "properties": {
+          "canvas": {
+            "$ref": "#/components/schemas/CanvasInfo"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CanvasItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/CanvasConnectorRead"
+            },
+            "type": "array",
+            "title": "Connectors"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRead"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "canvas",
+          "items",
+          "connectors",
+          "tasks"
+        ],
+        "title": "CanvasDetail",
+        "description": "GET /canvases/{id}: everything the editor draws. tasks holds the task\nof every card; projects come from the client's own list (spec 9)."
+      },
+      "CanvasInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CanvasInfo"
+      },
+      "CanvasItemKind": {
+        "type": "string",
+        "enum": [
+          "task",
+          "section",
+          "note",
+          "text",
+          "shape",
+          "drawing"
+        ],
+        "title": "CanvasItemKind",
+        "description": "Every kind the spec plans, created at once (spec 8.3): a value added\nby a later migration could not be used in the same Alembic run, nor\ndropped in a downgrade. The API takes only the kinds of the current\nstage (schemas.ItemCreate)."
+      },
+      "CanvasItemRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CanvasItemKind"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "title": "Z"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "client_id",
+          "kind",
+          "task_id",
+          "project_id",
+          "parent_id",
+          "x",
+          "y",
+          "width",
+          "height",
+          "z",
+          "data",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CanvasItemRead"
+      },
+      "CanvasRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "items_count": {
+            "type": "integer",
+            "title": "Items Count"
+          },
+          "preview": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewRect"
+            },
+            "type": "array",
+            "title": "Preview"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "created_at",
+          "updated_at",
+          "items_count",
+          "preview"
+        ],
+        "title": "CanvasRead",
+        "description": "A canvas as the list shows it: items_count and a preview of where its\nitems lie (at most PREVIEW_MAX, the lowest layers first)."
+      },
+      "CanvasUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "title": "CanvasUpdate"
       },
       "DailyProgress": {
         "properties": {
@@ -3775,6 +4490,100 @@
         "title": "IntegrationStatus",
         "description": "connected, or reconnect_required: the service no longer accepts the\nstored token (the user took the access back, or the calendar permission),\nso they must connect again. The sync (#39) sets the latter."
       },
+      "ItemChanges": {
+        "properties": {
+          "create": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TaskItemCreate"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "task": "#/components/schemas/TaskItemCreate"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Create"
+          },
+          "update": {
+            "items": {
+              "$ref": "#/components/schemas/ItemUpdate"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Update"
+          },
+          "delete": {
+            "items": {
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Delete"
+          }
+        },
+        "type": "object",
+        "title": "ItemChanges"
+      },
+      "ItemUpdate": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ItemUpdate",
+        "description": "Fields of one item to change; those left out stay. Whether a value\nfits the item's kind (a card's width) is checked against the item. The\nkind, the task and the client_id of an item never change."
+      },
       "Liveness": {
         "properties": {
           "status": {
@@ -3809,6 +4618,38 @@
           "new_password"
         ],
         "title": "PasswordChange"
+      },
+      "PreviewRect": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CanvasItemKind"
+          },
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "PreviewRect"
       },
       "ProjectCreate": {
         "properties": {
@@ -4217,6 +5058,13 @@
         "title": "StreakUnit",
         "description": "What a streak counts: due days, or weeks for a weekly_count habit."
       },
+      "TaskCardData": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TaskCardData",
+        "description": "What a task card keeps besides its place: nothing yet. The task's own\nfields come from the task."
+      },
       "TaskCreate": {
         "properties": {
           "title": {
@@ -4362,6 +5210,72 @@
           "overdue"
         ],
         "title": "TaskFigures"
+      },
+      "TaskItemCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "task",
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "task_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Task Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 480.0,
+            "minimum": 200.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 72.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z",
+            "default": 0
+          },
+          "data": {
+            "$ref": "#/components/schemas/TaskCardData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "client_id",
+          "task_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "TaskItemCreate"
       },
       "TaskPage": {
         "properties": {

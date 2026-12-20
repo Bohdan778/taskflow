@@ -10,7 +10,7 @@ only the card it goes under, so a stale client view cannot produce a
 collision."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -275,6 +275,25 @@ async def ensure_linkable(session: AsyncSession, user_id: int, task_id: int) -> 
         .with_for_update(read=True, key_share=True)
     )
     if found is None:
+        raise TaskNotFound("task")
+
+
+async def ensure_all_linkable(
+    session: AsyncSession, user_id: int, task_ids: Collection[int]
+) -> None:
+    """ensure_linkable for many tasks in one query (a canvas batch of up to
+    2000 cards): every task is the user's, each row locked FOR KEY SHARE,
+    in id order. Raises TaskNotFound if any is missing or foreign."""
+    wanted = set(task_ids)
+    if not wanted:
+        return
+    found = await session.scalars(
+        select(Task.id)
+        .where(Task.id.in_(wanted), Task.user_id == user_id)
+        .order_by(Task.id)
+        .with_for_update(read=True, key_share=True)
+    )
+    if len(set(found)) != len(wanted):
         raise TaskNotFound("task")
 
 
