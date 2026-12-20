@@ -104,24 +104,24 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
     return check
 
 
-# An escaped backslash, or a control word that starts with "obj" in any case.
-# The pair is matched first, so in "\\object" the word is text, not a control.
-_RTF_OBJECT_WORD = re.compile(rb"\\(?:\\|[Oo][Bb][Jj])")
+# A control word that starts with "obj", in any case. Matched anywhere, even
+# after another backslash: telling an escaped "\\" from the last raw byte of
+# \bin data before a control word would take a full RTF parser.
+_RTF_OBJECT_WORD = re.compile(rb"\\[Oo][Bb][Jj]")
 
 
 def _rtf(data: bytes) -> bool:
     """An RTF file with no OLE object in it (#333). Every control word of an
     embedded or linked object starts with "obj" (\\object, \\objemb, \\objdata,
     \\objlink and the rest), so any such word refuses the file, whatever its
-    case. Pictures (\\pict) and Word's \\datastore, the store of custom XML that
-    Word writes into most files it saves, are not objects and pass. Data
-    after \\bin is not skipped: a match there refuses the file, which errs
-    on the safe side."""
+    case and wherever it stands (in \\bin data or after an escaped backslash
+    too, so the text "\\\\object" is refused as well). Pictures (\\pict) and
+    Word's \\datastore, the store of custom XML that Word writes into most
+    files it saves, are not objects and pass."""
     if not data.startswith(b"{\\rtf"):
         return False
-    for match in _RTF_OBJECT_WORD.finditer(data):
-        if match.group() != b"\\\\":
-            raise InvalidFile("Files with embedded objects cannot be attached")
+    if _RTF_OBJECT_WORD.search(data):
+        raise InvalidFile("Files with embedded objects cannot be attached")
     return True
 
 

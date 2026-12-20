@@ -112,10 +112,8 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             files.KINDS["ods"].content_type,
         ),
         ("letter.rtf", rtf(b"Hello"), "application/rtf"),
-        # Pictures, a literal backslash before the word "object" and Word's
-        # data store are not embedded objects (#333).
+        # Pictures and Word's data store are not embedded objects (#333).
         ("photo.rtf", rtf(rb"{\pict\pngblip 89504e47}"), "application/rtf"),
-        ("escaped.rtf", rtf(rb"see \\object and \\objdata"), "application/rtf"),
         ("word.rtf", rtf(rb"{\*\datastore 0105000002000000}"), "application/rtf"),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
@@ -175,6 +173,10 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ("upper.rtf", rtf(rb"{\OBJECT\OBJDATA 01}"), "embedded objects"),
         ("sized.rtf", rtf(rb"{\object\objw300\objh200}"), "embedded objects"),
         ("bare.rtf", b"{\\rtf1" + OLE_OBJECT + b"}", "embedded objects"),
+        # Any "\obj" is refused, even after an escaped backslash: raw \bin data
+        # can end in a backslash that would pair with the next control word.
+        ("bin.rtf", rtf(rb"{\bin1 \\object\bin1 \\objdata 0105}"), "embedded objects"),
+        ("escaped.rtf", rtf(rb"see \\object and \\objdata"), "embedded objects"),
         # Their macros cannot be checked, so the old binary formats are refused (#262).
         ("old.doc", files.OLE2 + b"\x00" * 100, "save the file as .docx"),
         ("OLD.XLS", files.OLE2 + b"\x00" * 100, "save the file as .xlsx"),
