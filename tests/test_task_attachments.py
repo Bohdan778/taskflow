@@ -153,6 +153,25 @@ def odf_content(body: str) -> str:
     )
 
 
+def sheet(
+    *formulas: str, namespace: str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+) -> dict[str, bytes]:
+    """An Excel sheet part with these cell formulas."""
+    cells = "".join(f"<c><f>{formula}</f></c>" for formula in formulas)
+    return {
+        "xl/worksheets/sheet1.xml": (
+            f'<worksheet xmlns="{namespace}"><sheetData><row>{cells}</row></sheetData></worksheet>'
+        ).encode()
+    }
+
+
+def ods_formula(formula: str) -> str:
+    return odf_content(
+        f'<table:table><table:table-row><table:table-cell table:formula="{formula}"/>'
+        "</table:table-row></table:table>"
+    )
+
+
 def field(instruction: bytes) -> bytes:
     """An RTF field with this instruction and "x" as its shown result."""
     return rb"{\field{\*\fldinst " + instruction + rb"}{\fldrslt x}}"
@@ -290,6 +309,27 @@ async def test_upload_list_download_and_delete(client, auth_headers):
                 ),
             ),
             files.KINDS["docx"].content_type,
+        ),
+        # Ordinary formulas: a table column, a quoted sheet, a "|" in a string.
+        (
+            "formulas.xlsx",
+            ooxml(
+                "xl/",
+                parts=sheet(
+                    "SUM(Table1[Col])+Sheet2!A1",
+                    "'My Sheet'!A1",
+                    'IF(A1="a|b",1,2)',
+                    'HYPERLINK("https://example.com","x")',
+                ),
+            ),
+            files.KINDS["xlsx"].content_type,
+        ),
+        (
+            "formulas.ods",
+            opendocument(
+                files.KINDS["ods"].content_type, content=ods_formula("of:=SUM([.A1:.A2])")
+            ),
+            files.KINDS["ods"].content_type,
         ),
         (
             "text.odt",
@@ -624,6 +664,41 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
                         '<table:table-source xlink:href="file:///c:/a.ods"/>'
                     ).encode()
                 },
+            ),
+            "links",
+        ),
+        # Links in formulas, with no external link part (#339 review).
+        ("dde.formula.xlsx", ooxml("xl/", parts=sheet("cmd|' /C calc'!A0")), "links"),
+        (
+            "book.xlsx",
+            ooxml("xl/", parts=sheet("'file:///c:/[other.xlsx]Sheet1'!A1")),
+            "links",
+        ),
+        ("index.xlsx", ooxml("xl/", parts=sheet("[1]Sheet1!A1")), "links"),
+        ("web.xlsx", ooxml("xl/", parts=sheet('_xlfn.WEBSERVICE("http://x")')), "links"),
+        (
+            "strict.xlsx",
+            ooxml(
+                "xl/",
+                parts=sheet(
+                    "cmd|'x'!A0", namespace="http://purl.oclc.org/ooxml/spreadsheetml/main"
+                ),
+            ),
+            "links",
+        ),
+        (
+            "dde.formula.ods",
+            opendocument(
+                files.KINDS["ods"].content_type,
+                content=ods_formula("of:=DDE(&quot;soffice&quot;;&quot;a&quot;;&quot;b&quot;)"),
+            ),
+            "links",
+        ),
+        (
+            "book.ods",
+            opendocument(
+                files.KINDS["ods"].content_type,
+                content=ods_formula("of:=['file:///c:/a.ods'#$Sheet1.A1]"),
             ),
             "links",
         ),

@@ -378,6 +378,78 @@ class _WordFields(_XmlScan):
                 _check_instruction("".join(instruction))
 
 
+# Excel's namespace, transitional and strict.
+_EXCEL_NAMESPACES = (
+    "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    "http://purl.oclc.org/ooxml/spreadsheetml/main",
+)
+# A string literal in a formula ("" is a quote inside it), taken out first.
+_FORMULA_STRING = re.compile(r'"(?:[^"]|"")*"')
+# A reference to another workbook: [book.xlsx]Sheet1!A1 or
+# 'C:\path\[book.xlsx]Sheet 1'!A1 or 'file:///...'#$Sheet1.A1 (ODF).
+_FORMULA_OTHER_BOOK = re.compile(r"\[[^\[\]]+\][\w.]+!|'[^']*\[[^\]']*\][^']*'!|'[^']*'#")
+# Functions that fetch from elsewhere when the sheet is calculated: a web
+# address, a real-time data server, a picture by its address, DDE in ODF.
+_FORMULA_FETCHING = re.compile(r"\b(?:_xlfn\.)?(?:WEBSERVICE|RTD|IMAGE|DDE)\s*\(", re.IGNORECASE)
+
+
+def _formula_links(formula: str) -> bool:
+    """Whether a spreadsheet formula links to another program (DDE:
+    app|topic!item), another workbook or a web address."""
+    code = _FORMULA_STRING.sub('""', formula)
+    return "|" in code or bool(_FORMULA_OTHER_BOOK.search(code) or _FORMULA_FETCHING.search(code))
+
+
+class _ExcelFormulas(_XmlScan):
+    """The formulas of an Excel workbook: cell formulas (f) and defined
+    names, checked by _formula_links."""
+
+    def __init__(self) -> None:
+        self.formula: list[str] | None = None
+        self.length = 0
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        if _local(name, _EXCEL_NAMESPACES) in ("f", "definedName"):
+            self.formula = []
+            self.length = 0
+
+    def end(self, name: str) -> None:
+        if _local(name, _EXCEL_NAMESPACES) in ("f", "definedName") and self.formula is not None:
+            formula, self.formula = "".join(self.formula), None
+            if _formula_links(formula):
+                raise InvalidFile(_LINKS)
+
+    def text(self, chars: str) -> None:
+        if self.formula is not None:
+            self.length += len(chars)
+            if self.length > FIELD_INSTRUCTION_MAX:
+                raise InvalidFile(_LINKS)
+            self.formula.append(chars)
+
+
+class _OfficeScan(_XmlScan):
+    """Word fields and Excel formulas, in one pass over a part."""
+
+    def __init__(self) -> None:
+        self.scans = (_WordFields(), _ExcelFormulas())
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        for scan in self.scans:
+            scan.start(name, attributes)
+
+    def end(self, name: str) -> None:
+        for scan in self.scans:
+            scan.end(name)
+
+    def text(self, chars: str) -> None:
+        for scan in self.scans:
+            scan.text(chars)
+
+    def finish(self) -> None:
+        for scan in self.scans:
+            scan.finish()
+
+
 # OpenDocument elements that link to another program (DDE) or pull a
 # section, table or cell range from another file.
 _ODF_LINKING_ELEMENTS = frozenset({"section-source", "table-source", "cell-range-source"})
@@ -391,6 +463,9 @@ class _OdfLinks(_XmlScan):
         for qualified in (name, *attributes):
             local = qualified.rpartition(" ")[2]
             if local.startswith("dde-") or local in _ODF_LINKING_ELEMENTS:
+                raise InvalidFile(_LINKS)
+        for qualified, value in attributes.items():
+            if qualified.rpartition(" ")[2] == "formula" and _formula_links(value):
                 raise InvalidFile(_LINKS)
 
 
@@ -440,7 +515,7 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
         if ole:
             raise InvalidFile(_EMBEDDED)
         parts = _xml_parts(data, names)
-        if parts is None or not _scan_xml(data, parts, _WordFields):
+        if parts is None or not _scan_xml(data, parts, _OfficeScan):
             return False
         return any(name.startswith(folder) for name in names)
 
