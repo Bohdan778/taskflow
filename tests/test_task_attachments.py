@@ -167,7 +167,7 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         ),
         # RTF with an embedded or linked OLE object (#333): in a group, alone,
         # after an escaped backslash, in capitals, or with a number after it.
-        ("ole.rtf", rtf(OLE_OBJECT), "embedded objects"),
+        ("ole.rtf", rtf(OLE_OBJECT), "remove the object, or save the file as .pdf"),
         ("data.rtf", rtf(rb"{\*\objdata 0105000002000000}"), "embedded objects"),
         ("link.rtf", rtf(rb"{\object\objautlink\objupdate}"), "embedded objects"),
         ("after.rtf", rtf(rb"\\\object"), "embedded objects"),

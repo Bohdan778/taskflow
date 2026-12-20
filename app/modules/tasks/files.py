@@ -124,7 +124,10 @@ def _rtf(data: bytes) -> bool:
     # control word too, so look through them. A backslash, a line break and
     # then "object" is refused as well.
     if _RTF_OBJECT_WORD.search(data.translate(None, b"\r\n\x00")):
-        raise InvalidFile("Files with embedded objects cannot be attached")
+        raise InvalidFile(
+            "Files with embedded objects cannot be attached: "
+            "remove the object, or save the file as .pdf or .docx"
+        )
     return True
 
 
