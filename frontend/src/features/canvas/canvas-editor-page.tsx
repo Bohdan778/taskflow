@@ -604,6 +604,15 @@ function Editor({
     [items]
   )
   const hidden = useMemo(() => hiddenItems(items), [items])
+  // What each section holds, counted once per change of the items, not on
+  // every pointer move of a drag.
+  const counts = useMemo(
+    () =>
+      new Map(
+        sections.map((s) => [s.clientId, descendants(items, s.clientId).length])
+      ),
+    [items, sections]
+  )
   // The items as they lie: a card is as high as its title makes it.
   const laid = useMemo(
     () =>
@@ -708,7 +717,7 @@ function Editor({
         data: {
           name: section.data.name,
           collapsed: section.data.collapsed,
-          count: descendants(items, section.clientId).length,
+          count: counts.get(section.clientId) ?? 0,
           target: target === section.clientId,
           editing: renaming === section.clientId,
           onEdit: setRenaming,
@@ -732,7 +741,7 @@ function Editor({
     })
     return [...sectionNodes, ...cardNodes]
   }, [
-    items,
+    counts,
     sections,
     cards,
     dataByTask,
