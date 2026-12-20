@@ -26,6 +26,7 @@ router = APIRouter(prefix="/canvases", tags=["canvases"])
 _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
     canvas_service.CanvasNotFound: (404, "Canvas not found", None),
     task_service.TaskNotFound: (404, "Task not found", None),
+    canvas_service.ProjectNotFound: (404, "Project not found", None),
     canvas_service.TooManyCanvases: (
         409,
         f"You can have at most {CANVASES_MAX} canvases: delete one to make another",

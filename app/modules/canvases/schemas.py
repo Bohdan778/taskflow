@@ -1,7 +1,8 @@
 """Canvas API schemas (#215, docs/canvas/spec.md section 9).
 
 Items come in a union discriminated by `kind`: it has only the kinds the API
-takes at this stage (task cards and, from #218, sections), so any other kind
+takes at this stage (task cards and, from #218, sections; from #219 a
+section may belong to a project), so any other kind
 is a 422 while the database already knows all six (spec 8.3). Stage C adds
 notes, text, shapes and drawings as new members.
 
@@ -163,7 +164,9 @@ class TaskCardData(BaseModel):
 
 class SectionData(BaseModel):
     """What a section keeps: its name and whether it is collapsed to its
-    header (spec 6.3). A project section's project is B2 (#219)."""
+    header (spec 6.3). A project section (#219) keeps its project's name
+    here, which the server sets and keeps up to date, so the section still
+    has a name once the project is deleted."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -208,10 +211,14 @@ class TaskItemCreate(_Parent):
 
 
 class SectionItemCreate(_Parent):
-    """A plain section (#218). project_id comes with B2 and is a 422 here."""
+    """A section (#218); with project_id, a project section (#219, spec
+    6.5) of one of the user's projects, archived ones too. Its data.name is
+    the project's name whatever the client sends. The project of a section
+    never changes: an update has no project_id."""
 
     kind: Literal[CanvasItemKind.SECTION]
     client_id: uuid.UUID
+    project_id: BodyId | None = None
     x: Coordinate
     y: Coordinate
     width: Annotated[float, Field(ge=SECTION_MIN_WIDTH, le=COORD_MAX, allow_inf_nan=False)]

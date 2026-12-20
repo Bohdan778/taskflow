@@ -1,8 +1,9 @@
 """Project business logic. Every lookup is scoped to the owning user."""
 
-from sqlalchemy import select
+from sqlalchemy import Text, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.canvases.models import CanvasItem, CanvasItemKind
 from app.modules.projects.models import Project, ProjectStatus
 
 
@@ -99,8 +100,28 @@ async def update_project(
     for name, value in fields.items():
         setattr(project, name, value)
     await session.flush()
+    if "name" in fields:
+        await _rename_sections(session, project)
     await session.refresh(project)  # load the database-computed updated_at
     return project
+
+
+async def _rename_sections(session: AsyncSession, project: Project) -> None:
+    """Every canvas section of the project takes its new name (#219, spec
+    7): the name stays in the section's data, so the section keeps it once
+    the project is deleted and becomes a plain section."""
+    await session.execute(
+        update(CanvasItem)
+        .where(
+            CanvasItem.project_id == project.id,
+            CanvasItem.kind == CanvasItemKind.SECTION,
+            CanvasItem.data["name"].astext != project.name,
+        )
+        .values(
+            data=CanvasItem.data.op("||")(func.jsonb_build_object("name", cast(project.name, Text)))
+        )
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def delete_project(session: AsyncSession, project: Project) -> None:
