@@ -130,7 +130,7 @@ jobs:
           VITE_API_URL: http://localhost:8000
       - name: Serve the build
         run: |
-          npx vite preview --port 4173 --strictPort &
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
           for i in $(seq 30); do curl -fs http://127.0.0.1:4173/ >/dev/null && exit 0; sleep 1; done
           exit 1
       - name: Measure in Chrome
