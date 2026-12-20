@@ -296,6 +296,32 @@ async def test_data_over_64_kb_is_refused(client, auth_headers, canvas):
     assert "65536 bytes" in r.text
 
 
+async def test_data_the_database_finds_too_large_is_422_not_500(
+    client, auth_headers, canvas, monkeypatch
+):
+    """1e300 is 6 characters of JSON but 301 digits in jsonb's text, so the
+    schema lets the data through and the CHECK refuses it. No kind keeps
+    such data yet: the card's own check is switched off here."""
+    from app.modules.canvases import service
+
+    monkeypatch.setattr(service, "_check_item", lambda item: None)
+    t = await _task(client, auth_headers)
+    item = (await _post(client, auth_headers, canvas["id"], create=[card(t["id"])])).json()[
+        "items"
+    ][0]
+
+    r = await _post(
+        client,
+        auth_headers,
+        canvas["id"],
+        update=[{"id": item["id"], "data": {"n": [1e300] * 250}}],
+    )
+
+    assert r.status_code == 422, r.text
+    assert "65536 bytes" in r.text
+    assert (await _content(client, auth_headers, canvas["id"]))["items"] == [item]
+
+
 async def test_the_same_client_id_or_update_twice_in_a_batch_is_422(client, auth_headers, canvas):
     t1, t2 = await _task(client, auth_headers), await _task(client, auth_headers)
     client_id = str(uuid.uuid4())

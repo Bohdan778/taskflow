@@ -25,8 +25,10 @@ from sqlalchemy import and_, delete, func, insert, literal, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import UNIQUE_VIOLATION, violates
+from app.core.database import CHECK_VIOLATION, UNIQUE_VIOLATION, violates
 from app.modules.canvases.models import (
+    DATA_MAX_BYTES,
+    ITEM_DATA_SIZE,
     NAME_MAX,
     UNIQUE_ITEM_CLIENT_ID,
     UNIQUE_TASK,
@@ -366,6 +368,25 @@ def _check_item(item: CanvasItem) -> None:
             raise InvalidItem(f"A task card keeps no data (item {item.id})") from e
 
 
+async def _flush(session: AsyncSession) -> None:
+    """Flush the batch's writes, turning the constraint violations a client
+    can cause into the service's errors instead of a 500."""
+    try:
+        await session.flush()
+    except IntegrityError as e:
+        # A writer past the API (no canvas lock) saved the same task or
+        # client_id while this batch waited on the unique index.
+        if violates(e, UNIQUE_VIOLATION, UNIQUE_TASK):
+            raise TaskAlreadyOnCanvas() from e
+        if violates(e, UNIQUE_VIOLATION, UNIQUE_ITEM_CLIENT_ID):
+            raise ClientIdTaken() from e
+        # schemas.ItemData measures data as JSON text, which Postgres's jsonb
+        # text can still outgrow (numbers written out in full).
+        if violates(e, CHECK_VIOLATION, ITEM_DATA_SIZE):
+            raise InvalidItem(f"data must take at most {DATA_MAX_BYTES} bytes as JSON") from e
+        raise
+
+
 async def _create_items(
     session: AsyncSession, user_id: int, canvas: Canvas, changes: ItemChanges
 ) -> tuple[list[CanvasItem], int, dict[uuid.UUID, int]]:
@@ -411,16 +432,7 @@ async def _create_items(
         for c in new
     ]
     session.add_all(created)
-    try:
-        await session.flush()
-    except IntegrityError as e:
-        # A writer past the API (no canvas lock) saved the same task or
-        # client_id while this batch waited on the unique index.
-        if violates(e, UNIQUE_VIOLATION, UNIQUE_TASK):
-            raise TaskAlreadyOnCanvas(task_ids) from e
-        if violates(e, UNIQUE_VIOLATION, UNIQUE_ITEM_CLIENT_ID):
-            raise ClientIdTaken(client_ids) from e
-        raise
+    await _flush(session)
     items = [*existing.values(), *created]
     return items, len(created), {item.client_id: item.id for item in items}
 
@@ -481,7 +493,7 @@ async def apply_changes(
         )
     created, new, ids = await _create_items(session, user_id, canvas, changes)
     updated, skipped = await _update_items(session, user_id, canvas, changes.update)
-    await session.flush()
+    await _flush(session)
     count = await session.scalar(
         select(func.count()).select_from(CanvasItem).where(CanvasItem.canvas_id == canvas.id)
     )

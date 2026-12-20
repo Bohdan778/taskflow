@@ -36,6 +36,7 @@ NAME_MAX = 100
 # Constraint names the service recognizes in database errors.
 UNIQUE_TASK = "uq_canvas_items_canvas_id_task_id"
 UNIQUE_ITEM_CLIENT_ID = "uq_canvas_items_canvas_id_client_id"
+ITEM_DATA_SIZE = "ck_canvas_items_data_size"
 
 
 class CanvasItemKind(enum.StrEnum):
