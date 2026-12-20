@@ -1,7 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { format } from "date-fns/format"
 import { TZDate } from "@date-fns/tz"
-import { CircleCheckIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { CircleCheckIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react"
 import { AnimatePresence, motion, MotionConfig } from "motion/react"
 import {
   useEffect,
@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from "react"
 import { useBlocker, useLocation, useNavigate } from "react-router"
+import { useQueryClient } from "@tanstack/react-query"
 
 import { PageTitle } from "@/app/document-title"
 import { useShownQuery } from "@/components/query-state"
@@ -42,6 +43,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { formErrorFrom } from "@/features/auth/validation"
 import {
+  forgetTask,
+  useDeleteTask,
   useSetTaskStatus,
   useTask,
   useUpdateTask,
@@ -94,6 +97,8 @@ export function TaskDetailsSheet({
 }: TaskDetailsSheetProps) {
   const navigate = useNavigate()
   const location = useLocation()
+  // Outlives the panel: "Deleted …" is said once the panel has closed.
+  const [announcement, setAnnouncement] = useState("")
   const open = taskId !== undefined
   const id = parseRouteId(taskId)
   // Read by focusAfterClose in a microtask, after the commit that ran Base
@@ -161,6 +166,10 @@ export function TaskDetailsSheet({
                     tz={tz}
                     projects={projects}
                     onClose={close}
+                    onDeleted={(task) => {
+                      setAnnouncement(`Deleted “${task.title}”`)
+                      close()
+                    }}
                   />
                 )}
               </Dialog.Popup>
@@ -168,6 +177,11 @@ export function TaskDetailsSheet({
           )}
         </AnimatePresence>
       </Dialog.Root>
+      {/* In the page from the start: a live region added with its text
+          would not be read. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </MotionConfig>
   )
 }
@@ -252,6 +266,8 @@ type TaskDetailsProps = {
   tz: string
   projects: Project[] | undefined
   onClose(): void
+  /** After the task is deleted: closes the panel. */
+  onDeleted(task: Task): void
 }
 
 /**
@@ -262,12 +278,26 @@ type TaskDetailsProps = {
  * the task again shows the skeleton, not the board's copy, for the same
  * reason: an editable copy that the error may then replace would drop edits.
  */
-function TaskDetails({ id, tz, projects, onClose }: TaskDetailsProps) {
+function TaskDetails({
+  id,
+  tz,
+  projects,
+  onClose,
+  onDeleted,
+}: TaskDetailsProps) {
   const query = useTask(id)
   const { data, showsError, error, fetching } = useShownQuery(query)
 
   if (data) {
-    return <TaskForm key={id} task={data} tz={tz} projects={projects} />
+    return (
+      <TaskForm
+        key={id}
+        task={data}
+        tz={tz}
+        projects={projects}
+        onDeleted={onDeleted}
+      />
+    )
   }
   if (error instanceof ApiError && error.status === 404) {
     return <NotFound onClose={onClose} />
@@ -379,6 +409,7 @@ type TaskFormProps = {
   task: Task
   tz: string
   projects: Project[] | undefined
+  onDeleted(task: Task): void
 }
 
 /**
@@ -386,13 +417,20 @@ type TaskFormProps = {
  * here, over the task as the server last sent it: a reload shows other
  * changes, and saving sends only what differs (changes()).
  */
-function TaskForm({ task, tz, projects }: TaskFormProps) {
+function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
   const [edits, setEdits] = useState<Partial<FormValues>>({})
   const [errors, setErrors] = useState<FormErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [notice, setNotice] = useState("")
   const update = useUpdateTask(task.id)
   const setStatus = useSetTaskStatus(task.id)
+  const remove = useDeleteTask(task.id)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  // Set once the task is deleted: closing then drops the unsaved edits
+  // without asking, as there is nothing left to save them to.
+  const deleted = useRef(false)
+  const queryClient = useQueryClient()
   const titleRef = useRef<HTMLInputElement>(null)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const dueRef = useRef<HTMLInputElement>(null)
@@ -409,13 +447,24 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty &&
+      !deleted.current &&
       currentLocation.pathname === `/tasks/${task.id}` &&
       nextLocation.pathname !== currentLocation.pathname
   )
 
+  // Once the deleted task's panel is gone, its queries go too.
+  useEffect(() => {
+    const id = task.id
+    return () => {
+      if (deleted.current) forgetTask(queryClient, id)
+    }
+  }, [queryClient, task.id])
+
   useEffect(() => {
     if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!deleted.current) event.preventDefault()
+    }
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [dirty])
@@ -503,6 +552,22 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
       },
       onError(error) {
         setFormError(formErrorFrom(error))
+      },
+    })
+  }
+
+  function confirmDelete() {
+    // A second press while the delete runs sends nothing.
+    if (remove.isPending) return
+    setDeleteError(null)
+    remove.mutate(undefined, {
+      onSuccess() {
+        deleted.current = true
+        setConfirmingDelete(false)
+        onDeleted(task)
+      },
+      onError(error) {
+        setDeleteError(formErrorFrom(error))
       },
     })
   }
@@ -735,6 +800,17 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
         </FieldGroup>
       </form>
       <footer className="flex items-center justify-end gap-3 border-t p-4">
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={() => {
+            setDeleteError(null)
+            setConfirmingDelete(true)
+          }}
+        >
+          <Trash2Icon data-icon="inline-start" aria-hidden="true" />
+          Delete task
+        </Button>
         <p role="status" className="mr-auto text-muted-foreground">
           {notice}
         </p>
@@ -752,6 +828,44 @@ function TaskForm({ task, tz, projects }: TaskFormProps) {
           Save changes
         </Button>
       </footer>
+      <AlertDialog
+        open={confirmingDelete}
+        onOpenChange={(next) => {
+          if (!next && !remove.isPending) setConfirmingDelete(false)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{task.title}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The task and its attached files are deleted for good. Calendar
+              events linked to it stay, without the task.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError && (
+            <Alert variant="destructive">
+              <AlertTitle>{deleteError}</AlertTitle>
+            </Alert>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={remove.isPending}>
+              Keep task
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              // aria-disabled while it runs: focus stays on it.
+              disabled={remove.isPending}
+              focusableWhenDisabled
+              onClick={confirmDelete}
+            >
+              {remove.isPending && (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              )}
+              Delete task
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={blocker.state === "blocked"}
         onOpenChange={(next) => {

@@ -20,13 +20,14 @@ const old = project({ id: 3, name: "Old stuff", status: "archived" })
 const other = project({ id: 4, name: "Other archived", status: "archived" })
 
 /**
- * A server with these tasks: GET /tasks and GET /tasks/{id} read them, and
- * PATCH /tasks/{id} and /tasks/{id}/status change them, unless a test gives
- * its own answer. Returns the recorded requests.
+ * A server with these tasks: GET /tasks and GET /tasks/{id} read them,
+ * PATCH /tasks/{id} and /tasks/{id}/status change them and DELETE
+ * /tasks/{id} removes one, unless a test gives its own answer. Returns the
+ * recorded requests.
  */
 function serve(
   tasks: Task[],
-  answers: { patch?: Handler; status?: Handler } = {}
+  answers: { patch?: Handler; status?: Handler; delete?: Handler } = {}
 ) {
   const find = (request: Request) =>
     tasks.findIndex((t) => request.url.includes(`/tasks/${t.id}`))
@@ -43,6 +44,12 @@ function serve(
     }
     return json(200, tasks[index])
   }
+  const remove = (request: Request) => {
+    const index = find(request)
+    if (index < 0) return apiError(404, "not_found", "Task not found")
+    tasks.splice(index, 1)
+    return new Response(null, { status: 204 })
+  }
   const handlers = Object.fromEntries(
     tasks.flatMap((t) => [
       [
@@ -56,6 +63,7 @@ function serve(
       ],
       [`PATCH /api/v1/tasks/${t.id}`, answers.patch ?? save],
       [`PATCH /api/v1/tasks/${t.id}/status`, answers.status ?? save],
+      [`DELETE /api/v1/tasks/${t.id}`, answers.delete ?? remove],
     ])
   )
   return stubTasks(tasks, { projects: [work, old, other], extra: handlers })
@@ -709,5 +717,180 @@ describe("task details panel", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )
+  })
+
+  describe("deleting the task", () => {
+    function requestsOf(requests: Request[], method: string, path: string) {
+      return requests.filter(
+        (r) => r.method === method && new URL(r.url).pathname === path
+      )
+    }
+
+    async function askToDelete(panel: ReturnType<typeof within>) {
+      await userEvent.click(panel.getByRole("button", { name: "Delete task" }))
+      return within(
+        await screen.findByRole("alertdialog", { name: "Delete “Buy milk”?" })
+      )
+    }
+
+    it("deletes it after asking, closes to the board and drops its card", async () => {
+      const { requests } = serve([milk(), task({ id: 6, title: "Call mum" })])
+      const { router } = renderTasks("?priority=2")
+      const panel = within(await openFromBoard())
+
+      const loads = requestsOf(requests, "GET", "/api/v1/tasks/5").length
+      const confirm = await askToDelete(panel)
+      expect(
+        confirm.getByText(/its attached files are deleted for good/)
+      ).toBeInTheDocument()
+      await userEvent.click(
+        confirm.getByRole("button", { name: "Delete task" })
+      )
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+      expect(router.state.location.pathname).toBe("/tasks")
+      expect(router.state.location.search).toBe("?priority=2")
+      expect(requestsOf(requests, "DELETE", "/api/v1/tasks/5")).toHaveLength(1)
+      expect(
+        screen.queryByRole("link", { name: "Buy milk" })
+      ).not.toBeInTheDocument()
+      expect(await screen.findByText("Deleted “Buy milk”")).toBeInTheDocument()
+      await waitFor(() =>
+        expect(document.getElementById("main-content")).toHaveFocus()
+      )
+      // The deleted task is not asked for again (it would say Task not found).
+      expect(requestsOf(requests, "GET", "/api/v1/tasks/5")).toHaveLength(loads)
+    })
+
+    it("says the task is not found when it is opened again", async () => {
+      serve([milk()])
+      const { router } = renderTasks()
+      const panel = within(await openFromBoard())
+
+      const confirm = await askToDelete(panel)
+      await userEvent.click(
+        confirm.getByRole("button", { name: "Delete task" })
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+      // Forward in the browser's history, back to the task's address.
+      await act(() => router.navigate(1))
+
+      expect(
+        await screen.findByRole("dialog", { name: "Task not found" })
+      ).toBeInTheDocument()
+      expect(screen.queryByLabelText("Title")).not.toBeInTheDocument()
+    })
+
+    it("keeps the task when the user changes their mind", async () => {
+      const { requests } = serve([milk()])
+      const { router } = renderTasks()
+      const panel = within(await openFromBoard())
+
+      const confirm = await askToDelete(panel)
+      await userEvent.click(confirm.getByRole("button", { name: "Keep task" }))
+
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      )
+      expect(router.state.location.pathname).toBe("/tasks/5")
+      expect(panel.getByLabelText("Title")).toHaveValue("Buy milk")
+      expect(requestsOf(requests, "DELETE", "/api/v1/tasks/5")).toHaveLength(0)
+    })
+
+    it("shows a refusal and loses nothing: the task, its card and the edits stay", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      serve([milk()], {
+        delete: () => apiError(500, "internal_error", "Something went wrong"),
+      })
+      const { router } = renderTasks()
+      const panel = within(await openFromBoard())
+      await userEvent.type(panel.getByLabelText("Title"), " today")
+
+      const confirm = await askToDelete(panel)
+      await userEvent.click(
+        confirm.getByRole("button", { name: "Delete task" })
+      )
+
+      expect(await confirm.findByRole("alert")).toBeInTheDocument()
+      await userEvent.click(confirm.getByRole("button", { name: "Keep task" }))
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      )
+      expect(router.state.location.pathname).toBe("/tasks/5")
+      expect(panel.getByLabelText("Title")).toHaveValue("Buy milk today")
+      expect(
+        screen.getByRole("link", { name: "Buy milk", hidden: true })
+      ).toBeInTheDocument()
+    })
+
+    it("closes as deleted when the task is already gone", async () => {
+      const tasks = [milk()]
+      // Deleted meanwhile, say in another tab: the list no longer has it.
+      serve(tasks, {
+        delete: () => {
+          tasks.length = 0
+          return apiError(404, "not_found", "Task not found")
+        },
+      })
+      const { router } = renderTasks()
+      const panel = within(await openFromBoard())
+
+      const confirm = await askToDelete(panel)
+      await userEvent.click(
+        confirm.getByRole("button", { name: "Delete task" })
+      )
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+      expect(router.state.location.pathname).toBe("/tasks")
+      expect(
+        screen.queryByRole("link", { name: "Buy milk" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("does not ask to discard unsaved edits of a task it deleted", async () => {
+      serve([milk()])
+      const { router } = renderTasks()
+      const panel = within(await openFromBoard())
+      await userEvent.type(panel.getByLabelText("Title"), " today")
+
+      const confirm = await askToDelete(panel)
+      await userEvent.click(
+        confirm.getByRole("button", { name: "Delete task" })
+      )
+
+      await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"))
+      expect(
+        screen.queryByRole("alertdialog", { name: "Discard changes?" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("sends the delete once while it runs", async () => {
+      let answer: (response: Response) => void = () => {}
+      const { requests } = serve([milk()], {
+        delete: () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          }),
+      })
+      renderTasks()
+      const panel = within(await openFromBoard())
+
+      const confirm = await askToDelete(panel)
+      const button = confirm.getByRole("button", { name: "Delete task" })
+      await userEvent.click(button)
+      await userEvent.click(button)
+
+      expect(requestsOf(requests, "DELETE", "/api/v1/tasks/5")).toHaveLength(1)
+      answer(new Response(null, { status: 204 }))
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      )
+    })
   })
 })

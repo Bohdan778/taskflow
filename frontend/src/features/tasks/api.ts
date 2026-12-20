@@ -16,7 +16,8 @@ import {
   type Move,
   type Task,
 } from "@/features/tasks/board"
-import { api, type components } from "@/lib/api"
+import { scheduleKey } from "@/features/calendar/api"
+import { api, ApiError, type components } from "@/lib/api"
 
 export type Project = components["schemas"]["ProjectRead"]
 
@@ -294,6 +295,61 @@ export function useSetTaskStatus(id: number) {
     },
     onSuccess: (task) => storeTask(queryClient, task),
   })
+}
+
+/**
+ * Deletes a task (DELETE /tasks/{id}); its attached files go with it. A 404
+ * counts as done: the task is gone either way. Its card leaves the board
+ * and the archive at once, the other task queries reload, as after any
+ * write, and so does the calendar: an event linked to the task loses the
+ * link. The task's own queries (details, attachments) are not reloaded:
+ * the open panel would turn into Task not found before it closes. Drop
+ * them with forgetTask once the panel is gone.
+ */
+export function useDeleteTask(id: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      try {
+        await api.DELETE("/api/v1/tasks/{task_id}", {
+          params: { path: { task_id: id } },
+        })
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error
+      }
+    },
+    onSuccess: () => {
+      void queryClient.cancelQueries({ queryKey: taskKey(id), exact: true })
+      queryClient.setQueryData<Task[]>(boardKey, (board) =>
+        board?.filter((task) => task.id !== id)
+      )
+      queryClient.setQueryData<Task[]>(archiveKey, (archive) =>
+        archive?.filter((task) => task.id !== id)
+      )
+      const own = [taskKey(id), attachmentsKey(id)]
+      // A reload during a move would put back the card it is moving.
+      if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
+        void queryClient.invalidateQueries({
+          queryKey: tasksKey,
+          predicate: ({ queryKey }) =>
+            !own.some((key) =>
+              key.every((part, index) => queryKey[index] === part)
+            ),
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: scheduleKey })
+    },
+  })
+}
+
+/**
+ * Drops a deleted task's own queries, once nothing shows them: with an
+ * observer left, the query would load again and answer Task not found.
+ * Opening the task again then asks the server, which says it is gone.
+ */
+export function forgetTask(queryClient: QueryClient, id: number) {
+  queryClient.removeQueries({ queryKey: taskKey(id), exact: true })
+  queryClient.removeQueries({ queryKey: attachmentsKey(id), exact: true })
 }
 
 export type Attachment = components["schemas"]["AttachmentRead"]
