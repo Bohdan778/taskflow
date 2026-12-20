@@ -637,6 +637,11 @@ function Editor({
       )
   )
   const changeProject = useChangeTaskProject()
+  // What the moves' answers and Undo read later (itemsNow, undoMoves).
+  const latest = useRef<{
+    serverItems: CanvasDetail["items"]
+    tasksById: ReadonlyMap<number, Task>
+  }>(null)
   // The cards' "Move task back" and "Take card out of section", read when
   // pressed: the nodes keep the same data between renders (memo).
   const cardActions = useRef<{
@@ -1022,6 +1027,19 @@ function Editor({
     if (removed.length > 0) requestRemove(removed)
   }
 
+  /**
+   * The items as they are now, with every change made so far: the moves'
+   * answers and Undo come after later renders, so the items of the render
+   * that started them may be out of date.
+   */
+  function itemsNow(): Map<string, Item> {
+    return new Map(
+      itemsOf(latest.current!.serverItems, saver.getSnapshot().overlay).map(
+        (i) => [i.clientId, i]
+      )
+    )
+  }
+
   /** Where the moved cards lie now, to put them back. */
   function beforeOf(moves: readonly ProjectMove[]): Map<string, Before> {
     return new Map(
@@ -1035,13 +1053,22 @@ function Editor({
     )
   }
 
-  /** Puts cards back where they lay; one that was not on the canvas goes. */
-  function putBack(clientIds: readonly string[], before: Map<string, Before>) {
-    const back = clientIds.flatMap((id) => {
+  /**
+   * Puts the moves' cards back where they lay (one that was not on the
+   * canvas goes), each only if it still lies in the section it was put in:
+   * a card moved on since stays where the user put it.
+   */
+  function putBack(moves: readonly ProjectMove[], before: Map<string, Before>) {
+    const now = itemsNow()
+    const still = moves
+      .filter((m) => now.get(m.clientId)?.parent === m.section)
+      .map((m) => m.clientId)
+    const back = still.flatMap((id) => {
       const at = before.get(id)
       return at ? [{ clientId: id, fields: at }] : []
     })
-    const gone = clientIds.filter((id) => before.get(id) === null)
+    const gone = still.filter((id) => before.get(id) === null)
+    if (back.length === 0 && gone.length === 0) return
     saver.change((o) => removeItems(changeItems(o, back), gone))
   }
 
@@ -1067,7 +1094,7 @@ function Editor({
     })
     if (failed.length > 0) {
       putBack(
-        failed.map((f) => f.move.clientId),
+        failed.map((f) => f.move),
         before
       )
       const [first] = failed
@@ -1089,33 +1116,35 @@ function Editor({
   /**
    * Undo of moveTasks: each task back in its previous project (none
    * included), and its card back where it lay if it is still in the
-   * section it was dropped in. A previous project archived meanwhile
-   * answers 409: the task and the card stay where they are.
+   * section it was dropped in. A task moved to another project since (in
+   * Tasks, say) is left alone, and so is its card. A previous project
+   * archived meanwhile answers 409: the task and the card stay where they
+   * are.
    */
   async function undoMoves(
-    moves: readonly ProjectMove[],
+    allMoves: readonly ProjectMove[],
     before: Map<string, Before>
   ) {
     setNotice(null)
+    const tasks = latest.current!.tasksById
+    const moves = allMoves.filter(
+      (m) => tasks.get(m.taskId)?.project_id === m.to.id
+    )
+    const changed = allMoves.filter((m) => !moves.includes(m))
+    if (changed.length > 0) {
+      setProblem(
+        changed.length === 1
+          ? `“${changed[0].title}” was moved to another project since, so Undo leaves it there.`
+          : `${changed.length} tasks were moved to other projects since, so Undo leaves them there.`
+      )
+    }
     const results = await Promise.allSettled(
       moves.map((m) =>
         changeProject.mutateAsync({ taskId: m.taskId, projectId: m.from })
       )
     )
     const undone = moves.filter((_, i) => results[i].status === "fulfilled")
-    putBack(
-      undone
-        .filter((m) => {
-          const card = itemById.get(m.clientId)
-          const section = card?.parent ? itemById.get(card.parent) : undefined
-          return (
-            section === undefined ||
-            sectionProject(section, projectById)?.id === m.to.id
-          )
-        })
-        .map((m) => m.clientId),
-      before
-    )
+    putBack(undone, before)
     const failed = moves.flatMap((m, i) => {
       const r = results[i]
       return r.status === "rejected" ? [{ move: m, error: r.reason }] : []
@@ -1148,6 +1177,7 @@ function Editor({
           title: task.title,
           from: task.project_id ?? null,
           to: project,
+          section: card.parent!,
         },
       ],
       new Map([[card.clientId, { x: card.x, y: card.y, parent: card.parent }]])
@@ -1538,6 +1568,7 @@ function Editor({
 
   useEffect(() => {
     cardActions.current = { moveBack: onMoveBack, takeOut: onTakeOut }
+    latest.current = { serverItems: detail.items, tasksById }
   })
 
   /**

@@ -112,8 +112,16 @@ describe("projectMoves", () => {
         title: "No project",
         from: null,
         to: backend,
+        section: "proj",
       },
-      { clientId: "b", taskId: 2, title: "Elsewhere", from: 7, to: backend },
+      {
+        clientId: "b",
+        taskId: 2,
+        title: "Elsewhere",
+        from: 7,
+        to: backend,
+        section: "proj",
+      },
     ])
   })
 

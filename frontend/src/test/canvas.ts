@@ -284,7 +284,7 @@ export function stubCanvasEditor(
     }
   }
   const stub = stubTasks(tasks, { projects, extra })
-  return { ...stub, batches, items, taskPatches }
+  return { ...stub, batches, items, taskPatches, tasks }
 }
 
 export function renderCanvasEditor(path = "/canvas/3") {

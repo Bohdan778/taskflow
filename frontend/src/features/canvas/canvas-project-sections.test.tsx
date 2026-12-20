@@ -160,6 +160,64 @@ describe("project sections", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("Undo puts a card back in the section it came from", async () => {
+    const { batches } = setup({
+      items: [
+        canvasSection(10, "Backend", { project_id: 4, width: 600 }),
+        canvasSection(12, "Gone", { x: 0, y: 500, width: 600, height: 300 }),
+        canvasItem(2, 2, { parent_id: 12, x: 40, y: 580 }),
+      ],
+    })
+    renderCanvasEditor()
+    await moveWithMenu("Refresh tokens", "Backend")
+    const notice = await screen.findByRole("region", { name: "Notice" })
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    await waitFor(() =>
+      expect(
+        sent(batches)
+          .update.filter((u) => u.id === 2)
+          .at(-1)
+      ).toMatchObject({ x: 40, y: 580, parent_client_id: canvasClient(12) })
+    )
+  })
+
+  it("Undo leaves a card that was moved on since where it is", async () => {
+    const { batches, taskPatches } = setup()
+    renderCanvasEditor()
+    await moveWithMenu("Refresh tokens", "Backend")
+    const notice = await screen.findByRole("region", { name: "Notice" })
+    await waitFor(() => expect(taskPatches).toHaveLength(1))
+    await moveWithMenu("Refresh tokens", "Gone")
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(taskPatches).toHaveLength(2))
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    expect(
+      sent(batches)
+        .update.filter((u) => u.id === 2)
+        .at(-1)
+    ).toMatchObject({ parent_client_id: canvasClient(12) })
+  })
+
+  it("Undo leaves a task moved to another project since", async () => {
+    const stub = setup()
+    const { queryClient } = renderCanvasEditor()
+    await moveWithMenu("Refresh tokens", "Backend")
+    const notice = await screen.findByRole("region", { name: "Notice" })
+    await waitFor(() => expect(stub.taskPatches).toHaveLength(1))
+    // Moved to Mobile in Tasks meanwhile.
+    const moved = stub.tasks.find((t) => t.id === 2)!
+    Object.assign(moved, {
+      project_id: 7,
+      updated_at: "2030-01-01T00:00:00Z",
+    })
+    await queryClient.refetchQueries({ queryKey: ["tasks"] })
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "“Refresh tokens” was moved to another project since, so Undo leaves it there."
+    )
+    expect(stub.taskPatches).toHaveLength(1)
+  })
+
   it("Undo puts the task back in the project it was in", async () => {
     const { taskPatches } = setup()
     renderCanvasEditor()

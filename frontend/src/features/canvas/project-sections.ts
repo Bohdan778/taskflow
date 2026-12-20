@@ -48,6 +48,8 @@ export type ProjectMove = {
   /** The task's project before the move; null: none. */
   from: number | null
   to: Project
+  /** The section the card was put in (its client_id). */
+  section: string
 }
 
 /**
@@ -77,6 +79,7 @@ export function projectMoves(
       title: task.title,
       from: task.project_id ?? null,
       to: project,
+      section,
     })
   }
   return moves
