@@ -211,7 +211,7 @@ export type Batch = {
  *   with the card it has (client_id makes a repeat safe); the delete waits
  *   for the next batch, once the id is known.
  * - An added card the server does not have goes out as a create, then
- *   counts as sent.
+ *   counts as sent, unless another card of its task waits for that delete.
  * - Changed fields of a card the server has go out as an update.
  * - An entry for a card that is gone from the server (deleted with its
  *   task, or from another tab) and was not added here is dropped.
@@ -242,6 +242,17 @@ export function buildBatch(
     next.set(clientId, { ...edit, sent: true })
   }
 
+  // Tasks whose card was taken off before the server's answer to its add
+  // came back: the card's delete waits for its id, and another card of the
+  // same task added meanwhile waits for that delete (a task is on a canvas
+  // once: both adds in one batch would be a 409).
+  const leaving = new Set<number>()
+  for (const [clientId, edit] of overlay) {
+    if (edit.removed && edit.sent && edit.taskId !== undefined) {
+      if (!ids.has(clientId)) leaving.add(edit.taskId)
+    }
+  }
+
   for (const [clientId, edit] of overlay) {
     const id = ids.get(clientId)
     if (edit.removed) {
@@ -259,6 +270,7 @@ export function buildBatch(
       }
       covers.set(clientId, edit.version)
     } else if (edit.taskId !== undefined) {
+      if (leaving.has(edit.taskId)) continue
       createOf(clientId, edit, edit.taskId)
       covers.set(clientId, edit.version)
     } else {

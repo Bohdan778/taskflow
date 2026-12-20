@@ -122,6 +122,29 @@ describe("buildBatch", () => {
     expect(second.body).toEqual({ items: { delete: [30] } })
   })
 
+  it("holds back a task added again until its lost card is taken off", () => {
+    // Card A went out and its answer was lost; A was taken off and the task
+    // put on again as card B. Both adds in one batch would be a 409.
+    let overlay = buildBatch(
+      [],
+      addCard(emptyOverlay, { clientId: "a", taskId: 9, ...geometry })
+    ).overlay
+    overlay = removeCards(overlay, ["a"])
+    overlay = addCard(overlay, { clientId: "b", taskId: 9, ...geometry })
+    const first = buildBatch([], overlay)
+    expect(first.body?.items?.create?.map((c) => c.client_id)).toEqual(["a"])
+    expect(first.covers.has("b")).toBe(false)
+    // A's id is known now: A goes, B comes, in that order on the server.
+    const saved = item(30, 9, { client_id: "a" })
+    const second = buildBatch([saved], settle(first.overlay, first.covers))
+    expect(second.body).toEqual({
+      items: {
+        delete: [30],
+        create: [{ kind: "task", client_id: "b", task_id: 9, ...geometry }],
+      },
+    })
+  })
+
   it("drops edits of cards gone from the server", () => {
     const overlay = changeCards(emptyOverlay, [
       { clientId: "c-1", fields: { x: 1 } },
