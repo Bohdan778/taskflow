@@ -107,6 +107,40 @@ jobs:
       - name: No JavaScript chunk over 500 kB
         run: npm run check:chunks
 
+  # SPIKE #213 (this branch only, never merged into main): measures the
+  # React Flow prototype at /canvas-spike in Google Chrome on the runner and
+  # uploads the numbers and screenshots (frontend/scripts/spike).
+  canvas-spike-perf:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm install --no-save playwright-core@1
+      - name: Build
+        run: npm run build
+        env:
+          VITE_API_URL: http://localhost:8000
+      - name: Serve the build
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          for i in $(seq 30); do curl -fs http://127.0.0.1:4173/ >/dev/null && exit 0; sleep 1; done
+          exit 1
+      - name: Measure in Chrome
+        run: node scripts/spike/canvas-perf.mjs http://127.0.0.1:4173 spike-results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: canvas-spike-results
+          path: frontend/spike-results
+
   # The production frontend image (#233): it builds for linux/amd64, turns
   # healthy as its unprivileged user and serves the app, deep routes included
   # (frontend/scripts/check-image.sh).

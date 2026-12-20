@@ -40,6 +40,11 @@ const pages = {
     ),
   settings: () =>
     import("@/features/settings/settings-page").then((m) => m.SettingsPage),
+  // SPIKE #213: never merged into main.
+  canvasSpike: () =>
+    import("@/features/canvas-spike/canvas-spike-page").then(
+      (m) => m.CanvasSpikePage
+    ),
   googleCalendarCallback: () =>
     import("@/features/settings/google-calendar-callback-page").then(
       (m) => m.GoogleCalendarCallbackPage
@@ -184,6 +189,13 @@ export const routes: RouteObject[] = [
             ],
           },
         ],
+      },
+      {
+        // SPIKE #213: generated cards, no API, so it needs no login and the
+        // perf job in CI opens it without a backend. Never merged into main.
+        path: "/canvas-spike",
+        lazy: page(pages.canvasSpike),
+        handle: { title: "Canvas spike" } satisfies RouteHandle,
       },
       {
         path: "*",

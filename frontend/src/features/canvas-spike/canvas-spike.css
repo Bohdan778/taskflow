@@ -1,0 +1,40 @@
+/*
+ * SPIKE #213: React Flow's own colours point at our shadcn tokens, so the
+ * pane, dots, controls, minimap and selection follow the light and dark
+ * themes from index.css. The --xy-* variables take precedence over the
+ * library's defaults and over its colorMode classes.
+ */
+.react-flow {
+  --xy-background-color: var(--background);
+  --xy-background-pattern-color: var(--border);
+  --xy-node-background-color: transparent;
+  --xy-node-border: none;
+  --xy-node-color: var(--card-foreground);
+  --xy-node-boxshadow-selected: none;
+  --xy-node-group-background-color: transparent;
+  --xy-selection-background-color: color-mix(
+    in oklch,
+    var(--primary) 12%,
+    transparent
+  );
+  --xy-selection-border: 1px solid var(--primary);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(
+    in oklch,
+    var(--muted) 70%,
+    transparent
+  );
+  --xy-minimap-node-background-color: var(--muted-foreground);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--accent-foreground);
+  --xy-controls-button-border-color: var(--border);
+}
+
+/* Our nodes draw their own box; React Flow's default node padding goes. */
+.react-flow__node-task,
+.react-flow__node-section {
+  padding: 0;
+  border-radius: var(--radius);
+}
