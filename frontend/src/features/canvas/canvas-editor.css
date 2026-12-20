@@ -49,3 +49,14 @@
     transition: none !important;
   }
 }
+
+/*
+ * The card's width control: a band 12 px wide along its right edge, with
+ * the grip in its middle (React Flow draws a 1 px line by default).
+ */
+.canvas-editor .react-flow__resize-control.line.canvas-width-control {
+  width: 12px;
+  border: none;
+  background: transparent;
+  cursor: ew-resize;
+}

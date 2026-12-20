@@ -10,7 +10,12 @@
  * state. The parts are shared with the board: PriorityBadge, ProjectLabel,
  * isOverdue and shortDate.
  */
-import { NodeResizeControl, type Node, type NodeProps } from "@xyflow/react"
+import {
+  NodeResizeControl,
+  ResizeControlVariant,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react"
 import { cn } from "cn"
 import {
   ArchiveIcon,
@@ -118,94 +123,100 @@ export const TaskCardNode = memo(function TaskCardNode({
   const archived = task.status === "archived"
   const status = STATUS[task.status]
   return (
-    <article
-      aria-labelledby={titleId}
-      data-status={task.status}
-      className={cn(
-        "relative flex min-h-18 w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs transition-shadow",
-        selected && "ring-2 ring-ring",
-        done && "opacity-75",
-        archived && "bg-muted text-muted-foreground"
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="w-1.5 shrink-0 bg-muted-foreground/30"
-        // The project's own colour, chosen by the user.
-        style={project?.color ? { backgroundColor: project.color } : undefined}
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <div className="flex items-start gap-2">
-          <DoneToggle
-            task={task}
-            onError={(error) => data.onStatusError(task, error)}
-          />
-          <h3
-            id={titleId}
-            className={cn(
-              "line-clamp-3 min-w-0 flex-1 text-sm leading-snug font-semibold wrap-break-word",
-              done && "font-medium text-muted-foreground line-through"
-            )}
-          >
-            {task.title}
-          </h3>
-          <button
-            type="button"
-            aria-label={`Open details: ${task.title}`}
-            title="Open details"
-            onClick={() => data.onOpen(task.id)}
-            onDoubleClick={(event) => event.stopPropagation()}
-            className="nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            {...{ [taskLinkAttribute]: task.id }}
-          >
-            <Maximize2Icon aria-hidden="true" className="size-3.5" />
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span className={cn("font-medium whitespace-nowrap", status.tone)}>
-            {status.label}
-          </span>
-          <PriorityBadge priority={task.priority} />
-          {task.due_at && (
-            <span
+    <>
+      <article
+        aria-labelledby={titleId}
+        data-status={task.status}
+        className={cn(
+          "relative flex min-h-18 w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs transition-shadow",
+          selected && "ring-2 ring-ring",
+          done && "opacity-75",
+          archived && "bg-muted text-muted-foreground"
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="w-1.5 shrink-0 bg-muted-foreground/30"
+          // The project's own colour, chosen by the user.
+          style={
+            project?.color ? { backgroundColor: project.color } : undefined
+          }
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <div className="flex items-start gap-2">
+            <DoneToggle
+              task={task}
+              onError={(error) => data.onStatusError(task, error)}
+            />
+            <h3
+              id={titleId}
               className={cn(
-                "flex items-center gap-1 whitespace-nowrap",
-                overdue && "font-semibold text-destructive"
+                "line-clamp-3 min-w-0 flex-1 text-sm leading-snug font-semibold wrap-break-word",
+                done && "font-medium text-muted-foreground line-through"
               )}
             >
-              {overdue ? (
-                <CalendarClockIcon aria-hidden="true" className="size-3.5" />
-              ) : (
-                <CalendarIcon aria-hidden="true" className="size-3.5" />
-              )}
-              {shortDate(task.due_at, tz)}
-              {overdue && " · Overdue"}
+              {task.title}
+            </h3>
+            <button
+              type="button"
+              aria-label={`Open details: ${task.title}`}
+              title="Open details"
+              onClick={() => data.onOpen(task.id)}
+              onDoubleClick={(event) => event.stopPropagation()}
+              className="nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              {...{ [taskLinkAttribute]: task.id }}
+            >
+              <Maximize2Icon aria-hidden="true" className="size-3.5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span className={cn("font-medium whitespace-nowrap", status.tone)}>
+              {status.label}
             </span>
-          )}
-          {project ? (
-            <ProjectLabel project={project} />
-          ) : (
-            <span>No project</span>
-          )}
+            <PriorityBadge priority={task.priority} />
+            {task.due_at && (
+              <span
+                className={cn(
+                  "flex items-center gap-1 whitespace-nowrap",
+                  overdue && "font-semibold text-destructive"
+                )}
+              >
+                {overdue ? (
+                  <CalendarClockIcon aria-hidden="true" className="size-3.5" />
+                ) : (
+                  <CalendarIcon aria-hidden="true" className="size-3.5" />
+                )}
+                {shortDate(task.due_at, tz)}
+                {overdue && " · Overdue"}
+              </span>
+            )}
+            {project ? (
+              <ProjectLabel project={project} />
+            ) : (
+              <span>No project</span>
+            )}
+          </div>
         </div>
-      </div>
+      </article>
       {selected && (
+        // Outside the card's box: its overflow-hidden would clip the
+        // control's edge, and a press there would drag the card instead.
         <NodeResizeControl
+          variant={ResizeControlVariant.Line}
           position="right"
           resizeDirection="horizontal"
           minWidth={CARD_MIN_WIDTH}
           maxWidth={CARD_MAX_WIDTH}
-          className="nodrag"
-          style={{ background: "transparent", border: "none" }}
+          className="nodrag canvas-width-control"
         >
           <span
             aria-hidden="true"
-            className="absolute top-1/2 right-0 flex h-8 w-3 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-l-sm bg-border text-muted-foreground"
+            className="absolute top-1/2 left-1/2 flex h-8 w-3 -translate-1/2 items-center justify-center rounded-sm border bg-card text-muted-foreground shadow-xs"
           >
             <GripVerticalIcon className="size-3" />
           </span>
         </NodeResizeControl>
       )}
-    </article>
+    </>
   )
 })

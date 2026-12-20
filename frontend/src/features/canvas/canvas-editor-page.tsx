@@ -68,6 +68,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
+import { freeSpot } from "@/features/canvas/placement"
 import { CanvasSaver, type SaverState } from "@/features/canvas/saver"
 import {
   addCard,
@@ -76,7 +77,6 @@ import {
   cardsOf,
   changeCards,
   removeCards,
-  type Card,
   type Geometry,
 } from "@/features/canvas/sync"
 import { TASK_DRAG_TYPE, TasksPanel } from "@/features/canvas/tasks-panel"
@@ -323,17 +323,6 @@ function ZoomControls({
   )
 }
 
-/** A place near `at` that no card already starts at, 24 px down the line. */
-function freeSpot(cards: Card[], at: { x: number; y: number }) {
-  let spot = at
-  while (
-    cards.some((c) => Math.abs(c.x - spot.x) < 8 && Math.abs(c.y - spot.y) < 8)
-  ) {
-    spot = { x: spot.x + 24, y: spot.y + 24 }
-  }
-  return spot
-}
-
 function Editor({
   canvasId,
   detail,
@@ -520,9 +509,14 @@ function Editor({
   /** Puts a task's card with its middle at a point of the canvas. */
   function addAt(task: Task, point: { x: number; y: number }) {
     if (onCanvas.has(task.id)) return
-    const spot = freeSpot(cards, {
-      x: Math.round(point.x - CARD_WIDTH / 2),
-      y: Math.round(point.y - CARD_HEIGHT / 2),
+    // Measured heights where known: a card's height follows its title.
+    const rects = cards.map((c) => ({
+      ...c,
+      height: measured[c.clientId]?.height ?? c.height,
+    }))
+    const spot = freeSpot(rects, point, {
+      width: CARD_WIDTH,
+      height: CARD_HEIGHT,
     })
     const z = cards.reduce((top, c) => Math.max(top, c.z), 0) + 1
     saver.change((o) =>
