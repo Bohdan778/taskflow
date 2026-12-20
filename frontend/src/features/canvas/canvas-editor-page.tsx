@@ -1088,8 +1088,14 @@ function Editor({
         set(item.clientId, { x: spot.x, y: spot.y, parent: sectionId })
         if (spot.grow) set(sectionId, spot.grow)
       } else {
-        let outer = find(item.parent!)
-        while (outer.parent !== null) outer = find(outer.parent)
+        let outer = item
+        for (
+          let up = work.find((i) => i.clientId === outer.parent);
+          up;
+          up = work.find((i) => i.clientId === outer.parent)
+        ) {
+          outer = up
+        }
         const others = work.filter(
           (i) => i.parent === null && i.clientId !== item.clientId
         )

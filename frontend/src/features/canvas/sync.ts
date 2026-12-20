@@ -304,7 +304,14 @@ export function itemsOf(
           }
     )
   }
-  return drawn
+  // A section gone from the canvas (removed in another tab) holds nothing:
+  // its items lie in none, as the server saves them.
+  const sections = new Set(
+    drawn.filter((i) => i.kind === "section").map((i) => i.clientId)
+  )
+  return drawn.map((i) =>
+    i.parent !== null && !sections.has(i.parent) ? { ...i, parent: null } : i
+  )
 }
 
 /**

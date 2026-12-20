@@ -391,6 +391,18 @@ describe("sections (#218)", () => {
   })
 })
 
+describe("itemsOf and a section that is gone", () => {
+  it("puts an item whose section is no longer drawn in none", () => {
+    // The overlay says c-1 lies in c-2, a section deleted in another tab.
+    const overlay = changeItems(emptyOverlay, [
+      { clientId: "c-1", fields: { parent: "c-2" } },
+    ])
+    expect(itemsOf([item(1, 7)], overlay)).toEqual([
+      expect.objectContaining({ clientId: "c-1", parent: null }),
+    ])
+  })
+})
+
 describe("dropSectionMoves", () => {
   it("takes back the sections' moves into sections, nothing else", () => {
     let overlay = addSection(emptyOverlay, {
