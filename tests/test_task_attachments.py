@@ -546,6 +546,25 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ),
             "links",
         ),
+        # A field left open, and an instruction too long to read (#339 review).
+        (
+            "open.docx",
+            ooxml(
+                "word/",
+                document=word(
+                    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+                    "<w:r><w:instrText>DDEAUTO cmd</w:instrText></w:r>"
+                ),
+            ),
+            "links",
+        ),
+        (
+            "long.docx",
+            ooxml(
+                "word/", document=word(complex_field("PAGE " + "ab " * files.FIELD_INSTRUCTION_MAX))
+            ),
+            "links",
+        ),
         # DDE links and sections or tables fetched from another file in ODF.
         (
             "dde.odt",

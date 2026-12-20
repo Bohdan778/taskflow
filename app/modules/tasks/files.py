@@ -216,6 +216,9 @@ class _XmlScan:
     def text(self, chars: str) -> None:
         pass
 
+    def finish(self) -> None:
+        """Called once the part has been read to its end."""
+
 
 def _no_doctype(*_: object) -> None:
     # An Office or OpenDocument part never has a DOCTYPE: refusing it keeps
@@ -247,6 +250,7 @@ def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bo
                             return False
                         parser.Parse(chunk, False)
                 parser.Parse(b"", True)
+                handlers.finish()
     except InvalidFile:  # a ValueError, raised by a handler: not a broken zip
         raise
     except _XML_ERRORS:
@@ -299,6 +303,8 @@ def _xml_parts(data: bytes, names: list[str]) -> list[str] | None:
 
 
 def _check_instruction(instruction: str) -> None:
+    if len(instruction) > FIELD_INSTRUCTION_MAX:
+        raise InvalidFile(_LINKS)
     if _is_linking(unicodedata.normalize("NFKC", instruction)):
         raise InvalidFile(_LINKS)
 
@@ -315,6 +321,8 @@ class _WordFields(_XmlScan):
         # once the instruction is over.
         self.fields: list[list[str] | None] = []
         self.instruction_text: list[str] | None = None
+        # Characters in the open instruction so far, capped like an RTF one.
+        self.length = 0
 
     def start(self, name: str, attributes: dict[str, str]) -> None:
         local = _local(name, _WORD_NAMESPACES)
@@ -328,6 +336,7 @@ class _WordFields(_XmlScan):
                 if self.fields and self.fields[-1] is not None:
                     raise InvalidFile(_LINKS)
                 self.fields.append([])
+                self.length = 0
             elif kind in ("separate", "end") and self.fields:
                 instruction = self.fields[-1]
                 if instruction is not None:
@@ -337,6 +346,8 @@ class _WordFields(_XmlScan):
                     self.fields.pop()
         elif local in ("instrText", "delInstrText"):
             self.instruction_text = []
+            if not self.fields or self.fields[-1] is None:
+                self.length = 0  # checked alone, so counted alone
 
     def end(self, name: str) -> None:
         local = _local(name, _WORD_NAMESPACES)
@@ -350,7 +361,16 @@ class _WordFields(_XmlScan):
 
     def text(self, chars: str) -> None:
         if self.instruction_text is not None:
+            self.length += len(chars)
+            if self.length > FIELD_INSTRUCTION_MAX:
+                raise InvalidFile(_LINKS)
             self.instruction_text.append(chars)
+
+    def finish(self) -> None:
+        # A field left open at the end of the part: its instruction so far.
+        for instruction in self.fields:
+            if instruction is not None:
+                _check_instruction("".join(instruction))
 
 
 # OpenDocument elements that link to another program (DDE) or pull a
