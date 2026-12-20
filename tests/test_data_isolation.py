@@ -40,6 +40,7 @@ OWNER_VIEWS = (
     "/schedule",
     "/habits",
     "/analytics/overview",
+    "/canvases",
 )
 
 
@@ -86,7 +87,19 @@ async def _seed(client, headers, label):
         headers=headers,
     )
     assert r.status_code == 201, r.text
+    canvas = await _post(client, headers, "/canvases", {"name": f"{label} canvas"})
+    card = {
+        "kind": "task",
+        "client_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": task["id"],
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 96,
+    }
+    await _post(client, headers, f"/canvases/{canvas['id']}/changes", {"items": {"create": [card]}})
     return {
+        "canvas": canvas["id"],
         "project": project["id"],
         "task": task["id"],
         "event": event["id"],
@@ -168,6 +181,11 @@ FOREIGN_REQUESTS = [
     ("POST", "/habits/{id}/logs", "habit", None),
     ("DELETE", "/habits/{id}/logs", "habit", None),
     ("DELETE", "/habits/{id}", "habit", None),
+    ("GET", "/canvases/{id}", "canvas", None),
+    ("PATCH", "/canvases/{id}", "canvas", {"name": "hacked"}),
+    ("DELETE", "/canvases/{id}", "canvas", None),
+    ("POST", "/canvases/{id}/duplicate", "canvas", None),
+    ("POST", "/canvases/{id}/changes", "canvas", {"items": {"delete": [1]}}),
 ]
 
 
@@ -294,7 +312,9 @@ async def test_lists_contain_only_own_records(client, auth_headers, other_auth_h
         projects = (await client.get(f"{API}/projects", headers=headers)).json()
         events = (await client.get(f"{API}/schedule", headers=headers)).json()
         habits = (await client.get(f"{API}/habits", headers=headers)).json()
+        canvases = (await client.get(f"{API}/canvases", headers=headers)).json()
 
+        assert [c["id"] for c in canvases] == [mine["canvas"]]
         assert [t["id"] for t in tasks] == [mine["task"]]
         assert [p["id"] for p in projects] == [mine["project"]]
         assert [e["id"] for e in events] == [mine["event"]]
@@ -310,6 +330,7 @@ async def test_lists_contain_only_own_records(client, auth_headers, other_auth_h
         ("/projects", {"status": "active"}),
         ("/schedule", {}),
         ("/habits", {}),
+        ("/canvases", {}),
     ],
 )
 async def test_list_is_empty_for_user_without_data(
