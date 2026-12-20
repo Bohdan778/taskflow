@@ -406,6 +406,66 @@ describe("project sections", () => {
   })
 })
 
+describe("Add N open tasks, pressed later", () => {
+  function stub() {
+    return stubCanvasEditor(3, {
+      items: [],
+      tasks: [
+        task({ id: 4, title: "Rate limits", project_id: 4 }),
+        task({ id: 5, title: "Cache", project_id: 4, status: "in_progress" }),
+      ],
+      projects: [backend],
+    })
+  }
+
+  async function addSection() {
+    await userEvent.click(await screen.findByRole("tab", { name: "Projects" }))
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Add project section: Backend",
+      })
+    )
+    return screen.findByRole("region", { name: "Notice" })
+  }
+
+  it("adds only the tasks still off the canvas", async () => {
+    const { batches } = stub()
+    renderCanvasEditor()
+    const notice = await addSection()
+    await userEvent.click(screen.getByRole("tab", { name: "Tasks" }))
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add to canvas: Rate limits" })
+    )
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Add 2 open tasks" })
+    )
+    expect(await card("Cache")).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    expect(
+      sent(batches)
+        .create.filter((c) => c.kind === "task")
+        .map((c) => (c.kind === "task" ? c.task_id : null))
+    ).toEqual([4, 5])
+  })
+
+  it("adds nothing once the section is gone", async () => {
+    const { batches } = stub()
+    renderCanvasEditor()
+    const notice = await addSection()
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove from canvas" })
+    )
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Add 2 open tasks" })
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The section of Backend is no longer on the canvas, so no tasks were added."
+    )
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    expect(sent(batches).create).toEqual([])
+  })
+})
+
 function canvasClient(id: number) {
   return canvasItem(id, 0).client_id
 }

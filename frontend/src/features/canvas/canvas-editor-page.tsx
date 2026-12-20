@@ -641,6 +641,8 @@ function Editor({
   const latest = useRef<{
     serverItems: CanvasDetail["items"]
     tasksById: ReadonlyMap<number, Task>
+    board: readonly Task[]
+    measured: Record<string, { width: number; height: number }>
   }>(null)
   // The cards' "Move task back" and "Take card out of section", read when
   // pressed: the nodes keep the same data between renders (memo).
@@ -1335,12 +1337,33 @@ function Editor({
   /** "Add N open tasks": the project's open tasks not on the canvas, in a grid in its section. */
   function addOpenTasks(section: Section, project: Project) {
     setNotice(null)
-    const open = openTasksOf(board.data ?? [], project.id, onCanvas)
-    if (open.length === 0) return
-    const current =
-      (itemById.get(section.clientId) as Section | undefined) ?? section
-    const { places, grow } = gridIn(laid, current, open.length)
-    const z = cards.reduce((top, c) => Math.max(top, c.z), 0) + 1
+    // Pressed later than the section was made: the canvas as it is now.
+    const now = itemsNow()
+    const current = now.get(section.clientId)
+    if (current?.kind !== "section") {
+      setProblem(
+        `The section of ${project.name} is no longer on the canvas, so no tasks were added.`
+      )
+      return
+    }
+    const { board: tasks, measured: heights } = latest.current!
+    const nowCards = [...now.values()].filter((i) => i.kind === "task")
+    const open = openTasksOf(
+      tasks,
+      project.id,
+      new Set(nowCards.map((c) => c.taskId))
+    )
+    if (open.length === 0) {
+      setAnnouncement(`Every open task of ${project.name} is on the canvas.`)
+      return
+    }
+    const laidNow = [...now.values()].map((i) =>
+      i.kind === "task" && heights[i.clientId]
+        ? { ...i, height: heights[i.clientId].height }
+        : i
+    )
+    const { places, grow } = gridIn(laidNow, current, open.length)
+    const z = nowCards.reduce((top, c) => Math.max(top, c.z), 0) + 1
     saver.change((o) => {
       let next = grow
         ? changeItems(o, [{ clientId: section.clientId, fields: grow }])
@@ -1568,7 +1591,12 @@ function Editor({
 
   useEffect(() => {
     cardActions.current = { moveBack: onMoveBack, takeOut: onTakeOut }
-    latest.current = { serverItems: detail.items, tasksById }
+    latest.current = {
+      serverItems: detail.items,
+      tasksById,
+      board: board.data ?? [],
+      measured,
+    }
   })
 
   /**
