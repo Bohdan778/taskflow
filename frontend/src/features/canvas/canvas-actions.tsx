@@ -232,7 +232,9 @@ export function useCanvasActions({ heading }: Options) {
                 </Alert>
               )}
               <AlertDialogFooter>
-                <AlertDialogCancel>Keep canvas</AlertDialogCancel>
+                <AlertDialogCancel disabled={remove.isPending}>
+                  Keep canvas
+                </AlertDialogCancel>
                 <AlertDialogAction
                   variant="destructive"
                   disabled={remove.isPending}

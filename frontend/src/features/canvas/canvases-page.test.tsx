@@ -514,3 +514,31 @@ describe("A canvas that is already gone", () => {
     expect(screen.getByText('Deleted "Learning plan"')).toBeInTheDocument()
   })
 })
+
+describe("While a delete runs", () => {
+  it("disables Keep canvas, which could not close the dialog", async () => {
+    let answer: (response: Response) => void = () => {}
+    stubCanvases([launch], {
+      refuse: {
+        DELETE: () => new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    })
+    renderCanvases()
+
+    await choose("TaskFlow launch", "Delete")
+    const dialog = await screen.findByRole("alertdialog")
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete canvas" })
+    )
+
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Keep canvas" })
+      ).toBeDisabled()
+    )
+    answer(new Response(null, { status: 204 }))
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    )
+  })
+})
