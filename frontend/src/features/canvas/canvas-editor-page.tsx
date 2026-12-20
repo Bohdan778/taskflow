@@ -447,14 +447,26 @@ function Editor({
     setProblem(`Could not change “${task.title}”: ${describeError(error)}`)
   }, [])
 
+  // Each card's data, made again only when its task, the projects or the
+  // timezone change: while a card is dragged, the nodes are rebuilt on every
+  // pointer move, and the same data lets memo(TaskCardNode) skip the cards
+  // that did not move (up to 2000 of them).
+  const dataByTask = useMemo(() => {
+    const byTask = new Map<number, TaskNode["data"]>()
+    for (const task of tasksById.values()) {
+      const project: Project | undefined =
+        task.project_id != null ? projectById.get(task.project_id) : undefined
+      byTask.set(task.id, { task, project, tz, onOpen: open, onStatusError })
+    }
+    return byTask
+  }, [tasksById, projectById, tz, open, onStatusError])
+
   const nodes = useMemo<TaskNode[]>(
     () =>
       cards.flatMap((card) => {
-        const task = tasksById.get(card.taskId)
-        if (!task) return []
+        const data = dataByTask.get(card.taskId)
+        if (!data) return []
         const now = live[card.clientId]
-        const project: Project | undefined =
-          task.project_id != null ? projectById.get(task.project_id) : undefined
         return [
           {
             id: card.clientId,
@@ -465,22 +477,12 @@ function Editor({
             selected: selected.has(card.clientId),
             zIndex: card.z,
             ariaRole: "group",
-            ariaLabel: task.title,
-            data: { task, project, tz, onOpen: open, onStatusError },
+            ariaLabel: data.task.title,
+            data,
           },
         ]
       }),
-    [
-      cards,
-      tasksById,
-      projectById,
-      live,
-      measured,
-      selected,
-      tz,
-      open,
-      onStatusError,
-    ]
+    [cards, dataByTask, live, measured, selected]
   )
 
   function onNodesChange(changes: NodeChange<TaskNode>[]) {
