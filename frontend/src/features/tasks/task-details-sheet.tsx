@@ -54,6 +54,10 @@ import { PRIORITIES, type Task } from "@/features/tasks/board"
 import { TaskAttachments } from "@/features/tasks/task-attachments"
 import { PriorityBadge, taskLinkAttribute } from "@/features/tasks/task-card"
 import {
+  isOpenedFromPage,
+  TASKS_PAGE,
+} from "@/features/tasks/task-details-route"
+import {
   changes,
   formatDuration,
   formValues,
@@ -82,18 +86,25 @@ type TaskDetailsSheetProps = {
   taskId: string | undefined
   tz: string
   projects: Project[] | undefined
+  /**
+   * The page under the details, where closing them goes: the Tasks page
+   * unless said otherwise. The details are at taskDetailsPath(page, id).
+   */
+  page?: string
 }
 
 /**
  * A task's details and editing (spec 4.3.2), in a window in the middle of
- * the screen over the Tasks page at /tasks/:taskId (full screen on a phone).
- * Closing goes back to the board it came from (its view and filters are in
- * the URL's search), asking first if edits are unsaved.
+ * the screen over a page at `<page>/tasks/:taskId` (the Tasks page's own
+ * /tasks/:taskId; full screen on a phone). Closing goes back to the page it
+ * came from (its view and filters are in the URL's search), asking first if
+ * edits are unsaved.
  */
 export function TaskDetailsSheet({
   taskId,
   tz,
   projects,
+  page = TASKS_PAGE,
 }: TaskDetailsSheetProps) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -112,13 +123,13 @@ export function TaskDetailsSheet({
   }, [open])
 
   function close() {
-    // Opened from the board: going back keeps the history as it was, so
+    // Opened from the page: going back keeps the history as it was, so
     // Back after closing does not reopen the task.
-    if ((location.state as { fromTasks?: boolean } | null)?.fromTasks) {
+    if (isOpenedFromPage(location.state)) {
       void navigate(-1)
     } else {
       void navigate(
-        { pathname: "/tasks", search: location.search },
+        { pathname: page, search: location.search },
         { replace: true }
       )
     }
@@ -206,7 +217,7 @@ export function TaskDetailsSheet({
  * panel stays open (a dependency changed), and then cancels its own return
  * (pendingReturnFocusRef in FloatingFocusManager). So the page gets focus
  * only if the panel is really closed: on every close that stays on the
- * Tasks page the route has changed by then, so open is false. Leaving the
+ * page under the panel the route has changed by then, so open is false. Leaving the
  * page with the panel open skips it; FocusMainOnNavigate focuses the new
  * page then.
  *
@@ -452,11 +463,16 @@ function TaskForm({ task, tz, projects, onDeleted }: TaskFormProps) {
   )
   const done = task.status === "done"
 
+  // The task's address under whichever page it opened over, as when the
+  // form first showed: once the panel has closed the edits are no longer
+  // guarded, even while the panel is still on its way out.
+  const { pathname } = useLocation()
+  const [taskPath] = useState(pathname)
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty &&
       !deleted.current &&
-      currentLocation.pathname === `/tasks/${task.id}` &&
+      currentLocation.pathname === taskPath &&
       nextLocation.pathname !== currentLocation.pathname
   )
 
