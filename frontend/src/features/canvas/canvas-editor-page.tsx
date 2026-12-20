@@ -89,10 +89,13 @@ import {
   descendants,
   frameFor,
   hiddenItems,
+  landings,
   placeIn,
   SECTION_HEADER,
   sectionTargets,
   shownRect,
+  topmost,
+  withContents,
   type Rect,
 } from "@/features/canvas/sections"
 import {
@@ -154,17 +157,6 @@ type Tool = "select" | "section"
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
 const INNER_SECTION_LAYER = -20000
-
-/** Items whose section is not among them: those that move on their own. */
-function topmost(items: readonly Item[], byId: ReadonlyMap<string, Item>) {
-  const ids = new Set(items.map((i) => i.clientId))
-  return items.filter((item) => {
-    for (let p = item.parent; p !== null; p = byId.get(p)?.parent ?? null) {
-      if (ids.has(p)) return false
-    }
-    return true
-  })
-}
 
 const isSection = (item: Item | undefined): item is Section =>
   item?.kind === "section"
@@ -744,51 +736,6 @@ function Editor({
     toggleSection,
   ])
 
-  /** An item's rectangle at a new place, as it lies on screen. */
-  const rectAt = (item: Item, at: { x: number; y: number }): Rect => ({
-    ...shownRect(laid.find((i) => i.clientId === item.clientId) ?? item),
-    ...at,
-  })
-
-  /**
-   * The new places of dragged items, with the items in each dragged
-   * section moved by as much (unless dragged themselves).
-   */
-  function followers(positions: Map<string, { x: number; y: number }>) {
-    const places = new Map(positions)
-    for (const [id, at] of positions) {
-      const item = itemById.get(id)
-      if (!isSection(item)) continue
-      const dx = at.x - item.x
-      const dy = at.y - item.y
-      for (const inside of descendants(items, id)) {
-        const it = itemById.get(inside)
-        if (!it || positions.has(inside)) continue
-        places.set(inside, { x: it.x + dx, y: it.y + dy })
-      }
-    }
-    return places
-  }
-
-  /** Where each dragged item that moves on its own would land. */
-  function landings(places: Map<string, { x: number; y: number }>) {
-    const after = laid.map((i) => {
-      const at = places.get(i.clientId)
-      return at ? { ...i, ...at } : i
-    })
-    const roots = topmost(
-      [...places.keys()].flatMap((id) => itemById.get(id) ?? []),
-      itemById
-    )
-    return roots.map((root) => {
-      const moved = after.find((i) => i.clientId === root.clientId)!
-      return {
-        item: root,
-        section: dropTarget(after, moved, rectAt(root, moved)),
-      }
-    })
-  }
-
   function onNodesChange(changes: NodeChange<CanvasNode>[]) {
     const moved = new Map<string, Fields>()
     const dragging = new Map<string, { x: number; y: number }>()
@@ -847,23 +794,25 @@ function Editor({
       }
     }
     if (dragging.size > 0) {
-      const places = followers(dragging)
+      const places = withContents(laid, dragging)
       for (const [id, at] of places) nextLive[id] = at
-      const landing = landings(places).find((l) => l.section !== l.item.parent)
-      setTarget(landing?.section ?? null)
+      // The first dragged item's landing only: this runs on every move.
+      const [landing] = landings(laid, places, { first: true })
+      setTarget(
+        landing && landing.section !== itemById.get(landing.clientId)?.parent
+          ? landing.section
+          : null
+      )
     }
     if (dropped.size > 0) {
-      const places = followers(dropped)
+      const places = withContents(laid, dropped)
       for (const [id, at] of places) {
         moved.set(id, { ...moved.get(id), ...at })
         nextLive[id] = null
       }
-      for (const { item, section } of landings(places)) {
-        if (section !== item.parent) {
-          moved.set(item.clientId, {
-            ...moved.get(item.clientId),
-            parent: section,
-          })
+      for (const { clientId, section } of landings(laid, places)) {
+        if (section !== itemById.get(clientId)?.parent) {
+          moved.set(clientId, { ...moved.get(clientId), parent: section })
         }
       }
       setTarget(null)

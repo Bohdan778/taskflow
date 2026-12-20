@@ -11,6 +11,9 @@ import {
   SECTION_HEADER,
   sectionTargets,
   shownRect,
+  landings,
+  topmost,
+  withContents,
 } from "@/features/canvas/sections"
 import type { Card, Item, Section } from "@/features/canvas/sync"
 
@@ -225,5 +228,77 @@ describe("placeIn", () => {
       width: 528,
       height: 400,
     })
+  })
+})
+
+describe("topmost, withContents and landings (dragging)", () => {
+  const byId = new Map(items.map((i) => [i.clientId, i]))
+
+  it("keeps only the dragged items whose section is not dragged too", () => {
+    expect(topmost([inner, a, c], byId).map((i) => i.clientId)).toEqual([
+      "inner",
+      "c",
+    ])
+  })
+
+  it("moves what a dragged section holds by as much, and a selected card once", () => {
+    // outer dragged by (10, 20); a (in inner) is dragged by React Flow too.
+    const places = withContents(
+      items,
+      new Map([
+        ["outer", { x: 10, y: 20 }],
+        ["a", { x: 160, y: 180 }],
+      ])
+    )
+    expect(Object.fromEntries(places)).toEqual({
+      outer: { x: 10, y: 20 },
+      a: { x: 160, y: 180 },
+      inner: { x: 110, y: 120 },
+      b: { x: 610, y: 120 },
+    })
+  })
+
+  it("lands each dragged item that moves on its own", () => {
+    const places = withContents(
+      items,
+      new Map([
+        ["c", { x: 150, y: 160 }],
+        ["a", { x: 3000, y: 3000 }],
+      ])
+    )
+    expect(landings(items, places)).toEqual([
+      { clientId: "c", section: "inner" },
+      { clientId: "a", section: null },
+    ])
+  })
+
+  it("judges each landing after the ones before it: never three deep", () => {
+    // s1 lies over s2 (not in it); both are dragged into big.
+    const big = section("big", { x: 0, y: 0, width: 5000, height: 5000 })
+    const s2 = section("s2", { x: 6000, y: 0, width: 800, height: 600 })
+    const s1 = section("s1", { x: 6100, y: 100, width: 300, height: 200 })
+    const list = [big, s2, s1]
+    const places = withContents(
+      list,
+      new Map([
+        ["s2", { x: 100, y: 100 }],
+        ["s1", { x: 150, y: 150 }],
+      ])
+    )
+    // Each on its own would land in the smallest section: s2 in big, s1 in
+    // s2. Together that is three deep; s1, judged after s2 landed, may not
+    // go into s2 any more and lands in big.
+    expect(landings(list, places)).toEqual([
+      { clientId: "s2", section: "big" },
+      { clientId: "s1", section: "big" },
+    ])
+  })
+
+  it("can stop at the first dragged item, for the highlight", () => {
+    const places = new Map([
+      ["c", { x: 150, y: 160 }],
+      ["b", { x: 3000, y: 3000 }],
+    ])
+    expect(landings(items, places, { first: true })).toHaveLength(1)
   })
 })

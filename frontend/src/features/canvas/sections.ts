@@ -140,10 +140,10 @@ const area = (r: Rect) => r.width * r.height
 export function dropTarget(
   items: readonly Item[],
   item: Item,
-  rect: Rect
+  rect: Rect,
+  hidden: ReadonlySet<string> = hiddenItems(items)
 ): string | null {
   const middle = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-  const hidden = hiddenItems(items)
   let best: Section | null = null
   for (const candidate of items) {
     if (!isSection(candidate) || hidden.has(candidate.clientId)) continue
@@ -152,6 +152,87 @@ export function dropTarget(
     if (!best || area(candidate) < area(best)) best = candidate
   }
   return best?.clientId ?? null
+}
+
+/** The items among these whose section is not among them: those that move on their own. */
+export function topmost(
+  items: readonly Item[],
+  byId: ReadonlyMap<string, Item>
+): Item[] {
+  const ids = new Set(items.map((i) => i.clientId))
+  return items.filter((item) => {
+    const seen = new Set<string>()
+    for (let p = item.parent; p !== null && !seen.has(p);) {
+      if (ids.has(p)) return false
+      seen.add(p)
+      p = byId.get(p)?.parent ?? null
+    }
+    return true
+  })
+}
+
+type Point = { x: number; y: number }
+
+/**
+ * The new places of dragged items, with what each dragged section holds
+ * moved by as much: canvas coordinates are absolute. An item that is
+ * dragged itself (selected with its section) keeps its own place, so it
+ * moves once.
+ */
+export function withContents(
+  items: readonly Item[],
+  positions: ReadonlyMap<string, Point>
+): Map<string, Point> {
+  const byId = new Map(items.map((i) => [i.clientId, i]))
+  const places = new Map(positions)
+  for (const [id, at] of positions) {
+    const item = byId.get(id)
+    if (!isSection(item)) continue
+    const dx = at.x - item.x
+    const dy = at.y - item.y
+    for (const inside of descendants(items, id)) {
+      const it = byId.get(inside)
+      if (!it || positions.has(inside)) continue
+      places.set(inside, { x: it.x + dx, y: it.y + dy })
+    }
+  }
+  return places
+}
+
+/**
+ * Where each dragged item that moves on its own lands (its section, or
+ * null for none), with `places` from withContents. Each landing is judged
+ * on the canvas with the landings before it made, so two sections dropped
+ * together never end three deep. `first`: only the first such item, for
+ * the highlight while dragging.
+ */
+export function landings(
+  items: readonly Item[],
+  places: ReadonlyMap<string, Point>,
+  { first = false }: { first?: boolean } = {}
+): { clientId: string; section: string | null }[] {
+  let work = items.map((i) => {
+    const at = places.get(i.clientId)
+    return at ? { ...i, ...at } : i
+  })
+  const byId = new Map(work.map((i) => [i.clientId, i]))
+  const roots = topmost(
+    [...places.keys()].flatMap((id) => byId.get(id) ?? []),
+    byId
+  )
+  const hidden = hiddenItems(work)
+  const landed: { clientId: string; section: string | null }[] = []
+  for (const root of first ? roots.slice(0, 1) : roots) {
+    const moved = work.find((i) => i.clientId === root.clientId)!
+    const section = dropTarget(work, moved, shownRect(moved), hidden)
+    landed.push({ clientId: root.clientId, section })
+    if (section !== moved.parent) {
+      work = work.map((i) =>
+        i.clientId === root.clientId ? { ...i, parent: section } : i
+      )
+    }
+  }
+  return landed
 }
 
 /** The sections "Move to section…" offers for these items, by name. */
