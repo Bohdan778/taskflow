@@ -81,7 +81,8 @@ export class CanvasSaver {
   private timer: ReturnType<typeof setTimeout> | undefined
   private inFlight = false
   private attempt = 0
-  private disposed = false
+  /** The editor closed: what is left goes out at once, retries and all. */
+  private closing = false
   private readonly options: Required<Omit<SaverOptions, "onDropped">>
   /** Said when added cards had to be forgotten; the editor sets it. */
   private onDropped: ((count: number) => void) | undefined
@@ -152,7 +153,7 @@ export class CanvasSaver {
 
   /** The editor is open (again: React runs effects twice in dev). */
   start() {
-    this.disposed = false
+    this.closing = false
   }
 
   /** Whether something is not saved yet (waiting, in flight or failed). */
@@ -161,19 +162,21 @@ export class CanvasSaver {
   }
 
   /**
-   * Leaving the editor: what waits goes out now, once, without retries.
-   * A batch in flight finishes on its own.
+   * Leaving the editor: what waits goes out now, and what changed behind a
+   * batch in flight right after it, with the usual retries, until nothing
+   * is left. A canvas left at Not saved (the user chose Leave) stays so.
    */
   dispose() {
-    clearTimeout(this.timer)
-    const pending = !this.inFlight && this.state.status !== "error"
-    this.disposed = true
-    if (pending) void this.flush()
+    this.closing = true
+    if (this.state.status === "error") {
+      clearTimeout(this.timer)
+      return
+    }
+    if (!this.inFlight && !this.retrying) this.schedule(0)
   }
 
   private schedule(delay: number) {
     clearTimeout(this.timer)
-    if (this.disposed) return
     this.timer = setTimeout(() => void this.flush(), delay)
   }
 
@@ -204,8 +207,9 @@ export class CanvasSaver {
       this.attempt = 0
       const overlay = settle(this.state.overlay, batch.covers)
       this.set({ overlay, status: overlay.size > 0 ? "saving" : "saved" })
-      if (overlay.size > 0)
-        this.schedule(this.disposed ? 0 : this.options.delay)
+      if (overlay.size > 0) {
+        this.schedule(this.closing ? 0 : this.options.delay)
+      }
     } catch (error) {
       this.inFlight = false
       await this.failed(error)
@@ -213,7 +217,6 @@ export class CanvasSaver {
   }
 
   private async failed(error: unknown) {
-    if (this.disposed) return
     if (isTransient(error)) {
       const wait = this.options.retryDelays[this.attempt]
       if (wait !== undefined) {

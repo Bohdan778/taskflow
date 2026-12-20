@@ -259,6 +259,44 @@ describe("CanvasSaver", () => {
     const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
     saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
     saver.dispose()
+    await vi.advanceTimersByTimeAsync(0)
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends a change that waited behind a batch in flight after the editor closed", async () => {
+    let answer: (
+      value: Awaited<ReturnType<ReturnType<typeof savingServer>>>
+    ) => void = () => {}
+    const server = savingServer()
+    const send = vi.fn(server).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        })
+    )
+    queryClient.setQueryData(canvasKey(3), detail([item(1, 7), item(2, 8)]))
+    const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+    saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
+    await vi.advanceTimersByTimeAsync(500)
+    saver.change((o) => changeCards(o, [{ clientId: "c-2", fields: { x: 9 } }]))
+    saver.dispose()
+    answer({ items: [{ ...item(1, 7), x: 5 }], ids: {}, skipped: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith(3, {
+      items: { update: [{ id: 2, x: 9 }] },
+    })
+  })
+
+  it("retries the last batch after the editor closed", async () => {
+    const send = vi
+      .fn(savingServer())
+      .mockRejectedValueOnce(new NetworkError("offline"))
+    const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+    saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
+    saver.dispose()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(saver.getSnapshot().status).toBe("saved")
   })
 })
