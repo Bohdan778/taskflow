@@ -235,7 +235,7 @@ async def test_an_empty_batch_changes_nothing(client, auth_headers, canvas):
     assert content["canvas"]["updated_at"] == canvas["updated_at"]
 
 
-@pytest.mark.parametrize("kind", ["section", "note", "text", "shape", "drawing", "board"])
+@pytest.mark.parametrize("kind", ["note", "text", "shape", "drawing", "board"])
 async def test_kinds_other_than_task_are_not_taken_yet(client, auth_headers, canvas, kind):
     t = await _task(client, auth_headers)
     r = await _post(client, auth_headers, canvas["id"], create=[card(t["id"], kind=kind)])
@@ -257,7 +257,8 @@ async def test_kinds_other_than_task_are_not_taken_yet(client, auth_headers, can
         {"task_id": 0},
         {"data": {"color": "red"}},
         {"project_id": 1},
-        {"parent_id": 1},
+        {"parent_id": 0},
+        {"parent_client_id": "not-a-uuid"},
     ],
 )
 async def test_create_rejects_an_invalid_card(client, auth_headers, canvas, change):

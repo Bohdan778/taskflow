@@ -155,7 +155,8 @@ async def apply_changes(
     whose client_id is already on the canvas returns that item and changes
     nothing, so a repeated batch is safe. An update of an item no longer on
     the canvas is skipped (its id is in `skipped`); a delete of one does
-    nothing. Kinds other than `task` are not taken yet."""
+    nothing. Items are task cards and sections; parent_client_id or
+    parent_id puts an item in a section, null takes it out."""
     try:
         result = await canvas_service.apply_changes(session, current_user.id, canvas_id, data.items)
     except _ERRORS as e:
