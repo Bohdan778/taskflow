@@ -242,6 +242,41 @@ describe("canvas sections", () => {
     )
   })
 
+  it("removes an inner section only: what it held goes to the outer one", async () => {
+    const outer = canvasSection(20, "Release", { width: 900, height: 600 })
+    const inner = canvasSection(21, "Auth", {
+      parent_id: 20,
+      x: 20,
+      y: 60,
+      width: 500,
+      height: 300,
+    })
+    const { batches } = stubCanvasEditor(3, {
+      items: [outer, inner, canvasItem(1, 1, { parent_id: 21, x: 60, y: 120 })],
+      tasks: [task({ id: 1, title: "API authentication" })],
+    })
+    renderCanvasEditor()
+    fireEvent.click(node(await section("Auth")))
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove from canvas" })
+    )
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Remove section only",
+      })
+    )
+    await waitFor(() =>
+      expect(batches).toEqual([
+        {
+          items: {
+            delete: [21],
+            update: [{ id: 1, parent_client_id: outer.client_id }],
+          },
+        },
+      ])
+    )
+  })
+
   it("removes a section with its contents; the tasks stay", async () => {
     const { batches } = setup()
     renderCanvasEditor()
