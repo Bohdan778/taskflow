@@ -348,6 +348,48 @@ describe("canvas editor", () => {
     expect(title).toHaveValue("API authentication v2")
   })
 
+  it("asks about the details only when both the canvas and the details are unsaved", async () => {
+    setup({
+      changes: () => apiError(422, "validation_error", "Bad card"),
+    })
+    const { router } = renderCanvasEditor()
+    await card("API authentication")
+    await userEvent.click(
+      await within(panel()).findByRole("button", {
+        name: "Add to canvas: Write API docs",
+      })
+    )
+    expect(await screen.findByText("Not saved")).toBeInTheDocument()
+    await userEvent.click(
+      within(await card("API authentication")).getByRole("button", {
+        name: "Open details: API authentication",
+      })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "API authentication",
+    })
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Title" }),
+      " v2"
+    )
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    const ask = await screen.findByRole("alertdialog", {
+      name: "Discard changes?",
+    })
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).not.toBeInTheDocument()
+    await userEvent.click(within(ask).getByRole("button", { name: "Discard" }))
+    // Back on the canvas, with no question about the canvas's own changes.
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/canvas/3")
+    )
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Not saved")).toBeInTheDocument()
+  })
+
   it("drops the card of a task deleted elsewhere on the next reload", async () => {
     const { items } = setup()
     const { queryClient } = renderCanvasEditor()
