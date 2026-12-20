@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { canvas, renderCanvases, stubCanvases } from "@/test/canvas"
 import { apiError, json } from "@/test/render-app"
@@ -540,5 +540,28 @@ describe("While a delete runs", () => {
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     )
+  })
+})
+
+describe("Edited labels", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("keep up with the clock while the page stays open", async () => {
+    // Only the clock and intervals: Testing Library waits on real timeouts.
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    vi.setSystemTime(new Date("2026-12-20T12:00:00Z"))
+    stubCanvases([canvas({ id: 1, updated_at: "2026-12-20T11:59:50Z" })])
+    renderCanvases()
+    const [card] = await cards()
+    expect(card).toHaveTextContent("Edited just now")
+
+    act(() => {
+      vi.setSystemTime(new Date("2026-12-20T12:03:00Z"))
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(card).toHaveTextContent("Edited 4 minutes ago")
   })
 })

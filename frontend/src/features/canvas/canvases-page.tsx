@@ -1,5 +1,5 @@
 import { PlusIcon, ShapesIcon } from "lucide-react"
-import { useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
 import { EmptyState, LoadingState } from "@/components/states"
@@ -23,6 +23,19 @@ function CanvasesSkeleton() {
       </div>
     </LoadingState>
   )
+}
+
+/**
+ * The time now, again every minute: "Edited just now" turns into
+ * "Edited 1 minute ago" while the page stays open.
+ */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
 }
 
 /** The last tile of the grid, as in the mockup: another way to New canvas. */
@@ -49,6 +62,7 @@ function NewCanvasTile({ onClick }: { onClick(): void }) {
 export function CanvasesPage() {
   const canvases = useCanvases()
   const tz = useSettings().data?.timezone ?? browserTimezone()
+  const now = useNow()
   const heading = useRef<HTMLHeadingElement>(null)
   const actions = useCanvasActions({ heading })
 
@@ -100,6 +114,7 @@ export function CanvasesPage() {
                   <CanvasCard
                     canvas={canvas}
                     tz={tz}
+                    now={now}
                     actions={actions.menuFor(canvas)}
                   />
                 </li>
