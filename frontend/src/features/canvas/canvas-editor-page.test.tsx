@@ -145,7 +145,7 @@ describe("canvas editor", () => {
     })
     expect(await card("Renew domain")).toBeInTheDocument()
     await waitFor(() => expect(batches).toHaveLength(1))
-    expect(batches[0].items?.create?.[0].task_id).toBe(4)
+    expect(batches[0].items?.create?.[0]).toMatchObject({ task_id: 4 })
   })
 
   it("marks a task done from its card, as in Tasks", async () => {

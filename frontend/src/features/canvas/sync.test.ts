@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest"
 
 import {
   addCard,
+  addSection,
   applyResult,
   buildBatch,
   cardsOf,
   changeCards,
+  changeItems,
   dropAddedCards,
   emptyOverlay,
+  itemsOf,
   removeCards,
+  removeItems,
   settle,
   type ServerItem,
 } from "@/features/canvas/sync"
@@ -233,5 +237,155 @@ describe("applyResult", () => {
       [1, 5],
       [4, 0],
     ])
+  })
+})
+
+function section(id: number, over: Partial<ServerItem> = {}): ServerItem {
+  return item(id, 0, {
+    kind: "section",
+    task_id: null,
+    width: 600,
+    height: 400,
+    data: { name: `S${id}`, collapsed: false },
+    ...over,
+  })
+}
+
+describe("sections (#218)", () => {
+  it("draws sections and gives each item its section's client_id", () => {
+    const items = [
+      section(1),
+      section(2, { parent_id: 1, data: { name: "Inner" } }),
+      item(3, 7, { parent_id: 2 }),
+      item(4, 8, { parent_id: 99 }), // a section not loaded: none
+      item(5, 9, { kind: "note", task_id: null }),
+    ]
+    expect(itemsOf(items, emptyOverlay)).toEqual([
+      expect.objectContaining({
+        kind: "section",
+        clientId: "c-1",
+        parent: null,
+        data: { name: "S1", collapsed: false },
+      }),
+      expect.objectContaining({
+        kind: "section",
+        clientId: "c-2",
+        parent: "c-1",
+        data: { name: "Inner", collapsed: false },
+      }),
+      expect.objectContaining({ kind: "task", taskId: 7, parent: "c-2" }),
+      expect.objectContaining({ kind: "task", taskId: 8, parent: null }),
+    ])
+    expect(cardsOf(items, emptyOverlay).map((c) => c.taskId)).toEqual([7, 8])
+  })
+
+  it("lays a new section, its name and a card's new section over the server", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "s-new",
+      parent: null,
+      data: { name: "Ideas", collapsed: false },
+      ...geometry,
+      width: 500,
+    })
+    overlay = changeItems(overlay, [
+      { clientId: "c-1", fields: { parent: "s-new" } },
+      {
+        clientId: "c-2",
+        fields: { data: { name: "Renamed", collapsed: true } },
+      },
+    ])
+    expect(itemsOf([item(1, 7), section(2)], overlay)).toEqual([
+      expect.objectContaining({ clientId: "c-1", parent: "s-new" }),
+      expect.objectContaining({
+        clientId: "c-2",
+        data: { name: "Renamed", collapsed: true },
+      }),
+      expect.objectContaining({
+        kind: "section",
+        clientId: "s-new",
+        id: null,
+        width: 500,
+        data: { name: "Ideas", collapsed: false },
+      }),
+    ])
+  })
+
+  it("saves a section drawn around a card in one batch, by client_id", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "s-new",
+      parent: null,
+      data: { name: "Ideas", collapsed: false },
+      ...geometry,
+    })
+    overlay = changeItems(overlay, [
+      { clientId: "c-1", fields: { parent: "s-new" } },
+    ])
+    overlay = addCard(overlay, {
+      clientId: "new",
+      taskId: 9,
+      parent: "s-new",
+      ...geometry,
+    })
+    expect(buildBatch([item(1, 7)], overlay).body).toEqual({
+      items: {
+        create: [
+          {
+            kind: "section",
+            client_id: "s-new",
+            ...geometry,
+            data: { name: "Ideas", collapsed: false },
+          },
+          {
+            kind: "task",
+            client_id: "new",
+            task_id: 9,
+            ...geometry,
+            parent_client_id: "s-new",
+          },
+        ],
+        update: [{ id: 1, parent_client_id: "s-new" }],
+      },
+    })
+  })
+
+  it("takes an item out of its section with parent_client_id null", () => {
+    const overlay = changeItems(emptyOverlay, [
+      { clientId: "c-1", fields: { parent: null, x: 5 } },
+    ])
+    expect(
+      buildBatch([item(1, 7, { parent_id: 2 }), section(2)], overlay).body
+    ).toEqual({ items: { update: [{ id: 1, x: 5, parent_client_id: null }] } })
+  })
+
+  it("forgets a section removed before it went out", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "s-new",
+      parent: null,
+      data: { name: "Ideas", collapsed: false },
+      ...geometry,
+    })
+    overlay = removeItems(overlay, ["s-new"])
+    expect(overlay.size).toBe(0)
+  })
+
+  it("sends a section removed after its lost answer as the repeat, then the delete", () => {
+    const overlay = addSection(emptyOverlay, {
+      clientId: "s-new",
+      parent: null,
+      data: { name: "Ideas", collapsed: false },
+      ...geometry,
+    })
+    const first = buildBatch([], overlay)
+    // The answer was lost; the section is taken off.
+    const removed = removeItems(first.overlay, ["s-new"])
+    const again = buildBatch([], removed)
+    expect(again.body?.items?.create).toEqual([
+      expect.objectContaining({ kind: "section", client_id: "s-new" }),
+    ])
+    expect(again.body?.items?.delete).toBeUndefined()
+    const saved = [section(60, { client_id: "s-new" })]
+    expect(buildBatch(saved, again.overlay).body).toEqual({
+      items: { delete: [60] },
+    })
   })
 })

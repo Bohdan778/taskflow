@@ -87,7 +87,7 @@ function savingServer() {
   let nextId = 50
   return vi.fn(async (_id: number, body: CanvasChanges) => {
     const created = (body.items?.create ?? []).map((c) =>
-      item(nextId++, c.task_id, c.client_id)
+      item(nextId++, c.kind === "task" ? c.task_id : 0, c.client_id)
     )
     const updated = (body.items?.update ?? []).map((u) => ({
       ...item(u.id, 7),
@@ -250,7 +250,9 @@ describe("CanvasSaver", () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(send).toHaveBeenCalledTimes(2)
     expect(
-      send.mock.lastCall?.[1].items?.create?.map((c) => c.task_id)
+      send.mock.lastCall?.[1].items?.create?.map((c) =>
+        c.kind === "task" ? c.task_id : null
+      )
     ).toEqual([10])
   })
 

@@ -149,6 +149,25 @@ export function canvasItem(
   }
 }
 
+/** A section on a canvas, as GET /canvases/{id} returns it. */
+export function canvasSection(
+  id: number,
+  name: string,
+  overrides: Partial<CanvasItem> = {}
+): CanvasItem {
+  return canvasItem(id, 0, {
+    kind: "section",
+    task_id: null,
+    x: 0,
+    y: 0,
+    width: 800,
+    height: 400,
+    z: 0,
+    data: { name, collapsed: false },
+    ...overrides,
+  })
+}
+
 /**
  * Stubs the editor's API for canvas `id`: GET /canvases/{id} answers with
  * the items (read at call time, so a test can change them) and the tasks of
@@ -199,18 +218,44 @@ export function stubCanvasEditor(
       }
       const saved: CanvasItem[] = []
       const ids: Record<string, number> = {}
-      for (const c of create) {
-        const made = canvasItem(nextId++, c.task_id, { ...c, data: {} })
+      // Parents are found once every create has an id, as the server does.
+      const parentOf = (p: { parent_client_id?: string | null }) =>
+        items.find((i) => i.client_id === p.parent_client_id)?.id ?? null
+      const placed: [CanvasItem, { parent_client_id?: string | null }][] = []
+      for (const { parent_client_id, ...c } of create) {
+        const made =
+          c.kind === "task"
+            ? canvasItem(nextId++, c.task_id, {
+                ...c,
+                parent_id: null,
+                data: {},
+              })
+            : canvasItem(nextId++, 0, {
+                ...c,
+                parent_id: null,
+                task_id: null,
+                data: c.data,
+              })
         items.push(made)
         saved.push(made)
         ids[c.client_id] = made.id
+        placed.push([made, { parent_client_id }])
       }
-      for (const u of update) {
+      for (const { parent_client_id, ...u } of update) {
         const at = items.findIndex((i) => i.id === u.id)
         if (at < 0) continue
-        items[at] = { ...items[at], ...u, data: items[at].data }
+        items[at] = {
+          ...items[at],
+          ...u,
+          parent_id: items[at].parent_id,
+          data: u.data ?? items[at].data,
+        }
         saved.push(items[at])
+        if (parent_client_id !== undefined) {
+          placed.push([items[at], { parent_client_id }])
+        }
       }
+      for (const [item, p] of placed) item.parent_id = parentOf(p)
       return json(200, { items: saved, ids, skipped: [] })
     },
   }
