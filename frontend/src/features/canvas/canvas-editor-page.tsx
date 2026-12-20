@@ -1287,7 +1287,10 @@ function Editor({
         )}
         <div
           ref={paneRef}
-          className="canvas-editor relative min-w-0 flex-1"
+          className="canvas-editor relative min-w-0 flex-1 outline-none"
+          // A click on the empty canvas focuses it (not the page), so the
+          // canvas's keys (V, F, Shift+1…) work after it.
+          tabIndex={-1}
           onDragOver={onDragOver}
           onDrop={onDrop}
           onKeyDown={onKeyDown}
@@ -1352,7 +1355,7 @@ function Editor({
                 position="top-center"
                 className="flex items-center gap-2 rounded-lg border bg-card p-1 pl-3 text-sm shadow-xs"
               >
-                <span className="text-muted-foreground">
+                <span className="whitespace-nowrap text-muted-foreground">
                   {onlyCards
                     ? selectedCards.length === 1
                       ? "1 card selected"

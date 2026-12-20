@@ -17,7 +17,7 @@ import {
 } from "@xyflow/react"
 import { cn } from "cn"
 import { ChevronDownIcon, ChevronRightIcon, PencilIcon } from "lucide-react"
-import { memo, useState, type KeyboardEvent } from "react"
+import { memo, useRef, useState, type KeyboardEvent } from "react"
 
 import { SECTION_HEADER } from "@/features/canvas/sections"
 import { SECTION_MIN_HEIGHT, SECTION_MIN_WIDTH } from "@/features/canvas/sync"
@@ -50,15 +50,24 @@ function NameField({
   onDone(name: string | null): void
 }) {
   const [draft, setDraft] = useState(name)
-  function commit() {
-    const next = draft.trim()
-    onDone(next === "" || next === name ? null : next)
+  // Enter or Escape ended the edit: the blur that follows changes nothing.
+  const ended = useRef(false)
+  function end(next: string | null) {
+    if (ended.current) return
+    ended.current = true
+    const trimmed = next?.trim() ?? ""
+    onDone(trimmed === "" || trimmed === name ? null : trimmed)
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // The canvas's own keys (Delete takes the section off) stay out.
     event.stopPropagation()
-    if (event.key === "Enter") commit()
-    if (event.key === "Escape") onDone(null)
+    if (event.key !== "Enter" && event.key !== "Escape") return
+    end(event.key === "Enter" ? draft : null)
+    // The field goes away: focus goes back to the canvas, not the page, so
+    // its keys work at once.
+    event.currentTarget
+      .closest<HTMLElement>(".canvas-editor")
+      ?.focus({ preventScroll: true })
   }
   return (
     <input
@@ -68,7 +77,7 @@ function NameField({
       maxLength={SECTION_NAME_MAX}
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onBlur={() => end(draft)}
       onKeyDown={onKeyDown}
       onFocus={(event) => event.target.select()}
       className="nodrag h-7 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
