@@ -141,6 +141,18 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         # Ordinary fields: a page number and a link the reader can click.
         ("page.rtf", rtf(field(b"PAGE")), "application/rtf"),
         ("hyperlink.rtf", rtf(field(b'HYPERLINK "https://example.com"')), "application/rtf"),
+        # As Word writes them: split into runs, with a switch, a form field's
+        # data, a formula, and a link whose address has "link" in it.
+        (
+            "word.fields.rtf",
+            rtf(
+                field(rb"{\rtlch\insrsid1  PAGE }{\insrsid1 \\* MERGEFORMAT }")
+                + field(rb"{ FORMTEXT }{{\*\datafield 8001000000}}")
+                + field(rb" = Linkage * 2 ")
+                + field(rb' HYPERLINK "https://example.com/link/dde" \\o "Print this" ')
+            ),
+            "application/rtf",
+        ),
         # A chart keeps its data as an xlsx package, not an OLE object.
         (
             "chart.docx",
@@ -229,6 +241,16 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
         # A field inside an instruction computes it, so it cannot be read.
         ("nested.rtf", rtf(field(rb"{\field{\*\fldinst QUOTE 68 68 69}}")), "links"),
         ("bin.field.rtf", rtf(field(rb"\bin3 DDE")), "links"),
+        # Text that Word leaves out does not hide the field type (#338 review).
+        ("ignorable.rtf", rtf(field(rb"{\*\foo ABC}DDEAUTO cmd")), "links"),
+        ("picture.rtf", rtf(field(rb"{\pict\wmetafile8 AB}DDEAUTO cmd")), "links"),
+        ("bookmark.rtf", rtf(field(rb"{\bkmkstart X}DDEAUTO cmd")), "links"),
+        ("after.page.rtf", rtf(field(rb"PAGE {\*\x x}DDEAUTO cmd")), "links"),
+        # Fields not on the allowlist, and two instructions in one field.
+        ("database.rtf", rtf(field(rb"DATABASE \d c:\\data.mdb")), "links"),
+        ("macro.rtf", rtf(field(rb"MACROBUTTON Run Click")), "links"),
+        ("unknown.rtf", rtf(field(rb"NOSUCHFIELD x")), "links"),
+        ("two.rtf", rtf(rb"{\field{\*\fldinst D}{\*\fldinst DEAUTO cmd}{\fldrslt x}}"), "links"),
         ("template.rtf", rtf(rb"{\*\template http://example.com/t.dot}"), "links"),
         ("long.rtf", rtf(field(b"PAGE " + b"x" * files.FIELD_INSTRUCTION_MAX)), "links"),
         # OLE objects and ActiveX controls inside Office and OpenDocument

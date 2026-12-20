@@ -194,10 +194,51 @@ _RTF_TEMPLATE = re.compile(rb"\\template(?![A-Za-z])", re.IGNORECASE)
 _RTF_TOKEN = re.compile(
     rb"\\([A-Za-z]+)(-?\d+)? ?|\\'([0-9A-Fa-f]{2})|\\(.)|([{}])|([^\\{}]+)", re.DOTALL
 )
-# Field types that start a program (DDE, DDEAUTO) or fetch another file or
-# object (INCLUDE, INCLUDEPICTURE, INCLUDETEXT, IMPORT, LINK). HYPERLINK only
-# opens when the reader clicks it, and does not start with any of these.
-_RTF_LINKING_FIELDS = ("DDE", "INCLUDE", "IMPORT", "LINK")
+# Field types that may stand first in an instruction: the ones Word writes for
+# page numbers, links, tables of contents, references, dates, document
+# properties, mail merge and forms. Any other first word refuses the file, so
+# an instruction read differently from Word is refused, not let through. Not
+# here: DDE and DDEAUTO (start a program), INCLUDE, INCLUDEPICTURE,
+# INCLUDETEXT, IMPORT, LINK, DATABASE, RD and EMBED (fetch another file or
+# object), MACROBUTTON and PRINT (run a macro, send printer codes).
+_RTF_FIELD_TYPES = frozenset(
+    """
+    ADDIN ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT AUTOTEXT
+    AUTOTEXTLIST BARCODE BIBLIOGRAPHY BIDIOUTLINE CITATION COMMENTS COMPARE
+    CREATEDATE DATE DISPLAYBARCODE DOCPROPERTY DOCVARIABLE EDITTIME EQ FILENAME
+    FILESIZE FILLIN FORMCHECKBOX FORMDROPDOWN FORMTEXT GLOSSARY GOTOBUTTON
+    GREETINGLINE HYPERLINK IF INDEX INFO KEYWORDS LASTSAVEDBY LISTNUM MERGEBARCODE
+    MERGEFIELD MERGEREC MERGESEQ NEXT NEXTIF NOTEREF NUMCHARS NUMPAGES NUMWORDS
+    PAGE PAGEREF PRINTDATE PRIVATE QUOTE REF REVNUM SAVEDATE SECTION SECTIONPAGES
+    SEQ SET SHAPE SKIPIF STYLEREF SUBJECT SYMBOL TA TC TEMPLATE TIME TITLE TOA TOC
+    USERADDRESS USERINITIALS USERNAME XE
+    """.split()
+)
+# The field types above that are not allowed, refused wherever they stand as
+# a word of their own, in case a word that Word skips came first.
+_RTF_RUNNING_FIELDS = frozenset(
+    "DDE DDEAUTO INCLUDE INCLUDEPICTURE INCLUDETEXT IMPORT LINK DATABASE RD EMBED"
+    " MACROBUTTON".split()
+)
+# Destinations: a group that starts with one of these is not instruction
+# text. \pict (picture data) is skipped, as Word skips it; any other
+# destination inside an instruction refuses the file. A group that starts
+# with \* (an ignorable destination) is skipped too.
+_RTF_SKIPPED_DESTINATIONS = frozenset({b"pict"})
+_RTF_DESTINATIONS = frozenset(
+    b"""
+    annotation atnauthor atndate atnicn atnid atnparent atnref atntime atrfend
+    atrfstart author bkmkend bkmkstart buptim category colortbl comment company
+    creatim datafield do doccomm docvar dptxbxtext falt ffdeftext ffentrymcr
+    ffexitmcr ffformat ffhelptext ffl ffname ffstattext field fldinst fldrslt
+    fonttbl footer footerf footerl footerr footnote formfield ftncn ftnsep ftnsepc
+    generator header headerf headerl headerr hlinkbase info keywords leveltext
+    levelnumbers listtable listoverridetable listtext manager mmathpr nextfile
+    nonshppict object operator pgdsctbl pict pntext pntxta pntxtb printim private
+    result revtbl revtim rsidtbl rxe shp shpinst shppict shprslt shptxt sn sp
+    stylesheet subject sv tc template title txe ud upr userprops xe xmlnstbl
+    """.split()
+)
 _LINKS = (
     "RTF files with links to other files or programs cannot be attached: "
     "remove them, or save the file as .pdf or .docx"
@@ -207,13 +248,18 @@ _LINKS = (
 def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
     """The text of the field instruction that starts at pos, read up to the
     end of its group: hex escapes and \\u characters decoded, the fallback
-    characters after \\u skipped as \\uc says. Raises InvalidFile for what
-    would make the instruction unreadable: a field or instruction inside it
-    (QUOTE fields can compute the type), raw \\bin data, a broken escape, or
-    an instruction longer than FIELD_INSTRUCTION_MAX bytes. Returns the text
-    and the position where reading stopped."""
+    characters after \\u skipped as \\uc says, and the text of ignorable
+    destinations ({\\* ...}) and pictures left out, as Word leaves it out.
+    Raises InvalidFile for what would make the instruction unreadable: a
+    field or instruction inside it (QUOTE fields can compute the type), any
+    other destination, raw \\bin data, a broken escape, or an instruction
+    longer than FIELD_INSTRUCTION_MAX bytes. Returns the text and the
+    position where reading stopped."""
     text: list[str] = []
-    depth, uc, skip = 0, 1, 0
+    # One entry per open group: whether its text is left out.
+    skipping = [False]
+    group_start = False
+    uc, skip = 1, 0
     end = pos + FIELD_INSTRUCTION_MAX
     while pos < len(data):
         if pos > end:
@@ -223,22 +269,42 @@ def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
             raise InvalidFile(_LINKS)
         pos = token.end()
         word, number, hex_digits, symbol, brace, run = token.groups()
+        opens_group, group_start = group_start, False
         if brace is not None:
-            depth += 1 if brace == b"{" else -1
             skip = 0
-            if depth < 0:
+            if brace == b"{":
+                skipping.append(skipping[-1])
+                group_start = True
+                continue
+            skipping.pop()
+            if not skipping:
                 break
-        elif run is not None:
-            chars = run.decode("latin-1")
-            used = min(skip, len(chars))
-            skip -= used
-            text.append(chars[used:])
-        elif skip:
-            skip -= 1  # a control word, symbol or escape counts as one character
-        elif word is not None:
+            continue
+        if word is not None:
             name = word.lower()
             if name in (b"field", b"fldinst", b"bin"):
                 raise InvalidFile(_LINKS)
+            if name in _RTF_SKIPPED_DESTINATIONS:
+                skipping[-1] = True
+                continue
+            if name in _RTF_DESTINATIONS and not skipping[-1]:
+                raise InvalidFile(_LINKS)
+        if symbol == b"*":
+            if not opens_group:
+                raise InvalidFile(_LINKS)
+            skipping[-1] = True
+            continue
+        if run is not None:
+            chars = run.decode("latin-1")
+            used = min(skip, len(chars))
+            skip -= used
+            if not skipping[-1]:
+                text.append(chars[used:])
+        elif skip:
+            skip -= 1  # a control word, symbol or escape counts as one character
+        elif skipping[-1]:
+            continue
+        elif word is not None:
             if name == b"uc":
                 uc = int(number or 1)
             elif name == b"u" and number is not None:
@@ -253,20 +319,29 @@ def _field_instruction(data: bytes, pos: int) -> tuple[str, int]:
     return "".join(text), pos
 
 
+def _is_linking(instruction: str) -> bool:
+    """Whether a field with this instruction may run a program or fetch a
+    file: its first word is not a field type on the allowlist (a formula,
+    "= ...", is fine), or one of its words is a refused field type."""
+    words = instruction.upper().split()
+    if any(word in _RTF_RUNNING_FIELDS for word in words):
+        return True
+    first = re.split(r'[\\"]', words[0])[0] if words else ""
+    if not first or first.startswith("="):
+        return False
+    return first not in _RTF_FIELD_TYPES
+
+
 def _has_linking_field(data: bytes) -> bool:
     done = 0
     for match in _RTF_FIELD_INSTRUCTION.finditer(data):
-        # A match inside text already read (an escaped "\\\\fldinst") was a
+        # A match inside text already read (an escaped "\\fldinst") was a
         # token of that read: a real \fldinst there would have refused the
         # file. Skipping it keeps the scan linear.
         if match.start() < done:
             continue
         text, done = _field_instruction(data, match.end())
-        instruction = unicodedata.normalize("NFKC", text)
-        # Letters only: spaces, braces and formatting between them do not
-        # change which field it is, and more refusals here are the safe side.
-        letters = "".join(ch for ch in instruction.upper() if "A" <= ch <= "Z")
-        if letters.startswith(_RTF_LINKING_FIELDS):
+        if _is_linking(unicodedata.normalize("NFKC", text)):
             return True
     return False
 
