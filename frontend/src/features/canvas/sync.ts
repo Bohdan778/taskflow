@@ -368,19 +368,23 @@ export function dropSectionMoves(
 
 /**
  * Makes the project sections added here that the server does not have yet
- * plain ones, after a 404 for their project (deleted meanwhile): as the
+ * plain ones, after a 404 for their project (deleted meanwhile; those of
+ * the projects still in `projects`, when given, stay): as the
  * server does with a project's sections when it is deleted, they keep the
  * name. Returns how many changed.
  */
 export function dropSectionProjects(
   items: readonly ServerItem[],
-  overlay: Overlay
+  overlay: Overlay,
+  /** The projects that still exist, if known: their sections stay. */
+  projects?: ReadonlySet<number>
 ): { overlay: Overlay; dropped: number } {
   const onServer = new Set(items.map((item) => item.client_id))
   const next = new Map(overlay)
   let dropped = 0
   for (const [clientId, edit] of overlay) {
     if (edit.projectId === undefined || onServer.has(clientId)) continue
+    if (projects?.has(edit.projectId)) continue
     const rest = { ...edit, version: edit.version + 1 }
     delete rest.projectId
     next.set(clientId, rest)

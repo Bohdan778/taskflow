@@ -506,4 +506,30 @@ describe("project sections (#219)", () => {
     expect(create[0]).toEqual(expect.objectContaining({ data }))
     expect(dropSectionProjects([], next).dropped).toBe(0)
   })
+
+  it("keeps the sections of projects that still exist", () => {
+    let overlay = addSection(emptyOverlay, {
+      clientId: "kept",
+      parent: null,
+      data,
+      projectId: 4,
+      ...geometry,
+    })
+    overlay = addSection(overlay, {
+      clientId: "gone",
+      parent: null,
+      data,
+      projectId: 5,
+      ...geometry,
+    })
+    const { overlay: next, dropped } = dropSectionProjects(
+      [],
+      overlay,
+      new Set([4])
+    )
+    expect(dropped).toBe(1)
+    const create = buildBatch([], next).body!.items!.create!
+    expect(create[0]).toMatchObject({ client_id: "kept", project_id: 4 })
+    expect(create[1]).not.toHaveProperty("project_id")
+  })
 })

@@ -36,6 +36,7 @@ import {
   settle,
   type Overlay,
 } from "@/features/canvas/sync"
+import { projectOptionsKey, type Project } from "@/features/tasks/api"
 import { api, ApiError } from "@/lib/api"
 
 export type SaveStatus = "saved" | "saving" | "error"
@@ -359,9 +360,16 @@ export class CanvasSaver {
   private async unproject(): Promise<boolean> {
     const { queryClient } = this.options
     await queryClient.refetchQueries({ queryKey: this.key, exact: true })
+    // The 404 does not say which project: the list says which still exist.
+    await queryClient.refetchQueries({
+      queryKey: projectOptionsKey,
+      exact: true,
+    })
+    const projects = queryClient.getQueryData<Project[]>(projectOptionsKey)
     const { overlay, dropped } = dropSectionProjects(
       this.serverItems(),
-      this.state.overlay
+      this.state.overlay,
+      projects ? new Set(projects.map((p) => p.id)) : undefined
     )
     if (dropped === 0) return false
     this.set({ overlay })
