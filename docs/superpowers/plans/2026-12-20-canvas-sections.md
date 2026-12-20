@@ -1,6 +1,6 @@
 # Canvas sections (#218) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** stage B1 of [docs/canvas/plan.md](../../canvas/plan.md), spec 6.3: plain sections (project sections are B2, #219). The API takes items of kind `section` and a parent for every item; a section is a frame with a name that groups items, moves with its contents, nests one level (a section in a section, never three deep), collapses to its header with "N items", and is removed either alone or with its contents. The Section tool (F) draws one; an item dropped in a section becomes its content and one dragged out stops being it; "Move to section…" in the selection bar does the same without dragging.
 
@@ -33,30 +33,30 @@
 
 **Files:** `app/modules/canvases/schemas.py`, `service.py`, `router.py`; `tests/test_canvas_sections.py`.
 
-- [ ] Tests: create a section (defaults, name stripped, too small, too long a name, unknown data key, `project_id` 422); create cards into a section by `parent_client_id` in the same batch and by `parent_id`; both parent fields 422; parent not a section 422; self 422; section in section ok, three deep 422 (both ways: putting a section with sections into one, and putting a section into an inner one); a cycle 422; parent gone → null; move out with `parent_client_id: null`; rename and collapse; removing a section leaves its contents with no parent; duplicate keeps nesting; a repeated batch is safe.
-- [ ] Implement, see them pass; `ruff`, `mypy`.
+- [x] Tests: create a section (defaults, name stripped, too small, too long a name, unknown data key, `project_id` 422); create cards into a section by `parent_client_id` in the same batch and by `parent_id`; both parent fields 422; parent not a section 422; self 422; section in section ok, three deep 422 (both ways: putting a section with sections into one, and putting a section into an inner one); a cycle 422; parent gone → null; move out with `parent_client_id: null`; rename and collapse; removing a section leaves its contents with no parent; duplicate keeps nesting; a repeated batch is safe.
+- [x] Implement, see them pass; `ruff`, `mypy`.
 
 ### Task 2: Overlay with sections and parents
 
 **Files:** `frontend/src/features/canvas/sync.ts`, `sync.test.ts`; `openapi.json`, `schema.d.ts`.
 
-- [ ] Tests: `itemsOf` maps `parent_id` to client ids and lays the overlay's parent and data on top; an added section goes out as a create with its data; a parent goes out as `parent_client_id`; a section removed before its answer goes out as the repeat first; the existing card tests pass with `itemsOf`.
-- [ ] Implement, see them pass.
+- [x] Tests: `itemsOf` maps `parent_id` to client ids and lays the overlay's parent and data on top; an added section goes out as a create with its data; a parent goes out as `parent_client_id`; a section removed before its answer goes out as the repeat first; the existing card tests pass with `itemsOf`.
+- [x] Implement, see them pass.
 
 ### Task 3: Section logic
 
 **Files:** `sections.ts`, `sections.test.ts`.
 
-- [ ] Tests for each function above, including the depth rule from both sides and the smallest containing section.
-- [ ] Implement, see them pass.
+- [x] Tests for each function above, including the depth rule from both sides and the smallest containing section.
+- [x] Implement, see them pass.
 
 ### Task 4: Section node, tool and editor
 
 **Files:** `section-node.tsx`, `canvas-editor-page.tsx`, `canvas-editor.css`, `canvas-editor-page.test.tsx`, `src/test/canvas.ts`, `canvas-preview.tsx` if needed.
 
-- [ ] Tests (jsdom): sections drawn with name and "N items" when collapsed and their cards hidden; collapse saves `data.collapsed`; rename saves the name; Remove section only / with contents send the right batch; "Move to section…" sends the card's parent and place; the Section tool button and F.
-- [ ] Browser check with `playwright-cli`: draw a section around cards, drag a card in and out, drag the section with its cards, nest one level and refuse the third, collapse, both removals, reload, light and dark.
+- [x] Tests (jsdom): sections drawn with name and "N items" when collapsed and their cards hidden; collapse saves `data.collapsed`; rename saves the name; Remove section only / with contents send the right batch; "Move to section…" sends the card's parent and place; the Section tool button and F.
+- [x] Browser check with `playwright-cli`: draw a section around cards, drag a card in and out, drag the section with its cards, nest one level and refuse the third, collapse, both removals, reload, light and dark.
 
 ### Task 5: Docs
 
-- [ ] README "Canvas", `docs/canvas/plan.md` B1 done, this plan ticked.
+- [x] README "Canvas", `docs/canvas/plan.md` B1 done, this plan ticked.
