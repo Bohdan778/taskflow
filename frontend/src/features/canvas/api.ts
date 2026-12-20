@@ -1,0 +1,118 @@
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query"
+
+import { api, type components } from "@/lib/api"
+
+export type Canvas = components["schemas"]["CanvasRead"]
+export type CanvasCreate = components["schemas"]["CanvasCreate"]
+export type CanvasUpdate = components["schemas"]["CanvasUpdate"]
+
+/**
+ * The list of canvases (GET /canvases). The editor's own query, from #217,
+ * is ["tasks", "canvas", id] (spec 10), so a change of a task reloads it.
+ */
+export const canvasesKey = ["canvases"] as const
+
+/** Last changed first, as the server lists them. */
+function byUpdated(list: Canvas[]): Canvas[] {
+  return [...list].sort(
+    (a, b) =>
+      new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime() ||
+      b.id - a.id
+  )
+}
+
+/**
+ * Puts the server's answer to a write into the list at once (or, with
+ * `remove`, takes the canvas out), then reloads the list without waiting:
+ * the write is done once the server answers, however long the reload takes.
+ */
+function storeCanvas(
+  queryClient: QueryClient,
+  change: { canvas: Canvas } | { remove: number }
+) {
+  // A load that set out before the write would bring the old list back.
+  void queryClient.cancelQueries({ queryKey: canvasesKey })
+  queryClient.setQueryData<Canvas[]>(canvasesKey, (list) => {
+    if (!list) return list
+    if ("remove" in change) return list.filter((c) => c.id !== change.remove)
+    const others = list.filter((c) => c.id !== change.canvas.id)
+    return byUpdated([...others, change.canvas])
+  })
+  void queryClient.invalidateQueries({ queryKey: canvasesKey })
+}
+
+/** The user's canvases, last changed first. */
+export function useCanvases() {
+  return useQuery({
+    queryKey: canvasesKey,
+    queryFn: async ({ signal }): Promise<Canvas[]> => {
+      const { data } = await api.GET("/api/v1/canvases", { signal })
+      return data!
+    },
+  })
+}
+
+/** Creates a canvas (POST /canvases). */
+export function useCreateCanvas() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: CanvasCreate): Promise<Canvas> => {
+      const { data } = await api.POST("/api/v1/canvases", { body })
+      return data!
+    },
+    onSuccess: (canvas) => storeCanvas(queryClient, { canvas }),
+  })
+}
+
+/** Saves a canvas's name and description (PATCH /canvases/{id}). */
+export function useUpdateCanvas(id: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: CanvasUpdate): Promise<Canvas> => {
+      const { data } = await api.PATCH("/api/v1/canvases/{canvas_id}", {
+        params: { path: { canvas_id: id } },
+        body,
+      })
+      return data!
+    },
+    onSuccess: (canvas) => storeCanvas(queryClient, { canvas }),
+  })
+}
+
+/**
+ * Copies a canvas with all its items (POST /canvases/{id}/duplicate): the
+ * copy, "<name> (copy)", is new and so comes first.
+ */
+export function useDuplicateCanvas() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number): Promise<Canvas> => {
+      const { data } = await api.POST(
+        "/api/v1/canvases/{canvas_id}/duplicate",
+        {
+          params: { path: { canvas_id: id } },
+        }
+      )
+      return data!
+    },
+    onSuccess: (canvas) => storeCanvas(queryClient, { canvas }),
+  })
+}
+
+/** Deletes a canvas with its items (DELETE /canvases/{id}); tasks stay. */
+export function useDeleteCanvas() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await api.DELETE("/api/v1/canvases/{canvas_id}", {
+        params: { path: { canvas_id: id } },
+      })
+    },
+    onSuccess: (_, id) => storeCanvas(queryClient, { remove: id }),
+  })
+}

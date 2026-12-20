@@ -28,6 +28,7 @@ describe("tab title", () => {
     ["/tasks/42", "Tasks"],
     ["/projects", "Projects"],
     ["/projects/7", "Project details"],
+    ["/canvas", "Canvas"],
     ["/calendar", "Calendar"],
     ["/habits", "Habits"],
     ["/analytics", "Analytics"],

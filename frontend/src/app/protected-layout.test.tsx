@@ -34,11 +34,13 @@ function emulatePhoneViewport() {
   )
 }
 
-// Screen names and routes verbatim from spec 8.2, in its order.
+// Screen names and routes verbatim from spec 8.2, in its order, with Canvas
+// after Projects (docs/canvas/spec.md 5.1).
 const sections: Array<[label: string, href: string]> = [
   ["Dashboard", "/"],
   ["Tasks", "/tasks"],
   ["Projects", "/projects"],
+  ["Canvas", "/canvas"],
   ["Calendar", "/calendar"],
   ["Habits", "/habits"],
   ["Analytics", "/analytics"],

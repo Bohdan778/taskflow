@@ -71,6 +71,8 @@
 - Стани loading / empty / error на `QueryState`.
 - [Макет](images/01-canvas-list.svg).
 
+**Зроблено 2026-12-20:** детальний план — [2026-12-20-canvas-list.md](../superpowers/plans/2026-12-20-canvas-list.md). Назва на картці стане посиланням на редактор у A3: маршрут `/canvas/:canvasId` додає #217.
+
 ### A3. Frontend: редактор полотна (картки задач) (#217)
 
 - Маршрути `/canvas/:canvasId` і `/canvas/:canvasId/tasks/:taskId`.
