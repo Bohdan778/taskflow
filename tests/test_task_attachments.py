@@ -485,6 +485,17 @@ async def test_a_zip_with_too_many_entries_is_refused(client, auth_headers, monk
     assert "not a valid .docx" in r.json()["error"]["message"]
 
 
+async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):
+    # Every .rels part is parsed, so all of them together are capped.
+    part = rels(("hyperlink", "https://example.com", EXTERNAL))
+    monkeypatch.setattr(files, "RELS_MAX", len(part) + 10)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={DOCUMENT_RELS: part, "word/_rels/b.xml.rels": part})
+    r = await _upload(client, auth_headers, task_id, "rels.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+
+
 async def test_an_old_office_file_attached_earlier_still_downloads(client, auth_headers, db_engine):
     """Only new uploads of .doc/.xls/.ppt are refused (#262): one attached
     before keeps downloading, with the same safety headers."""

@@ -38,7 +38,7 @@ MAX_PER_TASK = 20
 FILENAME_MAX = 255  # task_attachments.filename is String(255)
 MIMETYPE_MAX = 100
 CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
-RELS_MAX = 1024 * 1024  # per .rels part, also a few KB at most
+RELS_MAX = 1024 * 1024  # bytes, all .rels parts together; each is a few KB
 ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
 FIELD_INSTRUCTION_MAX = 64 * 1024  # bytes; a field instruction is a line or two
 
@@ -172,13 +172,16 @@ def _relationships(part: bytes) -> list[tuple[str, str]] | None:
 
 def _ooxml_links(data: bytes, names: list[str]) -> str | None:
     """Why the package's relationships refuse it (_LINKS or _EMBEDDED), ""
-    if they don't, None if a .rels part cannot be read."""
+    if they don't, None if a .rels part cannot be read or all of them come to
+    more than RELS_MAX bytes (a zip bomb of .rels parts would take long)."""
+    budget = RELS_MAX
     for name in names:
         if not name.lower().endswith(".rels"):
             continue
-        part = _read_entry(data, name, RELS_MAX + 1)
-        if part is None or len(part) > RELS_MAX:
+        part = _read_entry(data, name, budget + 1)
+        if part is None or len(part) > budget:
             return None
+        budget -= len(part)
         relationships = _relationships(part)
         if relationships is None:
             return None
