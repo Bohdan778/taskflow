@@ -13,13 +13,13 @@ test.describe("login", () => {
     await page.goto("/tasks")
     // A protected page sends a guest to the login form.
     await expect(page).toHaveURL(/\/login/)
-    await expect(page.getByRole("heading", { name: "Login" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Login", exact: true })).toBeVisible()
     await snap(page, testInfo, "login")
 
     await page.getByLabel("Email").fill(user.email)
     await page.getByLabel("Password", { exact: true }).fill(user.password)
     await page.getByRole("button", { name: "Log in" }).click()
-    await expect(page.getByRole("heading", { name: "Tasks" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible()
   })
 
   test("a wrong password shows an error and stays on the form", async ({

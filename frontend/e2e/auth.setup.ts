@@ -21,7 +21,7 @@ setup("register a test user and log in", async ({ page }) => {
   await page.getByLabel("Email").fill(user.email)
   await page.getByLabel("Password", { exact: true }).fill(user.password)
   await page.getByRole("button", { name: "Log in" }).click()
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible()
 
   // The tokens live in localStorage, which storageState keeps.
   await page.context().storageState({ path: STATE_FILE })

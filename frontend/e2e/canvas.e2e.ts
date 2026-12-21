@@ -19,7 +19,7 @@ async function middle(locator: Locator) {
 test("creates a canvas through the form", async ({ page }, testInfo) => {
   const name = unique("E2E canvas", testInfo)
   await page.goto("/canvas")
-  await expect(page.getByRole("heading", { name: "Canvas" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Canvas", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "New canvas", exact: true }).click()
   await page.getByLabel("Name").fill(name)
   await page.getByRole("button", { name: "Create canvas" }).click()
