@@ -197,8 +197,15 @@ export type TaskCreate = components["schemas"]["TaskCreate"]
 /**
  * Creates a task (POST /tasks). The server puts it at the end of To do,
  * so it is added there on the board as soon as the server answers.
+ *
+ * By default the mutation ends once every tasks query has reloaded. With
+ * `waitForReload: false` it ends as soon as the task is on the board and
+ * the reload goes on behind (the canvas's Quick Create, #220, needs only
+ * the board).
  */
-export function useCreateTask() {
+export function useCreateTask({
+  waitForReload = true,
+}: { waitForReload?: boolean } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: TaskCreate) => {
@@ -211,7 +218,8 @@ export function useCreateTask() {
       )
       // A reload during a move would put back the card it is moving.
       if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
-        return queryClient.invalidateQueries({ queryKey: tasksKey })
+        const reload = queryClient.invalidateQueries({ queryKey: tasksKey })
+        if (waitForReload) return reload
       }
     },
   })
@@ -330,28 +338,38 @@ export function useSetTaskStatus(id: number) {
  * link. The task's own queries (details, attachments) are not reloaded:
  * the open panel would turn into Task not found before it closes. Drop
  * them with forgetTask once the panel is gone.
+ *
+ * `id` is the task to delete; without it, each mutate names its own task
+ * (the canvas's Undo of Quick Create, #220).
  */
-export function useDeleteTask(id: number) {
+export function useDeleteTask(id?: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () => {
+    // The task given to mutate, or else the hook's own.
+    mutationFn: async (taskId?: number) => {
+      const target = taskId ?? id
+      if (target === undefined) throw new Error("No task to delete")
       try {
         await api.DELETE("/api/v1/tasks/{task_id}", {
-          params: { path: { task_id: id } },
+          params: { path: { task_id: target } },
         })
       } catch (error) {
         if (!(error instanceof ApiError && error.status === 404)) throw error
       }
     },
-    onSuccess: () => {
-      void queryClient.cancelQueries({ queryKey: taskKey(id), exact: true })
+    onSuccess: (_, taskId) => {
+      const deleted = (taskId ?? id)!
+      void queryClient.cancelQueries({
+        queryKey: taskKey(deleted),
+        exact: true,
+      })
       queryClient.setQueryData<Task[]>(boardKey, (board) =>
-        board?.filter((task) => task.id !== id)
+        board?.filter((task) => task.id !== deleted)
       )
       queryClient.setQueryData<Task[]>(archiveKey, (archive) =>
-        archive?.filter((task) => task.id !== id)
+        archive?.filter((task) => task.id !== deleted)
       )
-      const own = [taskKey(id), attachmentsKey(id)]
+      const own = [taskKey(deleted), attachmentsKey(deleted)]
       // A reload during a move would put back the card it is moving.
       if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
         void queryClient.invalidateQueries({

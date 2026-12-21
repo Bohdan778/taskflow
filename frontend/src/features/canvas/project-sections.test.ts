@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  asShown,
   gridIn,
   isClosed,
   openTasksOf,
@@ -223,5 +224,31 @@ describe("gridIn", () => {
   it("keeps the size when the cards fit", () => {
     const s = section("s", { width: 600, height: 400 })
     expect(gridIn([s], s, 2).grow).toBeNull()
+  })
+})
+
+describe("asShown", () => {
+  it("names a project section after its project and closes an archived one's", () => {
+    const shown = asShown(
+      [
+        section("b", {
+          projectId: 4,
+          data: { name: "stale", collapsed: false },
+        }),
+        section("o", { projectId: 5 }),
+        section("plain"),
+        section("gone", {
+          projectId: 99,
+          data: { name: "Last", collapsed: false },
+        }),
+      ],
+      projectById
+    ) as Section[]
+    expect(shown.map((s) => [s.data.name, s.closed ?? false])).toEqual([
+      ["Backend", false],
+      ["Old", true],
+      ["plain", false],
+      ["Last", false],
+    ])
   })
 })
