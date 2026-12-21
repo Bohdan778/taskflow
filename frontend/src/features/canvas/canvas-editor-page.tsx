@@ -43,6 +43,13 @@
  * canvas while the tool is on) by a drag, or puts one by a click or Enter.
  * A shape is as big as the user makes it: its corner handle resizes it, and
  * its text (double click, Enter or "Edit") is cut off at its edge.
+ *
+ * Pencil and eraser (C3, #224, spec 6.6 and 10): the Pen tool (P) is a
+ * layer over the canvas that collects the pointer's moves; on release the
+ * stroke is simplified (drawings.ts) and becomes a drawing item, in the
+ * section under its middle. The pen stays on, with the thickness and color
+ * picked over the canvas. The Eraser (E) removes every stroke it touches,
+ * whole, once the press ends; it never takes other items.
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -74,6 +81,7 @@ import {
   FolderIcon,
   FolderInputIcon,
   CloudCheckIcon,
+  EraserIcon,
   ListPlusIcon,
   LoaderCircleIcon,
   MapIcon,
@@ -82,6 +90,7 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PencilIcon,
+  PencilLineIcon,
   PlusIcon,
   ScanIcon,
   ShapesIcon,
@@ -178,6 +187,23 @@ import {
   type TextNode,
 } from "@/features/canvas/note-node"
 import { freeSpot } from "@/features/canvas/placement"
+import {
+  DrawingCardNode,
+  type DrawingNode,
+} from "@/features/canvas/drawing-node"
+import {
+  DEFAULT_DRAWING,
+  DRAWING_COLORS,
+  DRAWING_SIZES,
+  sizeName,
+  strokeHit,
+  strokePath,
+  strokeWidth,
+  toStroke,
+  type DrawingColor,
+  type DrawingSize,
+  type Point,
+} from "@/features/canvas/drawings"
 import { ShapeCardNode, type ShapeNode } from "@/features/canvas/shape-node"
 import {
   aShape,
@@ -244,6 +270,7 @@ import {
   SECTION_NAME,
   SECTION_WIDTH,
   type Card,
+  type Drawing,
   type Fields,
   type Geometry,
   type Item,
@@ -291,13 +318,23 @@ const nodeTypes: NodeTypes = {
   note: NoteCardNode,
   text: TextCardNode,
   shape: ShapeCardNode,
+  drawing: DrawingCardNode,
 }
 const edgeTypes: EdgeTypes = { connector: ConnectorEdgeView }
 
-type CanvasNode = TaskNode | SectionNode | NoteNode | TextNode | ShapeNode
+type CanvasNode =
+  TaskNode | SectionNode | NoteNode | TextNode | ShapeNode | DrawingNode
 
 type Tool =
-  "select" | "task" | "note" | "text" | "shape" | "section" | "connector"
+  | "select"
+  | "task"
+  | "note"
+  | "text"
+  | "shape"
+  | "section"
+  | "pen"
+  | "eraser"
+  | "connector"
 
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
@@ -678,8 +715,8 @@ function SizeField({
 }
 
 /**
- * The left tool bar (spec 5.1): Select (V), Task (K), Note (N), Text (T),
- * Shape (S), Section (F) and Connector (C) for now.
+ * The left tool bar (spec 5.3): Select (V), Task (K), Note (N), Text (T),
+ * Shape (S), Section (F), Pen (P), Eraser (E) and Connector (C) for now.
  */
 function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
   const tools = [
@@ -689,6 +726,8 @@ function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
     { id: "text", label: "Text", key: "T", Icon: TypeIcon },
     { id: "shape", label: "Shape", key: "S", Icon: SquareIcon },
     { id: "section", label: "Section", key: "F", Icon: SquareDashedIcon },
+    { id: "pen", label: "Pen", key: "P", Icon: PencilLineIcon },
+    { id: "eraser", label: "Eraser", key: "E", Icon: EraserIcon },
     { id: "connector", label: "Connector", key: "C", Icon: SplineIcon },
   ] as const
   return (
@@ -940,6 +979,242 @@ function Placer({
       <p className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-xs">
         {hint}
       </p>
+    </div>
+  )
+}
+
+/** The hint over the canvas while a tool is on; `children` are its choices. */
+function ToolHint({ hint, children }: { hint: string; children?: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-card py-1 pr-3 pl-1 text-sm text-muted-foreground shadow-xs",
+        !children && "pointer-events-none"
+      )}
+      // A press on the choices draws or erases nothing under the card.
+      onPointerDown={children ? (event) => event.stopPropagation() : undefined}
+      onPointerUp={children ? (event) => event.stopPropagation() : undefined}
+    >
+      {children}
+      <p className={cn("pointer-events-none py-0.5", !children && "pl-2")}>
+        {hint}
+      </p>
+    </div>
+  )
+}
+
+/** The pointer's positions of one move, the browser's in-between ones too. */
+function movesOf(event: PointerEvent): { x: number; y: number }[] {
+  const all = event.nativeEvent.getCoalescedEvents?.() ?? []
+  const moves = all.length > 0 ? all : [event.nativeEvent]
+  return moves.map((e) => ({ x: e.clientX, y: e.clientY }))
+}
+
+/**
+ * Over the canvas (under its panels) while the Pen tool is on (#224, spec
+ * 10): collects the pointer's moves of one press and shows the line as it
+ * is drawn (with Shift, straight from where it started). On release it
+ * hands the points, in screen pixels, to the editor. Over the hint,
+ * `children` pick the thickness and color.
+ */
+function PenLayer({
+  size,
+  color,
+  onStroke,
+  children,
+}: {
+  size: DrawingSize
+  color: DrawingColor
+  onStroke(points: { x: number; y: number }[], straight: boolean): void
+  children?: ReactNode
+}) {
+  const zoom = useStore((state) => state.transform[2])
+  const box = useRef<HTMLDivElement>(null)
+  const points = useRef<{ x: number; y: number }[] | null>(null)
+  const [path, setPath] = useState<string | null>(null)
+  const show = (straight: boolean) => {
+    const all = points.current
+    if (!all || all.length === 0) return
+    const rect = box.current!.getBoundingClientRect()
+    const shown = straight ? [all[0], all.at(-1)!] : all
+    setPath(
+      strokePath(
+        (shown.length === 1 ? [shown[0], shown[0]] : shown).map(
+          (p): [number, number] => [p.x - rect.left, p.y - rect.top]
+        )
+      )
+    )
+  }
+  return (
+    <div
+      ref={box}
+      data-testid="pen-layer"
+      // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+        points.current = [{ x: event.clientX, y: event.clientY }]
+        show(event.shiftKey)
+      }}
+      onPointerMove={(event) => {
+        if (!points.current) return
+        points.current.push(...movesOf(event))
+        show(event.shiftKey)
+      }}
+      onPointerUp={(event) => {
+        const drawn = points.current
+        if (!drawn) return
+        points.current = null
+        setPath(null)
+        onStroke(drawn, event.shiftKey)
+      }}
+      onPointerCancel={() => {
+        points.current = null
+        setPath(null)
+      }}
+    >
+      <ToolHint hint="Draw with the pointer, Shift for a straight line. Esc to stop.">
+        {children}
+      </ToolHint>
+      {path !== null && (
+        <svg
+          aria-hidden="true"
+          data-testid="pen-stroke"
+          className={cn(
+            "canvas-drawing canvas-text pointer-events-none absolute inset-0 h-full w-full overflow-visible",
+            `canvas-text-${color}`
+          )}
+        >
+          <path d={path} strokeWidth={strokeWidth(size) * zoom} />
+        </svg>
+      )}
+    </div>
+  )
+}
+
+/** The thicknesses and colors over the canvas while the Pen tool is on (#224). */
+function PenOptions({
+  size,
+  color,
+  onSize,
+  onColor,
+}: {
+  size: DrawingSize
+  color: DrawingColor
+  onSize(size: DrawingSize): void
+  onColor(color: DrawingColor): void
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      <div role="group" aria-label="Thickness" className="flex gap-0.5">
+        {DRAWING_SIZES.map(({ value, name, width }) => (
+          <Button
+            key={value}
+            type="button"
+            size="icon-sm"
+            variant={size === value ? "secondary" : "ghost"}
+            aria-label={name}
+            aria-pressed={size === value}
+            title={name}
+            onClick={() => onSize(value)}
+          >
+            <span
+              aria-hidden="true"
+              className="block w-4 rounded-full bg-current"
+              style={{ height: width }}
+            />
+          </Button>
+        ))}
+      </div>
+      <NativeSelect
+        aria-label="Pen color"
+        value={color}
+        onChange={(event) => onColor(event.target.value as DrawingColor)}
+        size="sm"
+      >
+        {DRAWING_COLORS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
+  )
+}
+
+/** How far from the pointer the eraser reaches, in screen pixels. */
+const ERASER_RADIUS = 8
+
+/**
+ * Over the canvas (under its panels) while the Eraser tool is on (#224): a
+ * press, and every move while pressed, hands the editor the stretch the
+ * pointer went over (screen pixels), so it can mark the strokes touched;
+ * the release erases them, and a cancelled press or the tool put away
+ * forgets them. A ring shows how far it reaches.
+ */
+function EraserLayer({
+  onTouch,
+  onDone,
+  onCancel,
+}: {
+  onTouch(from: { x: number; y: number }, to: { x: number; y: number }): void
+  onDone(): void
+  onCancel(): void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const last = useRef<{ x: number; y: number } | null>(null)
+  const [ring, setRing] = useState<{ x: number; y: number } | null>(null)
+  // The tool put away mid-press (Esc, another tool): what it touched stays.
+  useEffect(() => onCancel, [onCancel])
+  const local = (p: { x: number; y: number }) => {
+    const rect = box.current!.getBoundingClientRect()
+    return { x: p.x - rect.left, y: p.y - rect.top }
+  }
+  return (
+    <div
+      ref={box}
+      data-testid="eraser-layer"
+      className="absolute inset-0 z-[4] cursor-none touch-none"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+        const at = { x: event.clientX, y: event.clientY }
+        last.current = at
+        onTouch(at, at)
+      }}
+      onPointerMove={(event) => {
+        setRing(local({ x: event.clientX, y: event.clientY }))
+        if (!last.current) return
+        for (const at of movesOf(event)) {
+          onTouch(last.current, at)
+          last.current = at
+        }
+      }}
+      onPointerUp={() => {
+        if (!last.current) return
+        last.current = null
+        onDone()
+      }}
+      onPointerCancel={() => {
+        last.current = null
+        onCancel()
+      }}
+      onPointerLeave={() => setRing(null)}
+    >
+      <ToolHint hint="Drag over strokes to erase them. Esc to stop." />
+      {ring && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute rounded-full border-2 border-foreground/60 bg-background/40"
+          style={{
+            left: ring.x - ERASER_RADIUS,
+            top: ring.y - ERASER_RADIUS,
+            width: ERASER_RADIUS * 2,
+            height: ERASER_RADIUS * 2,
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1255,6 +1530,48 @@ function TextControls({
   )
 }
 
+/** What the selection bar offers for one stroke (#224): thickness and color. */
+function DrawingControls({
+  drawing,
+  onChange,
+}: {
+  drawing: Drawing
+  onChange(data: Partial<Drawing["data"]>): void
+}) {
+  return (
+    <>
+      <NativeSelect
+        aria-label="Thickness"
+        value={drawing.data.size}
+        onChange={(event) =>
+          onChange({ size: event.target.value as DrawingSize })
+        }
+        size="sm"
+      >
+        {DRAWING_SIZES.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <NativeSelect
+        aria-label="Color"
+        value={drawing.data.color}
+        onChange={(event) =>
+          onChange({ color: event.target.value as DrawingColor })
+        }
+        size="sm"
+      >
+        {DRAWING_COLORS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </>
+  )
+}
+
 /** What the selection bar offers for one shape (#223): kind, fill, border, Edit. */
 function ShapeControls({
   shape,
@@ -1423,6 +1740,22 @@ function Editor({
   const [editing, setEditing] = useState<string | null>(null)
   /** The kind of shape the Shape tool draws next (#223). */
   const [shapeKind, setShapeKind] = useState<ShapeKind>("rectangle")
+  /** The thickness and color the Pen draws with next (#224). */
+  const [penSize, setPenSize] = useState<DrawingSize>(DEFAULT_DRAWING.size)
+  const [penColor, setPenColor] = useState<DrawingColor>(DEFAULT_DRAWING.color)
+  /**
+   * Strokes the eraser has touched in this press: they go on release. The
+   * ref is the record, written at once on every move, so a release that
+   * comes before React draws again still finds the last stroke touched;
+   * the state only fades them.
+   */
+  const erasingNow = useRef<Set<string>>(new Set())
+  const [erasing, setErasing] = useState<ReadonlySet<string>>(new Set())
+  /** Forgets the strokes touched: the press was cancelled or the tool put away. */
+  const forgetErasing = useCallback(() => {
+    erasingNow.current = new Set()
+    setErasing(new Set())
+  }, [])
   /** The note being turned into a task, while its task is made. */
   const [converting, setConverting] = useState<string | null>(null)
   /**
@@ -1615,7 +1948,10 @@ function Editor({
   const elementData = useMemo(() => {
     const byId = new Map<
       string,
-      NoteNode["data"] | TextNode["data"] | ShapeNode["data"]
+      | NoteNode["data"]
+      | TextNode["data"]
+      | ShapeNode["data"]
+      | DrawingNode["data"]
     >()
     for (const item of items) {
       const editingIt = editing === item.clientId
@@ -1644,10 +1980,17 @@ function Editor({
           editing: editingIt,
           onDone: finishEdit,
         })
+      } else if (item.kind === "drawing") {
+        byId.set(item.clientId, {
+          points: item.data.points,
+          size: item.data.size,
+          color: item.data.color,
+          erasing: erasing.has(item.clientId),
+        })
       }
     }
     return byId
-  }, [items, editing, finishEdit])
+  }, [items, editing, finishEdit, erasing])
 
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
@@ -1733,7 +2076,7 @@ function Editor({
       ]
     })
     const elementNodes = items.flatMap(
-      (item): (NoteNode | TextNode | ShapeNode)[] => {
+      (item): (NoteNode | TextNode | ShapeNode | DrawingNode)[] => {
         if (item.kind === "note") {
           return [
             {
@@ -1771,6 +2114,19 @@ function Editor({
                 ? `${title}: ${firstLine(item.data.text)}`
                 : title,
               data: elementData.get(item.clientId) as ShapeNode["data"],
+            },
+          ]
+        }
+        if (item.kind === "drawing") {
+          return [
+            {
+              ...placed(item),
+              type: "drawing",
+              width: item.width,
+              height: item.height,
+              zIndex: item.z,
+              ariaLabel: `Drawing, ${sizeName(item.data.size)}`,
+              data: elementData.get(item.clientId) as DrawingNode["data"],
             },
           ]
         }
@@ -1820,6 +2176,8 @@ function Editor({
           return item.data.text.trim()
             ? `the ${shapeName(item.data.shape)} “${firstLine(item.data.text)}”`
             : aShape(item.data.shape)
+        case "drawing":
+          return "a drawing"
       }
     },
     [tasksById]
@@ -2257,7 +2615,7 @@ function Editor({
     const named = list.filter(isSection)
     const kept = mode === "only" && changes.length > 0
     if (editing !== null && gone.has(editing)) setEditing(null)
-    if (list.length === 1 && isWritable(list[0])) {
+    if (list.length === 1 && !isSection(list[0]) && list[0].kind !== "task") {
       setAnnouncement(`Removed ${nameOf(list[0])} from the canvas.`)
     } else if (named.length === 0 && list.every((i) => i.kind === "task")) {
       setAnnouncement(
@@ -2598,6 +2956,77 @@ function Editor({
     else drawShape(drawnFrame(a, b, square))
   }
 
+  /**
+   * A pen stroke (#224): the pointer's points in screen pixels, turned
+   * into canvas coordinates and simplified within half a screen pixel, so
+   * a stroke drawn zoomed in keeps its detail. It lies in the section under
+   * its middle, on top of the other items; the pen stays on.
+   */
+  function onStroke(screen: { x: number; y: number }[], straight: boolean) {
+    const points = screen.map((p) => flow.screenToFlowPosition(p))
+    const stroke = toStroke(points, {
+      size: penSize,
+      color: penColor,
+      epsilon: 0.5 / flow.getZoom(),
+      straight,
+    })
+    const { data, ...rect } = stroke
+    const clientId = crypto.randomUUID()
+    const z = topLayer(items)
+    const probe: Drawing = {
+      kind: "drawing",
+      clientId,
+      id: null,
+      parent: null,
+      z,
+      ...rect,
+      data,
+    }
+    const parent = dropTarget(laid, probe, rect)
+    saver.change((o) =>
+      addElement(o, { clientId, kind: "drawing", parent, data, ...rect, z })
+    )
+    const section = parent ? itemById.get(parent) : undefined
+    setAnnouncement(
+      `Drew a ${sizeName(penSize)} line${isSection(section) ? ` in the section “${section.data.name}”` : ""}.`
+    )
+  }
+
+  /**
+   * The eraser went from one screen point to another: the strokes it
+   * touched (shown ones only) are marked, to go once the press ends. Other
+   * items are never erased.
+   */
+  function onErase(from: Point, to: Point) {
+    const a = flow.screenToFlowPosition(from)
+    const b = flow.screenToFlowPosition(to)
+    const radius = ERASER_RADIUS / flow.getZoom()
+    const touched = items.filter(
+      (item): item is Drawing =>
+        item.kind === "drawing" &&
+        !hidden.has(item.clientId) &&
+        !erasingNow.current.has(item.clientId) &&
+        strokeHit(item, a, b, radius)
+    )
+    if (touched.length === 0) return
+    for (const d of touched) erasingNow.current.add(d.clientId)
+    setErasing(new Set(erasingNow.current))
+  }
+
+  /** The press ended: the strokes touched go, whole, in one change. */
+  function finishErasing() {
+    const gone = [...erasingNow.current].filter((id) => itemById.has(id))
+    erasingNow.current = new Set()
+    setErasing(new Set())
+    if (gone.length === 0) return
+    removeFromCanvas(gone, "contents")
+    setAnnouncement(
+      gone.length === 1
+        ? "Erased a drawing."
+        : `Erased ${gone.length} drawings.`
+    )
+  }
+
   /** Opens a note's, a text's or a shape's words for editing. */
   function edit(clientId: string) {
     const item = itemById.get(clientId)
@@ -2609,12 +3038,12 @@ function Editor({
   }
 
   /**
-   * A note's color, a text's size, bold or color, or a shape's kind, fill
-   * or border, from the bar.
+   * A note's color, a text's size, bold or color, a shape's kind, fill
+   * or border, or a stroke's thickness or color, from the bar.
    */
   function restyle(
     clientId: string,
-    data: Note["data"] | Text["data"] | Shape["data"]
+    data: Note["data"] | Text["data"] | Shape["data"] | Drawing["data"]
   ) {
     if (isElement(itemById.get(clientId))) resized.current.add(clientId)
     saver.change((o) => changeItems(o, [{ clientId, fields: { data } }]))
@@ -3025,13 +3454,18 @@ function Editor({
   }, [measured, itemById, editing, saver])
 
   /**
-   * Picks a tool. The Section and Shape tools clear the selection: what they
-   * draw does not use it, and the selection bar would cover their hint and
-   * the kinds of shape over the canvas (top center too).
+   * Picks a tool. The Section, Shape, Pen and Eraser tools clear the
+   * selection: what they draw does not use it, and the selection bar would
+   * cover their hint and choices over the canvas (top center too).
    */
   function pickTool(next: Tool) {
     setTool(next)
-    if (next === "section" || next === "shape") {
+    if (
+      next === "section" ||
+      next === "shape" ||
+      next === "pen" ||
+      next === "eraser"
+    ) {
       setSelected(new Set())
       setSelectedLines(new Set())
     }
@@ -3040,7 +3474,7 @@ function Editor({
   /**
    * Keys with focus on the canvas: Enter opens the focused card, renames
    * the focused section or edits the focused note, text or shape, Delete
-   * and Backspace take the selected items off; V, K, N, T, S, F and C pick a
+   * and Backspace take the selected items off; V, K, N, T, S, F, P, E and C pick a
    * tool, Esc puts it away, and Enter with one of them opens Quick Create or
    * puts a note, a text, a shape or a section in the middle of the view; Shift+1,
    * Shift+0 and Ctrl+0 (spec 6.1).
@@ -3080,6 +3514,14 @@ function Editor({
     }
     if (plain && (event.key === "s" || event.key === "S")) {
       pickTool("shape")
+      return
+    }
+    if (plain && (event.key === "p" || event.key === "P")) {
+      pickTool("pen")
+      return
+    }
+    if (plain && (event.key === "e" || event.key === "E")) {
+      pickTool("eraser")
       return
     }
     if (event.key === "Delete" || event.key === "Backspace") {
@@ -3129,7 +3571,7 @@ function Editor({
       } else if (isWritable(item)) {
         event.preventDefault()
         edit(item.clientId)
-      } else if (item) {
+      } else if (isSection(item)) {
         event.preventDefault()
         editName(item.clientId)
       }
@@ -3294,6 +3736,23 @@ function Editor({
                 />
               </FrameDrawer>
             )}
+            {tool === "pen" && (
+              <PenLayer size={penSize} color={penColor} onStroke={onStroke}>
+                <PenOptions
+                  size={penSize}
+                  color={penColor}
+                  onSize={setPenSize}
+                  onColor={setPenColor}
+                />
+              </PenLayer>
+            )}
+            {tool === "eraser" && (
+              <EraserLayer
+                onTouch={onErase}
+                onDone={finishErasing}
+                onCancel={forgetErasing}
+              />
+            )}
             {tool === "connector" && (
               <ConnectorDrawer itemAt={itemAt} onConnect={connect} />
             )}
@@ -3337,12 +3796,14 @@ function Editor({
                 className="!mb-16"
                 ariaLabel="Minimap"
                 nodeColor={(node) =>
-                  node.type === "section"
+                  node.type === "section" || node.type === "drawing"
                     ? "transparent"
                     : "var(--xy-minimap-node-background-color)"
                 }
                 nodeStrokeColor={(node) =>
-                  node.type === "section" ? "var(--muted-foreground)" : "none"
+                  node.type === "section" || node.type === "drawing"
+                    ? "var(--muted-foreground)"
+                    : "none"
                 }
                 nodeStrokeWidth={4}
               />
@@ -3395,6 +3856,20 @@ function Editor({
                         )
                       }
                       onEdit={() => edit(selectedItems[0].clientId)}
+                    />
+                  )}
+                {selectedItems.length === 1 &&
+                  selectedItems[0].kind === "drawing" && (
+                    <DrawingControls
+                      key={selectedItems[0].clientId}
+                      drawing={selectedItems[0]}
+                      onChange={(fields) => {
+                        const drawing = selectedItems[0] as Drawing
+                        restyle(drawing.clientId, {
+                          ...drawing.data,
+                          ...fields,
+                        })
+                      }}
                     />
                   )}
                 {selectedItems.length === 1 &&
@@ -3513,7 +3988,9 @@ function Editor({
                                   ? `Note: ${firstLine(item.data.text) || "empty"}`
                                   : item.kind === "shape"
                                     ? `${shapeTitle(item.data.shape)}: ${firstLine(item.data.text) || "empty"}`
-                                    : `Text: ${firstLine(item.data.text) || "empty"}`}
+                                    : item.kind === "drawing"
+                                      ? `Drawing, ${sizeName(item.data.size)}`
+                                      : `Text: ${firstLine(item.data.text) || "empty"}`}
                           </span>
                         </DropdownMenuItem>
                       ))}

@@ -326,6 +326,33 @@ describe("itemUnder", () => {
     expect(itemUnder(all, none, { x: 900, y: 900 })).toBeUndefined()
   })
 
+  it("takes a stroke around the card only on its line (#224)", () => {
+    // A stroke on top, its box over the card: a diagonal across it.
+    const drawing = {
+      ...base,
+      kind: "drawing" as const,
+      clientId: "drawing",
+      parent: null,
+      z: 9,
+      x: 90,
+      y: 90,
+      width: 300,
+      height: 300,
+      data: {
+        points: [
+          [0, 0],
+          [300, 300],
+        ] as [number, number][],
+        size: "m" as const,
+        color: "default" as const,
+      },
+    }
+    const none = new Set<string>()
+    const items = [...all, drawing]
+    expect(itemUnder(items, none, { x: 300, y: 120 })?.clientId).toBe("card")
+    expect(itemUnder(items, none, { x: 150, y: 150 })?.clientId).toBe("drawing")
+  })
+
   it("skips hidden items and the hidden part of a collapsed section", () => {
     const collapsed = { ...inner, data: { name: "Inner", collapsed: true } }
     const items = [section, collapsed, card]

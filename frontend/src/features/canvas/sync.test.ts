@@ -266,7 +266,6 @@ describe("sections (#218)", () => {
       section(2, { parent_id: 1, data: { name: "Inner" } }),
       item(3, 7, { parent_id: 2 }),
       item(4, 8, { parent_id: 99 }), // a section not loaded: none
-      item(5, 9, { kind: "drawing", task_id: null }), // not drawn yet (#224)
     ]
     expect(itemsOf(items, emptyOverlay)).toEqual([
       expect.objectContaining({
@@ -644,11 +643,6 @@ describe("notes and text (#222)", () => {
     )
     expect(overlay.size).toBe(0)
   })
-
-  it("leaves out kinds it does not draw yet", () => {
-    const drawing = item(7, 0, { kind: "drawing", task_id: null })
-    expect(itemsOf([drawing], emptyOverlay)).toEqual([])
-  })
 })
 
 describe("shapes (#223)", () => {
@@ -733,6 +727,74 @@ describe("shapes (#223)", () => {
           {
             client_id: "sh",
             kind: "shape",
+            parent_client_id: "s",
+            ...geometry,
+            data,
+          },
+        ],
+      },
+    })
+  })
+})
+
+describe("drawings (#224)", () => {
+  const points: [number, number][] = [
+    [3, 3],
+    [53, 63.3],
+  ]
+  const drawing = item(10, 0, {
+    kind: "drawing",
+    task_id: null,
+    width: 56,
+    height: 67,
+    data: { points, size: "l", color: "red" },
+  })
+
+  it("draws them from the server with their points", () => {
+    expect(itemsOf([drawing], emptyOverlay)).toEqual([
+      expect.objectContaining({
+        kind: "drawing",
+        clientId: "c-10",
+        width: 56,
+        height: 67,
+        data: { points, size: "l", color: "red" },
+      }),
+    ])
+  })
+
+  it("sends a new color and a move as an update", () => {
+    const data = { points, size: "s", color: "blue" } as const
+    const overlay = changeItems(emptyOverlay, [
+      { clientId: "c-10", fields: { x: 500, data } },
+    ])
+    expect(buildBatch([drawing], overlay).body).toEqual({
+      items: { update: [{ id: 10, x: 500, data }] },
+    })
+  })
+
+  it("creates a new drawing in a section", () => {
+    const data = { points, size: "m", color: "default" } as const
+    const overlay = addElement(emptyOverlay, {
+      clientId: "d",
+      kind: "drawing",
+      parent: "s",
+      data,
+      ...geometry,
+    })
+    expect(itemsOf([], overlay)).toEqual([
+      expect.objectContaining({
+        kind: "drawing",
+        clientId: "d",
+        id: null,
+        data,
+      }),
+    ])
+    expect(buildBatch([], overlay).body).toEqual({
+      items: {
+        create: [
+          {
+            client_id: "d",
+            kind: "drawing",
             parent_client_id: "s",
             ...geometry,
             data,

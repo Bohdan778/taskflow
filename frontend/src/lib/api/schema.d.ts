@@ -1243,6 +1243,63 @@ export interface components {
             progress: components["schemas"]["DailyProgress"];
         };
         /**
+         * DrawingData
+         * @description A pencil stroke (#224, spec 6.6): a polyline of 2 to 2000 points
+         *     (a dot is the same point twice), each [x, y] from the item's x and y, so
+         *     it lies within the item's width and height; a thickness (s, m, l) and
+         *     the text's own color (default) or one of the palette's.
+         */
+        DrawingData: {
+            /** Points */
+            points: number[][];
+            /**
+             * Size
+             * @default m
+             * @enum {string}
+             */
+            size: "s" | "m" | "l";
+            /**
+             * Color
+             * @default default
+             */
+            color: "default" | ("yellow" | "orange" | "red" | "pink" | "violet" | "blue" | "green" | "gray");
+        };
+        /**
+         * DrawingItemCreate
+         * @description A drawing (#224): one stroke, its box around its points. Like a
+         *     shape, it has no task or project and holds nothing.
+         */
+        DrawingItemCreate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "drawing";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Z
+             * @default 0
+             */
+            z: number;
+            data: components["schemas"]["DrawingData"];
+        };
+        /**
          * EventPage
          * @description The first events of a list, and how many the list has in all.
          */
@@ -1552,7 +1609,7 @@ export interface components {
         /** ItemChanges */
         ItemChanges: {
             /** Create */
-            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"] | components["schemas"]["NoteItemCreate"] | components["schemas"]["TextItemCreate"] | components["schemas"]["ShapeItemCreate"])[];
+            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"] | components["schemas"]["NoteItemCreate"] | components["schemas"]["TextItemCreate"] | components["schemas"]["ShapeItemCreate"] | components["schemas"]["DrawingItemCreate"])[];
             /** Update */
             update?: components["schemas"]["ItemUpdate"][];
             /** Delete */
