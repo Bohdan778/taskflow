@@ -331,7 +331,10 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
 
   // Pen (P): a medium stroke in the default color, then a thick red one
   // across the rectangle; the pen stays on between them.
+  // Each tool's layer is waited for: a press that comes before React has
+  // swapped the layers would go to the old tool.
   await page.keyboard.press("p")
+  await expect(page.getByTestId("pen-layer")).toBeVisible()
   await wave(middleX - 300, middleY - 140)
   await expect(
     page.getByRole("group", { name: "Drawing, medium" })
@@ -358,6 +361,7 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   // thin and blue. (The tool button, not a key: the focus is still in the
   // pen's color list, where the editor takes no keys.)
   await page.getByRole("button", { name: "Select" }).click()
+  await expect(page.getByTestId("pen-layer")).toHaveCount(0)
   await page.mouse.click(middleX - 300 + 40, middleY - 140)
   await expect(page.getByText("1 drawing selected")).toBeVisible()
   await page.getByRole("combobox", { name: "Thickness" }).selectOption("Thin")
@@ -370,6 +374,7 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   // takes that stroke, whole, and leaves the rectangle and the others.
   await page.mouse.click(empty.x, empty.y)
   await page.keyboard.press("e")
+  await expect(page.getByTestId("eraser-layer")).toBeVisible()
   await page.mouse.move(middleX - 20, middleY - 60)
   await page.mouse.down()
   await page.mouse.move(middleX - 20, middleY + 20, { steps: 6 })
