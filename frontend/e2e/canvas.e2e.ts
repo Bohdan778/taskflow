@@ -19,7 +19,9 @@ async function middle(locator: Locator) {
 test("creates a canvas through the form", async ({ page }, testInfo) => {
   const name = unique("E2E canvas", testInfo)
   await page.goto("/canvas")
-  await expect(page.getByRole("heading", { name: "Canvas", exact: true })).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "Canvas", exact: true })
+  ).toBeVisible()
   await page.getByRole("button", { name: "New canvas", exact: true }).click()
   await page.getByLabel("Name").fill(name)
   await page.getByRole("button", { name: "Create canvas" }).click()
@@ -57,8 +59,14 @@ test("a section, a Quick Create card and a line between them are saved", async (
   await page.keyboard.press("Enter")
 
   // Quick Create: a double click on the empty canvas above the section opens
-  // the title field there; Enter makes the task and its card.
-  await page.mouse.dblclick(pane.x + pane.width / 2, pane.y + 120)
+  // the title field there; Enter makes the task and its card (112 px high,
+  // centred on the click), clear of the section.
+  const sectionBox = await section.boundingBox()
+  expect(sectionBox).not.toBeNull()
+  await page.mouse.dblclick(
+    sectionBox!.x + sectionBox!.width / 2,
+    sectionBox!.y - 120
+  )
   await page.getByPlaceholder("Task title").fill(title)
   await page.keyboard.press("Enter")
   const card = page.getByRole("article", { name: title })
@@ -67,8 +75,6 @@ test("a section, a Quick Create card and a line between them are saved", async (
   // Connector tool (C): drag from the section to the card.
   await page.mouse.click(empty.x, empty.y)
   await page.keyboard.press("c")
-  const sectionBox = await section.boundingBox()
-  expect(sectionBox).not.toBeNull()
   const from = {
     x: sectionBox!.x + 40,
     y: sectionBox!.y + sectionBox!.height / 2,

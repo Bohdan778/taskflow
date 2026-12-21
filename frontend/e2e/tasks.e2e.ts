@@ -9,7 +9,9 @@ test("the tasks page shows a task made through the API", async ({
   await api("/tasks", { body: { title }, token: await token() })
 
   await page.goto("/tasks")
-  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "Tasks", exact: true })
+  ).toBeVisible()
   await expect(page.getByText(title).first()).toBeVisible()
   await snap(page, testInfo, "tasks")
 })
