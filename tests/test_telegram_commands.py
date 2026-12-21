@@ -1765,7 +1765,8 @@ async def test_publish_description():
 def test_description_names_what_the_bot_does():
     """The text before Start is the bot's only pitch: it names each thing the
     bot does, quick add (#203), reminder buttons (#202) and habits (#201)
-    included, not only the commands of #31."""
+    included, not only the commands of #31. It fails when a feature drops out
+    of the text; whether each claim is true is for review to check."""
     text = bot.DESCRIPTION.lower()
     for feature in (
         "today's tasks",
@@ -1776,6 +1777,7 @@ def test_description_names_what_the_bot_does():
         "buttons to finish or snooze",
         "morning plan",
         "evening summary",
+        "habits not yet marked",  # the habit reminder (#201)
     ):
         assert feature in text, feature
     assert "habits" in bot.SHORT_DESCRIPTION.lower()
