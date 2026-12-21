@@ -15,7 +15,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react"
-import { useId, useMemo, useState } from "react"
+import { memo, useId, useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -34,7 +34,11 @@ const ICONS: Record<Item["kind"], LucideIcon> = {
   drawing: ImageIcon,
 }
 
-export function CanvasOutline({
+/**
+ * Memoised: the editor draws again on every pointer move of a drag, and an
+ * open Outline of 2000 items must not draw again with it.
+ */
+export const CanvasOutline = memo(function CanvasOutline({
   outline,
   lines,
   nameOf,
@@ -134,7 +138,7 @@ export function CanvasOutline({
       </nav>
     </aside>
   )
-}
+})
 
 function Entries({
   entries,

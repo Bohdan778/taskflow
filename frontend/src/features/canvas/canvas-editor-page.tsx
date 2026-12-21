@@ -2494,6 +2494,17 @@ function Editor({
     ],
     [outline, hidden, lineList]
   )
+  // The Outline's callbacks stay the same from one draw to the next, so the
+  // memoised panel does not draw again on every pointer move of a drag.
+  const goToRef = useRef<(clientId: string) => void>(null)
+  const goToLatest = useCallback(
+    (clientId: string) => goToRef.current?.(clientId),
+    []
+  )
+  const closeOutline = useCallback(() => {
+    setOutlineOpen(false)
+    outlineButton.current?.focus()
+  }, [])
   /** How the Outline names an item. */
   const outlineName = useCallback(
     (item: Item): OutlineName => {
@@ -4331,6 +4342,9 @@ function Editor({
       })
       .then(() => focusOn(clientId))
   }
+  useEffect(() => {
+    goToRef.current = goTo
+  })
 
   function nudge(dx: number, dy: number) {
     const places = withContents(
@@ -5190,11 +5204,8 @@ function Editor({
             outline={outline}
             lines={lineList}
             nameOf={outlineName}
-            onGo={goTo}
-            onClose={() => {
-              setOutlineOpen(false)
-              outlineButton.current?.focus()
-            }}
+            onGo={goToLatest}
+            onClose={closeOutline}
           />
         )}
       </div>
