@@ -5,7 +5,7 @@
  * the strokes is checked in a real browser (Playwright); the geometry is in
  * drawings.test.ts and the saving in sync.test.ts.
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -203,6 +203,27 @@ describe("the eraser", () => {
     expect(screen.queryByRole("group", { name: /^Drawing/ })).toBeNull()
     expect(screen.getByRole("article", { name: "Design" })).toBeInTheDocument()
     await waitFor(() => expect(sent(batches).delete).toEqual([saved.id]))
+  })
+
+  it("erases a stroke touched on the last move before a quick release", async () => {
+    const { batches } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "Design" })
+    fireEvent.keyDown(pane(), { key: "p" })
+    stroke(pen(), WAVE)
+    await waitFor(() => expect(sent(batches).create).toHaveLength(1))
+
+    fireEvent.keyDown(pane(), { key: "e" })
+    fireEvent.pointerDown(eraser(), { button: 0, clientX: 400, clientY: 200 })
+    // The move that touches the stroke and the release come in one go,
+    // before React draws again, as a quick flick does in a browser.
+    act(() => {
+      fireEvent.pointerMove(eraser(), { clientX: 402, clientY: 400 })
+      fireEvent.pointerUp(eraser(), { clientX: 402, clientY: 400 })
+    })
+
+    expect(await screen.findByText("Erased a drawing.")).toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: /^Drawing/ })).toBeNull()
   })
 
   it("erases nothing where it touched no stroke", async () => {

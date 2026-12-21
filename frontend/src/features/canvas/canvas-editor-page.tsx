@@ -1740,7 +1740,13 @@ function Editor({
   /** The thickness and color the Pen draws with next (#224). */
   const [penSize, setPenSize] = useState<DrawingSize>(DEFAULT_DRAWING.size)
   const [penColor, setPenColor] = useState<DrawingColor>(DEFAULT_DRAWING.color)
-  /** Strokes the eraser has touched in this press: they go on release. */
+  /**
+   * Strokes the eraser has touched in this press: they go on release. The
+   * ref is the record, written at once on every move, so a release that
+   * comes before React draws again still finds the last stroke touched;
+   * the state only fades them.
+   */
+  const erasingNow = useRef<Set<string>>(new Set())
   const [erasing, setErasing] = useState<ReadonlySet<string>>(new Set())
   /** The note being turned into a task, while its task is made. */
   const [converting, setConverting] = useState<string | null>(null)
@@ -2991,16 +2997,18 @@ function Editor({
       (item): item is Drawing =>
         item.kind === "drawing" &&
         !hidden.has(item.clientId) &&
-        !erasing.has(item.clientId) &&
+        !erasingNow.current.has(item.clientId) &&
         strokeHit(item, a, b, radius)
     )
     if (touched.length === 0) return
-    setErasing((now) => new Set([...now, ...touched.map((d) => d.clientId)]))
+    for (const d of touched) erasingNow.current.add(d.clientId)
+    setErasing(new Set(erasingNow.current))
   }
 
   /** The press ended: the strokes touched go, whole, in one change. */
   function finishErasing() {
-    const gone = [...erasing].filter((id) => itemById.has(id))
+    const gone = [...erasingNow.current].filter((id) => itemById.has(id))
+    erasingNow.current = new Set()
     setErasing(new Set())
     if (gone.length === 0) return
     removeFromCanvas(gone, "contents")
@@ -3734,7 +3742,10 @@ function Editor({
               <EraserLayer
                 onTouch={onErase}
                 onDone={finishErasing}
-                onCancel={() => setErasing(new Set())}
+                onCancel={() => {
+                  erasingNow.current = new Set()
+                  setErasing(new Set())
+                }}
               />
             )}
             {tool === "connector" && (
