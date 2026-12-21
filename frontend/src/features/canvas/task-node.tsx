@@ -115,7 +115,9 @@ function DoneToggle({
       onClick={() => setStatus.mutate(done ? "todo" : "done", { onError })}
       onDoubleClick={(event) => event.stopPropagation()}
       className={cn(
-        "nodrag mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60",
+        // 28 px to press (24 px at least, WCAG 2.5.8) in the 20 px it
+        // takes beside the title.
+        "nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-full outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60",
         tone
       )}
     >
