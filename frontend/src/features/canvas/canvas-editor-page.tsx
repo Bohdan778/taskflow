@@ -66,6 +66,7 @@ import {
   useReactFlow,
   useStore,
   ViewportPortal,
+  type AriaLabelConfig,
   type EdgeChange,
   type EdgeTypes,
   type NodeChange,
@@ -113,6 +114,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -448,7 +450,7 @@ const ARIA_LABELS = {
   "node.a11yDescription.keyboardDisabled":
     "Tab and Shift+Tab go through the items. Enter opens a task or edits the item's words, Space selects it, the arrow keys move what is selected, Delete takes it off the canvas.",
   "edge.a11yDescription.default": "Space selects the line, Delete removes it.",
-}
+} satisfies Partial<AriaLabelConfig>
 
 const isSection = (item: Item | undefined): item is Section =>
   item?.kind === "section"
@@ -1973,6 +1975,7 @@ function Editor({
   /** The Outline (#226, spec 6.10) is shown beside the canvas. */
   const [outlineOpen, setOutlineOpen] = useState(false)
   const outlineButton = useRef<HTMLButtonElement>(null)
+  const keysId = useId()
   const [measured, setMeasured] = useState<
     Record<string, { width: number; height: number }>
   >({})
@@ -2483,7 +2486,8 @@ function Editor({
       )
       .map((edge) => ({
         clientId: edge.id,
-        name: edge.ariaLabel ?? "Line",
+        // "Line" is the Outline's kind: the name says from what to what.
+        name: (edge.ariaLabel ?? "Line").replace(/^Line from /, ""),
         hidden: edge.hidden === true,
       }))
   }, [outline, edges])
@@ -2540,7 +2544,9 @@ function Editor({
         case "drawing":
           return {
             kind: "Drawing",
-            text: `Drawing, ${sizeName(item.data.size)}`,
+            text: `${sizeName(item.data.size)} stroke`.replace(/^./, (c) =>
+              c.toUpperCase()
+            ),
           }
       }
     },
@@ -4822,7 +4828,7 @@ function Editor({
           role="group"
           aria-roledescription="canvas"
           aria-label={`Canvas ${detail.canvas.name}`}
-          aria-describedby="canvas-keys"
+          aria-describedby={keysId}
           onDragOver={onDragOver}
           onDrop={onDrop}
           onKeyDown={onKeyDown}
@@ -4831,7 +4837,7 @@ function Editor({
             onArrowKey(event)
           }}
         >
-          <p id="canvas-keys" className="sr-only">
+          <p id={keysId} className="sr-only">
             Tab goes through the items in reading order, a section and then what
             it holds. The arrow keys pan the view when nothing is selected.
             Outline, above the canvas, lists all of it.
@@ -4874,7 +4880,8 @@ function Editor({
             deleteKeyCode={null}
             zoomOnDoubleClick={false}
             onDoubleClick={onPaneDoubleClick}
-            aria-label="Canvas"
+            // The pane around it is the canvas, named after it.
+            aria-label="Items on the canvas"
             ariaLabelConfig={ARIA_LABELS}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />

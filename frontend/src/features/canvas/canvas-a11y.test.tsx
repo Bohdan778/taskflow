@@ -109,7 +109,7 @@ describe("canvas Outline", () => {
       "Task: Ship, To do",
       "Section: Later, Collapsed",
       "Task: Retro, To do",
-      "Line: Line from “Design” to “Ship”",
+      "Line: “Design” to “Ship”",
     ])
     // What a section holds is a list inside its entry.
     const ideas = within(outline)
