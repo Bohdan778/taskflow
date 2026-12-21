@@ -1,7 +1,7 @@
 import { resolve } from "node:path"
 
 /** Where `vite preview` serves the built frontend. */
-export const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173"
+export const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:4173"
 
 /** The API the build talks to (its VITE_API_URL), without /api/v1. */
 export const API_URL = process.env.E2E_API_URL ?? "http://127.0.0.1:8000"

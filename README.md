@@ -699,7 +699,7 @@ Playwright (`frontend/e2e/*.e2e.ts`, конфіг `frontend/playwright.config.ts
 ```bash
 # 1. API з окремою базою, наприклад taskflow_e2e (створи її, як у кроці 4)
 export DATABASE_URL=postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow_e2e
-export CORS_ORIGINS=http://127.0.0.1:5173
+export CORS_ORIGINS=http://127.0.0.1:4173
 alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
@@ -712,7 +712,7 @@ npm run e2e -- --project=light  # лише світла тема
 npm run e2e -- --headed         # з вікном браузера
 ```
 
-Адреси можна змінити через `E2E_BASE_URL` (frontend, типово `http://127.0.0.1:5173`) і `E2E_API_URL` (API, типово `http://127.0.0.1:8000`); збірка має звертатися до того самого API. Файли тестів закінчуються на `.e2e.ts`, а не `.test.ts`, тож Vitest їх не бере. Сценарії короткі й стабільні: краще мало тестів, ніж тести, що падають випадково.
+Адреси можна змінити через `E2E_BASE_URL` (frontend, типово `http://127.0.0.1:4173`, порт `vite preview`, а не `npm run dev`: інакше Playwright узяв би запущений dev-сервер з його `.env`) і `E2E_API_URL` (API, типово `http://127.0.0.1:8000`); збірка має звертатися до того самого API. Файли тестів закінчуються на `.e2e.ts`, а не `.test.ts`, тож Vitest їх не бере. Сценарії короткі й стабільні: краще мало тестів, ніж тести, що падають випадково.
 
 ### Типи API
 

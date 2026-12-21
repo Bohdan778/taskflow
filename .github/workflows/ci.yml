@@ -149,8 +149,8 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379/0
       SECRET_KEY: ci-secret-key-not-for-production
       # The frontend on vite preview below; the API allows only this origin.
-      CORS_ORIGINS: http://127.0.0.1:5173
-      E2E_BASE_URL: http://127.0.0.1:5173
+      CORS_ORIGINS: http://127.0.0.1:4173
+      E2E_BASE_URL: http://127.0.0.1:4173
       E2E_API_URL: http://127.0.0.1:8000
     steps:
       - uses: actions/checkout@v7
