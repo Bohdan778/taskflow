@@ -111,12 +111,16 @@ COMMANDS = [
 # and in its profile (at most 120). Set from here at start, so the real bot
 # and a test one say the same; BotFather keeps the name, username and photo.
 DESCRIPTION = (
-    "TaskFlow in Telegram: today's tasks and events, adding and finishing "
-    "tasks, and reminders before deadlines and events.\n\n"
+    "TaskFlow in Telegram: today's tasks and events at a glance. Send or "
+    "forward any text message to make it a task, finish tasks and mark your habits "
+    "in one tap.\n\n"
+    "Reminders come before deadlines and events, with buttons to finish or snooze them, "
+    "plus a morning plan, an evening summary and a nudge for habits not yet "
+    "marked.\n\n"
     "To connect your account, open TaskFlow, go to Settings → Telegram and "
     "press Connect Telegram. The link brings you back here."
 )
-SHORT_DESCRIPTION = "Your TaskFlow tasks, schedule and reminders in Telegram."
+SHORT_DESCRIPTION = "Your TaskFlow tasks, habits, schedule and reminders, right in Telegram."
 
 MAX_TASKS = 20  # at most this many tasks (and Done buttons) in /today
 TASKS_PAGE = 8  # tasks on one page of /tasks
