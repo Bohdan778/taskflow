@@ -4,7 +4,7 @@
  * What the server has is the canvas query's data; what the user did since
  * and the server has not confirmed is an overlay on top of it, one entry per
  * item (by client_id, the node id on the canvas): a task card or, from #218,
- * a section, or from #222 a note or a text. The editor draws the items as `itemsOf(server items, overlay)`,
+ * a section, from #222 a note or a text, from #223 a shape. The editor draws the items as `itemsOf(server items, overlay)`,
  * so a reload of the canvas (focus, a task changed elsewhere) never moves an
  * item back: the overlay still lies on the new data (spec 10).
  *
@@ -29,6 +29,12 @@ import {
   type NoteData,
   type TextData,
 } from "@/features/canvas/notes"
+import {
+  SHAPE_HEIGHT,
+  SHAPE_WIDTH,
+  shapeData,
+  type ShapeData,
+} from "@/features/canvas/shapes"
 import type { components } from "@/lib/api"
 
 export type ServerItem = components["schemas"]["CanvasItemRead"]
@@ -77,15 +83,22 @@ export type Note = ItemBase & { kind: "note"; data: Required<NoteData> }
 /** A text (#222, spec 6.6): a caption without a background. */
 export type Text = ItemBase & { kind: "text"; data: Required<TextData> }
 
-export type Item = Card | Section | Note | Text
+/** A shape (#223, spec 6.6): as big as the user drew it, text inside. */
+export type Shape = ItemBase & { kind: "shape"; data: Required<ShapeData> }
+
+export type Item = Card | Section | Note | Text | Shape
 
 /** The kinds of item that are only drawn on the canvas, with no task. */
-export type ElementKind = "note" | "text"
+export type ElementKind = "note" | "text" | "shape"
+
+/** What a note, a text or a shape keeps. */
+export type ElementData =
+  Required<NoteData> | Required<TextData> | Required<ShapeData>
 
 /** What an edit can change: the place, the section, an item's data. */
 export type Fields = Partial<Geometry> & {
   parent?: string | null
-  data?: SectionData | Required<NoteData> | Required<TextData>
+  data?: SectionData | ElementData
 }
 
 /** A card's size limits, as the API checks them (spec 6.2). */
@@ -109,7 +122,7 @@ export type Edit = {
   section?: true
   /** The project of a project section added here. */
   projectId?: number
-  /** A note or a text added here (#222). */
+  /** A note or a text (#222) or a shape (#223) added here. */
   element?: ElementKind
   /** Fields that differ from the server (all of them for an added item). */
   fields: Fields
@@ -191,14 +204,14 @@ export function addSection(
   return next
 }
 
-/** A new note or text (#222), in a section or none. */
+/** A new note or text (#222) or shape (#223), in a section or none. */
 export function addElement(
   overlay: Overlay,
   element: {
     clientId: string
     kind: ElementKind
     parent: string | null
-    data: Required<NoteData> | Required<TextData>
+    data: ElementData
   } & Geometry
 ): Overlay {
   const next = new Map(overlay)
@@ -297,7 +310,7 @@ export function dropAddedCards(
 }
 
 /** The kinds of the server's items the editor draws, besides task cards. */
-const DRAWN: ReadonlySet<string> = new Set(["section", "note", "text"])
+const DRAWN: ReadonlySet<string> = new Set(["section", "note", "text", "shape"])
 
 function sectionData(data: unknown): SectionData {
   const d = (data ?? {}) as Partial<SectionData>
@@ -351,6 +364,12 @@ export function itemsOf(
         kind: "text",
         data: (data as Text["data"] | undefined) ?? textData(item.data),
       })
+    } else if (item.kind === "shape") {
+      drawn.push({
+        ...base,
+        kind: "shape",
+        data: (data as Shape["data"] | undefined) ?? shapeData(item.data),
+      })
     } else {
       drawn.push({
         ...base,
@@ -394,6 +413,14 @@ export function itemsOf(
         width: f.width ?? TEXT_MIN_WIDTH,
         height: f.height ?? TEXT_MIN_HEIGHT,
         data: textData(f.data),
+      })
+    } else if (edit.element === "shape") {
+      drawn.push({
+        ...base,
+        kind: "shape",
+        width: f.width ?? SHAPE_WIDTH,
+        height: f.height ?? SHAPE_HEIGHT,
+        data: shapeData(f.data),
       })
     } else {
       drawn.push({
@@ -550,6 +577,14 @@ export function buildBatch(
         width: f.width ?? TEXT_MIN_WIDTH,
         height: f.height ?? TEXT_MIN_HEIGHT,
         data: textData(f.data),
+      })
+    } else if (edit.element === "shape") {
+      create.push({
+        ...base,
+        kind: "shape",
+        width: f.width ?? SHAPE_WIDTH,
+        height: f.height ?? SHAPE_HEIGHT,
+        data: shapeData(f.data),
       })
     } else {
       create.push({

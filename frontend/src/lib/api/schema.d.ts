@@ -1552,7 +1552,7 @@ export interface components {
         /** ItemChanges */
         ItemChanges: {
             /** Create */
-            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"] | components["schemas"]["NoteItemCreate"] | components["schemas"]["TextItemCreate"])[];
+            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"] | components["schemas"]["NoteItemCreate"] | components["schemas"]["TextItemCreate"] | components["schemas"]["ShapeItemCreate"])[];
             /** Update */
             update?: components["schemas"]["ItemUpdate"][];
             /** Delete */
@@ -1876,6 +1876,71 @@ export interface components {
              */
             z: number;
             data: components["schemas"]["SectionData"];
+        };
+        /**
+         * ShapeData
+         * @description A shape (#223, spec 6.6): a rectangle, a rounded rectangle, an
+         *     ellipse or a diamond, filled with one of the palette's colors (blue by
+         *     default) or none, with a border in the text's own color (default), one
+         *     of the palette's or none, and text inside of up to 2000 characters.
+         */
+        ShapeData: {
+            /**
+             * Shape
+             * @default rectangle
+             * @enum {string}
+             */
+            shape: "rectangle" | "rounded" | "ellipse" | "diamond";
+            /**
+             * Fill
+             * @default blue
+             */
+            fill: "none" | ("yellow" | "orange" | "red" | "pink" | "violet" | "blue" | "green" | "gray");
+            /**
+             * Border
+             * @default default
+             */
+            border: ("none" | "default") | ("yellow" | "orange" | "red" | "pink" | "violet" | "blue" | "green" | "gray");
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /**
+         * ShapeItemCreate
+         * @description A shape (#223), as big as the user drew it. Like a note, it has no
+         *     task or project, and a project section it lies in changes nothing.
+         */
+        ShapeItemCreate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "shape";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Z
+             * @default 0
+             */
+            z: number;
+            data?: components["schemas"]["ShapeData"];
         };
         /**
          * StreakUnit
