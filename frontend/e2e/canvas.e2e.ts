@@ -486,6 +486,8 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   const xOf = async (text: string) =>
     (await saved()).find((i) => i.data.text === text)!.x
 
+  // A script error on the page shows in the run's log.
+  page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
   await page.goto(`/canvas/${canvas.id}`)
   const a = page.getByRole("group", { name: "Rectangle: A" })
   const b = page.getByRole("group", { name: "Rectangle: B" })
@@ -503,6 +505,10 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   await page.mouse.down()
   await page.mouse.move(grab.x + shift / 2, grab.y, { steps: 4 })
   await page.mouse.move(grab.x + shift, grab.y, { steps: 4 })
+  // B follows the pointer, onto A's left edge.
+  await expect
+    .poll(async () => Math.round((await b.boundingBox())!.x - boxA.x))
+    .toBe(0)
   await expect(page.locator(".canvas-guide").first()).toBeVisible()
   await snap(page, testInfo, "canvas-snap-guide")
   await page.mouse.up()
