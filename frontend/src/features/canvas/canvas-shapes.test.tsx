@@ -405,6 +405,8 @@ describe("shapes on the canvas", () => {
       name: "Text of the ellipse",
     })
     expect(field).toHaveFocus()
+    // A long text scrolls while typed, so the caret stays in view.
+    expect(screen.getByTestId("shape-text")).toHaveClass("overflow-auto")
     await userEvent.type(field, "Start{Enter}here")
     fireEvent.keyDown(field, { key: "Escape" })
 
@@ -422,6 +424,7 @@ describe("shapes on the canvas", () => {
     expect(
       screen.getByRole("group", { name: "Ellipse: Start" })
     ).toHaveTextContent("Start here")
+    expect(screen.getByTestId("shape-text")).toHaveClass("overflow-hidden")
 
     // Emptied again, it stays on the canvas.
     fireEvent.click(node(screen.getByRole("group", { name: "Ellipse: Start" })))

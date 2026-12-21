@@ -5,7 +5,7 @@
  *
  * Unlike a note, a shape is not sized by its words: the text is centered in
  * the largest box the shape holds whole (shapes.ts textInset) and what does
- * not fit is cut off. A double click (or Enter, or "Edit" in the bar) edits
+ * not fit is cut off (while it is edited, it scrolls). A double click (or Enter, or "Edit" in the bar) edits
  * the text with the notes' field. Selected, the handle at the bottom right
  * corner resizes it; the editor keeps the live size and saves the end one.
  * The colors are names: canvas-editor.css gives each its light and dark
@@ -133,7 +133,13 @@ export const ShapeCardNode = memo(function ShapeCardNode({
           />
         </svg>
         <div
-          className="absolute flex items-center justify-center overflow-hidden p-2 text-center text-sm leading-snug"
+          data-testid="shape-text"
+          className={cn(
+            "absolute flex items-center justify-center p-2 text-center text-sm leading-snug",
+            // While typing, a text longer than the shape scrolls, so the
+            // caret stays in view; shown, it is cut at the shape's edge.
+            data.editing ? "nowheel overflow-auto" : "overflow-hidden"
+          )}
           style={{
             left: `${inset.x * 100}%`,
             right: `${inset.x * 100}%`,
