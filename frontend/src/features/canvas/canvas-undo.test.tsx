@@ -442,6 +442,60 @@ describe("copy, paste and Duplicate", () => {
     )
   })
 
+  it("refuses a paste that would take the canvas past 2000 lines", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      items: [
+        canvasNote(1, "One", { x: 40 }),
+        canvasNote(2, "Two", { x: 400 }),
+      ],
+      connectors: Array.from({ length: 2000 }, (_, n) =>
+        canvasConnector(n + 1, 1, 2)
+      ),
+      tasks: [],
+    })
+    renderCanvasEditor()
+    await screen.findAllByRole("note")
+    const clip = {
+      mark: CLIP_MARK,
+      version: 1,
+      id: "lines",
+      canvasId: 8,
+      origin: { x: 0, y: 0 },
+      items: [
+        {
+          key: "a",
+          kind: "note",
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 120,
+          z: 1,
+          parent: null,
+          data: { text: "A" },
+        },
+        {
+          key: "b",
+          kind: "note",
+          x: 300,
+          y: 0,
+          width: 200,
+          height: 120,
+          z: 2,
+          parent: null,
+          data: { text: "B" },
+        },
+      ],
+      lines: [{ source: "a", target: "b", data: {} }],
+    }
+    pane().focus()
+    document.dispatchEvent(clipboardEvent("paste", JSON.stringify(clip)).event)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A canvas holds up to 2000 lines"
+    )
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+    expect(batches).toEqual([])
+  })
+
   it("leaves a copy or paste in a field to the field", async () => {
     const { batches } = setupTwo()
     renderCanvasEditor()

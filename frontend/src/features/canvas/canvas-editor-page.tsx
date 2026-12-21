@@ -156,6 +156,7 @@ import {
   CLIP_MAX_BYTES,
   copyOf,
   ITEMS_MAX,
+  LINES_MAX,
   parseClip,
   PASTE_STEP,
   pasteOf,
@@ -3826,6 +3827,13 @@ function Editor({
     if (items.length + clip.items.length > ITEMS_MAX) {
       setProblem(
         `A canvas holds up to ${ITEMS_MAX} items, so ${countOf(clip.items.length)} more do not fit.`
+      )
+      return
+    }
+    // The server refuses a batch past the lines' limit too, every time.
+    if (lines.length + clip.lines.length > LINES_MAX) {
+      setProblem(
+        `A canvas holds up to ${LINES_MAX} lines, so the ${clip.lines.length === 1 ? "line" : `${clip.lines.length} lines`} of this copy do not fit.`
       )
       return
     }

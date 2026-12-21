@@ -46,6 +46,7 @@ const CLIP_VERSION = 1
 
 /** The API's limits (spec 8.2). */
 export const ITEMS_MAX = 2000
+export const LINES_MAX = 2000
 const COORD_MAX = 1_000_000
 const CARD_MIN_HEIGHT = 72
 const NOTE_MIN_SIZE = 40
