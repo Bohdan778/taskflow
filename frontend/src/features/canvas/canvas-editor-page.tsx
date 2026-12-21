@@ -1515,7 +1515,9 @@ function Editor({
             ? `the note “${firstLine(item.data.text)}”`
             : "an empty note"
         case "text":
-          return `the text “${firstLine(item.data.text)}”`
+          return item.data.text.trim()
+            ? `the text “${firstLine(item.data.text)}”`
+            : "an empty text"
       }
     },
     [tasksById]
@@ -3073,7 +3075,7 @@ function Editor({
                                 ? `Section: ${item.data.name}`
                                 : item.kind === "note"
                                   ? `Note: ${firstLine(item.data.text) || "empty"}`
-                                  : `Text: ${firstLine(item.data.text)}`}
+                                  : `Text: ${firstLine(item.data.text) || "empty"}`}
                           </span>
                         </DropdownMenuItem>
                       ))}
