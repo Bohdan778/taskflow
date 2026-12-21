@@ -409,10 +409,16 @@ const TABBABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(", ")
 
-/** The page's Tab stops in document order, without what is hidden or inert. */
+/**
+ * The page's Tab stops in document order, without what is hidden, inert
+ * or not drawn (CSS display or visibility, where the browser can tell).
+ */
 function tabbables(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(TABBABLE)].filter(
-    (el) => !el.closest("[hidden], [inert], [aria-hidden='true']")
+    (el) =>
+      !el.closest("[hidden], [inert], [aria-hidden='true']") &&
+      (typeof el.checkVisibility !== "function" ||
+        el.checkVisibility({ visibilityProperty: true }))
   )
 }
 
