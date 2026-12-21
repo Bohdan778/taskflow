@@ -96,6 +96,9 @@ describe("Quick Create on the canvas", () => {
       await screen.findByRole("article", { name: "Renew domain" })
     ).toBeInTheDocument()
     expect(taskCreates).toEqual([{ title: "Renew domain", priority: 3 }])
+    expect(screen.getByRole("region", { name: "Notice" })).toHaveTextContent(
+      "Created “Renew domain”."
+    )
     expect(
       screen.queryByRole("textbox", { name: "New task title" })
     ).not.toBeInTheDocument()
@@ -129,6 +132,9 @@ describe("Quick Create on the canvas", () => {
     expect(taskCreates).toEqual([
       { title: "Rate limits", priority: 3, project_id: 4 },
     ])
+    expect(screen.getByRole("region", { name: "Notice" })).toHaveTextContent(
+      "Created “Rate limits” in Backend."
+    )
     await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
     const sectionId = "00000000-0000-4000-8000-000000000010"
     expect(created(batches)).toEqual([

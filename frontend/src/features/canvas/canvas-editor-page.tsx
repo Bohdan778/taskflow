@@ -1553,11 +1553,12 @@ function Editor({
     )
     setQuick(null)
     setSelected(new Set([clientId]))
-    setAnnouncement(
-      project
-        ? `Created “${created.title}” in ${project.name}.`
-        : `Created “${created.title}”.`
-    )
+    // Seen, not only read out: where the task went (spec 6.4).
+    const text = project
+      ? `Created “${created.title}” in ${project.name}.`
+      : `Created “${created.title}”.`
+    setAnnouncement(text)
+    setNotice({ text })
     paneRef.current?.focus({ preventScroll: true })
   }
 
