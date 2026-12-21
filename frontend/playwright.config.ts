@@ -62,6 +62,18 @@ export default defineConfig({
         storageState: STATE_FILE,
       },
     },
+    // Canvas performance (#228): only with E2E_PERF=1 (CI runs it after the
+    // scenarios), with a user and 1200 tasks of its own, so the other
+    // scenarios never see them.
+    ...(process.env.E2E_PERF
+      ? [
+          {
+            name: "perf",
+            testMatch: /.*\.perf\.ts$/,
+            use: { ...devices["Desktop Chrome"] },
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: `npm run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,

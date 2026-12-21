@@ -1,0 +1,355 @@
+import { randomUUID } from "node:crypto"
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+
+import { expect, test, type Browser, type Page } from "@playwright/test"
+
+import {
+  seedCanvas,
+  seedProjects,
+  seedTasks,
+  type Seeded,
+} from "./canvas-seed.ts"
+import { SCREENSHOT_DIR } from "./env.ts"
+import { api, logShot } from "./helpers.ts"
+
+/**
+ * Canvas performance (#228, spec 11): a canvas of 500 and one of 2000
+ * items (the limit, spec 8.2) are opened and used in Chromium, at full CPU
+ * speed and at 4x slowdown, a stand-in for an ordinary laptop (the same as
+ * the spike, docs/canvas/spike-213.md).
+ *
+ * Measured for each canvas and speed, in two views: the whole canvas on
+ * screen (what the first opening shows: Fit to screen) and 100 % at the top
+ * left (a canvas opened again where it was left):
+ * - open: ms from the start of the navigation to the first items on screen;
+ * - pan (the wheel), zoom (Ctrl + wheel) and, at 100 %, dragging a card:
+ *   frames per second, the 95th percentile of the frame time and the frames
+ *   longer than 33 ms (under 30 fps).
+ *
+ * The numbers go to e2e-screenshots/perf (results.json, summary.md, part of
+ * the CI artifact) and to the job's summary. The test fails when the spec's
+ * target is missed for 500 items at 4x (open over 1.5 s, under 30 fps) or
+ * the budget below for 2000. It runs on its own (E2E_PERF=1, the "perf"
+ * project in playwright.config.ts): its own user, 1200 tasks of its own.
+ */
+
+const OUT = resolve(SCREENSHOT_DIR, "perf")
+const VIEWPORT = { width: 1440, height: 900 }
+
+/** What the check holds a canvas to, at 4x slowdown, in each view. */
+const BUDGET = {
+  500: { openMs: 1500, fps: 30 },
+  2000: { openMs: 3500, fps: 30 },
+} as const
+
+type Frames = { fps: number; p95: number; over33: number; frames: number }
+type Run = {
+  items: number
+  cpu: number
+  view: "fit" | "100%"
+  openMs: number
+  rendered: number
+  pan: Frames
+  zoom: Frames
+  drag?: Frames
+}
+
+// Seeding 1200 tasks and the openings at 4x take a few minutes.
+test.describe.configure({ mode: "serial", timeout: 10 * 60_000 })
+
+let user: { email: string; password: string }
+const canvases: Record<number, Seeded> = {}
+const runs: Run[] = []
+
+test.beforeAll(async () => {
+  user = {
+    email: `e2e-perf-${randomUUID()}@example.com`,
+    password: `E2e-${randomUUID()}`,
+  }
+  await api("/auth/register", { body: user })
+  const { access_token: token } = await api<{ access_token: string }>(
+    "/auth/login",
+    { body: user }
+  )
+  const projects = await seedProjects(token, "Perf")
+  const tasks = await seedTasks(token, "Perf", 1200, projects)
+  for (const size of [500, 2000] as const) {
+    canvases[size] = await seedCanvas(
+      token,
+      `Perf ${size}`,
+      size,
+      tasks,
+      projects
+    )
+  }
+  mkdirSync(OUT, { recursive: true })
+})
+
+/** A logged-in page of the perf user, `cpu` times slower. */
+async function newPage(browser: Browser, cpu: number, colorScheme = "light") {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    colorScheme: colorScheme as "light" | "dark",
+    locale: "en-US",
+    timezoneId: "UTC",
+  })
+  const page = await context.newPage()
+  await page.goto("/login")
+  await page.getByLabel("Email").fill(user.email)
+  await page.getByLabel("Password", { exact: true }).fill(user.password)
+  await page.getByRole("button", { name: "Log in" }).click()
+  await expect(
+    page.getByRole("heading", { name: "Dashboard", exact: true })
+  ).toBeVisible()
+  if (cpu > 1) {
+    const cdp = await context.newCDPSession(page)
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu })
+  }
+  return page
+}
+
+/**
+ * Opens the canvas in a fresh document and returns the ms from the start of
+ * the navigation until items are on screen (React Flow shows a node once it
+ * has measured it), and how many nodes are rendered then.
+ */
+async function open(page: Page, canvasId: number) {
+  await page.goto(`/canvas/${canvasId}`, { waitUntil: "commit" })
+  // The e2e files build without the DOM's types: the page's globals are
+  // reached through globalThis with the shape used here.
+  const handle = await page.waitForFunction(
+    () => {
+      const g = globalThis as unknown as {
+        document: {
+          querySelectorAll(s: string): ArrayLike<{
+            style: { visibility: string }
+          }>
+        }
+        performance: { now(): number }
+      }
+      const nodes = Array.from(g.document.querySelectorAll(".react-flow__node"))
+      const shown = nodes.some((n) => n.style.visibility !== "hidden")
+      return shown ? { at: g.performance.now(), rendered: nodes.length } : null
+    },
+    undefined,
+    { polling: "raf", timeout: 60_000 }
+  )
+  const { at, rendered } = (await handle.jsonValue())!
+  return { openMs: Math.round(at), rendered }
+}
+
+/** Runs `action` while counting animation frames. */
+async function frames(page: Page, action: () => Promise<void>) {
+  await page.evaluate(() => {
+    const w = globalThis as unknown as {
+      __frames: number[]
+      __measuring: boolean
+      requestAnimationFrame(f: (t: number) => void): number
+    }
+    w.__frames = []
+    w.__measuring = true
+    const loop = (t: number) => {
+      w.__frames.push(t)
+      if (w.__measuring) w.requestAnimationFrame(loop)
+    }
+    w.requestAnimationFrame(loop)
+  })
+  await action()
+  const times = await page.evaluate(() => {
+    const w = globalThis as unknown as {
+      __frames: number[]
+      __measuring: boolean
+    }
+    w.__measuring = false
+    return w.__frames
+  })
+  const gaps = times.slice(1).map((t, i) => t - times[i])
+  const sorted = [...gaps].sort((a, b) => a - b)
+  const seconds = (times.at(-1)! - times[0]) / 1000
+  return {
+    fps: Math.round((gaps.length / seconds) * 10) / 10,
+    p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] ?? 0),
+    over33: gaps.filter((g) => g > 33.4).length,
+    frames: gaps.length,
+  }
+}
+
+const tick = (page: Page) => page.waitForTimeout(16)
+
+/** Middle of the canvas pane, clear of the panels. */
+async function centre(page: Page) {
+  const box = await page.locator(".canvas-editor").boundingBox()
+  expect(box).not.toBeNull()
+  return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
+}
+
+async function pan(page: Page) {
+  const c = await centre(page)
+  await page.mouse.move(c.x, c.y)
+  for (let i = 0; i < 90; i++) {
+    await page.mouse.wheel(i < 45 ? 24 : -24, i < 45 ? 12 : -12)
+    await tick(page)
+  }
+}
+
+async function zoom(page: Page) {
+  const c = await centre(page)
+  await page.mouse.move(c.x, c.y)
+  await page.keyboard.down("Control")
+  for (let i = 0; i < 60; i++) {
+    await page.mouse.wheel(0, i < 30 ? -40 : 40)
+    await tick(page)
+  }
+  await page.keyboard.up("Control")
+}
+
+/** Drags the top left card of the first section 270 px and back. */
+async function dragCard(page: Page) {
+  const card = page.locator(".react-flow__node-task").first()
+  const box = await card.boundingBox()
+  expect(box).not.toBeNull()
+  const from = { x: box!.x + 60, y: box!.y + 20 }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  for (let i = 1; i <= 45; i++) {
+    await page.mouse.move(from.x + i * 3, from.y + i * 2)
+    await tick(page)
+  }
+  for (let i = 44; i >= 0; i--) {
+    await page.mouse.move(from.x + i * 3, from.y + i * 2)
+    await tick(page)
+  }
+  await page.mouse.up()
+}
+
+for (const size of [500, 2000] as const) {
+  for (const cpu of [1, 4]) {
+    test(`${size} items at ${cpu}x CPU`, async ({ browser }) => {
+      const { canvasId } = canvases[size]
+      const page = await newPage(browser, cpu)
+
+      // The first opening: no view kept yet, so the whole canvas is fitted.
+      await page.evaluate(
+        (id) => localStorage.removeItem(`taskflow.canvas-viewport.${id}`),
+        canvasId
+      )
+      const fit = await open(page, canvasId)
+      await expect(page.getByText("Loading", { exact: false })).toHaveCount(0)
+      runs.push({
+        items: size,
+        cpu,
+        view: "fit",
+        ...fit,
+        pan: await frames(page, () => pan(page)),
+        zoom: await frames(page, () => zoom(page)),
+      })
+
+      // Opened again where it was left: 100 % at the top left.
+      await page.evaluate(
+        (id) =>
+          localStorage.setItem(
+            `taskflow.canvas-viewport.${id}`,
+            JSON.stringify({ x: 40, y: 40, zoom: 1 })
+          ),
+        canvasId
+      )
+      const near = await open(page, canvasId)
+      await expect(page.locator(".react-flow__node-task").first()).toBeVisible()
+      const run: Run = {
+        items: size,
+        cpu,
+        view: "100%",
+        ...near,
+        pan: await frames(page, () => pan(page)),
+        zoom: await frames(page, () => zoom(page)),
+      }
+      await page.evaluate(
+        (id) =>
+          localStorage.setItem(
+            `taskflow.canvas-viewport.${id}`,
+            JSON.stringify({ x: 40, y: 40, zoom: 1 })
+          ),
+        canvasId
+      )
+      await open(page, canvasId)
+      run.drag = await frames(page, () => dragCard(page))
+      runs.push(run)
+      // The card went back where it was; nothing was left unsaved.
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+      await page.context().close()
+
+      for (const r of runs.filter((r) => r.items === size && r.cpu === cpu)) {
+        console.log(JSON.stringify(r))
+      }
+      if (cpu === 4) {
+        for (const r of runs.filter((r) => r.items === size && r.cpu === 4)) {
+          expect
+            .soft(r.openMs, `open, ${size} items, ${r.view}`)
+            .toBeLessThanOrEqual(BUDGET[size].openMs)
+          for (const action of ["pan", "zoom", "drag"] as const) {
+            const f = r[action]
+            if (!f) continue
+            expect
+              .soft(f.fps, `${action} fps, ${size} items, ${r.view}`)
+              .toBeGreaterThanOrEqual(BUDGET[size].fps)
+          }
+        }
+      }
+    })
+  }
+}
+
+test("screenshots of both canvases in both themes", async ({ browser }) => {
+  for (const colorScheme of ["light", "dark"]) {
+    const page = await newPage(browser, 1, colorScheme)
+    for (const size of [500, 2000] as const) {
+      const { canvasId } = canvases[size]
+      for (const view of ["fit", "100%"] as const) {
+        await page.evaluate(
+          ([id, v]) =>
+            v === "fit"
+              ? localStorage.removeItem(`taskflow.canvas-viewport.${id}`)
+              : localStorage.setItem(
+                  `taskflow.canvas-viewport.${id}`,
+                  JSON.stringify({ x: 40, y: 40, zoom: 1 })
+                ),
+          [canvasId, view] as const
+        )
+        await open(page, canvasId)
+        await page.waitForTimeout(500)
+        const name = `canvas-${size}-${view === "fit" ? "fit" : "100"}-${colorScheme}`
+        await page.screenshot({
+          path: resolve(OUT, `${name}.png`),
+          animations: "disabled",
+        })
+        await logShot(page, `perf/${name}`)
+      }
+    }
+    await page.context().close()
+  }
+})
+
+test.afterAll(() => {
+  if (runs.length === 0) return
+  writeFileSync(resolve(OUT, "results.json"), JSON.stringify(runs, null, 2))
+  const cell = (f?: Frames) => (f ? `${f.fps} / ${f.p95} / ${f.over33}` : "")
+  const summary = [
+    "## Canvas performance (#228)",
+    "",
+    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms.",
+    "",
+    "| items | CPU | view | open ms | nodes rendered | pan | zoom | drag card |",
+    "|---|---|---|---|---|---|---|---|",
+    ...runs.map(
+      (r) =>
+        `| ${r.items} | ${r.cpu}x | ${r.view} | ${r.openMs} | ${r.rendered} | ${cell(r.pan)} | ${cell(r.zoom)} | ${cell(r.drag)} |`
+    ),
+    "",
+  ].join("\n")
+  writeFileSync(resolve(OUT, "summary.md"), summary)
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
+  }
+  console.log(summary)
+})

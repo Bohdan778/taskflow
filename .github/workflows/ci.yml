@@ -189,9 +189,23 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
         working-directory: frontend
+      # E2E_PRINT_SHOTS: each screenshot also goes to this log as a small
+      # JPEG (a "SHOT <name> <base64>" line), for whoever cannot download
+      # the artifact.
       - name: Playwright
         run: npm run e2e
         working-directory: frontend
+        env:
+          E2E_PRINT_SHOTS: "1"
+      # Canvas performance (#228, spec 11): canvases of 500 and 2000 items
+      # opened, panned, zoomed and dragged in Chromium at full speed and at
+      # 4x CPU slowdown; the table goes to the job's summary and
+      # e2e-screenshots/perf.
+      - name: Canvas performance
+        run: npm run e2e:perf
+        working-directory: frontend
+        env:
+          E2E_PRINT_SHOTS: "1"
       - name: Screenshots (light and dark)
         if: always()
         uses: actions/upload-artifact@v7
