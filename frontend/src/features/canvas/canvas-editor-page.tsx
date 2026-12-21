@@ -191,6 +191,7 @@ import {
   SHAPE_MIN_SIZE,
   SHAPE_WIDTH,
   shapeName,
+  shapeTitle,
   type ShapeBorder,
   type ShapeFill,
   type ShapeKind,
@@ -1758,7 +1759,7 @@ function Editor({
           ]
         }
         if (item.kind === "shape") {
-          const name = shapeName(item.data.shape)
+          const title = shapeTitle(item.data.shape)
           return [
             {
               ...placed(item),
@@ -1767,8 +1768,8 @@ function Editor({
               height: live[item.clientId]?.height ?? item.height,
               zIndex: item.z,
               ariaLabel: item.data.text.trim()
-                ? `${name[0].toUpperCase()}${name.slice(1)}: ${firstLine(item.data.text)}`
-                : `${name[0].toUpperCase()}${name.slice(1)}`,
+                ? `${title}: ${firstLine(item.data.text)}`
+                : title,
               data: elementData.get(item.clientId) as ShapeNode["data"],
             },
           ]
@@ -3511,7 +3512,7 @@ function Editor({
                                 : item.kind === "note"
                                   ? `Note: ${firstLine(item.data.text) || "empty"}`
                                   : item.kind === "shape"
-                                    ? `${SHAPE_KINDS.find((k) => k.value === item.data.shape)!.name}: ${firstLine(item.data.text) || "empty"}`
+                                    ? `${shapeTitle(item.data.shape)}: ${firstLine(item.data.text) || "empty"}`
                                     : `Text: ${firstLine(item.data.text) || "empty"}`}
                           </span>
                         </DropdownMenuItem>

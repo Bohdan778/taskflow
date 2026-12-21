@@ -6,6 +6,7 @@ import {
   drawnFrame,
   shapeData,
   shapeName,
+  shapeTitle,
   textInset,
 } from "@/features/canvas/shapes"
 
@@ -25,6 +26,7 @@ describe("shapeData", () => {
 
 describe("names", () => {
   it("names each kind for a sentence", () => {
+    expect(shapeTitle("rounded")).toBe("Rounded rectangle")
     expect(shapeName("rounded")).toBe("rounded rectangle")
     expect(aShape("rectangle")).toBe("a rectangle")
     expect(aShape("ellipse")).toBe("an ellipse")

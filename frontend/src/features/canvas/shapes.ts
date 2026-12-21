@@ -66,9 +66,14 @@ export function shapeData(data: unknown): Required<ShapeData> {
   }
 }
 
+/** "Rectangle", "Ellipse"…: the kind as a title (a label, a menu). */
+export function shapeTitle(kind: ShapeKind): string {
+  return SHAPE_KINDS.find((k) => k.value === kind)!.name
+}
+
 /** "rectangle", "ellipse"…: the kind in a sentence ("Added an ellipse."). */
 export function shapeName(kind: ShapeKind): string {
-  return SHAPE_KINDS.find((k) => k.value === kind)!.name.toLowerCase()
+  return shapeTitle(kind).toLowerCase()
 }
 
 /** "a rectangle", "an ellipse". */
