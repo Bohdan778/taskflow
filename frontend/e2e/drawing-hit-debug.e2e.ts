@@ -75,4 +75,45 @@ test("debug: hit test on a stroke", async ({ page }, testInfo) => {
     return out
   })
   console.log("HITDEBUG " + JSON.stringify(report))
+  await page.reload()
+  await page.getByRole("group", { name: "Drawing, medium" }).waitFor()
+  const at = await page.evaluate(() => {
+    const line = document.querySelector<SVGPathElement>(".canvas-drawing-line")!
+    const hit = document.querySelector<SVGPathElement>(".canvas-drawing-hit")!
+    const mid = line.getPointAtLength(line.getTotalLength() / 4)
+    const p = new DOMPoint(mid.x, mid.y).matrixTransform(
+      line.ownerSVGElement!.getScreenCTM()!
+    )
+    const b = hit.getBoundingClientRect()
+    return { x: p.x, y: p.y, hitRect: [b.x, b.y, b.width, b.height] }
+  })
+  const events: string[] = []
+  await page.exposeFunction("logEvent", (e: string) => events.push(e))
+  await page.evaluate(() => {
+    for (const type of [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "click",
+    ]) {
+      document.addEventListener(
+        type,
+        (e) => {
+          const t = e.target as Element
+          ;(window as unknown as { logEvent(s: string): void }).logEvent(
+            `${type}:${t.tagName}.${t.getAttribute("class") ?? ""}`.slice(0, 80)
+          )
+        },
+        true
+      )
+    }
+  })
+  await page.mouse.click(at.x, at.y)
+  await page.waitForTimeout(500)
+  const after = await page.evaluate(() => ({
+    nodeClass: document.querySelector(".react-flow__node-drawing")!.className,
+    bar: document.body.innerText.includes("1 drawing selected"),
+  }))
+  console.log("HITDEBUG2 " + JSON.stringify({ at, events, after }))
 })
