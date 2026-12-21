@@ -69,6 +69,7 @@ from app.modules.canvases.schemas import (
     PREVIEW_MAX,
     SECTION_MIN_HEIGHT,
     SECTION_MIN_WIDTH,
+    SHAPE_MIN_SIZE,
     ConnectorChanges,
     ItemChanges,
     ItemCreate,
@@ -76,6 +77,7 @@ from app.modules.canvases.schemas import (
     NoteData,
     SectionData,
     SectionItemCreate,
+    ShapeData,
     TaskCardData,
     TaskItemCreate,
     TextData,
@@ -467,10 +469,20 @@ def _check_item(item: CanvasItem) -> None:
         _check_data(
             item, TextData, "A text keeps a text of up to 2000 characters, a size, bold and a color"
         )
+    elif item.kind == CanvasItemKind.SHAPE:
+        if item.width < SHAPE_MIN_SIZE or item.height < SHAPE_MIN_SIZE:
+            raise InvalidItem(
+                f"A shape is at least {SHAPE_MIN_SIZE} by {SHAPE_MIN_SIZE} (item {item.id})"
+            )
+        _check_data(
+            item,
+            ShapeData,
+            "A shape keeps its kind, a fill, a border and a text of up to 2000 characters",
+        )
 
 
-def _check_data(item: CanvasItem, schema: type[NoteData | TextData], what: str) -> None:
-    """An updated note's or text's data as its schema has it: defaults
+def _check_data(item: CanvasItem, schema: type[NoteData | TextData | ShapeData], what: str) -> None:
+    """An updated note's, text's or shape's data as its schema has it: defaults
     filled in, anything else a 422."""
     try:
         data = schema.model_validate(item.data).model_dump()
