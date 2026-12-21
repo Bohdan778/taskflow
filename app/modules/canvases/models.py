@@ -36,6 +36,7 @@ NAME_MAX = 100
 # Constraint names the service recognizes in database errors.
 UNIQUE_TASK = "uq_canvas_items_canvas_id_task_id"
 UNIQUE_ITEM_CLIENT_ID = "uq_canvas_items_canvas_id_client_id"
+UNIQUE_CONNECTOR_CLIENT_ID = "uq_canvas_connectors_canvas_id_client_id"
 ITEM_DATA_SIZE = "ck_canvas_items_data_size"
 
 
@@ -131,12 +132,12 @@ class CanvasItem(Base):
 
 
 class CanvasConnector(Base):
-    """A line between two items of one canvas (stage B4): only drawn, it
-    does not change the tasks."""
+    """A line between two items of one canvas (stage B4, #221): only drawn,
+    it does not change the tasks. Its data is schemas.ConnectorData."""
 
     __tablename__ = "canvas_connectors"
     __table_args__ = (
-        UniqueConstraint("canvas_id", "client_id", name="uq_canvas_connectors_canvas_id_client_id"),
+        UniqueConstraint("canvas_id", "client_id", name=UNIQUE_CONNECTOR_CLIENT_ID),
         CheckConstraint("source_id <> target_id", name="ck_canvas_connectors_two_ends"),
         _data_size_check("canvas_connectors"),
     )

@@ -120,6 +120,7 @@ export function renderCanvases() {
 
 type CanvasDetail = components["schemas"]["CanvasDetail"]
 type CanvasItem = components["schemas"]["CanvasItemRead"]
+type CanvasConnector = components["schemas"]["CanvasConnectorRead"]
 type CanvasChanges = components["schemas"]["CanvasChanges"]
 type Task = components["schemas"]["TaskRead"]
 type Project = components["schemas"]["ProjectRead"]
@@ -168,6 +169,30 @@ export function canvasSection(
   })
 }
 
+/** A line between two items, as GET /canvases/{id} returns it (#221). */
+export function canvasConnector(
+  id: number,
+  sourceId: number,
+  targetId: number,
+  data: Partial<CanvasConnector["data"]> = {}
+): CanvasConnector {
+  return {
+    id,
+    client_id: `00000000-0000-4000-9000-${String(id).padStart(12, "0")}`,
+    source_id: sourceId,
+    target_id: targetId,
+    data: {
+      arrows: "end",
+      line: "solid",
+      color: "default",
+      label: "",
+      source_side: null,
+      target_side: null,
+      ...data,
+    },
+  }
+}
+
 /**
  * Stubs the editor's API for canvas `id`: GET /canvases/{id} answers with
  * the items (read at call time, so a test can change them) and the tasks of
@@ -180,12 +205,14 @@ export function canvasSection(
  * list (a slow reload, say), and `projectList` GET /projects. DELETE
  * /tasks/{id} removes a task and its cards, unless `taskDelete` answers
  * instead. Batches, task patches and the bodies of
- * created tasks are recorded.
+ * created tasks are recorded. `connectors` (#221) are the canvas's lines,
+ * kept up to date by the batches as the server would.
  */
 export function stubCanvasEditor(
   id: number,
   {
     items,
+    connectors = [],
     tasks,
     projects = [],
     changes,
@@ -196,6 +223,7 @@ export function stubCanvasEditor(
     taskDelete,
   }: {
     items: CanvasItem[]
+    connectors?: CanvasConnector[]
     tasks: Task[]
     projects?: Project[]
     changes?: Handler
@@ -223,7 +251,7 @@ export function stubCanvasEditor(
       updated_at: "2026-12-20T10:00:00Z",
     },
     items: [...items],
-    connectors: [],
+    connectors: [...connectors],
     tasks: tasks.filter((t) => items.some((i) => i.task_id === t.id)),
   })
   const extra: Record<string, Handler> = {
@@ -279,7 +307,60 @@ export function stubCanvasEditor(
         }
       }
       for (const [item, p] of placed) item.parent_id = parentOf(p)
-      return json(200, { items: saved, ids, skipped: [] })
+      // Lines go with their items, then the batch's own (as the server).
+      const alive = new Set(items.map((i) => i.id))
+      for (let at = connectors.length - 1; at >= 0; at--) {
+        const c = connectors[at]
+        if (!alive.has(c.source_id) || !alive.has(c.target_id)) {
+          connectors.splice(at, 1)
+        }
+      }
+      const lines = body.connectors ?? {}
+      for (const gone of lines.delete ?? []) {
+        const at = connectors.findIndex((c) => c.id === gone)
+        if (at >= 0) connectors.splice(at, 1)
+      }
+      const savedLines: CanvasConnector[] = []
+      const lineIds: Record<string, number> = {}
+      const dropped: string[] = []
+      const endOf = (clientId?: string | null, itemId?: number | null) =>
+        items.find((i) =>
+          clientId ? i.client_id === clientId : i.id === itemId
+        )?.id
+      for (const c of lines.create ?? []) {
+        const source = endOf(c.source_client_id, c.source_id)
+        const target = endOf(c.target_client_id, c.target_id)
+        if (source === undefined || target === undefined) {
+          dropped.push(c.client_id)
+          continue
+        }
+        const made = {
+          ...canvasConnector(nextId++, source, target, c.data ?? {}),
+          client_id: c.client_id,
+        }
+        connectors.push(made)
+        savedLines.push(made)
+        lineIds[c.client_id] = made.id
+      }
+      const skippedLines: number[] = []
+      for (const u of lines.update ?? []) {
+        const at = connectors.findIndex((c) => c.id === u.id)
+        if (at < 0) {
+          skippedLines.push(u.id)
+          continue
+        }
+        connectors[at] = { ...connectors[at], data: u.data }
+        savedLines.push(connectors[at])
+      }
+      return json(200, {
+        items: saved,
+        ids,
+        skipped: [],
+        connectors: savedLines,
+        connector_ids: lineIds,
+        skipped_connectors: skippedLines,
+        dropped_connectors: dropped,
+      })
     },
   }
   if (board) extra["GET /api/v1/tasks"] = () => board(tasks)
@@ -350,6 +431,7 @@ export function stubCanvasEditor(
     ...stub,
     batches,
     items,
+    connectors,
     taskPatches,
     taskCreates,
     taskDeletes,

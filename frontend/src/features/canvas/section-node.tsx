@@ -29,6 +29,7 @@ import {
 } from "lucide-react"
 import { memo, useRef, useState, type KeyboardEvent } from "react"
 
+import { ConnectorHandles } from "@/features/canvas/connector-edge"
 import { SECTION_HEADER } from "@/features/canvas/sections"
 import { SECTION_MIN_HEIGHT, SECTION_MIN_WIDTH } from "@/features/canvas/sync"
 
@@ -206,6 +207,7 @@ export const SectionCardNode = memo(function SectionCardNode({
           )}
         </header>
       </section>
+      <ConnectorHandles />
       {selected && !collapsed && (
         <NodeResizeControl
           variant={ResizeControlVariant.Handle}

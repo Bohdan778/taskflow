@@ -789,7 +789,10 @@ export interface paths {
          *     nothing, so a repeated batch is safe. An update of an item no longer on
          *     the canvas is skipped (its id is in `skipped`); a delete of one does
          *     nothing. Items are task cards and sections; parent_client_id or
-         *     parent_id puts an item in a section, null takes it out.
+         *     parent_id puts an item in a section, null takes it out. Connectors come
+         *     after the items: a line's ends are items of this canvas, by id or by
+         *     client_id (also items created in the batch); a line with an end not on
+         *     the canvas is not saved and its client_id is in `dropped_connectors`.
          */
         post: operations["apply_changes_api_v1_canvases__canvas_id__changes_post"];
         delete?: never;
@@ -949,18 +952,22 @@ export interface components {
         };
         /**
          * CanvasChanges
-         * @description Body of POST /canvases/{id}/changes: applied all or nothing, deletes
-         *     first, then creates, then updates. Connectors get a field of their own
-         *     in stage B.
+         * @description Body of POST /canvases/{id}/changes: applied all or nothing. Items
+         *     first (deletes, creates, updates), then connectors (deletes, creates,
+         *     updates), so a line can join items created in the same batch.
          */
         CanvasChanges: {
             items?: components["schemas"]["ItemChanges"];
+            connectors?: components["schemas"]["ConnectorChanges"];
         };
         /**
          * CanvasChangesResult
          * @description items: every created, repeated or updated item as saved. ids: the
          *     client_id of each created or repeated item and its id. skipped: ids of
          *     updates whose item is no longer on the canvas (the client drops them).
+         *     The connector_ fields say the same of connectors; dropped_connectors:
+         *     client_ids of creates not saved because an end is not an item of this
+         *     canvas (the client drops them too).
          */
         CanvasChangesResult: {
             /** Items */
@@ -971,6 +978,16 @@ export interface components {
             };
             /** Skipped */
             skipped: number[];
+            /** Connectors */
+            connectors: components["schemas"]["CanvasConnectorRead"][];
+            /** Connector Ids */
+            connector_ids: {
+                [key: string]: number;
+            };
+            /** Skipped Connectors */
+            skipped_connectors: number[];
+            /** Dropped Connectors */
+            dropped_connectors: string[];
         };
         /** CanvasConnectorRead */
         CanvasConnectorRead: {
@@ -1113,6 +1130,82 @@ export interface components {
             name?: string;
             /** Description */
             description?: string | null;
+        };
+        /** ConnectorChanges */
+        ConnectorChanges: {
+            /** Create */
+            create?: components["schemas"]["ConnectorCreate"][];
+            /** Update */
+            update?: components["schemas"]["ConnectorUpdate"][];
+            /** Delete */
+            delete?: number[];
+        };
+        /**
+         * ConnectorCreate
+         * @description A line from one item of the canvas to another (#221). Each end is
+         *     given once: by the item's id or by its client_id (also an item created
+         *     in the same batch). An end that is not an item of this canvas drops the
+         *     line (dropped_connectors), as a stale parent does for an item.
+         */
+        ConnectorCreate: {
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** Source Id */
+            source_id?: number | null;
+            /** Source Client Id */
+            source_client_id?: string | null;
+            /** Target Id */
+            target_id?: number | null;
+            /** Target Client Id */
+            target_client_id?: string | null;
+            data?: components["schemas"]["ConnectorData"];
+        };
+        /**
+         * ConnectorData
+         * @description How a connector is drawn (#221, spec 6.7). The color is a name, not
+         *     a hex, so the dark theme shows its own shade of it (spec 6.6). The sides
+         *     say where the line meets its items (null: wherever is nearest).
+         */
+        ConnectorData: {
+            /**
+             * Arrows
+             * @default end
+             * @enum {string}
+             */
+            arrows: "end" | "both" | "none";
+            /**
+             * Line
+             * @default solid
+             * @enum {string}
+             */
+            line: "solid" | "dashed";
+            /**
+             * Color
+             * @default default
+             * @enum {string}
+             */
+            color: "default" | "blue" | "green" | "amber" | "red" | "violet" | "pink" | "teal" | "slate";
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /** Source Side */
+            source_side?: ("top" | "right" | "bottom" | "left") | null;
+            /** Target Side */
+            target_side?: ("top" | "right" | "bottom" | "left") | null;
+        };
+        /**
+         * ConnectorUpdate
+         * @description A connector's new data, replaced whole; its ends never change.
+         */
+        ConnectorUpdate: {
+            /** Id */
+            id: number;
+            data: components["schemas"]["ConnectorData"];
         };
         /**
          * DailyProgress

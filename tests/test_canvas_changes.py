@@ -8,6 +8,14 @@ from sqlalchemy import text
 from app.modules.canvases.schemas import ITEMS_MAX
 from tests.test_canvases import URL, _canvas, _task, card
 
+# What a batch without connectors answers about them (#221).
+NO_CONNECTORS = {
+    "connectors": [],
+    "connector_ids": {},
+    "skipped_connectors": [],
+    "dropped_connectors": [],
+}
+
 TASKS = "/api/v1/tasks"
 
 
@@ -178,7 +186,7 @@ async def test_delete_removes_items_and_ignores_ids_not_on_the_canvas(client, au
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"items": [], "ids": {}, "skipped": []}
+    assert r.json() == {**NO_CONNECTORS, "items": [], "ids": {}, "skipped": []}
     assert (await _content(client, auth_headers, canvas["id"]))["items"] == []
     assert len((await _content(client, auth_headers, other["id"]))["items"]) == 1
     assert (await client.get(f"{TASKS}/{t2['id']}", headers=auth_headers)).status_code == 200
@@ -195,7 +203,7 @@ async def test_an_item_updated_and_deleted_in_one_batch_is_gone(client, auth_hea
         client, auth_headers, canvas["id"], update=[{"id": item_id, "x": 5}], delete=[item_id]
     )
 
-    assert r.json() == {"items": [], "ids": {}, "skipped": [item_id]}
+    assert r.json() == {**NO_CONNECTORS, "items": [], "ids": {}, "skipped": [item_id]}
     assert (await _content(client, auth_headers, canvas["id"]))["items"] == []
 
 
@@ -230,7 +238,7 @@ async def test_a_card_removed_and_put_back_in_one_batch_stays(
 async def test_an_empty_batch_changes_nothing(client, auth_headers, canvas):
     r = await client.post(f"{URL}/{canvas['id']}/changes", json={}, headers=auth_headers)
     assert r.status_code == 200, r.text
-    assert r.json() == {"items": [], "ids": {}, "skipped": []}
+    assert r.json() == {**NO_CONNECTORS, "items": [], "ids": {}, "skipped": []}
     content = await _content(client, auth_headers, canvas["id"])
     assert content["canvas"]["updated_at"] == canvas["updated_at"]
 
@@ -523,7 +531,7 @@ async def test_a_card_of_a_foreign_task_written_past_the_api_does_not_leak(
     [listed] = (await client.get(URL, headers=auth_headers)).json()
     assert listed["items_count"] == len(listed["preview"]) == 1
     r = await _post(client, auth_headers, canvas["id"], update=[{"id": foreign_item, "x": 1}])
-    assert r.json() == {"items": [], "ids": {}, "skipped": [foreign_item]}
+    assert r.json() == {**NO_CONNECTORS, "items": [], "ids": {}, "skipped": [foreign_item]}
     copy = (await client.post(f"{URL}/{canvas['id']}/duplicate", headers=auth_headers)).json()
     copied = await _content(client, auth_headers, copy["id"])
     assert [i["task_id"] for i in copied["items"]] == [own["id"]]

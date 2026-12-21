@@ -89,3 +89,97 @@
   border-radius: 4px;
   background: var(--card);
 }
+
+/*
+ * Connectors (#221). The four handles of an item are where a line can
+ * start: hidden, and shown on the selected item and, with the Connector
+ * tool, on every item. A section lets the pointer through, but not on them.
+ */
+.canvas-editor .react-flow__handle.canvas-handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ring);
+  background: var(--card);
+  opacity: 0;
+  pointer-events: none !important;
+}
+
+.canvas-editor .react-flow__node.selected .canvas-handle,
+.canvas-editor.canvas-connecting .canvas-handle {
+  opacity: 1;
+  pointer-events: all !important;
+}
+
+/*
+ * Each line's color by name (Tailwind's 600 shade, 400 in the dark theme),
+ * so the theme, not the saved value, decides the shade (spec 6.6).
+ */
+.canvas-editor .canvas-connector {
+  --connector-color: var(--muted-foreground);
+}
+.canvas-editor .canvas-connector-blue {
+  --connector-color: #2563eb;
+}
+.canvas-editor .canvas-connector-green {
+  --connector-color: #16a34a;
+}
+.canvas-editor .canvas-connector-amber {
+  --connector-color: #d97706;
+}
+.canvas-editor .canvas-connector-red {
+  --connector-color: #dc2626;
+}
+.canvas-editor .canvas-connector-violet {
+  --connector-color: #7c3aed;
+}
+.canvas-editor .canvas-connector-pink {
+  --connector-color: #db2777;
+}
+.canvas-editor .canvas-connector-teal {
+  --connector-color: #0d9488;
+}
+.canvas-editor .canvas-connector-slate {
+  --connector-color: #475569;
+}
+.dark .canvas-editor .canvas-connector-blue {
+  --connector-color: #60a5fa;
+}
+.dark .canvas-editor .canvas-connector-green {
+  --connector-color: #4ade80;
+}
+.dark .canvas-editor .canvas-connector-amber {
+  --connector-color: #fbbf24;
+}
+.dark .canvas-editor .canvas-connector-red {
+  --connector-color: #f87171;
+}
+.dark .canvas-editor .canvas-connector-violet {
+  --connector-color: #a78bfa;
+}
+.dark .canvas-editor .canvas-connector-pink {
+  --connector-color: #f472b6;
+}
+.dark .canvas-editor .canvas-connector-teal {
+  --connector-color: #2dd4bf;
+}
+.dark .canvas-editor .canvas-connector-slate {
+  --connector-color: #94a3b8;
+}
+
+.canvas-editor .canvas-connector-path {
+  stroke: var(--connector-color) !important;
+  stroke-width: 2;
+}
+
+.canvas-editor .canvas-connector.is-selected .canvas-connector-path {
+  stroke-width: 3.5;
+}
+
+.canvas-editor .canvas-connector-arrow {
+  fill: var(--connector-color);
+}
+
+.canvas-editor .react-flow__edge:focus-visible .canvas-connector-path {
+  outline: none;
+  stroke-width: 3.5;
+}

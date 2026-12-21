@@ -7,6 +7,7 @@ from app.core.errors import ApiError
 from app.modules.canvases import service as canvas_service
 from app.modules.canvases.schemas import (
     CANVASES_MAX,
+    CONNECTORS_MAX,
     ITEMS_MAX,
     CanvasChanges,
     CanvasChangesResult,
@@ -36,6 +37,11 @@ _HTTP: dict[type[Exception], tuple[int, str, str | None]] = {
         409,
         f"A canvas can hold at most {ITEMS_MAX} items",
         "canvas_items_limit",
+    ),
+    canvas_service.TooManyConnectors: (
+        409,
+        f"A canvas can hold at most {CONNECTORS_MAX} connectors",
+        "canvas_connectors_limit",
     ),
     canvas_service.TaskAlreadyOnCanvas: (
         409,
@@ -159,9 +165,14 @@ async def apply_changes(
     nothing, so a repeated batch is safe. An update of an item no longer on
     the canvas is skipped (its id is in `skipped`); a delete of one does
     nothing. Items are task cards and sections; parent_client_id or
-    parent_id puts an item in a section, null takes it out."""
+    parent_id puts an item in a section, null takes it out. Connectors come
+    after the items: a line's ends are items of this canvas, by id or by
+    client_id (also items created in the batch); a line with an end not on
+    the canvas is not saved and its client_id is in `dropped_connectors`."""
     try:
-        result = await canvas_service.apply_changes(session, current_user.id, canvas_id, data.items)
+        result = await canvas_service.apply_changes(
+            session, current_user.id, canvas_id, data.items, data.connectors
+        )
     except _ERRORS as e:
         raise _http_error(e) from e
     await session.commit()

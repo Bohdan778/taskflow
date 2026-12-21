@@ -233,6 +233,10 @@ describe("applyResult", () => {
         items: [item(1, 7, { x: 5 }), item(4, 10, { client_id: "new" })],
         ids: { new: 4 },
         skipped: [3],
+        connectors: [],
+        connector_ids: {},
+        skipped_connectors: [],
+        dropped_connectors: [],
       }
     )
     expect(next.map((i) => [i.id, i.x])).toEqual([
