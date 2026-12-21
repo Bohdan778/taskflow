@@ -501,8 +501,12 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   const zoom = boxA.width / 160
   const grab = { x: boxB.x + boxB.width / 2, y: boxB.y + boxB.height / 2 }
   const shift = boxA.x + 4 * zoom - boxB.x
+  // React Flow starts a drag once the pointer has moved past its threshold
+  // and measures from there: a 1 px move starts it, so B then trails the
+  // pointer by 1 px and ends 3 px from A's edge.
   await page.mouse.move(grab.x, grab.y)
   await page.mouse.down()
+  await page.mouse.move(grab.x - 1, grab.y)
   await page.mouse.move(grab.x + shift / 2, grab.y, { steps: 4 })
   await page.mouse.move(grab.x + shift, grab.y, { steps: 4 })
   // B follows the pointer, onto A's left edge.
@@ -518,12 +522,13 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
 
   // With Alt held, it goes exactly where it is dragged.
   boxB = (await b.boundingBox())!
+  const middle = { x: boxB.x + boxB.width / 2, y: boxB.y + boxB.height / 2 }
   await page.keyboard.down("Alt")
-  await page.mouse.move(boxB.x + boxB.width / 2, boxB.y + boxB.height / 2)
+  await page.mouse.move(middle.x, middle.y)
   await page.mouse.down()
-  await page.mouse.move(boxB.x + boxB.width / 2 + 4 * zoom, boxB.y + 50, {
-    steps: 4,
-  })
+  // The 1 px that starts the drag, then 4 px more.
+  await page.mouse.move(middle.x + 1, middle.y)
+  await page.mouse.move(middle.x + 1 + 4 * zoom, middle.y, { steps: 4 })
   await page.mouse.up()
   await page.keyboard.up("Alt")
   await expect.poll(async () => Math.round(await xOf("B"))).toBe(104)
