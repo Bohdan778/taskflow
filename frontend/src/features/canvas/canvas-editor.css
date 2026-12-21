@@ -314,3 +314,141 @@
 .dark .canvas-editor .canvas-text-gray {
   color: #9ca3af;
 }
+
+/*
+ * Shapes (#223). The outline lies in an SVG at the item's size; the fill
+ * takes the notes' light shade (their deep one in the dark theme), the
+ * border the text's 700 shade (400 in the dark theme), and "default" the
+ * canvas's text color. Words on a fill are dark in the light theme and
+ * light in the dark one, as on a note; on no fill they take the text color.
+ */
+.canvas-editor .react-flow__node-shape {
+  padding: 0;
+  border-radius: 0.125rem;
+}
+
+.canvas-editor .react-flow__node-shape:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent);
+  outline-offset: 2px;
+}
+
+.canvas-editor .canvas-shape svg * {
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+.canvas-editor .canvas-shape-filled {
+  color: #1f2937;
+}
+.canvas-editor .canvas-shape-plain {
+  color: var(--foreground);
+}
+.dark .canvas-editor .canvas-shape-filled {
+  color: #f9fafb;
+}
+
+.canvas-editor .canvas-shape-fill-none {
+  fill: transparent;
+}
+.canvas-editor .canvas-shape-fill-yellow {
+  fill: #fef08a;
+}
+.canvas-editor .canvas-shape-fill-orange {
+  fill: #fed7aa;
+}
+.canvas-editor .canvas-shape-fill-red {
+  fill: #fecaca;
+}
+.canvas-editor .canvas-shape-fill-pink {
+  fill: #fbcfe8;
+}
+.canvas-editor .canvas-shape-fill-violet {
+  fill: #ddd6fe;
+}
+.canvas-editor .canvas-shape-fill-blue {
+  fill: #bfdbfe;
+}
+.canvas-editor .canvas-shape-fill-green {
+  fill: #bbf7d0;
+}
+.canvas-editor .canvas-shape-fill-gray {
+  fill: #e5e7eb;
+}
+.dark .canvas-editor .canvas-shape-fill-yellow {
+  fill: #713f12;
+}
+.dark .canvas-editor .canvas-shape-fill-orange {
+  fill: #7c2d12;
+}
+.dark .canvas-editor .canvas-shape-fill-red {
+  fill: #7f1d1d;
+}
+.dark .canvas-editor .canvas-shape-fill-pink {
+  fill: #831843;
+}
+.dark .canvas-editor .canvas-shape-fill-violet {
+  fill: #4c1d95;
+}
+.dark .canvas-editor .canvas-shape-fill-blue {
+  fill: #1e3a8a;
+}
+.dark .canvas-editor .canvas-shape-fill-green {
+  fill: #14532d;
+}
+.dark .canvas-editor .canvas-shape-fill-gray {
+  fill: #374151;
+}
+
+.canvas-editor .canvas-shape-border-none {
+  stroke: none;
+}
+.canvas-editor .canvas-shape-border-default {
+  stroke: var(--foreground);
+}
+.canvas-editor .canvas-shape-border-yellow {
+  stroke: #a16207;
+}
+.canvas-editor .canvas-shape-border-orange {
+  stroke: #c2410c;
+}
+.canvas-editor .canvas-shape-border-red {
+  stroke: #b91c1c;
+}
+.canvas-editor .canvas-shape-border-pink {
+  stroke: #be185d;
+}
+.canvas-editor .canvas-shape-border-violet {
+  stroke: #6d28d9;
+}
+.canvas-editor .canvas-shape-border-blue {
+  stroke: #1d4ed8;
+}
+.canvas-editor .canvas-shape-border-green {
+  stroke: #15803d;
+}
+.canvas-editor .canvas-shape-border-gray {
+  stroke: #4b5563;
+}
+.dark .canvas-editor .canvas-shape-border-yellow {
+  stroke: #facc15;
+}
+.dark .canvas-editor .canvas-shape-border-orange {
+  stroke: #fb923c;
+}
+.dark .canvas-editor .canvas-shape-border-red {
+  stroke: #f87171;
+}
+.dark .canvas-editor .canvas-shape-border-pink {
+  stroke: #f472b6;
+}
+.dark .canvas-editor .canvas-shape-border-violet {
+  stroke: #a78bfa;
+}
+.dark .canvas-editor .canvas-shape-border-blue {
+  stroke: #60a5fa;
+}
+.dark .canvas-editor .canvas-shape-border-green {
+  stroke: #4ade80;
+}
+.dark .canvas-editor .canvas-shape-border-gray {
+  stroke: #9ca3af;
+}

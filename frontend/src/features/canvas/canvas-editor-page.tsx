@@ -37,6 +37,12 @@
  * an edit (never on load). A text left empty goes. "Convert to task" makes a
  * task of a note (spec 6.4): the card takes the note's place, section and
  * lines.
+ *
+ * Shapes (C2, #223, spec 6.6): the Shape tool (S) draws a rectangle, a
+ * rounded rectangle, an ellipse or a diamond (the kind picked over the
+ * canvas while the tool is on) by a drag, or puts one by a click or Enter.
+ * A shape is as big as the user makes it: its corner handle resizes it, and
+ * its text (double click, Enter or "Edit") is cut off at its edge.
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -81,6 +87,7 @@ import {
   ShapesIcon,
   SplineIcon,
   SquareDashedIcon,
+  SquareIcon,
   SquarePlusIcon,
   StickyNoteIcon,
   TypeIcon,
@@ -97,6 +104,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 
@@ -170,6 +178,22 @@ import {
   type TextNode,
 } from "@/features/canvas/note-node"
 import { freeSpot } from "@/features/canvas/placement"
+import { ShapeCardNode, type ShapeNode } from "@/features/canvas/shape-node"
+import {
+  aShape,
+  DEFAULT_SHAPE,
+  drawnFrame,
+  SHAPE_BORDERS,
+  SHAPE_FILLS,
+  SHAPE_HEIGHT,
+  SHAPE_KINDS,
+  SHAPE_MIN_SIZE,
+  SHAPE_WIDTH,
+  shapeName,
+  type ShapeBorder,
+  type ShapeFill,
+  type ShapeKind,
+} from "@/features/canvas/shapes"
 import { quickPlace, quickPlaceAfter } from "@/features/canvas/quick-create"
 import { QuickCreateField } from "@/features/canvas/quick-create-field"
 import {
@@ -219,10 +243,10 @@ import {
   type Card,
   type Fields,
   type Geometry,
-  type ElementKind,
   type Item,
   type Note,
   type Section,
+  type Shape,
   type Text,
 } from "@/features/canvas/sync"
 import {
@@ -263,12 +287,14 @@ const nodeTypes: NodeTypes = {
   section: SectionCardNode,
   note: NoteCardNode,
   text: TextCardNode,
+  shape: ShapeCardNode,
 }
 const edgeTypes: EdgeTypes = { connector: ConnectorEdgeView }
 
-type CanvasNode = TaskNode | SectionNode | NoteNode | TextNode
+type CanvasNode = TaskNode | SectionNode | NoteNode | TextNode | ShapeNode
 
-type Tool = "select" | "task" | "note" | "text" | "section" | "connector"
+type Tool =
+  "select" | "task" | "note" | "text" | "shape" | "section" | "connector"
 
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
@@ -280,6 +306,13 @@ const isSection = (item: Item | undefined): item is Section =>
 /** A note or a text (#222): drawn by its words, with no task. */
 const isElement = (item: Item | undefined): item is Note | Text =>
   item?.kind === "note" || item?.kind === "text"
+
+const isShape = (item: Item | undefined): item is Shape =>
+  item?.kind === "shape"
+
+/** An item with words to edit: a note, a text or a shape (#223). */
+const isWritable = (item: Item | undefined): item is Note | Text | Shape =>
+  isElement(item) || isShape(item)
 
 /**
  * The size to save for a note or a text, from its measured size: whole
@@ -629,7 +662,7 @@ function WidthField({
 
 /**
  * The left tool bar (spec 5.1): Select (V), Task (K), Note (N), Text (T),
- * Section (F) and Connector (C) for now.
+ * Shape (S), Section (F) and Connector (C) for now.
  */
 function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
   const tools = [
@@ -637,6 +670,7 @@ function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
     { id: "task", label: "Task", key: "K", Icon: SquarePlusIcon },
     { id: "note", label: "Note", key: "N", Icon: StickyNoteIcon },
     { id: "text", label: "Text", key: "T", Icon: TypeIcon },
+    { id: "shape", label: "Shape", key: "S", Icon: SquareIcon },
     { id: "section", label: "Section", key: "F", Icon: SquareDashedIcon },
     { id: "connector", label: "Connector", key: "C", Icon: SplineIcon },
   ] as const
@@ -667,14 +701,26 @@ function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
 }
 
 /**
- * Over the canvas (under its panels) while the Section tool is on: a drag draws a section's
- * frame, a click puts one of the usual size there. In screen pixels of the
- * pane; the editor turns the frame into canvas coordinates.
+ * Over the canvas (under its panels) while the Section or the Shape tool is
+ * on: a drag draws a section's or a shape's frame, a click puts one of the
+ * usual size there. In screen pixels of the pane; the editor turns the
+ * frame into canvas coordinates. `square` says Shift was held as the drag
+ * ended. Over the hint, `children` may offer choices (the kind of shape).
  */
-function SectionDrawer({
+function FrameDrawer({
+  hint,
+  frameClassName,
   onDraw,
+  children,
 }: {
-  onDraw(from: { x: number; y: number }, to: { x: number; y: number }): void
+  hint: string
+  frameClassName: string
+  onDraw(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    square: boolean
+  ): void
+  children?: ReactNode
 }) {
   const [start, setStart] = useState<{ x: number; y: number } | null>(null)
   const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
@@ -705,16 +751,22 @@ function SectionDrawer({
         const last = local(event)
         setStart(null)
         setEnd(null)
-        onDraw(client(start), client(last))
+        onDraw(client(start), client(last), event.shiftKey)
       }}
     >
-      <p className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-xs">
-        Drag to draw a section, or click to place one. Esc to stop.
-      </p>
+      <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-card py-1 pr-3 pl-1 text-sm text-muted-foreground shadow-xs">
+        {children}
+        <p className={cn("pointer-events-none py-0.5", !children && "pl-2")}>
+          {hint}
+        </p>
+      </div>
       {start && end && (
         <div
           aria-hidden="true"
-          className="absolute rounded-xl border-2 border-dashed border-primary bg-primary/10"
+          className={cn(
+            "absolute border-2 border-dashed border-primary bg-primary/10",
+            frameClassName
+          )}
           style={{
             left: Math.min(start.x, end.x),
             top: Math.min(start.y, end.y),
@@ -728,9 +780,78 @@ function SectionDrawer({
 }
 
 /**
+ * The kinds of shape over the canvas while the Shape tool is on (#223): the
+ * one picked is what the next drag or click draws. A press here never
+ * reaches the drawer under it.
+ */
+function ShapeKinds({
+  kind,
+  onKind,
+}: {
+  kind: ShapeKind
+  onKind(kind: ShapeKind): void
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Kind of shape"
+      className="flex gap-0.5"
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+    >
+      {SHAPE_KINDS.map(({ value, name }) => (
+        <Button
+          key={value}
+          role="radio"
+          aria-checked={kind === value}
+          aria-label={name}
+          title={name}
+          size="icon-sm"
+          variant={kind === value ? "secondary" : "ghost"}
+          onClick={() => onKind(value)}
+        >
+          <ShapeIcon kind={value} />
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+/** A small drawing of a kind of shape, for buttons and menus. */
+function ShapeIcon({ kind }: { kind: ShapeKind }) {
+  const shape =
+    kind === "ellipse" ? (
+      <ellipse cx="12" cy="12" rx="9" ry="7" />
+    ) : kind === "diamond" ? (
+      <polygon points="12,3 21,12 12,21 3,12" />
+    ) : (
+      <rect
+        x="3"
+        y="5"
+        width="18"
+        height="14"
+        rx={kind === "rounded" ? 4 : 0.5}
+      />
+    )
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinejoin="round"
+      className="size-4"
+    >
+      {shape}
+    </svg>
+  )
+}
+
+/**
  * Over the canvas (under its panels) while the Task, Note or Text tool is
  * on: a click opens Quick Create's field there, or puts a note or a text
- * there. In screen pixels, as SectionDrawer.
+ * there. In screen pixels, as FrameDrawer.
  */
 function Placer({
   hint,
@@ -741,7 +862,7 @@ function Placer({
 }) {
   return (
     <div
-      // As SectionDrawer: above the nodes (4), under React Flow's panels (5).
+      // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
       className="absolute inset-0 z-[4] cursor-crosshair touch-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -760,7 +881,7 @@ function Placer({
 /**
  * Over the canvas (under its panels) while the Connector tool is on: a drag
  * from one item to another joins them with a line (spec 6.7). In screen
- * pixels, as SectionDrawer; the editor finds the items under the points.
+ * pixels, as FrameDrawer; the editor finds the items under the points.
  */
 function ConnectorDrawer({
   itemAt,
@@ -783,7 +904,7 @@ function ConnectorDrawer({
   return (
     <div
       ref={box}
-      // As SectionDrawer: above the nodes (4), under React Flow's panels (5).
+      // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
       className="absolute inset-0 z-[4] cursor-crosshair touch-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -1068,6 +1189,68 @@ function TextControls({
   )
 }
 
+/** What the selection bar offers for one shape (#223): kind, fill, border, Edit. */
+function ShapeControls({
+  shape,
+  onChange,
+  onEdit,
+}: {
+  shape: Shape
+  onChange(data: Partial<Shape["data"]>): void
+  onEdit(): void
+}) {
+  return (
+    <>
+      <NativeSelect
+        aria-label="Shape"
+        value={shape.data.shape}
+        onChange={(event) =>
+          onChange({ shape: event.target.value as ShapeKind })
+        }
+        size="sm"
+      >
+        {SHAPE_KINDS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <NativeSelect
+        aria-label="Fill"
+        value={shape.data.fill}
+        onChange={(event) =>
+          onChange({ fill: event.target.value as ShapeFill })
+        }
+        size="sm"
+      >
+        {SHAPE_FILLS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <NativeSelect
+        aria-label="Border"
+        value={shape.data.border}
+        onChange={(event) =>
+          onChange({ border: event.target.value as ShapeBorder })
+        }
+        size="sm"
+      >
+        {SHAPE_BORDERS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <Button size="sm" variant="ghost" onClick={onEdit}>
+        <PencilIcon data-icon="inline-start" aria-hidden="true" />
+        Edit
+      </Button>
+    </>
+  )
+}
+
 function Editor({
   canvasId,
   detail,
@@ -1154,8 +1337,10 @@ function Editor({
   const [targetLabel, setTargetLabel] = useState<string | undefined>()
   /** Quick Create's field: the canvas point its card goes to. */
   const [quick, setQuick] = useState<{ x: number; y: number } | null>(null)
-  /** The note or text whose words are being edited (#222). */
+  /** The note, text or shape whose words are being edited (#222, #223). */
   const [editing, setEditing] = useState<string | null>(null)
+  /** The kind of shape the Shape tool draws next (#223). */
+  const [shapeKind, setShapeKind] = useState<ShapeKind>("rectangle")
   /** The note being turned into a task, while its task is made. */
   const [converting, setConverting] = useState<string | null>(null)
   /**
@@ -1315,14 +1500,15 @@ function Editor({
   )
 
   /**
-   * The end of editing a note or a text: its new words (null: unchanged).
-   * A text left empty goes; an empty note stays, as a sticker to fill later.
+   * The end of editing a note, a text or a shape: its new words (null:
+   * unchanged). A text left empty goes; an empty note stays, as a sticker
+   * to fill later, and so does a shape, which is drawn without words too.
    */
   const finishEdit = useCallback(
     (clientId: string, text: string | null) => {
       setEditing((now) => (now === clientId ? null : now))
       const item = itemById.get(clientId)
-      if (!isElement(item)) return
+      if (!isWritable(item)) return
       const words = text ?? item.data.text
       if (item.kind === "text" && words.trim() === "") {
         saver.change((o) => removeItems(o, [clientId]))
@@ -1345,7 +1531,10 @@ function Editor({
   // edited one change, not on every pointer move of a drag: the same data
   // lets memo(NoteCardNode) skip the items that did not change.
   const elementData = useMemo(() => {
-    const byId = new Map<string, NoteNode["data"] | TextNode["data"]>()
+    const byId = new Map<
+      string,
+      NoteNode["data"] | TextNode["data"] | ShapeNode["data"]
+    >()
     for (const item of items) {
       const editingIt = editing === item.clientId
       if (item.kind === "note") {
@@ -1361,6 +1550,15 @@ function Editor({
           size: item.data.size,
           bold: item.data.bold,
           color: item.data.color,
+          editing: editingIt,
+          onDone: finishEdit,
+        })
+      } else if (item.kind === "shape") {
+        byId.set(item.clientId, {
+          text: item.data.text,
+          shape: item.data.shape,
+          fill: item.data.fill,
+          border: item.data.border,
           editing: editingIt,
           onDone: finishEdit,
         })
@@ -1452,33 +1650,51 @@ function Editor({
         },
       ]
     })
-    const elementNodes = items.flatMap((item): (NoteNode | TextNode)[] => {
-      if (item.kind === "note") {
-        return [
-          {
-            ...placed(item),
-            type: "note",
-            zIndex: item.z,
-            ariaLabel: item.data.text.trim()
-              ? `Note: ${firstLine(item.data.text)}`
-              : "Empty note",
-            data: elementData.get(item.clientId) as NoteNode["data"],
-          },
-        ]
+    const elementNodes = items.flatMap(
+      (item): (NoteNode | TextNode | ShapeNode)[] => {
+        if (item.kind === "note") {
+          return [
+            {
+              ...placed(item),
+              type: "note",
+              zIndex: item.z,
+              ariaLabel: item.data.text.trim()
+                ? `Note: ${firstLine(item.data.text)}`
+                : "Empty note",
+              data: elementData.get(item.clientId) as NoteNode["data"],
+            },
+          ]
+        }
+        if (item.kind === "text") {
+          return [
+            {
+              ...placed(item),
+              type: "text",
+              zIndex: item.z,
+              ariaLabel: `Text: ${firstLine(item.data.text) || "empty"}`,
+              data: elementData.get(item.clientId) as TextNode["data"],
+            },
+          ]
+        }
+        if (item.kind === "shape") {
+          const name = shapeName(item.data.shape)
+          return [
+            {
+              ...placed(item),
+              type: "shape",
+              width: live[item.clientId]?.width ?? item.width,
+              height: live[item.clientId]?.height ?? item.height,
+              zIndex: item.z,
+              ariaLabel: item.data.text.trim()
+                ? `${name[0].toUpperCase()}${name.slice(1)}: ${firstLine(item.data.text)}`
+                : `${name[0].toUpperCase()}${name.slice(1)}`,
+              data: elementData.get(item.clientId) as ShapeNode["data"],
+            },
+          ]
+        }
+        return []
       }
-      if (item.kind === "text") {
-        return [
-          {
-            ...placed(item),
-            type: "text",
-            zIndex: item.z,
-            ariaLabel: `Text: ${firstLine(item.data.text) || "empty"}`,
-            data: elementData.get(item.clientId) as TextNode["data"],
-          },
-        ]
-      }
-      return []
-    })
+    )
     return [...sectionNodes, ...cardNodes, ...elementNodes]
   }, [
     items,
@@ -1518,6 +1734,10 @@ function Editor({
           return item.data.text.trim()
             ? `the text “${firstLine(item.data.text)}”`
             : "an empty text"
+        case "shape":
+          return item.data.text.trim()
+            ? `the ${shapeName(item.data.shape)} “${firstLine(item.data.text)}”`
+            : aShape(item.data.shape)
       }
     },
     [tasksById]
@@ -1651,13 +1871,13 @@ function Editor({
           }
           const item = itemById.get(change.id)
           const width = Math.round(change.dimensions.width)
-          if (isSection(item)) {
+          if (isSection(item) || isShape(item)) {
+            const [minWidth, minHeight] = isShape(item)
+              ? [SHAPE_MIN_SIZE, SHAPE_MIN_SIZE]
+              : [SECTION_MIN_WIDTH, SECTION_MIN_HEIGHT]
             const size = {
-              width: Math.max(SECTION_MIN_WIDTH, width),
-              height: Math.max(
-                SECTION_MIN_HEIGHT,
-                Math.round(change.dimensions.height)
-              ),
+              width: Math.max(minWidth, width),
+              height: Math.max(minHeight, Math.round(change.dimensions.height)),
             }
             if (change.resizing) {
               nextLive[change.id] = size
@@ -1961,7 +2181,7 @@ function Editor({
     const named = list.filter(isSection)
     const kept = mode === "only" && changes.length > 0
     if (editing !== null && gone.has(editing)) setEditing(null)
-    if (list.length === 1 && isElement(list[0])) {
+    if (list.length === 1 && isWritable(list[0])) {
       setAnnouncement(`Removed ${nameOf(list[0])} from the canvas.`)
     } else if (named.length === 0 && list.every((i) => i.kind === "task")) {
       setAnnouncement(
@@ -2188,7 +2408,10 @@ function Editor({
    * there, a text starting there; in the section under it, if any, on top
    * of the other items, and open for typing.
    */
-  function placeElement(kind: ElementKind, point: { x: number; y: number }) {
+  function placeElement(
+    kind: "note" | "text",
+    point: { x: number; y: number }
+  ) {
     setTool("select")
     const size =
       kind === "note"
@@ -2241,17 +2464,85 @@ function Editor({
     )
   }
 
-  /** Opens a note's or a text's words for editing. */
+  /**
+   * A shape (#223) over `frame` (canvas coordinates), of the kind picked,
+   * in the section under it, on top of the other items, and selected.
+   */
+  function drawShape(frame: Rect) {
+    setTool("select")
+    const rect = {
+      x: Math.round(frame.x),
+      y: Math.round(frame.y),
+      width: Math.max(SHAPE_MIN_SIZE, Math.round(frame.width)),
+      height: Math.max(SHAPE_MIN_SIZE, Math.round(frame.height)),
+    }
+    const clientId = crypto.randomUUID()
+    const data = { ...DEFAULT_SHAPE, shape: shapeKind }
+    const z =
+      items.reduce((top, i) => (isSection(i) ? top : Math.max(top, i.z)), 0) + 1
+    const probe: Shape = {
+      kind: "shape",
+      clientId,
+      id: null,
+      parent: null,
+      z,
+      ...rect,
+      data,
+    }
+    const parent = dropTarget(laid, probe, rect)
+    saver.change((o) =>
+      addElement(o, { clientId, kind: "shape", parent, data, ...rect, z })
+    )
+    setSelected(new Set([clientId]))
+    setSelectedLines(new Set())
+    const section = parent ? itemById.get(parent) : undefined
+    setAnnouncement(
+      `Added ${aShape(shapeKind)}${isSection(section) ? ` in the section “${section.data.name}”` : ""}. Press Enter to write in it.`
+    )
+  }
+
+  /** A shape of the usual size with its middle at a canvas point. */
+  function placeShape(point: { x: number; y: number }) {
+    drawShape({
+      x: point.x - SHAPE_WIDTH / 2,
+      y: point.y - SHAPE_HEIGHT / 2,
+      width: SHAPE_WIDTH,
+      height: SHAPE_HEIGHT,
+    })
+  }
+
+  /** The Shape tool's drag or click, in screen pixels of the pane. */
+  function onDrawShape(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    square: boolean
+  ) {
+    const a = flow.screenToFlowPosition(from)
+    const b = flow.screenToFlowPosition(to)
+    const small = Math.abs(to.x - from.x) < 8 && Math.abs(to.y - from.y) < 8
+    if (small) placeShape(a)
+    else drawShape(drawnFrame(a, b, square))
+  }
+
+  /** Opens a note's, a text's or a shape's words for editing. */
   function edit(clientId: string) {
-    if (!isElement(itemById.get(clientId))) return
-    resized.current.add(clientId)
+    const item = itemById.get(clientId)
+    if (!isWritable(item)) return
+    // A note or a text grows with its words; a shape keeps its size.
+    if (isElement(item)) resized.current.add(clientId)
     setSelected(new Set([clientId]))
     setEditing(clientId)
   }
 
-  /** A note's color, or a text's size, bold or color, from the bar. */
-  function restyle(clientId: string, data: Note["data"] | Text["data"]) {
-    resized.current.add(clientId)
+  /**
+   * A note's color, a text's size, bold or color, or a shape's kind, fill
+   * or border, from the bar.
+   */
+  function restyle(
+    clientId: string,
+    data: Note["data"] | Text["data"] | Shape["data"]
+  ) {
+    if (isElement(itemById.get(clientId))) resized.current.add(clientId)
     saver.change((o) => changeItems(o, [{ clientId, fields: { data } }]))
   }
 
@@ -2665,10 +2956,10 @@ function Editor({
 
   /**
    * Keys with focus on the canvas: Enter opens the focused card, renames
-   * the focused section or edits the focused note or text, Delete and
-   * Backspace take the selected items off; V, K, N, T, F and C pick a tool,
-   * Esc puts it away, and Enter with one of them opens Quick Create or puts
-   * a note, a text or a section in the middle of the view; Shift+1,
+   * the focused section or edits the focused note, text or shape, Delete
+   * and Backspace take the selected items off; V, K, N, T, S, F and C pick a
+   * tool, Esc puts it away, and Enter with one of them opens Quick Create or
+   * puts a note, a text, a shape or a section in the middle of the view; Shift+1,
    * Shift+0 and Ctrl+0 (spec 6.1).
    */
   function onKeyDown(event: KeyboardEvent) {
@@ -2704,6 +2995,10 @@ function Editor({
       setTool("connector")
       return
     }
+    if (plain && (event.key === "s" || event.key === "S")) {
+      setTool("shape")
+      return
+    }
     if (event.key === "Delete" || event.key === "Backspace") {
       if (taskId !== undefined) return
       if (selectedLineList.length > 0) {
@@ -2727,6 +3022,11 @@ function Editor({
         placeElement(tool, middleOfView())
         return
       }
+      if (tool === "shape") {
+        event.preventDefault()
+        placeShape(middleOfView())
+        return
+      }
       if (tool === "section") {
         event.preventDefault()
         const middle = middleOfView()
@@ -2743,7 +3043,7 @@ function Editor({
       if (item?.kind === "task") {
         event.preventDefault()
         open(item.taskId)
-      } else if (isElement(item)) {
+      } else if (isWritable(item)) {
         event.preventDefault()
         edit(item.clientId)
       } else if (item) {
@@ -2881,7 +3181,28 @@ function Editor({
             aria-label="Canvas"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-            {tool === "section" && <SectionDrawer onDraw={onDraw} />}
+            {tool === "section" && (
+              <FrameDrawer
+                hint="Drag to draw a section, or click to place one. Esc to stop."
+                frameClassName="rounded-xl"
+                onDraw={onDraw}
+              />
+            )}
+            {tool === "shape" && (
+              <FrameDrawer
+                hint="Drag to draw, Shift for even sides, or click to place. Esc to stop."
+                frameClassName={
+                  shapeKind === "ellipse"
+                    ? "rounded-[50%]"
+                    : shapeKind === "rounded"
+                      ? "rounded-xl"
+                      : "rounded-sm"
+                }
+                onDraw={onDrawShape}
+              >
+                <ShapeKinds kind={shapeKind} onKind={setShapeKind} />
+              </FrameDrawer>
+            )}
             {tool === "connector" && (
               <ConnectorDrawer itemAt={itemAt} onConnect={connect} />
             )}
@@ -2964,6 +3285,18 @@ function Editor({
                       onConvert={() =>
                         void convertNote(selectedItems[0].clientId)
                       }
+                    />
+                  )}
+                {selectedItems.length === 1 &&
+                  selectedItems[0].kind === "shape" && (
+                    <ShapeControls
+                      key={selectedItems[0].clientId}
+                      shape={selectedItems[0]}
+                      onChange={(fields) => {
+                        const shape = selectedItems[0] as Shape
+                        restyle(shape.clientId, { ...shape.data, ...fields })
+                      }}
+                      onEdit={() => edit(selectedItems[0].clientId)}
                     />
                   )}
                 {selectedItems.length === 1 &&
@@ -3077,7 +3410,9 @@ function Editor({
                                 ? `Section: ${item.data.name}`
                                 : item.kind === "note"
                                   ? `Note: ${firstLine(item.data.text) || "empty"}`
-                                  : `Text: ${firstLine(item.data.text) || "empty"}`}
+                                  : item.kind === "shape"
+                                    ? `${SHAPE_KINDS.find((k) => k.value === item.data.shape)!.name}: ${firstLine(item.data.text) || "empty"}`
+                                    : `Text: ${firstLine(item.data.text) || "empty"}`}
                           </span>
                         </DropdownMenuItem>
                       ))}
