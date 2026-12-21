@@ -44,6 +44,18 @@
   border-radius: 0.75rem;
 }
 
+/*
+ * While the view pans or zooms (#228), the items' layer is shifted and
+ * scaled as it is instead of being painted again on every frame: with
+ * hundreds of cards on screen the paint was what made the frames slow.
+ * The editor sets data-moving on the pane from React Flow's onMoveStart
+ * to its onMoveEnd, so the items are painted sharp again once the view
+ * stops (a zoom shows them a little soft while it lasts).
+ */
+.canvas-editor[data-moving] .react-flow__viewport {
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .canvas-editor .react-flow__viewport {
     transition: none !important;
