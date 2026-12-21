@@ -93,6 +93,8 @@ function Field({
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // The canvas's own keys (Delete takes the item off) stay out.
     event.stopPropagation()
+    // A key that ends a character being composed (an IME) is not ours.
+    if (event.nativeEvent.isComposing) return
     const finish =
       event.key === "Escape" ||
       (event.key === "Enter" && (event.ctrlKey || event.metaKey))

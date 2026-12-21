@@ -402,4 +402,15 @@ describe("editing a note", () => {
     expect(screen.getByRole("textbox", { name: "Note text" })).toBe(field)
     expect(sent(batches).update).toEqual([])
   })
+
+  it("is not ended by Escape while a character is being composed", async () => {
+    stubCanvasEditor(3, { items: [canvasNote(1, "Idea")], tasks: [] })
+    renderCanvasEditor()
+    fireEvent.doubleClick(node(await screen.findByRole("note")))
+    const field = await screen.findByRole("textbox", { name: "Note text" })
+
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true })
+
+    expect(screen.getByRole("textbox", { name: "Note text" })).toBe(field)
+  })
 })
