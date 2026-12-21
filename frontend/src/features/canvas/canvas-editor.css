@@ -499,15 +499,11 @@
 }
 
 /*
- * The view without editing (#227, spec 6.11): the canvas only pans and
- * zooms, so it shows the hand; a card opens its task on a tap. The
- * browser's own pinch and double-tap zoom stay off the canvas (React Flow
- * zooms it), and no handle ever shows.
+ * The view without editing (#227, spec 6.11): the canvas pans on a drag,
+ * so React Flow itself gives the pane the hand (grabbing while dragged)
+ * and keeps the browser's own pinch off it; a card opens its task on a
+ * tap, and no handle ever shows.
  */
-.canvas-editor.canvas-view-only .react-flow__pane {
-  cursor: grab;
-  touch-action: none;
-}
 .canvas-editor.canvas-view-only .react-flow__node-task {
   cursor: pointer;
 }
