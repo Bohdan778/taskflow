@@ -255,7 +255,8 @@ async def test_an_expired_notification_fails_without_sending(sessions, user):
     assert channel.sent == []
     row = await _row(sessions, nid)
     assert row.status == NotificationStatus.FAILED
-    assert row.last_error is not None and row.last_error.startswith("expired")
+    # With no earlier failure, the reason is the expiry alone (#359).
+    assert row.last_error == "expired: its time passed before it could be sent"
 
 
 async def test_an_expired_notification_is_logged_without_its_payload(sessions, user, caplog):
@@ -290,6 +291,58 @@ async def test_a_retry_that_comes_after_expiry_is_not_sent(sessions, user):
         assert await service.deliver(s, nid, channel) == DeliveryOutcome.FAILED
     assert channel.sent == []
     assert (await _row(sessions, nid)).status == NotificationStatus.FAILED
+
+
+async def test_an_expiry_after_a_failed_attempt_keeps_why_it_failed(sessions, user):
+    """#359: a reminder that missed its time because Telegram was down must
+    not read the same as one nobody got to: the attempt's error stays."""
+    expires = datetime.now(UTC) + timedelta(minutes=30)
+    nid = await _create(sessions, user["id"], payload={"expires_at": expires.isoformat()})
+    await _dispatch(sessions)
+    async with sessions() as s:
+        await service.deliver(s, nid, Recorder(TransientDeliveryError("connection refused")))
+    await _sql(
+        sessions,
+        "UPDATE notifications SET payload = jsonb_set(payload, '{expires_at}', "
+        "to_jsonb(CAST(now() - interval '1 second' AS text))), next_attempt_at = now()",
+    )
+    await _dispatch(sessions)
+    async with sessions() as s:
+        assert await service.deliver(s, nid, Recorder()) == DeliveryOutcome.FAILED
+
+    last_error = (await _row(sessions, nid)).last_error
+    assert last_error is not None and last_error.startswith("expired")
+    assert "TransientDeliveryError: connection refused" in last_error
+
+
+async def test_an_expiry_keeps_a_long_earlier_error_within_the_limit(sessions, user):
+    nid = await _create(sessions, user["id"], payload={"expires_at": PAST.isoformat()})
+    await _dispatch(sessions)
+    await _sql(sessions, "UPDATE notifications SET last_error = repeat('x', 1000)")
+    async with sessions() as s:
+        assert await service.deliver(s, nid, Recorder()) == DeliveryOutcome.FAILED
+    last_error = (await _row(sessions, nid)).last_error
+    assert last_error is not None and last_error.startswith("expired")
+    assert "x" in last_error and len(last_error) == service._ERROR_MAX
+
+
+async def test_a_transient_failure_is_logged_without_payload_or_cause(sessions, user, caplog):
+    nid = await _create(sessions, user["id"], payload={"text": "Secret plan"})
+    await _dispatch(sessions)
+    error = TransientDeliveryError("connection refused")
+    # The channel's own error, which may carry the bot token in its URL.
+    error.__cause__ = RuntimeError("https://api.telegram.org/bot123:TOKEN/sendMessage")
+
+    with caplog.at_level(logging.INFO, logger="app.modules.notifications.service"):
+        async with sessions() as s:
+            assert await service.deliver(s, nid, Recorder(error)) == DeliveryOutcome.RETRY
+    [record] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    message = record.getMessage()
+    assert f"notification {nid}" in message and "attempt 1" in message
+    assert "TransientDeliveryError: connection refused" in message
+    assert "retry in 60s" in message
+    assert record.exc_info is None
+    assert "Secret plan" not in caplog.text and "TOKEN" not in caplog.text
 
 
 async def test_a_notification_before_its_expiry_is_sent(sessions, user):

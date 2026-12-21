@@ -24,7 +24,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, and_, cast, func, or_, select, update
+from sqlalchemy import DateTime, and_, case, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,7 @@ QUEUED_TIMEOUT = timedelta(minutes=5)
 SENDING_TIMEOUT = timedelta(minutes=5)
 DISPATCH_BATCH = 100
 _ERROR_MAX = 1000
+_EXPIRED = "expired: its time passed before it could be sent"
 
 Send = Callable[[Notification], Awaitable[None]]
 
@@ -178,7 +179,13 @@ async def deliver(session: AsyncSession, notification_id: int, send: Send) -> De
         .values(
             status=NotificationStatus.FAILED,
             updated_at=func.now(),
-            last_error="expired: its time passed before it could be sent",
+            # Keep why an earlier attempt failed (#359): a reminder that
+            # missed its time because Telegram was down reads differently
+            # from one nobody got to.
+            last_error=case(
+                (Notification.last_error.is_(None), _EXPIRED),
+                else_=func.left(_EXPIRED + "; last error: " + Notification.last_error, _ERROR_MAX),
+            ),
         )
         .returning(Notification.id)
         .execution_options(synchronize_session=False)
@@ -255,6 +262,16 @@ async def _record_failure(
         values["next_attempt_at"] = func.now() + delay
     else:
         values["status"] = NotificationStatus.FAILED
+    if isinstance(error, TransientDeliveryError):
+        # The error text only (#359): no payload, which is the user's content,
+        # and no traceback, whose cause may hold the bot token in its URL.
+        logger.warning(
+            "notification %s attempt %s failed (%s), %s",
+            notification.id,
+            notification.attempts,
+            values["last_error"],
+            f"retry in {int(delay.total_seconds())}s" if retry else "giving up",
+        )
     await session.execute(
         update(Notification)
         .where(
