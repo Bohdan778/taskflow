@@ -2007,7 +2007,9 @@ function Editor({
   // canvas it would hide most of it, so it waits for its button.
   const [panelOpen, setPanelOpen] = useState(layout === "full")
   const panelButton = useRef<HTMLButtonElement>(null)
-  const [minimap, setMinimap] = useState(true)
+  // Off on a phone, where it would cover much of a small canvas; its
+  // button turns it on.
+  const [minimap, setMinimap] = useState(layout !== "view")
   /** The Outline (#226, spec 6.10) is shown beside the canvas. */
   const [outlineOpen, setOutlineOpen] = useState(false)
   const outlineButton = useRef<HTMLButtonElement>(null)
@@ -2070,6 +2072,9 @@ function Editor({
   if (layoutWas !== layout) {
     setLayoutWas(layout)
     setPanelOpen(layout === "full")
+    if ((layout === "view") !== (layoutWas === "view")) {
+      setMinimap(layout !== "view")
+    }
     if (layout === "view") {
       setTool("select")
       setSelected(new Set())

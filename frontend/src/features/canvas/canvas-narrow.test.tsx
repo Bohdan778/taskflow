@@ -151,6 +151,8 @@ describe("narrower than 768 px", () => {
     expect(document.getElementById(described)).not.toHaveTextContent(
       /Delete|Space selects/
     )
+    // The minimap starts off on a phone.
+    expect(document.querySelector(".react-flow__minimap")).toBeNull()
     // Zoom and the Outline stay.
     expect(screen.getByRole("button", { name: "Outline" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled()
@@ -369,8 +371,11 @@ describe("the window changes width", () => {
     expect(screen.queryByRole("toolbar", { name: "Tools" })).toBeNull()
     expect(screen.queryByRole("complementary", { name: "Tasks" })).toBeNull()
 
+    expect(document.querySelector(".react-flow__minimap")).toBeNull()
+
     act(() => width.set(1280))
     expect(screen.queryByText(BANNER)).toBeNull()
+    expect(document.querySelector(".react-flow__minimap")).not.toBeNull()
     expect(screen.getByRole("toolbar", { name: "Tools" })).toBeInTheDocument()
     expect(
       screen.getByRole("complementary", { name: "Tasks" })
