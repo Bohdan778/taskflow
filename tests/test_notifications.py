@@ -378,15 +378,21 @@ def test_retry_delay_doubles_from_one_minute():
     ]
 
 
-async def test_delivery_gives_up_after_max_attempts(sessions, user):
+async def test_delivery_gives_up_after_max_attempts(sessions, user, caplog):
     nid = await _create(sessions, user["id"])
     channel = Recorder(TransientDeliveryError("down"))
     outcomes = []
     for _ in range(service.MAX_ATTEMPTS):
         await _age(sessions, nid, "next_attempt_at", timedelta(seconds=1))
         assert await _dispatch(sessions) == [nid]
-        async with sessions() as s:
-            outcomes.append(await service.deliver(s, nid, channel))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="app.modules.notifications.service"):
+            async with sessions() as s:
+                outcomes.append(await service.deliver(s, nid, channel))
+
+    # The last attempt's warning says nothing more will be tried (#359).
+    assert f"attempt {service.MAX_ATTEMPTS} failed" in caplog.text
+    assert "giving up" in caplog.text and "retry in" not in caplog.text
 
     assert outcomes == [DeliveryOutcome.RETRY] * (service.MAX_ATTEMPTS - 1) + [
         DeliveryOutcome.FAILED
