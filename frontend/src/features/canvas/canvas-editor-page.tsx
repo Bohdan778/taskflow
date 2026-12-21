@@ -231,7 +231,11 @@ import {
   type HistoryState,
   type Step,
 } from "@/features/canvas/history"
-import { useCanvasLayout, viewingKey } from "@/features/canvas/layout"
+import {
+  onViewStart,
+  useCanvasLayout,
+  viewingKey,
+} from "@/features/canvas/layout"
 import {
   DrawingCardNode,
   type DrawingNode,
@@ -2063,6 +2067,8 @@ function Editor({
       setSelectedLines(new Set())
       setQuick(null)
       setRemoving(null)
+      // A notice's Undo would change the canvas or a task.
+      setNotice(null)
     }
   }
   /** The alignment guides of the drag under way (#225). */
@@ -2070,6 +2076,24 @@ function Editor({
   /** Alt is held: a drag does not snap (spec 6.2). */
   const altHeld = useRef(false)
   const paneRef = useRef<HTMLDivElement>(null)
+  // Into the view, a note, a text, a shape or a section name being typed
+  // ends as a blur ends it, what was typed kept: a turned phone blurs
+  // nothing by itself. This runs as the window crosses 768 px, before the
+  // view is drawn without the field (see elementData).
+  useEffect(
+    () =>
+      onViewStart(() => {
+        const focus = document.activeElement
+        if (
+          focus instanceof HTMLElement &&
+          paneRef.current?.contains(focus) &&
+          isTyping(focus)
+        ) {
+          focus.blur()
+        }
+      }),
+    []
+  )
   const [initialViewport] = useState(() => readViewport(canvasId))
 
   const tasksById = useTasksById(detail, board.data)
@@ -2256,7 +2280,8 @@ function Editor({
       | DrawingNode["data"]
     >()
     for (const item of items) {
-      const editingIt = editing === item.clientId
+      // The view edits nothing (#227), even an edit left open.
+      const editingIt = !viewOnly && editing === item.clientId
       if (item.kind === "note") {
         byId.set(item.clientId, {
           text: item.data.text,
@@ -2292,7 +2317,7 @@ function Editor({
       }
     }
     return byId
-  }, [items, editing, finishEdit, erasing])
+  }, [items, editing, finishEdit, erasing, viewOnly])
 
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {

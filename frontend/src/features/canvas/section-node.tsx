@@ -175,7 +175,7 @@ export const SectionCardNode = memo(function SectionCardNode({
                 {archived ? "Archived project" : "Project section"}
               </span>
             </>
-          ) : editing && !data.isProject ? (
+          ) : editing && !data.isProject && !data.viewOnly ? (
             <NameField name={name} onDone={(next) => data.onRename(id, next)} />
           ) : data.isProject || data.viewOnly ? (
             <h3 className="min-w-0 truncate text-sm font-semibold">{name}</h3>

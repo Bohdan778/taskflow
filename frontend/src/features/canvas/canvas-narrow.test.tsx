@@ -190,7 +190,9 @@ describe("narrower than 768 px", () => {
     expect(screen.queryByText(/\d+ (cards?|items?) selected/)).toBeNull()
     expect(screen.queryByText(/Esc to stop/)).toBeNull()
     // Enter on a note would edit it.
-    const note = node(await screen.findByRole("note"))
+    const note = await screen.findByRole("group", {
+      name: "Note: Remember the logo",
+    })
     note.focus()
     fireEvent.keyDown(note, { key: "Enter" })
     expect(screen.queryByRole("textbox")).toBeNull()
@@ -326,5 +328,44 @@ describe("the window changes width", () => {
     expect(
       screen.getByRole("complementary", { name: "Tasks" })
     ).toBeInTheDocument()
+  })
+
+  it("ends a note being typed, keeping its words, and puts a notice away", async () => {
+    width = stubWindowWidth(900)
+    const { batches } = setup()
+    renderCanvasEditor()
+    await card("Design")
+    // A notice with Undo: a Quick Create.
+    fireEvent.doubleClick(
+      document.querySelector<HTMLElement>(".react-flow__pane")!,
+      { clientX: 300, clientY: 650 }
+    )
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "New task title" }),
+      "Renew domain{Enter}"
+    )
+    expect(
+      await screen.findByRole("region", { name: "Notice" })
+    ).toHaveTextContent("Created “Renew domain”.")
+    // A note being typed in.
+    fireEvent.doubleClick(
+      await screen.findByRole("group", { name: "Note: Remember the logo" })
+    )
+    const field = await screen.findByRole("textbox", { name: "Note text" })
+    await userEvent.type(field, " soon")
+    expect(field).toHaveFocus()
+
+    act(() => width.set(390))
+    expect(await screen.findByText(BANNER)).toBeVisible()
+    expect(screen.queryByRole("textbox", { name: "Note text" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Notice" })).toBeNull()
+    await waitFor(() =>
+      expect(batches.flatMap((b) => b.items?.update ?? [])).toContainEqual(
+        expect.objectContaining({
+          id: 30,
+          data: { text: "Remember the logo soon", color: "yellow" },
+        })
+      )
+    )
   })
 })

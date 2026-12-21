@@ -43,6 +43,20 @@ function current(): CanvasLayout {
 }
 
 /**
+ * Calls `onStart` each time the window becomes narrower than 768 px: from
+ * the media query's own change event, so before React draws the view.
+ * Returns the unsubscribe.
+ */
+export function onViewStart(onStart: () => void): () => void {
+  const query = window.matchMedia(VIEW_QUERY)
+  const onChange = (event: MediaQueryListEvent) => {
+    if (event.matches) onStart()
+  }
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+/**
  * The layout for the window as it is now, and again when it is resized or
  * the phone turned. Read during render, so a phone opens the view on the
  * first paint, never the editor for a frame.
