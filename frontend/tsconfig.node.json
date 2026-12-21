@@ -25,6 +25,8 @@
     "vitest.drive-letter-hook.ts",
     "vitest.drive-letter.test.ts",
     "scripts/check-chunk-sizes.ts",
-    "scripts/check-chunk-sizes.test.ts"
+    "scripts/check-chunk-sizes.test.ts",
+    "playwright.config.ts",
+    "e2e/**/*.ts"
   ]
 }

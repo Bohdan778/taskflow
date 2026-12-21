@@ -10,3 +10,9 @@ __pycache__/
 celerybeat-schedule*
 # One git worktree per task, made by Claude Code (using-git-worktrees skill)
 .claude/worktrees/
+# Playwright end-to-end runs (frontend/e2e): reports, traces, screenshots and
+# the throwaway test user of each run
+frontend/playwright-report/
+frontend/test-results/
+frontend/e2e-screenshots/
+frontend/e2e/.auth/
