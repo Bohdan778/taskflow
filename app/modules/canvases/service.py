@@ -14,17 +14,25 @@ cycle:
    (a 404) or waits for the batch, and a rename (FOR NO KEY UPDATE) waits
    for the batch's new sections or is seen first, so they get its new
    name. Whichever waits holds no lock the other needs at that point.
-4. Task rows, FOR KEY SHARE (task_service.ensure_all_linkable): a task being
-   deleted is either gone when its card is written or waits for it (#81).
-5. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
-6. Item rows at the ends of the batch's new connectors, FOR KEY SHARE (#221):
-   a task being deleted takes its card (and the card's lines) first, so the
-   line is dropped, or waits for the batch and its cascade takes the line.
-7. Connector rows, FOR NO KEY UPDATE, by the connector updates of a batch.
+4. Task rows of the batch's new cards, FOR KEY SHARE (_lock_touched, then
+   task_service.ensure_all_linkable): a task being deleted is either gone
+   when its card is written or waits for it (#81).
+5. Every existing item the batch touches, FOR NO KEY UPDATE in id order,
+   before it writes anything (_lock_touched): those it deletes or updates,
+   the ends of its new connectors and of the connectors it updates or
+   deletes (#221). A task being deleted takes its card and then the card's
+   lines (the cascade); with the card held here, it waits for the whole
+   batch, and with the card taken first, the batch waits holding no row
+   the delete needs, then finds the card gone (its new lines are dropped).
+   Deleting before these locks would let the batch hold a line the task's
+   cascade waits on while it waits on the task's card.
+6. Connector rows the batch updates or deletes, FOR NO KEY UPDATE in id
+   order (_lock_touched).
 Deleting a task takes the task row and then its cards (the cascade), never a
 canvas row, so it cannot close a cycle with a batch either: a task has one
-card per canvas, so it never waits on a second item the batch holds. Renaming or
-deleting a project takes the project row and then its sections."""
+card per canvas, so it never waits on a second item the batch holds. Renaming
+or deleting a project takes the project row and then its sections in id
+order, as step 5 does."""
 
 import uuid
 from collections.abc import Sequence
@@ -687,6 +695,62 @@ async def _set_parents(
     return changed
 
 
+async def _lock_touched(
+    session: AsyncSession,
+    user_id: int,
+    canvas: Canvas,
+    items: ItemChanges,
+    connectors: ConnectorChanges,
+) -> None:
+    """Locks, before the batch writes anything, what it will touch (orders
+    4 to 6 of the module's locks): the tasks of its new cards FOR KEY SHARE;
+    every existing item of the canvas it deletes, updates or joins a line to
+    or from, and the ends of the lines it updates or deletes, FOR NO KEY
+    UPDATE; then those lines. Ids and client_ids not on the canvas lock
+    nothing. Raises nothing: the checks come later."""
+    task_ids = sorted({c.task_id for c in items.create if isinstance(c, TaskItemCreate)})
+    if task_ids:
+        await session.execute(
+            select(Task.id)
+            .where(Task.id.in_(task_ids), Task.user_id == user_id)
+            .order_by(Task.id)
+            .with_for_update(read=True, key_share=True)
+        )
+    line_ids = {*connectors.delete, *(u.id for u in connectors.update)}
+    item_ids = {
+        *items.delete,
+        *(u.id for u in items.update),
+        *(e for c in connectors.create for e in (c.source_id, c.target_id) if e is not None),
+    }
+    client_ids = {
+        e
+        for c in connectors.create
+        for e in (c.source_client_id, c.target_client_id)
+        if e is not None
+    }
+    touched = [CanvasItem.id.in_(item_ids), CanvasItem.client_id.in_(client_ids)]
+    if line_ids:
+        of_lines = (CanvasConnector.canvas_id == canvas.id, CanvasConnector.id.in_(line_ids))
+        touched += [
+            CanvasItem.id.in_(select(CanvasConnector.source_id).where(*of_lines)),
+            CanvasItem.id.in_(select(CanvasConnector.target_id).where(*of_lines)),
+        ]
+    if item_ids or client_ids or line_ids:
+        await session.execute(
+            select(CanvasItem.id)
+            .where(CanvasItem.canvas_id == canvas.id, or_(*touched))
+            .order_by(CanvasItem.id)
+            .with_for_update(key_share=True)
+        )
+    if line_ids:
+        await session.execute(
+            select(CanvasConnector.id)
+            .where(CanvasConnector.canvas_id == canvas.id, CanvasConnector.id.in_(line_ids))
+            .order_by(CanvasConnector.id)
+            .with_for_update(key_share=True)
+        )
+
+
 async def apply_changes(
     session: AsyncSession,
     user_id: int,
@@ -706,6 +770,8 @@ async def apply_changes(
     TooManyItems, TooManyConnectors. Does not commit."""
     canvas = await _user_canvas(session, user_id, canvas_id, lock="update")
     project_names = await _lock_projects(session, user_id, changes)
+    connectors = connectors or ConnectorChanges()
+    await _lock_touched(session, user_id, canvas, changes, connectors)
     deleted: set[int] = set()
     if changes.delete:
         deleted = set(
@@ -734,7 +800,7 @@ async def apply_changes(
     )
     if (count or 0) > ITEMS_MAX:
         raise TooManyItems(count)
-    lines = await _apply_connectors(session, user_id, canvas, connectors or ConnectorChanges())
+    lines = await _apply_connectors(session, user_id, canvas, connectors)
     if created or changed or deleted or lines.changed:
         canvas.updated_at = func.now()
         await session.flush()
@@ -783,9 +849,11 @@ async def _connector_ends(
     session: AsyncSession, user_id: int, canvas: Canvas, changes: ConnectorChanges
 ) -> tuple[set[int], dict[uuid.UUID, int]]:
     """The items the creates name as ends that are shown on this canvas, by
-    id and by client_id, their rows locked FOR KEY SHARE in id order (order
-    6 of the module's locks). An id or client_id of an item elsewhere, on
-    another canvas or another user's, is simply not among them."""
+    id and by client_id; _lock_touched already holds the existing ones, and
+    those made in this batch are its own. FOR KEY SHARE again, in id order,
+    keeps the ends from going before the lines are written. An id or
+    client_id of an item elsewhere, on another canvas or another user's, is
+    simply not among them."""
     ids = {end for c in changes.create for end in (c.source_id, c.target_id) if end is not None}
     client_ids = {
         end

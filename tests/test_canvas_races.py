@@ -2,13 +2,14 @@
 tasks and events): each answers as if it ran entirely before or entirely
 after the other one, never with a 500 and never past a limit."""
 
+import asyncio
 import uuid
 
 from sqlalchemy import text
 
 from app.modules.canvases.schemas import CANVASES_MAX, ITEMS_MAX
 from app.modules.canvases.service import CANVASES_LOCK
-from tests.locks import run_after_commit_of
+from tests.locks import blocked_by, run_after_commit_of
 from tests.test_canvas_changes import _fill
 from tests.test_canvases import URL, _canvas, _task, card
 
@@ -267,5 +268,62 @@ async def test_a_task_deleted_while_a_line_to_its_card_is_saved_takes_the_line(
         r = await run_after_commit_of(batch, deleted)
 
     assert r.status_code == 204, r.text
+    async with db_engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM canvas_connectors")) == 0
+
+
+async def test_a_batch_that_deletes_a_line_does_not_deadlock_with_a_task_delete(
+    client, auth_headers, db_engine
+):
+    """The task's DELETE holds card A and will take A's lines (the cascade).
+    The batch deletes line A-X and draws a new line from A. Had it deleted
+    the line before locking A, it would hold the line the cascade needs
+    while waiting on A: a deadlock, a 500 for one of them (#221 review).
+    It locks A first, so it waits holding nothing the DELETE needs."""
+    c = await _canvas(client, auth_headers)
+    tasks = [await _task(client, auth_headers, f"t{i}") for i in range(3)]
+    r = await client.post(
+        f"{URL}/{c['id']}/changes",
+        json={"items": {"create": [card(t["id"], x=300 * i) for i, t in enumerate(tasks)]}},
+        headers=auth_headers,
+    )
+    a, x, y = r.json()["ids"].values()
+    r = await client.post(
+        f"{URL}/{c['id']}/changes",
+        json={
+            "connectors": {
+                "create": [{"client_id": str(uuid.uuid4()), "source_id": a, "target_id": x}]
+            }
+        },
+        headers=auth_headers,
+    )
+    old_line = r.json()["connectors"][0]["id"]
+    new_line = str(uuid.uuid4())
+    request = client.post(
+        f"{URL}/{c['id']}/changes",
+        json={
+            "connectors": {
+                "delete": [old_line],
+                "create": [{"client_id": new_line, "source_id": a, "target_id": y}],
+            }
+        },
+        headers=auth_headers,
+    )
+    async with db_engine.connect() as conn:
+        # The DELETE of task A, step by step: its card first.
+        await conn.execute(text("SELECT id FROM canvas_items WHERE id = :a FOR UPDATE"), {"a": a})
+        batch = asyncio.ensure_future(request)
+        try:
+            assert await blocked_by(conn, until_done=batch), "the batch did not wait for card A"
+            # Then the task and the cascade into A's card and lines.
+            await conn.execute(text("DELETE FROM tasks WHERE id = :id"), {"id": tasks[0]["id"]})
+            await conn.commit()
+            r = await asyncio.wait_for(batch, timeout=10)
+        finally:
+            if not batch.done():
+                batch.cancel()
+
+    assert r.status_code == 200, r.text
+    assert r.json()["dropped_connectors"] == [new_line]
     async with db_engine.connect() as conn:
         assert await conn.scalar(text("SELECT count(*) FROM canvas_connectors")) == 0
