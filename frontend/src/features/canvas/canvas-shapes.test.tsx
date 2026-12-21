@@ -222,6 +222,34 @@ describe("shapes on the canvas", () => {
     expect(batches).toEqual([])
   })
 
+  it("picks a kind with the arrow keys, and Escape on the kinds puts the tool away", async () => {
+    setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "Design" })
+    fireEvent.keyDown(pane(), { key: "s" })
+
+    const rectangle = screen.getByRole("radio", { name: "Rectangle" })
+    expect(rectangle).toHaveAttribute("tabindex", "0")
+    expect(screen.getByRole("radio", { name: "Ellipse" })).toHaveAttribute(
+      "tabindex",
+      "-1"
+    )
+    rectangle.focus()
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+    const ellipse = screen.getByRole("radio", { name: "Ellipse" })
+    expect(ellipse).toHaveAttribute("aria-checked", "true")
+    expect(ellipse).toHaveFocus()
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}")
+    expect(screen.getByRole("radio", { name: "Diamond" })).toHaveFocus()
+
+    await userEvent.keyboard("{Escape}")
+    expect(screen.getByRole("button", { name: "Shape" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    expect(pane()).toHaveFocus()
+  })
+
   it("puts one in the middle of the view with Enter, never under 24", async () => {
     const { batches } = setup()
     renderCanvasEditor()

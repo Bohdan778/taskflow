@@ -816,31 +816,60 @@ function FrameDrawer({
 
 /**
  * The kinds of shape over the canvas while the Shape tool is on (#223): the
- * one picked is what the next drag or click draws. A press here never
- * reaches the drawer under it.
+ * one picked is what the next drag or click draws. A radio group: Tab
+ * reaches the picked kind, the arrow keys pick another, Escape puts the
+ * tool away as on the canvas.
  */
 function ShapeKinds({
   kind,
   onKind,
+  onEscape,
 }: {
   kind: ShapeKind
   onKind(kind: ShapeKind): void
+  onEscape(): void
 }) {
+  const group = useRef<HTMLDivElement>(null)
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      onEscape()
+      return
+    }
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0
+    if (step === 0) return
+    event.preventDefault()
+    const at = SHAPE_KINDS.findIndex((k) => k.value === kind)
+    const next =
+      SHAPE_KINDS[(at + step + SHAPE_KINDS.length) % SHAPE_KINDS.length]
+    onKind(next.value)
+    group.current
+      ?.querySelector<HTMLElement>(`[data-kind="${next.value}"]`)
+      ?.focus()
+  }
   return (
     <div
+      ref={group}
       role="radiogroup"
       aria-label="Kind of shape"
       className="flex gap-0.5"
-      onPointerDown={(event) => event.stopPropagation()}
-      onPointerUp={(event) => event.stopPropagation()}
+      onKeyDown={onKeyDown}
     >
       {SHAPE_KINDS.map(({ value, name }) => (
         <Button
           key={value}
           role="radio"
+          data-kind={value}
           aria-checked={kind === value}
           aria-label={name}
           title={name}
+          tabIndex={kind === value ? 0 : -1}
           size="icon-sm"
           variant={kind === value ? "secondary" : "ghost"}
           onClick={() => onKind(value)}
@@ -3259,7 +3288,14 @@ function Editor({
                 }
                 onDraw={onDrawShape}
               >
-                <ShapeKinds kind={shapeKind} onKind={setShapeKind} />
+                <ShapeKinds
+                  kind={shapeKind}
+                  onKind={setShapeKind}
+                  onEscape={() => {
+                    setTool("select")
+                    paneRef.current?.focus({ preventScroll: true })
+                  }}
+                />
               </FrameDrawer>
             )}
             {tool === "connector" && (
