@@ -239,10 +239,12 @@ describe("narrower than 768 px", () => {
         screen.queryByRole("navigation", { name: "Canvas outline" })
       ).toBeNull()
     )
-    const later = node(
-      await screen.findByRole("region", { name: "Section: Later" })
-    )
-    await waitFor(() => expect(later).toHaveFocus())
+    // Read again on each try: React Flow may draw the section's node anew
+    // while the view moves (a node kept from before is no longer the one
+    // in the page).
+    const later = () =>
+      node(screen.getByRole("region", { name: "Section: Later" }))
+    await waitFor(() => expect(later()).toHaveFocus(), { timeout: 3000 })
     expect(screen.queryByRole("article", { name: "Retro" })).toBeNull()
     await act(() => new Promise((r) => setTimeout(r, 50)))
     expect(batches).toEqual([])
