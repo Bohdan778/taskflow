@@ -2,7 +2,7 @@
  * /canvas/:canvasId (and /canvas/:canvasId/tasks/:taskId with a task's
  * details open over it): the canvas editor with task cards (stage A3 of
  * docs/canvas/plan.md, #217), sections (B1, #218) and project sections
- * (B2, #219).
+ * (B2, #219), and Quick Create (B3, #220).
  *
  * The items are itemsOf(the canvas's items, the unsaved overlay); React
  * Flow gets them as controlled nodes, sections first and below the cards.
@@ -16,6 +16,10 @@
  * canvas offers Undo, which puts the task back in its previous project and
  * the card back where it was. A failed move puts the card back at once.
  * Nothing else on the canvas changes a task's project (project-sections.ts).
+ *
+ * Quick Create (spec 6.4): the Task tool (K) or a double click on the empty
+ * canvas opens a title field there; Enter creates the task (POST /tasks), in
+ * the project of the project section under it if any, and then its card.
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -30,6 +34,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
   useStore,
+  ViewportPortal,
   type NodeChange,
   type NodeTypes,
   type Viewport,
@@ -50,6 +55,7 @@ import {
   ScanIcon,
   ShapesIcon,
   SquareDashedIcon,
+  SquarePlusIcon,
   XIcon,
 } from "lucide-react"
 import {
@@ -61,6 +67,7 @@ import {
   useSyncExternalStore,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
@@ -91,6 +98,8 @@ import { Input } from "@/components/ui/input"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
 import { freeSpot } from "@/features/canvas/placement"
+import { quickPlace } from "@/features/canvas/quick-create"
+import { QuickCreateField } from "@/features/canvas/quick-create-field"
 import {
   gridIn,
   isClosed,
@@ -155,10 +164,11 @@ import {
 import {
   useBoardTasks,
   useChangeTaskProject,
+  useCreateTask,
   useProjectOptions,
   type Project,
 } from "@/features/tasks/api"
-import type { Task } from "@/features/tasks/board"
+import { DEFAULT_PRIORITY, type Task } from "@/features/tasks/board"
 import { TaskDetailsSheet } from "@/features/tasks/task-details-sheet"
 import {
   openedFromPageState,
@@ -174,7 +184,7 @@ const nodeTypes: NodeTypes = { task: TaskCardNode, section: SectionCardNode }
 
 type CanvasNode = TaskNode | SectionNode
 
-type Tool = "select" | "section"
+type Tool = "select" | "task" | "section"
 
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
@@ -506,10 +516,11 @@ function WidthField({
   )
 }
 
-/** The left tool bar (spec 5.1): Select (V) and Section (F) for now. */
+/** The left tool bar (spec 5.1): Select (V), Task (K) and Section (F) for now. */
 function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
   const tools = [
     { id: "select", label: "Select", key: "V", Icon: MousePointer2Icon },
+    { id: "task", label: "Task", key: "K", Icon: SquarePlusIcon },
     { id: "section", label: "Section", key: "F", Icon: SquareDashedIcon },
   ] as const
   return (
@@ -599,6 +610,33 @@ function SectionDrawer({
   )
 }
 
+/**
+ * Over the canvas (under its panels) while the Task tool is on: a click
+ * opens Quick Create's field there. In screen pixels, as SectionDrawer.
+ */
+function TaskPlacer({
+  onPlace,
+}: {
+  onPlace(point: { x: number; y: number }): void
+}) {
+  return (
+    <div
+      // As SectionDrawer: above the nodes (4), under React Flow's panels (5).
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        // The field that opens takes the focus; the pane must not take it back.
+        event.preventDefault()
+        onPlace({ x: event.clientX, y: event.clientY })
+      }}
+    >
+      <p className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-xs">
+        Click where the new task goes. Esc to stop.
+      </p>
+    </div>
+  )
+}
+
 function Editor({
   canvasId,
   detail,
@@ -638,6 +676,7 @@ function Editor({
       )
   )
   const changeProject = useChangeTaskProject()
+  const createTask = useCreateTask()
   // What the moves' answers and Undo read later (itemsNow, undoMoves).
   const latest = useRef<{
     serverItems: CanvasDetail["items"]
@@ -666,6 +705,8 @@ function Editor({
   const [target, setTarget] = useState<string | null>(null)
   /** What landing there does, if it moves a task ("Move to Backend"). */
   const [targetLabel, setTargetLabel] = useState<string | undefined>()
+  /** Quick Create's field: the canvas point its card goes to. */
+  const [quick, setQuick] = useState<{ x: number; y: number } | null>(null)
   /** Items waiting for "Remove section only / and its contents". */
   const [removing, setRemoving] = useState<string[] | null>(null)
   const paneRef = useRef<HTMLDivElement>(null)
@@ -1459,6 +1500,71 @@ function Editor({
     )
   }
 
+  /**
+   * Opens Quick Create's field with its middle at a canvas point. A field
+   * already open moves there with its text; one waiting for the server
+   * stays where it is.
+   */
+  function openQuick(point: { x: number; y: number }) {
+    setTool("select")
+    if (createTask.isPending) return
+    setQuick({ x: Math.round(point.x), y: Math.round(point.y) })
+  }
+
+  /** A double click on the empty canvas, a section's inside included. */
+  function onPaneDoubleClick(event: MouseEvent) {
+    const target = event.target as HTMLElement
+    if (!target.classList.contains("react-flow__pane")) return
+    openQuick(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+  }
+
+  /**
+   * Quick Create's Enter: creates the task, in the project of the project
+   * section under the field if any, then its card where the field was.
+   * A failed POST rejects, and the field keeps the text and shows why.
+   */
+  async function submitQuick(title: string) {
+    if (!quick) return
+    const at = quick
+    const { project } = quickPlace(laid, at, projectById)
+    const created = await createTask.mutateAsync({
+      title,
+      priority: DEFAULT_PRIORITY,
+      ...(project ? { project_id: project.id } : {}),
+    })
+    // The server has answered: the canvas as it is now.
+    const now = [...itemsNow().values()]
+    const heights = latest.current!.measured
+    const laidNow = now.map((i) =>
+      i.kind === "task" && heights[i.clientId]
+        ? { ...i, height: heights[i.clientId].height }
+        : i
+    )
+    const { rect, parent } = quickPlace(laidNow, at, projectById)
+    const z =
+      now.reduce(
+        (top, i) => (i.kind === "task" ? Math.max(top, i.z) : top),
+        0
+      ) + 1
+    const clientId = crypto.randomUUID()
+    saver.change((o) =>
+      addCard(o, { clientId, taskId: created.id, parent, ...rect, z })
+    )
+    setQuick(null)
+    setSelected(new Set([clientId]))
+    setAnnouncement(
+      project
+        ? `Created “${created.title}” in ${project.name}.`
+        : `Created “${created.title}”.`
+    )
+    paneRef.current?.focus({ preventScroll: true })
+  }
+
+  function cancelQuick() {
+    setQuick(null)
+    paneRef.current?.focus({ preventScroll: true })
+  }
+
   function onDragOver(event: DragEvent) {
     const types = event.dataTransfer.types
     if (!types.includes(TASK_DRAG_TYPE) && !types.includes(PROJECT_DRAG_TYPE)) {
@@ -1604,15 +1710,15 @@ function Editor({
   /**
    * Keys with focus on the canvas: Enter opens the focused card or renames
    * the focused section, Delete and Backspace take the selected items off;
-   * V and F pick a tool, Esc puts the Section tool away and Enter with it
-   * puts a section in the middle of the view; Shift+1, Shift+0 and Ctrl+0
-   * (spec 6.1).
+   * V, K and F pick a tool, Esc puts the Task or Section tool away, and
+   * Enter with one of them opens Quick Create or puts a section in the
+   * middle of the view; Shift+1, Shift+0 and Ctrl+0 (spec 6.1).
    */
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
     if (target.closest("input, textarea, select, button")) return
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey
-    if (event.key === "Escape" && tool === "section") {
+    if (event.key === "Escape" && tool !== "select") {
       event.preventDefault()
       setTool("select")
       return
@@ -1625,6 +1731,10 @@ function Editor({
       setTool("section")
       return
     }
+    if (plain && (event.key === "k" || event.key === "K")) {
+      setTool("task")
+      return
+    }
     if (event.key === "Delete" || event.key === "Backspace") {
       if (taskId === undefined && selectedItems.length > 0) {
         event.preventDefault()
@@ -1633,6 +1743,11 @@ function Editor({
       return
     }
     if (event.key === "Enter") {
+      if (tool === "task") {
+        event.preventDefault()
+        openQuick(middleOfView())
+        return
+      }
       if (tool === "section") {
         event.preventDefault()
         const middle = middleOfView()
@@ -1767,10 +1882,25 @@ function Editor({
             // onKeyDown on the pane handles Delete and Backspace instead.
             deleteKeyCode={null}
             zoomOnDoubleClick={false}
+            onDoubleClick={onPaneDoubleClick}
             aria-label="Canvas"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             {tool === "section" && <SectionDrawer onDraw={onDraw} />}
+            {tool === "task" && (
+              <TaskPlacer
+                onPlace={(point) => openQuick(flow.screenToFlowPosition(point))}
+              />
+            )}
+            {quick && (
+              <ViewportPortal>
+                <QuickCreateField
+                  {...quickPlace(laid, quick, projectById)}
+                  onSubmit={submitQuick}
+                  onCancel={cancelQuick}
+                />
+              </ViewportPortal>
+            )}
             <ToolBar tool={tool} onTool={setTool} />
             <ZoomControls
               minimap={minimap}
@@ -1896,11 +2026,12 @@ function Editor({
               </Panel>
             )}
           </ReactFlow>
-          {items.length === 0 && tool === "select" && (
+          {items.length === 0 && tool === "select" && !quick && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
               <p className="max-w-xs rounded-lg border bg-card/90 p-4 text-center text-sm text-muted-foreground shadow-xs">
                 This canvas is empty. Drag a task from the panel, or press +
-                next to it to put it in the middle of the view.
+                next to it to put it in the middle of the view. To create a new
+                task, double-click the canvas or press K.
               </p>
             </div>
           )}

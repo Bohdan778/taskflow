@@ -1,0 +1,250 @@
+/**
+ * Quick Create in the canvas editor (#220, spec 6.4): a double click on the
+ * empty canvas or the Task tool (K) opens a title field there; Enter
+ * creates the task and its card, in the project of the project section
+ * under it; Escape cancels; a failed create keeps the field and its text.
+ * Where the card lands is in quick-create.test.ts.
+ */
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import type { CanvasChanges } from "@/features/canvas/api"
+import { storeViewport } from "@/features/canvas/viewport"
+import { tokenStore } from "@/lib/auth/token-store"
+import {
+  canvasItem,
+  canvasSection,
+  renderCanvasEditor,
+  stubCanvasEditor,
+} from "@/test/canvas"
+import { stubReactFlowGeometry } from "@/test/react-flow"
+import { apiError } from "@/test/render-app"
+import { allowSlowBoardRenders, project, task } from "@/test/tasks"
+
+allowSlowBoardRenders()
+
+let restore: () => void
+beforeEach(() => {
+  restore = stubReactFlowGeometry()
+  // No pan and no zoom: a point on the screen is the same point of the
+  // canvas (jsdom puts the pane at 0, 0).
+  storeViewport(3, { x: 0, y: 0, zoom: 1 })
+})
+afterEach(() => {
+  restore()
+  vi.restoreAllMocks()
+  localStorage.clear()
+  tokenStore.clearToken("logout")
+})
+
+const backend = project({ id: 4, name: "Backend" })
+
+/**
+ * The Backend project's section (id 10) at 0, 0, 600 x 400; task 1's card
+ * lies in no section, to the right of it.
+ */
+function setup(
+  options: {
+    taskCreate?: Parameters<typeof stubCanvasEditor>[1]["taskCreate"]
+  } = {}
+) {
+  return stubCanvasEditor(3, {
+    items: [
+      canvasSection(10, "Backend", {
+        project_id: 4,
+        width: 600,
+        height: 400,
+      }),
+      canvasItem(1, 1, { x: 700, y: 40 }),
+    ],
+    tasks: [task({ id: 1, title: "API authentication" })],
+    projects: [backend],
+    ...options,
+  })
+}
+
+const pane = () => document.querySelector<HTMLElement>(".canvas-editor")!
+const flowPane = () => document.querySelector<HTMLElement>(".react-flow__pane")!
+const field = () => screen.findByRole("textbox", { name: "New task title" })
+
+/** Every item created, all batches together. */
+const created = (batches: CanvasChanges[]) =>
+  batches.flatMap((b) => b.items?.create ?? [])
+
+describe("Quick Create on the canvas", () => {
+  it("creates a task and its card where the empty canvas was double-clicked", async () => {
+    const { batches, taskCreates } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    const input = await field()
+    expect(input).toHaveFocus()
+    expect(screen.getByText(/Enter to create/)).toBeInTheDocument()
+    expect(screen.queryByText(/In Backend/)).not.toBeInTheDocument()
+    await userEvent.type(input, "  Renew domain  {Enter}")
+    expect(
+      await screen.findByRole("article", { name: "Renew domain" })
+    ).toBeInTheDocument()
+    expect(taskCreates).toEqual([{ title: "Renew domain", priority: 3 }])
+    expect(
+      screen.queryByRole("textbox", { name: "New task title" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("1 card selected")).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    // Centred on the point, in no section.
+    expect(created(batches)).toEqual([
+      expect.objectContaining({
+        kind: "task",
+        task_id: 900,
+        x: 680,
+        y: 544,
+        width: 240,
+        height: 112,
+      }),
+    ])
+    expect(created(batches)[0]).not.toHaveProperty("parent_client_id")
+  })
+
+  it("makes the task in the project of the project section double-clicked", async () => {
+    const { batches, taskCreates } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("region", { name: "Project section: Backend" })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 200 })
+    const input = await field()
+    expect(screen.getByText(/In Backend\./)).toBeInTheDocument()
+    await userEvent.type(input, "Rate limits{Enter}")
+    expect(
+      await screen.findByRole("article", { name: "Rate limits" })
+    ).toBeInTheDocument()
+    expect(taskCreates).toEqual([
+      { title: "Rate limits", priority: 3, project_id: 4 },
+    ])
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    const sectionId = "00000000-0000-4000-8000-000000000010"
+    expect(created(batches)).toEqual([
+      expect.objectContaining({ task_id: 900, parent_client_id: sectionId }),
+    ])
+  })
+
+  it("does not open on a double click on a card: that opens its details", async () => {
+    setup()
+    renderCanvasEditor()
+    const card = await screen.findByRole("article", {
+      name: "API authentication",
+    })
+    fireEvent.doubleClick(card)
+    expect(
+      screen.queryByRole("textbox", { name: "New task title" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("picks the Task tool with K; a click opens the field and puts the tool away", async () => {
+    setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    const tool = screen.getByRole("button", { name: "Task" })
+    expect(tool).toHaveAttribute("aria-keyshortcuts", "K")
+    fireEvent.keyDown(pane(), { key: "k" })
+    expect(tool).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByText(/Click where the new task goes/)).toBeVisible()
+    fireEvent.pointerDown(
+      screen.getByText(/Click where the new task goes/).parentElement!,
+      { button: 0, clientX: 800, clientY: 600 }
+    )
+    expect(await field()).toHaveFocus()
+    expect(tool).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("opens the field in the middle of the view with Enter while the Task tool is on", async () => {
+    setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    await userEvent.click(screen.getByRole("button", { name: "Task" }))
+    fireEvent.keyDown(pane(), { key: "Escape" })
+    expect(screen.getByRole("button", { name: "Task" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    fireEvent.keyDown(pane(), { key: "K" })
+    fireEvent.keyDown(pane(), { key: "Enter" })
+    expect(await field()).toHaveFocus()
+  })
+
+  it("cancels with Escape: no task, no card", async () => {
+    const { batches, taskCreates } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    await userEvent.type(await field(), "Not this one{Escape}")
+    expect(
+      screen.queryByRole("textbox", { name: "New task title" })
+    ).not.toBeInTheDocument()
+    expect(pane()).toHaveFocus()
+    expect(taskCreates).toEqual([])
+    expect(batches).toEqual([])
+  })
+
+  it("closes an empty field when it loses the focus, and keeps one with text", async () => {
+    setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.blur(await field())
+    expect(
+      screen.queryByRole("textbox", { name: "New task title" })
+    ).not.toBeInTheDocument()
+    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    await userEvent.type(await field(), "Draft")
+    fireEvent.blur(await field())
+    expect(await field()).toHaveValue("Draft")
+  })
+
+  it("moves an open field to a new double click with its text", async () => {
+    setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    await userEvent.type(await field(), "Rate limits")
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 200 })
+    expect(await field()).toHaveValue("Rate limits")
+    expect(screen.getByText(/In Backend\./)).toBeInTheDocument()
+  })
+
+  it("does nothing on Enter with an empty title", async () => {
+    const { taskCreates } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    await userEvent.type(await field(), "   {Enter}")
+    expect(await field()).toHaveFocus()
+    expect(taskCreates).toEqual([])
+  })
+
+  it("keeps the field and its text when the create fails, and tries again on Enter", async () => {
+    let refuse = true
+    const { batches, taskCreates } = setup({
+      taskCreate: () =>
+        refuse ? apiError(409, "conflict", "Project is archived") : undefined,
+    })
+    renderCanvasEditor()
+    await screen.findByRole("region", { name: "Project section: Backend" })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 200 })
+    const input = await field()
+    await userEvent.type(input, "Rate limits{Enter}")
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(/Could not create the task/)
+    expect(alert).toHaveTextContent(/Project is archived/)
+    expect(input).toHaveValue("Rate limits")
+    expect(input).toHaveFocus()
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    expect(batches).toEqual([])
+    refuse = false
+    await userEvent.keyboard("{Enter}")
+    expect(
+      await screen.findByRole("article", { name: "Rate limits" })
+    ).toBeInTheDocument()
+    expect(taskCreates).toHaveLength(2)
+    expect(within(document.body).queryByRole("alert")).not.toBeInTheDocument()
+  })
+})

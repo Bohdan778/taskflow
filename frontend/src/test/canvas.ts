@@ -1,6 +1,6 @@
 import type { components } from "@/lib/api"
 import { apiError, json, renderApp, type Handler } from "@/test/render-app"
-import { stubTasks } from "@/test/tasks"
+import { stubTasks, task as makeTask } from "@/test/tasks"
 
 type Canvas = components["schemas"]["CanvasRead"]
 
@@ -174,8 +174,10 @@ export function canvasSection(
  * their cards; POST .../changes applies a batch to the items as the server
  * would, unless `changes` answers instead. GET /tasks (the board) answers
  * with `tasks`; PATCH /tasks/{id}/status changes one, and PATCH /tasks/{id}
- * its project (#219), unless `taskPatch` answers instead. Batches and task
- * patches are recorded.
+ * its project (#219), unless `taskPatch` answers instead. POST /tasks
+ * (Quick Create, #220) adds a task to `tasks`, from id 900, unless
+ * `taskCreate` answers instead. Batches, task patches and the bodies of
+ * created tasks are recorded.
  */
 export function stubCanvasEditor(
   id: number,
@@ -185,16 +187,20 @@ export function stubCanvasEditor(
     projects = [],
     changes,
     taskPatch,
+    taskCreate,
   }: {
     items: CanvasItem[]
     tasks: Task[]
     projects?: Project[]
     changes?: Handler
     taskPatch?: (taskId: number, body: Partial<Task>) => Response | undefined
+    taskCreate?: (body: Partial<Task>) => Response | undefined
   }
 ) {
   const batches: CanvasChanges[] = []
   const taskPatches: { taskId: number; body: Partial<Task> }[] = []
+  const taskCreates: Partial<Task>[] = []
+  let nextTaskId = 900
   let nextId = 500
   const detail = (): CanvasDetail => ({
     canvas: {
@@ -264,6 +270,20 @@ export function stubCanvasEditor(
       return json(200, { items: saved, ids, skipped: [] })
     },
   }
+  extra["POST /api/v1/tasks"] = async (request) => {
+    const body = (await request.json()) as Partial<Task>
+    taskCreates.push(body)
+    const refused = taskCreate?.(body)
+    if (refused) return refused
+    const made = makeTask({
+      ...body,
+      id: nextTaskId++,
+      status: "todo",
+      project_id: body.project_id ?? null,
+    })
+    tasks.push(made)
+    return json(201, made)
+  }
   for (const task of tasks) {
     extra[`GET /api/v1/tasks/${task.id}`] = () => json(200, task)
     extra[`PATCH /api/v1/tasks/${task.id}`] = async (request) => {
@@ -284,7 +304,7 @@ export function stubCanvasEditor(
     }
   }
   const stub = stubTasks(tasks, { projects, extra })
-  return { ...stub, batches, items, taskPatches, tasks }
+  return { ...stub, batches, items, taskPatches, taskCreates, tasks }
 }
 
 export function renderCanvasEditor(path = "/canvas/3") {
