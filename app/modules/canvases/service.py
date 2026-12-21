@@ -9,11 +9,17 @@ cycle:
    so the batches of one canvas run one after another and each sees the
    items the others committed (ITEMS_MAX, one card per task); FOR SHARE by
    a duplicate, so it copies no half-applied batch.
-3. Task rows, FOR KEY SHARE (task_service.ensure_all_linkable): a task being
+3. Project rows of the batch's new project sections, FOR SHARE, before the
+   batch locks or deletes any item: a project being deleted is gone first
+   (a 404) or waits for the batch, and a rename (FOR NO KEY UPDATE) waits
+   for the batch's new sections or is seen first, so they get its new
+   name. Whichever waits holds no lock the other needs at that point.
+4. Task rows, FOR KEY SHARE (task_service.ensure_all_linkable): a task being
    deleted is either gone when its card is written or waits for it (#81).
-4. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
+5. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
 Deleting a task takes the task row and then its cards (the cascade), never a
-canvas row, so it cannot close a cycle with a batch either."""
+canvas row, so it cannot close a cycle with a batch either. Renaming or
+deleting a project takes the project row and then its sections."""
 
 import uuid
 from collections.abc import Sequence
@@ -53,6 +59,7 @@ from app.modules.canvases.schemas import (
     TaskCardData,
     TaskItemCreate,
 )
+from app.modules.projects.models import Project
 from app.modules.tasks import service as task_service
 from app.modules.tasks.models import Task
 
@@ -81,6 +88,10 @@ class ClientIdTaken(ValueError):
     """The client_id belongs to an item that is not this one: of another
     kind or task (a client bug, not a repeat), or saved by another writer
     while the batch ran."""
+
+
+class ProjectNotFound(LookupError):
+    """A project section names a project that is not the user's."""
 
 
 class InvalidItem(ValueError):
@@ -420,6 +431,60 @@ async def _flush(session: AsyncSession) -> None:
 _PARENT_FIELDS = {"parent_id", "parent_client_id"}
 
 
+async def _lock_projects(
+    session: AsyncSession, user_id: int, changes: ItemChanges
+) -> dict[int, str]:
+    """The name of each project the batch's creates make a section of, the
+    rows locked FOR SHARE in id order (order 3 of the module's locks).
+    Raises ProjectNotFound for one that is not the user's."""
+    wanted = sorted(
+        {
+            c.project_id
+            for c in changes.create
+            if isinstance(c, SectionItemCreate) and c.project_id is not None
+        }
+    )
+    if not wanted:
+        return {}
+    rows = (
+        await session.execute(
+            select(Project.id, Project.name)
+            .where(Project.id.in_(wanted), Project.user_id == user_id)
+            .order_by(Project.id)
+            .with_for_update(read=True)
+        )
+    ).all()
+    names = {row.id: row.name for row in rows}
+    missing = [p for p in wanted if p not in names]
+    if missing:
+        raise ProjectNotFound(missing[0])
+    return names
+
+
+async def _follow_project_names(
+    session: AsyncSession, sections: list[CanvasItem], names: dict[int, str]
+) -> None:
+    """A project section's name is its project's (#219): whatever a create
+    or an update sent, data.name is set back to it. A project's rename
+    updates its sections itself (projects.service.update_project)."""
+    sections = [s for s in sections if s.project_id is not None]
+    unknown = {s.project_id for s in sections} - names.keys()
+    if unknown:
+        names = {
+            **names,
+            **{
+                row.id: row.name
+                for row in await session.execute(
+                    select(Project.id, Project.name).where(Project.id.in_(unknown))
+                )
+            },
+        }
+    for s in sections:
+        name = names.get(s.project_id)  # type: ignore[arg-type]
+        if name is not None and s.data.get("name") != name:
+            s.data = {**s.data, "name": name}
+
+
 def _new_item(canvas: Canvas, c: TaskItemCreate | SectionItemCreate) -> CanvasItem:
     """The row of a create, without its parent (set once every create of
     the batch has an id)."""
@@ -496,6 +561,9 @@ async def _update_items(
                 CanvasItem.id.in_([u.id for u in updates]),
                 _shown_items(user_id),
             )
+            # In id order, as a project's rename locks its sections, so the
+            # two never lock two rows in opposite orders.
+            .order_by(CanvasItem.id)
             .with_for_update(of=CanvasItem, key_share=True)
             .execution_options(populate_existing=True)
         )
@@ -590,9 +658,10 @@ async def apply_changes(
     leaves the card on the canvas. Any error leaves the whole batch unsaved
     (the caller does not commit). A delete of an item not on the canvas
     does nothing; an update of one is skipped. Raises CanvasNotFound,
-    TaskNotFound, TaskAlreadyOnCanvas, ClientIdTaken, InvalidItem,
-    TooManyItems. Does not commit."""
+    TaskNotFound, ProjectNotFound, TaskAlreadyOnCanvas, ClientIdTaken,
+    InvalidItem, TooManyItems. Does not commit."""
     canvas = await _user_canvas(session, user_id, canvas_id, lock="update")
+    project_names = await _lock_projects(session, user_id, changes)
     deleted: set[int] = set()
     if changes.delete:
         deleted = set(
@@ -604,6 +673,15 @@ async def apply_changes(
         )
     found, created, ids = await _create_items(session, user_id, canvas, changes)
     updated, skipped, changed = await _update_items(session, user_id, canvas, changes.update)
+    await _follow_project_names(
+        session,
+        [
+            item
+            for item, c in [*created, *updated]
+            if isinstance(c, SectionItemCreate) or "data" in c.model_fields_set
+        ],
+        project_names,
+    )
     await _flush(session)
     if await _set_parents(session, user_id, canvas, [*created, *updated]):
         changed = True

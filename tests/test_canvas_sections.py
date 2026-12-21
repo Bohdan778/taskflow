@@ -75,7 +75,6 @@ async def test_a_section_is_created_with_its_name_and_open(client, auth_headers,
         {"data": {"name": "Ideas", "color": "red"}},
         {"data": {"name": "Ideas", "collapsed": "maybe"}},
         {"task_id": 1},
-        {"project_id": 1},
         {"parent_id": 1, "parent_client_id": str(uuid.uuid4())},
     ],
 )

@@ -48,8 +48,18 @@ type ItemBase = Geometry & {
 /** A task card as the editor draws it. */
 export type Card = ItemBase & { kind: "task"; taskId: number }
 
-/** A section (spec 6.3) as the editor draws it. */
-export type Section = ItemBase & { kind: "section"; data: SectionData }
+/**
+ * A section (spec 6.3) as the editor draws it. With projectId, a project
+ * section (#219, spec 6.5): its name and colour are the project's. The
+ * editor marks a section `closed` when it may take no task card (its
+ * project is archived).
+ */
+export type Section = ItemBase & {
+  kind: "section"
+  data: SectionData
+  projectId: number | null
+  closed?: boolean
+}
 
 export type Item = Card | Section
 
@@ -78,6 +88,8 @@ export type Edit = {
   taskId?: number
   /** A section added here. */
   section?: true
+  /** The project of a project section added here. */
+  projectId?: number
   /** Fields that differ from the server (all of them for an added item). */
   fields: Fields
   /** Taken off the canvas here. */
@@ -134,6 +146,8 @@ export function addSection(
     clientId: string
     parent: string | null
     data: SectionData
+    /** A project section's project. */
+    projectId?: number | null
   } & Geometry
 ): Overlay {
   const next = new Map(overlay)
@@ -141,6 +155,7 @@ export function addSection(
   next.set(section.clientId, {
     version: (before?.version ?? 0) + 1,
     section: true,
+    ...(section.projectId != null ? { projectId: section.projectId } : {}),
     fields: {
       ...geometryOf(section),
       ...(section.parent ? { parent: section.parent } : {}),
@@ -272,7 +287,12 @@ export function itemsOf(
     drawn.push(
       isCard
         ? { ...base, kind: "task", taskId: item.task_id! }
-        : { ...base, kind: "section", data: data ?? sectionData(item.data) }
+        : {
+            ...base,
+            kind: "section",
+            data: data ?? sectionData(item.data),
+            projectId: item.project_id,
+          }
     )
   }
   for (const [clientId, edit] of overlay) {
@@ -301,6 +321,7 @@ export function itemsOf(
             width: f.width ?? SECTION_WIDTH,
             height: f.height ?? SECTION_HEIGHT,
             data: f.data ?? sectionData(undefined),
+            projectId: edit.projectId ?? null,
           }
     )
   }
@@ -341,6 +362,33 @@ export function dropSectionMoves(
     } else {
       next.set(clientId, { ...edit, version: edit.version + 1, fields })
     }
+  }
+  return { overlay: dropped === 0 ? overlay : next, dropped }
+}
+
+/**
+ * Makes the project sections added here that the server does not have yet
+ * plain ones, after a 404 for their project (deleted meanwhile; those of
+ * the projects still in `projects`, when given, stay): as the
+ * server does with a project's sections when it is deleted, they keep the
+ * name. Returns how many changed.
+ */
+export function dropSectionProjects(
+  items: readonly ServerItem[],
+  overlay: Overlay,
+  /** The projects that still exist, if known: their sections stay. */
+  projects?: ReadonlySet<number>
+): { overlay: Overlay; dropped: number } {
+  const onServer = new Set(items.map((item) => item.client_id))
+  const next = new Map(overlay)
+  let dropped = 0
+  for (const [clientId, edit] of overlay) {
+    if (edit.projectId === undefined || onServer.has(clientId)) continue
+    if (projects?.has(edit.projectId)) continue
+    const rest = { ...edit, version: edit.version + 1 }
+    delete rest.projectId
+    next.set(clientId, rest)
+    dropped += 1
   }
   return { overlay: dropped === 0 ? overlay : next, dropped }
 }
@@ -413,6 +461,9 @@ export function buildBatch(
             width: f.width ?? SECTION_WIDTH,
             height: f.height ?? SECTION_HEIGHT,
             data: f.data ?? sectionData(undefined),
+            ...(edit.projectId !== undefined
+              ? { project_id: edit.projectId }
+              : {}),
           }
     )
     next.set(clientId, { ...edit, sent: true })

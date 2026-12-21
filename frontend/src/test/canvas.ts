@@ -173,7 +173,9 @@ export function canvasSection(
  * the items (read at call time, so a test can change them) and the tasks of
  * their cards; POST .../changes applies a batch to the items as the server
  * would, unless `changes` answers instead. GET /tasks (the board) answers
- * with `tasks`; PATCH /tasks/{id}/status changes one. Batches are recorded.
+ * with `tasks`; PATCH /tasks/{id}/status changes one, and PATCH /tasks/{id}
+ * its project (#219), unless `taskPatch` answers instead. Batches and task
+ * patches are recorded.
  */
 export function stubCanvasEditor(
   id: number,
@@ -182,14 +184,17 @@ export function stubCanvasEditor(
     tasks,
     projects = [],
     changes,
+    taskPatch,
   }: {
     items: CanvasItem[]
     tasks: Task[]
     projects?: Project[]
     changes?: Handler
+    taskPatch?: (taskId: number, body: Partial<Task>) => Response | undefined
   }
 ) {
   const batches: CanvasChanges[] = []
+  const taskPatches: { taskId: number; body: Partial<Task> }[] = []
   let nextId = 500
   const detail = (): CanvasDetail => ({
     canvas: {
@@ -261,6 +266,14 @@ export function stubCanvasEditor(
   }
   for (const task of tasks) {
     extra[`GET /api/v1/tasks/${task.id}`] = () => json(200, task)
+    extra[`PATCH /api/v1/tasks/${task.id}`] = async (request) => {
+      const body = (await request.json()) as Partial<Task>
+      taskPatches.push({ taskId: task.id, body })
+      const refused = taskPatch?.(task.id, body)
+      if (refused) return refused
+      Object.assign(task, body, { updated_at: new Date().toISOString() })
+      return json(200, task)
+    }
     extra[`PATCH /api/v1/tasks/${task.id}/status`] = async (request) => {
       const { status } = (await request.json()) as { status: Task["status"] }
       Object.assign(task, {
@@ -271,7 +284,7 @@ export function stubCanvasEditor(
     }
   }
   const stub = stubTasks(tasks, { projects, extra })
-  return { ...stub, batches, items }
+  return { ...stub, batches, items, taskPatches, tasks }
 }
 
 export function renderCanvasEditor(path = "/canvas/3") {

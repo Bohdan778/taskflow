@@ -1677,7 +1677,9 @@ export interface components {
         /**
          * SectionData
          * @description What a section keeps: its name and whether it is collapsed to its
-         *     header (spec 6.3). A project section's project is B2 (#219).
+         *     header (spec 6.3). A project section (#219) keeps its project's name
+         *     here, which the server sets and keeps up to date, so the section still
+         *     has a name once the project is deleted.
          */
         SectionData: {
             /** Name */
@@ -1690,7 +1692,10 @@ export interface components {
         };
         /**
          * SectionItemCreate
-         * @description A plain section (#218). project_id comes with B2 and is a 422 here.
+         * @description A section (#218); with project_id, a project section (#219, spec
+         *     6.5) of one of the user's projects, archived ones too. Its data.name is
+         *     the project's name whatever the client sends. The project of a section
+         *     never changes: an update has no project_id.
          */
         SectionItemCreate: {
             /** Parent Id */
@@ -1707,6 +1712,8 @@ export interface components {
              * Format: uuid
              */
             client_id: string;
+            /** Project Id */
+            project_id?: number | null;
             /** X */
             x: number;
             /** Y */

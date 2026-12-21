@@ -9,6 +9,7 @@ import {
 import { CanvasSaver } from "@/features/canvas/saver"
 import {
   addCard,
+  addSection,
   changeCards,
   changeItems,
   removeCards,
@@ -262,6 +263,40 @@ describe("CanvasSaver", () => {
     expect(send).toHaveBeenLastCalledWith(3, {
       items: { update: [{ id: 1, x: 5, parent_client_id: "c-3" }] },
     })
+    expect(saver.getSnapshot().status).toBe("saved")
+  })
+
+  it("makes a new project section plain when its project was deleted", async () => {
+    const server = savingServer()
+    const send = vi
+      .fn(server)
+      .mockRejectedValueOnce(
+        new ApiError(404, "project_not_found", "Project not found", null)
+      )
+    await loadsAs([item(1, 7)])
+    const onUnprojected = vi.fn()
+    const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+    saver.setOnUnprojected(onUnprojected)
+    const data = { name: "Backend", collapsed: false }
+    saver.change((o) =>
+      addSection(o, {
+        clientId: "proj",
+        parent: null,
+        data,
+        projectId: 4,
+        ...geometry,
+      })
+    )
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(onUnprojected).toHaveBeenCalledWith(1)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[0][1].items?.create?.[0]).toMatchObject({
+      project_id: 4,
+    })
+    const [create] = send.mock.lastCall![1].items!.create!
+    expect(create).toMatchObject({ kind: "section", data })
+    expect(create).not.toHaveProperty("project_id")
     expect(saver.getSnapshot().status).toBe("saved")
   })
 
