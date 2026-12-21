@@ -304,7 +304,8 @@ function useCanvasSaver(
   canvasId: number,
   onDropped: (count: number) => void,
   onUnnested: (count: number) => void,
-  onUnprojected: (count: number) => void
+  onUnprojected: (count: number) => void,
+  onLinesDropped: (count: number) => void
 ): [CanvasSaver, SaverState] {
   const queryClient = useQueryClient()
   const [saver] = useState(() => new CanvasSaver({ canvasId, queryClient }))
@@ -312,6 +313,7 @@ function useCanvasSaver(
     saver.setOnDropped(onDropped)
     saver.setOnUnnested(onUnnested)
     saver.setOnUnprojected(onUnprojected)
+    saver.setOnLinesDropped(onLinesDropped)
   })
   useEffect(() => {
     saver.start()
@@ -900,6 +902,12 @@ function Editor({
         count === 1
           ? "Its project was deleted, so the new project section is a plain section."
           : "Their projects were deleted, so the new project sections are plain sections."
+      ),
+    (count) =>
+      setProblem(
+        count === 1
+          ? "A line was not saved: an item it joins was removed in another tab."
+          : `${count} lines were not saved: items they join were removed in another tab.`
       )
   )
   const changeProject = useChangeTaskProject()

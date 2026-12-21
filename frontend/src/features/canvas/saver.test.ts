@@ -592,5 +592,34 @@ describe("CanvasSaver", () => {
         withLine[1].items?.create?.map((c) => c.client_id) ?? []
       ).toContain("again")
     })
+
+    it("says when the server dropped new lines and reloads the canvas", async () => {
+      const server = savingServer()
+      const send = vi.fn(async (id: number, body: CanvasChanges) => ({
+        ...(await server(id, body)),
+        connectors: [],
+        connector_ids: {},
+        dropped_connectors: ["line"],
+      }))
+      const onLinesDropped = vi.fn()
+      await loadsAs([item(1, 7)])
+      const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+      saver.setOnLinesDropped(onLinesDropped)
+      saver.changeConnectors((o) =>
+        addConnector(o, { clientId: "line", source: "c-1", target: "c-1b" })
+      )
+      queryClient.setQueryData(
+        canvasKey(3),
+        detail([item(1, 7), item(2, 8, "c-1b")])
+      )
+      const refetch = vi.spyOn(queryClient, "refetchQueries")
+
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(onLinesDropped).toHaveBeenCalledWith(1)
+      expect(refetch).toHaveBeenCalled()
+      expect(saver.getSnapshot().connectors.size).toBe(0)
+      expect(saver.getSnapshot().status).toBe("saved")
+    })
   })
 })

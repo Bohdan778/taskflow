@@ -106,6 +106,7 @@ export class CanvasSaver {
   /** Said when sections' moves were taken back; the editor sets it. */
   private onUnnested: ((count: number) => void) | undefined
   private onUnprojected: ((count: number) => void) | undefined
+  private onLinesDropped: ((count: number) => void) | undefined
 
   constructor(options: SaverOptions) {
     this.options = {
@@ -124,6 +125,14 @@ export class CanvasSaver {
 
   setOnUnnested(listener: ((count: number) => void) | undefined) {
     this.onUnnested = listener
+  }
+
+  /**
+   * Said when the server did not save new lines because an item at an end
+   * was gone (taken off in another tab, #221).
+   */
+  setOnLinesDropped(listener: ((count: number) => void) | undefined) {
+    this.onLinesDropped = listener
   }
 
   /** Said when new project sections became plain ones (#219). */
@@ -299,9 +308,12 @@ export class CanvasSaver {
           ),
         }
       })
-      if (reloading) {
+      const dropped = result.dropped_connectors?.length ?? 0
+      // A dropped line's item is gone on the server: the reload shows it.
+      if (reloading || dropped > 0) {
         void queryClient.refetchQueries({ queryKey: this.key, exact: true })
       }
+      if (dropped > 0) this.onLinesDropped?.(dropped)
       this.inFlight = false
       this.attempt = 0
       const overlay = settle(this.state.overlay, batch.covers)
