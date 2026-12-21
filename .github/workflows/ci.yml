@@ -204,7 +204,7 @@ jobs:
       # `npx playwright show-report`). Test data only: the throwaway user
       # and tasks of this run.
       - name: Report of a failed run
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-report

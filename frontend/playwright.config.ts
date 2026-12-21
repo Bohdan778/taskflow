@@ -16,8 +16,10 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   // One retry in CI only to see whether a failure is flaky; the trace of the
-  // first try is kept (see the job's artifacts).
+  // first try is kept (see the job's artifacts). A test that passes only on
+  // the retry still fails the job: a flaky test is worse than none.
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: process.env.CI
