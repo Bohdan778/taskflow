@@ -236,6 +236,7 @@ import {
   changeItems,
   itemsOf,
   removeItems,
+  resizedTo,
   SECTION_HEIGHT,
   SECTION_MIN_HEIGHT,
   SECTION_MIN_WIDTH,
@@ -1952,13 +1953,7 @@ function Editor({
           const item = itemById.get(change.id)
           const width = Math.round(change.dimensions.width)
           if (isSection(item) || isShape(item)) {
-            const [minWidth, minHeight] = isShape(item)
-              ? [SHAPE_MIN_SIZE, SHAPE_MIN_SIZE]
-              : [SECTION_MIN_WIDTH, SECTION_MIN_HEIGHT]
-            const size = {
-              width: Math.max(minWidth, width),
-              height: Math.max(minHeight, Math.round(change.dimensions.height)),
-            }
+            const size = resizedTo(item.kind, change.dimensions)
             if (change.resizing) {
               nextLive[change.id] = size
             } else {

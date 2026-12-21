@@ -16,6 +16,7 @@ import {
   itemsOf,
   removeCards,
   removeItems,
+  resizedTo,
   settle,
   type ServerItem,
 } from "@/features/canvas/sync"
@@ -738,6 +739,26 @@ describe("shapes (#223)", () => {
           },
         ],
       },
+    })
+  })
+})
+
+describe("resizedTo", () => {
+  it("keeps a shape at least 24 by 24, in whole pixels (#223)", () => {
+    expect(resizedTo("shape", { width: 301.6, height: 80.2 })).toEqual({
+      width: 302,
+      height: 80,
+    })
+    expect(resizedTo("shape", { width: 3, height: 10 })).toEqual({
+      width: 24,
+      height: 24,
+    })
+  })
+
+  it("keeps a section at least 160 by 96", () => {
+    expect(resizedTo("section", { width: 40, height: 40 })).toEqual({
+      width: 160,
+      height: 96,
     })
   })
 })

@@ -31,6 +31,7 @@ import {
 } from "@/features/canvas/notes"
 import {
   SHAPE_HEIGHT,
+  SHAPE_MIN_SIZE,
   SHAPE_WIDTH,
   shapeData,
   type ShapeData,
@@ -113,6 +114,25 @@ export const SECTION_MIN_HEIGHT = 96
 export const SECTION_WIDTH = 480
 export const SECTION_HEIGHT = 320
 export const SECTION_NAME = "Section"
+
+/**
+ * The size a section or a shape (#223) takes from its corner handle: whole
+ * pixels, never under its kind's smallest. The handle is at the bottom
+ * right, so the place stays as it was.
+ */
+export function resizedTo(
+  kind: "section" | "shape",
+  size: { width: number; height: number }
+): { width: number; height: number } {
+  const min =
+    kind === "shape"
+      ? { width: SHAPE_MIN_SIZE, height: SHAPE_MIN_SIZE }
+      : { width: SECTION_MIN_WIDTH, height: SECTION_MIN_HEIGHT }
+  return {
+    width: Math.max(min.width, Math.round(size.width)),
+    height: Math.max(min.height, Math.round(size.height)),
+  }
+}
 
 export type Edit = {
   version: number
