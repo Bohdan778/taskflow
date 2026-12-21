@@ -497,3 +497,16 @@
 .dark .canvas-editor .canvas-guide {
   background: #f472b6;
 }
+
+/*
+ * The view without editing (#227, spec 6.11): the canvas pans on a drag,
+ * so React Flow itself gives the pane the hand (grabbing while dragged)
+ * and keeps the browser's own pinch off it; a card opens its task on a
+ * tap, and no handle ever shows.
+ */
+.canvas-editor.canvas-view-only .react-flow__node-task {
+  cursor: pointer;
+}
+.canvas-editor.canvas-view-only .canvas-handle {
+  display: none;
+}

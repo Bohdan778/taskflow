@@ -50,6 +50,12 @@
  * section under its middle. The pen stays on, with the thickness and color
  * picked over the canvas. The Eraser (E) removes every stroke it touches,
  * whole, once the press ends; it never takes other items.
+ *
+ * Phones and narrow screens (D2, #227, spec 6.11, layout.ts): from 768 to
+ * 1023 px the Tasks panel and the Outline lie over the canvas; narrower
+ * than 768 px the canvas is a view without editing (viewOnly): it pans,
+ * zooms, opens a card's task and marks it done, and nothing else changes
+ * it.
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -95,6 +101,7 @@ import {
   LoaderCircleIcon,
   MapIcon,
   MinusIcon,
+  MonitorIcon,
   MousePointer2Icon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -224,6 +231,11 @@ import {
   type HistoryState,
   type Step,
 } from "@/features/canvas/history"
+import {
+  onViewStart,
+  useCanvasLayout,
+  viewingKey,
+} from "@/features/canvas/layout"
 import {
   DrawingCardNode,
   type DrawingNode,
@@ -456,6 +468,15 @@ const ARIA_LABELS = {
   "node.a11yDescription.keyboardDisabled":
     "Tab and Shift+Tab go through the items. Enter opens a task or edits the item's words, Space selects it, the arrow keys move what is selected, Delete takes it off the canvas.",
   "edge.a11yDescription.default": "Space selects the line, Delete removes it.",
+} satisfies Partial<AriaLabelConfig>
+
+/** The same words for the view without editing (#227): it only looks. */
+const VIEW_ARIA_LABELS = {
+  "node.a11yDescription.default":
+    "Tab and Shift+Tab go through the items. Enter opens a card's task, the arrow keys move the view.",
+  "node.a11yDescription.keyboardDisabled":
+    "Tab and Shift+Tab go through the items. Enter opens a card's task, the arrow keys move the view.",
+  "edge.a11yDescription.default": "A line between two items.",
 } satisfies Partial<AriaLabelConfig>
 
 const isSection = (item: Item | undefined): item is Section =>
@@ -1976,12 +1997,24 @@ function Editor({
     takeOut(card: Card): void
   }>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [panelOpen, setPanelOpen] = useState(true)
-  const [minimap, setMinimap] = useState(true)
+  /** The window's width class (#227, spec 6.11, layout.ts). */
+  const layout = useCanvasLayout()
+  /** Narrower than 768 px: the canvas is shown, not edited. */
+  const viewOnly = layout === "view"
+  /** Narrower than 1024 px: the panels lie over the canvas. */
+  const overCanvas = layout !== "full"
+  // Beside a full editor the Tasks panel starts open; over a narrower
+  // canvas it would hide most of it, so it waits for its button.
+  const [panelOpen, setPanelOpen] = useState(layout === "full")
+  const panelButton = useRef<HTMLButtonElement>(null)
+  // Off on a phone, where it would cover much of a small canvas; its
+  // button turns it on.
+  const [minimap, setMinimap] = useState(layout !== "view")
   /** The Outline (#226, spec 6.10) is shown beside the canvas. */
   const [outlineOpen, setOutlineOpen] = useState(false)
   const outlineButton = useRef<HTMLButtonElement>(null)
   const keysId = useId()
+  const panelId = useId()
   const [measured, setMeasured] = useState<
     Record<string, { width: number; height: number }>
   >({})
@@ -2031,11 +2064,50 @@ function Editor({
   const resized = useRef(new Set<string>())
   /** Items waiting for "Remove section only / and its contents". */
   const [removing, setRemoving] = useState<string[] | null>(null)
+  // The window crossed 1024 or 768 px (resized, a phone or tablet turned):
+  // the Tasks panel follows the new layout as on a first visit, and the
+  // view without editing puts the tool, the selection, Quick Create and a
+  // pending removal away. A note or a name being typed ends on its blur.
+  const [layoutWas, setLayoutWas] = useState(layout)
+  if (layoutWas !== layout) {
+    setLayoutWas(layout)
+    setPanelOpen(layout === "full")
+    if ((layout === "view") !== (layoutWas === "view")) {
+      setMinimap(layout !== "view")
+    }
+    if (layout === "view") {
+      setTool("select")
+      setSelected(new Set())
+      setSelectedLines(new Set())
+      setQuick(null)
+      setRemoving(null)
+      // A notice's Undo would change the canvas or a task.
+      setNotice(null)
+    }
+  }
   /** The alignment guides of the drag under way (#225). */
   const [guides, setGuides] = useState<readonly Guide[]>([])
   /** Alt is held: a drag does not snap (spec 6.2). */
   const altHeld = useRef(false)
   const paneRef = useRef<HTMLDivElement>(null)
+  // Into the view, a note, a text, a shape or a section name being typed
+  // ends as a blur ends it, what was typed kept: a turned phone blurs
+  // nothing by itself. This runs as the window crosses 768 px, before the
+  // view is drawn without the field (see elementData).
+  useEffect(
+    () =>
+      onViewStart(() => {
+        const focus = document.activeElement
+        if (
+          focus instanceof HTMLElement &&
+          paneRef.current?.contains(focus) &&
+          isTyping(focus)
+        ) {
+          focus.blur()
+        }
+      }),
+    []
+  )
   const [initialViewport] = useState(() => readViewport(canvasId))
 
   const tasksById = useTasksById(detail, board.data)
@@ -2222,7 +2294,8 @@ function Editor({
       | DrawingNode["data"]
     >()
     for (const item of items) {
-      const editingIt = editing === item.clientId
+      // The view edits nothing (#227), even an edit left open.
+      const editingIt = !viewOnly && editing === item.clientId
       if (item.kind === "note") {
         byId.set(item.clientId, {
           text: item.data.text,
@@ -2258,7 +2331,7 @@ function Editor({
       }
     }
     return byId
-  }, [items, editing, finishEdit, erasing])
+  }, [items, editing, finishEdit, erasing, viewOnly])
 
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
@@ -2267,7 +2340,9 @@ function Editor({
         id: item.clientId,
         position: { x: now?.x ?? item.x, y: now?.y ?? item.y },
         measured: measured[item.clientId],
-        selected: selected.has(item.clientId),
+        // Nothing is selected in the view without editing: a selection
+        // brings handles to resize and connect.
+        selected: !viewOnly && selected.has(item.clientId),
         hidden: hidden.has(item.clientId),
         ariaRole: "group" as const,
       }
@@ -2307,6 +2382,7 @@ function Editor({
             onEdit: editName,
             onRename: renameSection,
             onToggle: toggleSection,
+            viewOnly,
           },
         }
       })
@@ -2322,13 +2398,16 @@ function Editor({
       const data = other
         ? {
             ...shared,
+            // The view without editing says so, with nothing to press.
             elsewhere: {
               project: other,
               onMoveBack:
-                other.status === "active"
+                other.status === "active" && !viewOnly
                   ? () => cardActions.current?.moveBack(card, other)
                   : undefined,
-              onTakeOut: () => cardActions.current?.takeOut(card),
+              onTakeOut: viewOnly
+                ? undefined
+                : () => cardActions.current?.takeOut(card),
             },
           }
         : shared
@@ -2421,6 +2500,7 @@ function Editor({
     editName,
     projectById,
     itemById,
+    viewOnly,
   ])
 
   /** What an item is called in a line's name and in "Connect to…". */
@@ -2469,13 +2549,13 @@ function Editor({
           targetHandle:
             line.data.target_side ??
             facingSide(shownRect(target), shownRect(source)),
-          selected: selectedLines.has(line.clientId),
+          selected: !viewOnly && selectedLines.has(line.clientId),
           hidden: hidden.has(line.source) || hidden.has(line.target),
           ariaLabel: `Line from ${nameOf(source)} to ${nameOf(target)}${line.data.label ? `: ${line.data.label}` : ""}`,
           data: { line: line.data },
         }
       }),
-    [lines, itemById, selectedLines, hidden, nameOf]
+    [lines, itemById, selectedLines, hidden, nameOf, viewOnly]
   )
 
   // The canvas as a list (#226, spec 6.10): the Outline, and the order Tab
@@ -3760,6 +3840,7 @@ function Editor({
   }
 
   function onDragOver(event: DragEvent) {
+    if (viewOnly) return
     const types = event.dataTransfer.types
     if (!types.includes(TASK_DRAG_TYPE) && !types.includes(PROJECT_DRAG_TYPE)) {
       return
@@ -3769,6 +3850,7 @@ function Editor({
   }
 
   function onDrop(event: DragEvent) {
+    if (viewOnly) return
     const projectId = Number(event.dataTransfer.getData(PROJECT_DRAG_TYPE))
     const project = projectId ? projectById.get(projectId) : undefined
     if (project) {
@@ -4159,9 +4241,10 @@ function Editor({
     const dx =
       event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0
     const dy = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0
-    if (moving.length === 0) {
-      // Nothing selected: the arrows pan the view, from the canvas or a
-      // focused item (spec 6.10), Shift by five steps.
+    if (moving.length === 0 || viewOnly) {
+      // Nothing selected (never in the view without editing): the arrows
+      // pan the view, from the canvas or a focused item (spec 6.10), Shift
+      // by five steps.
       if (target !== paneRef.current && !target.matches(GRAPH)) return
       event.preventDefault()
       event.stopPropagation()
@@ -4380,11 +4463,55 @@ function Editor({
   }
 
   /**
+   * goTo in the view without editing (#227): the item or line in the
+   * middle of the view and focused, nothing selected and nothing saved. An
+   * item in a collapsed section stays hidden there (expanding it would
+   * change the canvas), so the outermost collapsed section is shown; so is
+   * the one that hides an end of a line.
+   */
+  function showOnly(clientId: string) {
+    // On a phone the Outline covers most of the canvas: it makes way.
+    setOutlineOpen(false)
+    /** The outermost collapsed section an item lies in, if any. */
+    const hiddenIn = (id: string): string | null => {
+      const item = itemById.get(id)
+      let closed: string | null = null
+      for (
+        let section = item?.parent ? itemById.get(item.parent) : undefined;
+        section;
+        section = section.parent ? itemById.get(section.parent) : undefined
+      ) {
+        if (isSection(section) && section.data.collapsed) {
+          closed = section.clientId
+        }
+      }
+      return closed
+    }
+    // A line is hidden with either of its ends: its first hidden end's
+    // section is shown then.
+    const line = itemById.has(clientId)
+      ? undefined
+      : lines.find((l) => l.clientId === clientId)
+    const shown = line
+      ? (hiddenIn(line.source) ?? hiddenIn(line.target) ?? clientId)
+      : (hiddenIn(clientId) ?? clientId)
+    const at = viewPointOf(shown)
+    if (!at) return focusOn(shown)
+    void flow
+      .setCenter(at.x, at.y, {
+        zoom: flow.getZoom(),
+        duration: motionDuration(300),
+      })
+      .then(() => focusOn(shown))
+  }
+
+  /**
    * A click in the Outline (#226, spec 6.10): the item or line in the
    * middle of the view, selected and focused. What a collapsed section
    * hides is shown first.
    */
   function goTo(clientId: string) {
+    if (viewOnly) return showOnly(clientId)
     const item = itemById.get(clientId)
     const line = item ? undefined : lines.find((l) => l.clientId === clientId)
     if (!item && !line) return
@@ -4470,7 +4597,7 @@ function Editor({
         setAnnouncement(`Copied ${countOf(copied.clip.items.length)}.`)
       },
       paste(event) {
-        if (taskId !== undefined) return
+        if (taskId !== undefined || viewOnly) return
         const text = event.clipboardData?.getData("text/plain") ?? ""
         // The copy kept in this tab only for a clipboard with nothing on
         // it: one with a picture, say, is not a canvas copy.
@@ -4558,6 +4685,9 @@ function Editor({
       : /^Key[A-Z]$/.test(event.code)
         ? event.code.slice(3).toLowerCase()
         : event.key
+    // The view without editing (#227) keeps only the keys that look:
+    // zoom, fit, 100 % and Enter on a card for its details.
+    if (viewOnly && !viewingKey(event)) return
     if (mod && key === "z") {
       event.preventDefault()
       if (taskId !== undefined) return
@@ -4698,6 +4828,8 @@ function Editor({
       if (item?.kind === "task") {
         event.preventDefault()
         open(item.taskId)
+      } else if (viewOnly) {
+        return
       } else if (isWritable(item)) {
         event.preventDefault()
         edit(item.clientId)
@@ -4753,52 +4885,60 @@ function Editor({
           {detail.canvas.name}
         </h1>
         <SaveIndicator state={saved} onRetry={() => saver.retry()} />
-        <div className="flex items-center">
+        {!viewOnly && (
+          <div className="flex items-center">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              disabled={!undoState.canUndo}
+              onClick={() => {
+                undoCanvas()
+                paneRef.current?.focus({ preventScroll: true })
+              }}
+            >
+              <Undo2Icon aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              disabled={!undoState.canRedo}
+              onClick={() => {
+                redoCanvas()
+                paneRef.current?.focus({ preventScroll: true })
+              }}
+            >
+              <Redo2Icon aria-hidden="true" />
+            </Button>
+          </div>
+        )}
+        {!viewOnly && (
           <Button
+            ref={panelButton}
             variant="ghost"
-            size="icon-sm"
-            aria-label="Undo"
-            title="Undo (Ctrl+Z)"
-            disabled={!undoState.canUndo}
-            onClick={() => {
-              undoCanvas()
-              paneRef.current?.focus({ preventScroll: true })
-            }}
+            size="sm"
+            className="ml-auto"
+            aria-pressed={panelOpen}
+            // Names the panel only while it is in the page.
+            aria-controls={overCanvas && panelOpen ? panelId : undefined}
+            onClick={() => setPanelOpen((v) => !v)}
           >
-            <Undo2Icon aria-hidden="true" />
+            {panelOpen ? (
+              <PanelLeftCloseIcon data-icon="inline-start" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpenIcon data-icon="inline-start" aria-hidden="true" />
+            )}
+            Tasks panel
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Redo"
-            title="Redo (Ctrl+Shift+Z)"
-            disabled={!undoState.canRedo}
-            onClick={() => {
-              redoCanvas()
-              paneRef.current?.focus({ preventScroll: true })
-            }}
-          >
-            <Redo2Icon aria-hidden="true" />
-          </Button>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          aria-pressed={panelOpen}
-          onClick={() => setPanelOpen((v) => !v)}
-        >
-          {panelOpen ? (
-            <PanelLeftCloseIcon data-icon="inline-start" aria-hidden="true" />
-          ) : (
-            <PanelLeftOpenIcon data-icon="inline-start" aria-hidden="true" />
-          )}
-          Tasks panel
-        </Button>
+        )}
         <Button
           ref={outlineButton}
           variant="ghost"
           size="sm"
+          className={cn(viewOnly && "ml-auto")}
           aria-pressed={outlineOpen}
           title="The canvas as a list"
           onClick={() => setOutlineOpen((v) => !v)}
@@ -4807,25 +4947,60 @@ function Editor({
           Outline
         </Button>
       </header>
-      <div className="flex min-h-0 flex-1">
-        {panelOpen && (
-          <TasksPanel
-            tasks={board.data}
-            failed={board.isError}
-            onCanvas={onCanvas}
-            projects={projects.data}
-            onAdd={(task) => addAt(task, middleOfView())}
-            projectsOnCanvas={projectsOnCanvas}
-            onAddProject={(project) =>
-              addProjectSection(project, middleOfView())
-            }
-          />
+      {viewOnly && (
+        <p className="flex items-center gap-2 border-b bg-muted px-3 py-2 text-sm text-muted-foreground">
+          <MonitorIcon aria-hidden="true" className="size-4 shrink-0" />
+          Editing is available on a larger screen
+        </p>
+      )}
+      <div className="relative flex min-h-0 flex-1">
+        {panelOpen && !viewOnly && (
+          // Narrower than 1024 px it lies over the canvas's left edge and
+          // Esc closes it, back to its button (spec 6.11).
+          <div
+            id={panelId}
+            className={cn(
+              "flex",
+              overCanvas &&
+                "absolute inset-y-0 left-0 z-20 max-w-full shadow-lg"
+            )}
+            onKeyDown={(event) => {
+              if (!overCanvas || event.key !== "Escape") return
+              if (event.defaultPrevented) return
+              // Esc in a search with words first clears them (the
+              // browser's own), the next one closes the panel.
+              const field = event.target
+              if (
+                field instanceof HTMLInputElement &&
+                field.type === "search" &&
+                field.value !== ""
+              ) {
+                return
+              }
+              event.preventDefault()
+              setPanelOpen(false)
+              panelButton.current?.focus()
+            }}
+          >
+            <TasksPanel
+              tasks={board.data}
+              failed={board.isError}
+              onCanvas={onCanvas}
+              projects={projects.data}
+              onAdd={(task) => addAt(task, middleOfView())}
+              projectsOnCanvas={projectsOnCanvas}
+              onAddProject={(project) =>
+                addProjectSection(project, middleOfView())
+              }
+            />
+          </div>
         )}
         <div
           ref={paneRef}
           className={cn(
             "canvas-editor relative min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
-            tool === "connector" && "canvas-connecting"
+            tool === "connector" && "canvas-connecting",
+            viewOnly && "canvas-view-only"
           )}
           // The canvas is a Tab stop, and a click on its empty part focuses
           // it (not the page), so its keys (V, F, Shift+1, the arrows…)
@@ -4844,9 +5019,9 @@ function Editor({
           }}
         >
           <p id={keysId} className="sr-only">
-            Tab goes through the items in reading order, a section and then what
-            it holds. The arrow keys pan the view when nothing is selected.
-            Outline, above the canvas, lists all of it.
+            {viewOnly
+              ? "Editing is available on a larger screen. Tab goes through the items in reading order, Enter opens a card's task, and the arrow keys pan the view. Outline, above the canvas, lists all of it."
+              : "Tab goes through the items in reading order, a section and then what it holds. The arrow keys pan the view when nothing is selected. Outline, above the canvas, lists all of it."}
           </p>
           <ReactFlow<CanvasNode, ConnectorEdge>
             nodes={nodes}
@@ -4861,10 +5036,31 @@ function Editor({
             onConnectEnd={onConnectEnd}
             isValidConnection={(c) => c.source !== c.target}
             onNodeDoubleClick={(_, node) => {
+              // In the view the tap before it has opened the task already.
+              if (viewOnly) return
               if (node.type === "task") open(node.data.task.id)
               else if (node.type === "section") editName(node.id)
               else edit(node.id)
             }}
+            // On a phone a tap on a card opens its task: nothing there
+            // selects, and a double tap zooms the page on some phones.
+            onNodeClick={
+              viewOnly
+                ? (event, node) => {
+                    if (node.type !== "task") return
+                    if ((event.target as Element).closest("button")) return
+                    // A double tap is two taps: the second opens nothing
+                    // more (no second history entry to go back through).
+                    if (taskId === String(node.data.task.id)) return
+                    open(node.data.task.id)
+                  }
+                : undefined
+            }
+            // The view without editing (#227): nothing moves, connects or
+            // gets selected; a drag (one finger) pans, a pinch zooms.
+            nodesDraggable={!viewOnly}
+            nodesConnectable={!viewOnly}
+            elementsSelectable={!viewOnly}
             onMoveEnd={(_, viewport: Viewport) =>
               storeViewport(canvasId, viewport)
             }
@@ -4876,8 +5072,8 @@ function Editor({
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
             panOnScroll
-            selectionOnDrag
-            panOnDrag={[1]}
+            selectionOnDrag={!viewOnly}
+            panOnDrag={viewOnly ? true : [1]}
             selectionKeyCode={null}
             multiSelectionKeyCode="Shift"
             // React Flow would listen on the whole page: a key pressed in the
@@ -4885,10 +5081,10 @@ function Editor({
             // onKeyDown on the pane handles Delete and Backspace instead.
             deleteKeyCode={null}
             zoomOnDoubleClick={false}
-            onDoubleClick={onPaneDoubleClick}
+            onDoubleClick={viewOnly ? undefined : onPaneDoubleClick}
             // The pane around it is the canvas, named after it.
             aria-label="Items on the canvas"
-            ariaLabelConfig={ARIA_LABELS}
+            ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             {tool === "section" && (
@@ -4969,7 +5165,7 @@ function Editor({
               </ViewportPortal>
             )}
             <Guides guides={guides} />
-            <ToolBar tool={tool} onTool={pickTool} />
+            {!viewOnly && <ToolBar tool={tool} onTool={pickTool} />}
             <ZoomControls
               minimap={minimap}
               onMinimap={() => setMinimap((v) => !v)}
@@ -4994,7 +5190,7 @@ function Editor({
                 nodeStrokeWidth={4}
               />
             )}
-            {selectedItems.length > 0 && (
+            {selectedItems.length > 0 && !viewOnly && (
               <Panel
                 position="top-center"
                 className="flex items-center gap-2 rounded-lg border bg-card p-1 pl-3 text-sm shadow-xs"
@@ -5250,26 +5446,28 @@ function Editor({
                 </DropdownMenu>
               </Panel>
             )}
-            {selectedItems.length === 0 && selectedLineList.length === 1 && (
-              <ConnectorBar
-                line={selectedLineList[0]}
-                name={
-                  edges.find((e) => e.id === selectedLineList[0].clientId)
-                    ?.ariaLabel ?? "Line"
-                }
-                onChange={(data) =>
-                  changeLine(selectedLineList[0].clientId, data)
-                }
-                onRemove={() => removeLines([selectedLineList[0].clientId])}
-              />
-            )}
+            {!viewOnly &&
+              selectedItems.length === 0 &&
+              selectedLineList.length === 1 && (
+                <ConnectorBar
+                  line={selectedLineList[0]}
+                  name={
+                    edges.find((e) => e.id === selectedLineList[0].clientId)
+                      ?.ariaLabel ?? "Line"
+                  }
+                  onChange={(data) =>
+                    changeLine(selectedLineList[0].clientId, data)
+                  }
+                  onRemove={() => removeLines([selectedLineList[0].clientId])}
+                />
+              )}
           </ReactFlow>
           {items.length === 0 && tool === "select" && !quick && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
               <p className="max-w-xs rounded-lg border bg-card/90 p-4 text-center text-sm text-muted-foreground shadow-xs">
-                This canvas is empty. Drag a task from the panel, or press +
-                next to it to put it in the middle of the view. To create a new
-                task, double-click the canvas or press K; for a note, press N.
+                {viewOnly
+                  ? "This canvas is empty. Open it on a larger screen to add tasks and notes."
+                  : "This canvas is empty. Drag a task from the panel, or press + next to it to put it in the middle of the view. To create a new task, double-click the canvas or press K; for a note, press N."}
               </p>
             </div>
           )}
@@ -5294,13 +5492,22 @@ function Editor({
           )}
         </div>
         {outlineOpen && (
-          <CanvasOutline
-            outline={outline}
-            lines={lineList}
-            nameOf={outlineName}
-            onGo={goToLatest}
-            onClose={closeOutline}
-          />
+          // Narrower than 1024 px the Outline too lies over the canvas.
+          <div
+            className={cn(
+              "flex",
+              overCanvas &&
+                "absolute inset-y-0 right-0 z-20 max-w-full shadow-lg"
+            )}
+          >
+            <CanvasOutline
+              outline={outline}
+              lines={lineList}
+              nameOf={outlineName}
+              onGo={goToLatest}
+              onClose={closeOutline}
+            />
+          </div>
         )}
       </div>
       <p role="status" className="sr-only">
