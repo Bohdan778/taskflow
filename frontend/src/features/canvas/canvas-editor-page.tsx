@@ -345,6 +345,7 @@ import {
   snapTo,
   type Guide,
 } from "@/features/canvas/snap"
+import { keepSame } from "@/features/canvas/stable"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -2333,6 +2334,7 @@ function Editor({
     return byId
   }, [items, editing, finishEdit, erasing, viewOnly])
 
+  const nodeCache = useRef(new Map<string, CanvasNode>())
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
       const now = live[item.clientId]
@@ -2480,7 +2482,13 @@ function Editor({
         return []
       }
     )
-    return [...sectionNodes, ...cardNodes, ...elementNodes]
+    // The objects of last draw for the nodes that did not change (#228):
+    // React Flow then draws again only the moved ones.
+    return keepSame(nodeCache.current, [
+      ...sectionNodes,
+      ...cardNodes,
+      ...elementNodes,
+    ])
   }, [
     items,
     elementData,
