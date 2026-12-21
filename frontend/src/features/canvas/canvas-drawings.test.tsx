@@ -304,3 +304,59 @@ describe("a selected stroke", () => {
     )
   })
 })
+
+describe("a stroke from the server", () => {
+  const points = [
+    [3, 3],
+    [53, 63.3],
+  ]
+  const saved = () =>
+    canvasItem(2, 0, {
+      kind: "drawing",
+      task_id: null,
+      width: 56,
+      height: 67,
+      data: { points, size: "m", color: "red" },
+    })
+
+  it("is picked and removed with Delete", async () => {
+    const { batches } = setup([canvasItem(1, 1), saved()])
+    renderCanvasEditor()
+
+    fireEvent.click(
+      node(await screen.findByRole("group", { name: "Drawing, medium" }))
+    )
+    expect(await screen.findByText("1 drawing selected")).toBeInTheDocument()
+    fireEvent.keyDown(pane(), { key: "Delete" })
+
+    expect(
+      await screen.findByText("Removed a drawing from the canvas.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: /^Drawing/ })).toBeNull()
+    expect(screen.getByRole("article", { name: "Design" })).toBeInTheDocument()
+    await waitFor(() => expect(sent(batches).delete).toEqual([2]))
+  })
+
+  it("keeps its points and look when it is moved with the keyboard", async () => {
+    const { batches } = setup([saved()])
+    renderCanvasEditor()
+
+    const drawing = node(
+      await screen.findByRole("group", { name: "Drawing, medium" })
+    )
+    fireEvent.click(drawing)
+    drawing.focus()
+    fireEvent.keyDown(drawing, { key: "ArrowRight" })
+
+    await waitFor(() => expect(sent(batches).update).toHaveLength(1))
+    const [move] = sent(batches).update
+    expect(move).toMatchObject({ id: 2 })
+    expect(move.x).toBeGreaterThan(0)
+    expect(move.data).toBeUndefined()
+    expect(
+      screen
+        .getByRole("group", { name: "Drawing, medium" })
+        .querySelector("[data-testid=drawing]")
+    ).toHaveAttribute("data-color", "red")
+  })
+})
