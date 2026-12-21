@@ -30,19 +30,19 @@
 
 **Files:** `app/modules/canvases/schemas.py`, `service.py`, `tests/test_canvas_shapes.py`, `tests/test_canvas_changes.py`.
 
-- [ ] Tests: a shape is created with defaults filled in and read back; every kind, fill and border is taken; invalid data (2001 characters, unknown kind, fill `default`, unknown color, unknown field, a task_id, a project_id, 23 wide or high) is 422; update of kind, fill, border, text and size; an update with data of the wrong kind or a size under 24 is 422; shapes lie in sections, project sections too, and hold nothing; a repeat returns the same; lines join shapes; duplicate copies them.
-- [ ] See them fail, implement, see them pass; ruff, mypy, pytest.
+- [x] Tests: a shape is created with defaults filled in and read back; every kind, fill and border is taken; invalid data (2001 characters, unknown kind, fill `default`, unknown color, unknown field, a task_id, a project_id, 23 wide or high) is 422; update of kind, fill, border, text and size; an update with data of the wrong kind or a size under 24 is 422; shapes lie in sections, project sections too, and hold nothing; a repeat returns the same; lines join shapes; duplicate copies them.
+- [x] See them fail, implement, see them pass; ruff, mypy, pytest.
 
 ### Task 2: Frontend data
 
 **Files:** `sync.ts`, `sync.test.ts`, `shapes.ts`, `shapes.test.ts`, API types (`openapi.json`, `schema.d.ts`).
 
-- [ ] Tests: shapes drawn from the server and from the overlay; created and updated in a batch; `shapeData` fills defaults and drops unknown values; names; text insets.
-- [ ] Implement, see them pass.
+- [x] Tests: shapes drawn from the server and from the overlay; created and updated in a batch; `shapeData` fills defaults and drops unknown values; names; text insets.
+- [x] Implement, see them pass.
 
 ### Task 3: Editor
 
 **Files:** `shape-node.tsx`, `note-node.tsx`, `canvas-editor-page.tsx`, `canvas-editor.css`, `canvas-shapes.test.tsx`, `e2e/canvas.e2e.ts`, README.
 
-- [ ] Tests: `S` and a click put a rectangle there, selected; the bar's kind picks an ellipse for the next one; a drag draws one of that size; Enter with the tool puts one in the middle; kind, fill and border from the selection bar; a double click edits the text and Escape saves it; a shape dropped in a section lies in it; the resize handle saves the new size.
-- [ ] Implement; Playwright scenario with screenshots in both themes; lint, format, typecheck, tests, build, chunks.
+- [x] Tests: `S` and a click put a rectangle there, selected; the bar's kind picks an ellipse for the next one; a drag draws one of that size; Enter with the tool puts one in the middle; kind, fill and border from the selection bar; a double click edits the text and Escape saves it; a shape drawn in a section lies in it; Connect to and Remove name it.
+- [x] Implement; Playwright scenario (drag, click, kind, colors, text, the resize handle) with screenshots in both themes; lint, format, typecheck, tests, build, chunks.
