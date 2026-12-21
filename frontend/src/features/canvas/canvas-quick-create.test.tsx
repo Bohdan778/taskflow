@@ -49,7 +49,7 @@ const old = project({ id: 5, name: "Old", status: "archived" })
 function setup(
   options: Pick<
     Parameters<typeof stubCanvasEditor>[1],
-    "taskCreate" | "board"
+    "taskCreate" | "board" | "projectList"
   > = {}
 ) {
   return stubCanvasEditor(3, {
@@ -162,6 +162,26 @@ describe("Quick Create on the canvas", () => {
     expect(created(batches)[0]).not.toHaveProperty("parent_client_id")
   })
 
+  it("does not open in a project section while the projects are not loaded", async () => {
+    const { taskCreates } = setup({
+      // Never answers: the list stays loading.
+      projectList: () => new Promise<Response>(() => {}),
+    })
+    renderCanvasEditor()
+    await screen.findByRole("region", { name: "Section: Backend" })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 200 })
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The projects are still loading."
+    )
+    expect(
+      screen.queryByRole("textbox", { name: "New task title" })
+    ).not.toBeInTheDocument()
+    // Outside project sections it works.
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
+    expect(await field()).toBeInTheDocument()
+    expect(taskCreates).toEqual([])
+  })
+
   it("does not open on a double click on a card: that opens its details", async () => {
     setup()
     renderCanvasEditor()
@@ -185,7 +205,7 @@ describe("Quick Create on the canvas", () => {
     expect(screen.getByText(/Click where the new task goes/)).toBeVisible()
     fireEvent.pointerDown(
       screen.getByText(/Click where the new task goes/).parentElement!,
-      { button: 0, clientX: 800, clientY: 600 }
+      { button: 0, clientX: 300, clientY: 650 }
     )
     expect(await field()).toHaveFocus()
     expect(tool).toHaveAttribute("aria-pressed", "false")
@@ -210,7 +230,7 @@ describe("Quick Create on the canvas", () => {
     const { batches, taskCreates } = setup()
     renderCanvasEditor()
     await screen.findByRole("article", { name: "API authentication" })
-    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
     await userEvent.type(await field(), "Not this one{Escape}")
     expect(
       screen.queryByRole("textbox", { name: "New task title" })
@@ -224,12 +244,12 @@ describe("Quick Create on the canvas", () => {
     setup()
     renderCanvasEditor()
     await screen.findByRole("article", { name: "API authentication" })
-    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
     fireEvent.blur(await field())
     expect(
       screen.queryByRole("textbox", { name: "New task title" })
     ).not.toBeInTheDocument()
-    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
     await userEvent.type(await field(), "Draft")
     fireEvent.blur(await field())
     expect(await field()).toHaveValue("Draft")
@@ -239,7 +259,7 @@ describe("Quick Create on the canvas", () => {
     setup()
     renderCanvasEditor()
     await screen.findByRole("article", { name: "API authentication" })
-    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
     await userEvent.type(await field(), "Rate limits")
     fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 200 })
     expect(await field()).toHaveValue("Rate limits")
@@ -250,7 +270,7 @@ describe("Quick Create on the canvas", () => {
     const { taskCreates } = setup()
     renderCanvasEditor()
     await screen.findByRole("article", { name: "API authentication" })
-    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
     await userEvent.type(await field(), "   {Enter}")
     expect(await field()).toHaveFocus()
     expect(taskCreates).toEqual([])

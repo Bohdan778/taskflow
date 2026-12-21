@@ -1506,7 +1506,20 @@ function Editor({
   function openQuick(point: { x: number; y: number }) {
     setTool("select")
     if (createTask.isPending) return
-    setQuick({ x: Math.round(point.x), y: Math.round(point.y) })
+    const at = { x: Math.round(point.x), y: Math.round(point.y) }
+    // Without the project list a project section gives no project, and the
+    // task would be made without one.
+    const { parent } = quickPlace(laid, at, projectById)
+    const under = parent ? itemById.get(parent) : undefined
+    if (isSection(under) && under.projectId !== null && !projects.data) {
+      setProblem(
+        projects.isError
+          ? "The projects could not be loaded, so a task cannot be made in a project section yet."
+          : "The projects are still loading. Try again in a moment."
+      )
+      return
+    }
+    setQuick(at)
   }
 
   /** A double click on the empty canvas, a section's inside included. */
