@@ -354,9 +354,10 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   await snap(page, testInfo, "canvas-drawings")
 
-  // Select (V): a click on the first stroke's line picks it; the bar makes
-  // it thin and blue.
-  await page.keyboard.press("Escape")
+  // Select: a click on the first stroke's line picks it; the bar makes it
+  // thin and blue. (The tool button, not a key: the focus is still in the
+  // pen's color list, where the editor takes no keys.)
+  await page.getByRole("button", { name: "Select" }).click()
   await page.mouse.click(middleX - 300 + 40, middleY - 140)
   await expect(page.getByText("1 drawing selected")).toBeVisible()
   await page.getByRole("combobox", { name: "Thickness" }).selectOption("Thin")
