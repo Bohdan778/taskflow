@@ -455,3 +455,116 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   await page.reload()
   await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(2)
 })
+
+test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E undo", testInfo) },
+    token: auth,
+  })
+  const shape = (text: string, x: number, y: number) => ({
+    client_id: crypto.randomUUID(),
+    kind: "shape",
+    x,
+    y,
+    width: 160,
+    height: 100,
+    z: 1,
+    data: { shape: "rectangle", text },
+  })
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: { items: { create: [shape("A", 100, 100), shape("B", 400, 400)] } },
+  })
+  type Saved = { items: { kind: string; x: number; data: { text?: string } }[] }
+  const saved = async () =>
+    (await api<Saved>(`/canvases/${canvas.id}`, { token: auth })).items.filter(
+      (i) => i.kind === "shape"
+    )
+  const xOf = async (text: string) =>
+    (await saved()).find((i) => i.data.text === text)!.x
+
+  // A script error on the page shows in the run's log.
+  page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
+  await page.goto(`/canvas/${canvas.id}`)
+  const a = page.getByRole("group", { name: "Rectangle: A" })
+  const b = page.getByRole("group", { name: "Rectangle: B" })
+  await expect(a).toBeVisible()
+  await expect(b).toBeVisible()
+
+  // Drag B left until its left edge is 4 px from A's: it snaps onto it, and
+  // a guide shows what it lines up with while dragging.
+  const boxA = (await a.boundingBox())!
+  const zoom = boxA.width / 160
+  /**
+   * Presses on B and drags it until its left edge would lie at `x` on
+   * screen. React Flow starts a drag only once the pointer has gone some
+   * pixels and measures from there, so two small moves start it first and
+   * the rest is aimed from where B is then.
+   */
+  const dragB = async (x: number, direction: -1 | 1) => {
+    const box = (await b.boundingBox())!
+    const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.mouse.move(pointer.x, pointer.y)
+    await page.mouse.down()
+    pointer.x += 3 * direction
+    await page.mouse.move(pointer.x, pointer.y)
+    pointer.x += 3 * direction
+    await page.mouse.move(pointer.x, pointer.y)
+    const now = (await b.boundingBox())!
+    await page.mouse.move(pointer.x + (x - now.x), pointer.y, { steps: 8 })
+  }
+  await dragB(boxA.x + 4 * zoom, -1)
+  await expect(page.locator(".canvas-guide").first()).toBeVisible()
+  // B lies on A's left edge.
+  expect(Math.round((await b.boundingBox())!.x - boxA.x)).toBe(0)
+  await snap(page, testInfo, "canvas-snap-guide")
+  await page.mouse.up()
+  await expect(page.locator(".canvas-guide")).toHaveCount(0)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await expect.poll(() => xOf("B")).toBe(100)
+
+  // With Alt held, it goes exactly where it is dragged.
+  await page.keyboard.down("Alt")
+  await dragB(boxA.x + 4 * zoom, 1)
+  await page.mouse.up()
+  await page.keyboard.up("Alt")
+  await expect.poll(async () => Math.round(await xOf("B"))).toBe(104)
+
+  // Ctrl+Z puts it back on the line, Ctrl+Shift+Z moves it off again.
+  await page.keyboard.press("Control+z")
+  await expect.poll(() => xOf("B")).toBe(100)
+  await page.keyboard.press("Control+Shift+z")
+  await expect.poll(async () => Math.round(await xOf("B"))).toBe(104)
+
+  // Ctrl+D duplicates A next to it; Delete takes the copy off, Ctrl+Z
+  // brings it back.
+  await a.click()
+  await page.keyboard.press("Control+d")
+  await expect(page.getByRole("group", { name: "Rectangle: A" })).toHaveCount(2)
+  await page.keyboard.press("Delete")
+  await expect(page.getByRole("group", { name: "Rectangle: A" })).toHaveCount(1)
+  await page.keyboard.press("Control+z")
+  await expect(page.getByRole("group", { name: "Rectangle: A" })).toHaveCount(2)
+  await expect(page.getByRole("button", { name: "Redo" })).toBeEnabled()
+
+  // Copy B and paste it: a copy a step further.
+  await b.click()
+  await page.keyboard.press("Control+c")
+  await page.keyboard.press("Control+v")
+  await expect(page.getByRole("group", { name: "Rectangle: B" })).toHaveCount(2)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await snap(page, testInfo, "canvas-pasted")
+
+  await page.reload()
+  await expect(page.getByRole("group", { name: "Rectangle: A" })).toHaveCount(2)
+  await expect(page.getByRole("group", { name: "Rectangle: B" })).toHaveCount(2)
+  expect((await saved()).map((i) => i.data.text).toSorted()).toEqual([
+    "A",
+    "A",
+    "B",
+    "B",
+  ])
+})

@@ -17,7 +17,9 @@ import {
   removeCards,
   removeItems,
   resizedTo,
+  restoreItems,
   settle,
+  type Item,
   type ServerItem,
 } from "@/features/canvas/sync"
 
@@ -822,5 +824,77 @@ describe("resizedTo", () => {
       width: 160,
       height: 96,
     })
+  })
+})
+
+describe("restoreItems (#225)", () => {
+  const note: Item = {
+    kind: "note",
+    clientId: "c-5",
+    id: 5,
+    parent: "c-9",
+    x: 40,
+    y: 50,
+    width: 200,
+    height: 100,
+    z: 3,
+    data: { text: "Back", color: "pink" },
+  }
+
+  it("brings back an item the server no longer has as a create", () => {
+    const overlay = restoreItems(emptyOverlay, [], [note])
+    const { body } = buildBatch([], overlay)
+    expect(body?.items?.create).toEqual([
+      expect.objectContaining({
+        client_id: "c-5",
+        kind: "note",
+        x: 40,
+        parent_client_id: "c-9",
+        data: { text: "Back", color: "pink" },
+      }),
+    ])
+    expect(itemsOf([], overlay)).toEqual([
+      expect.objectContaining({ clientId: "c-5", x: 40, z: 3 }),
+    ])
+  })
+
+  it("one whose delete has not gone out yet is an update of every field", () => {
+    const server = [
+      item(5, 0, { client_id: "c-5", kind: "note", task_id: null }),
+    ]
+    let overlay = removeItems(emptyOverlay, ["c-5"])
+    overlay = restoreItems(overlay, server, [note])
+    const { body } = buildBatch(server, overlay)
+    expect(body?.items?.delete).toBeUndefined()
+    expect(body?.items?.update).toEqual([
+      expect.objectContaining({ id: 5, x: 40, z: 3, parent_client_id: "c-9" }),
+    ])
+  })
+
+  it("one the server has is never just forgotten when taken off again", () => {
+    const server = [
+      item(5, 0, { client_id: "c-5", kind: "note", task_id: null }),
+    ]
+    const overlay = removeItems(restoreItems(emptyOverlay, server, [note]), [
+      "c-5",
+    ])
+    expect(buildBatch(server, overlay).body?.items?.delete).toEqual([5])
+  })
+
+  it("a card keeps its task and a project section its project", () => {
+    const card: Item = { ...note, kind: "task", taskId: 7, parent: null }
+    const section: Item = {
+      ...note,
+      kind: "section",
+      clientId: "c-6",
+      parent: null,
+      data: { name: "Backend", collapsed: false },
+      projectId: 4,
+    }
+    const overlay = restoreItems(emptyOverlay, [], [card, section])
+    expect(buildBatch([], overlay).body?.items?.create).toEqual([
+      expect.objectContaining({ kind: "task", task_id: 7 }),
+      expect.objectContaining({ kind: "section", project_id: 4 }),
+    ])
   })
 })

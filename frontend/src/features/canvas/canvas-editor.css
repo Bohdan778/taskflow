@@ -484,3 +484,16 @@
   stroke-dasharray: 4 3;
   pointer-events: none;
 }
+
+/*
+ * Alignment guides while dragging (#225): a thin line in the pink of the
+ * palette, which stands out against cards, notes and sections in both
+ * themes. Its thickness is one screen pixel at any zoom (set inline).
+ */
+.canvas-editor .canvas-guide {
+  z-index: 10;
+  background: #db2777;
+}
+.dark .canvas-editor .canvas-guide {
+  background: #f472b6;
+}

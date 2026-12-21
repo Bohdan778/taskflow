@@ -623,3 +623,37 @@ describe("CanvasSaver", () => {
     })
   })
 })
+
+describe("edits for the history (#225)", () => {
+  it("says each change and line change with the changes before and after", async () => {
+    const saver = new CanvasSaver({
+      canvasId: 3,
+      queryClient,
+      send: savingServer(),
+    })
+    const edits: [number, number, number, number][] = []
+    saver.setOnEdit((before, after) =>
+      edits.push([
+        before.overlay.size,
+        after.overlay.size,
+        before.connectors.size,
+        after.connectors.size,
+      ])
+    )
+    saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 5 } }]))
+    saver.changeConnectors((o) =>
+      addConnector(o, { clientId: "l", source: "c-1", target: "c-1" })
+    )
+    // A change that changes nothing is not an edit.
+    saver.change((o) => o)
+    expect(edits).toEqual([
+      [0, 1, 0, 0],
+      [1, 1, 0, 1],
+    ])
+    expect(saver.server().items.map((i) => i.id)).toEqual([1])
+    // The save settling the changes is not an edit either.
+    await vi.runAllTimersAsync()
+    expect(saver.getSnapshot().overlay.size).toBe(0)
+    expect(edits).toHaveLength(2)
+  })
+})

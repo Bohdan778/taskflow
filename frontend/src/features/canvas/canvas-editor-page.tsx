@@ -77,6 +77,13 @@ import { cn } from "cn"
 import {
   ArrowLeftIcon,
   BoldIcon,
+  BringToFrontIcon,
+  CopyIcon,
+  CopyPlusIcon,
+  EllipsisIcon,
+  Redo2Icon,
+  SendToBackIcon,
+  Undo2Icon,
   CloudAlertIcon,
   FolderIcon,
   FolderInputIcon,
@@ -137,12 +144,25 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
+import {
+  clipText,
+  CLIP_MAX_BYTES,
+  copyOf,
+  ITEMS_MAX,
+  LINES_MAX,
+  parseClip,
+  PASTE_STEP,
+  pasteOf,
+  pastePlace,
+  type Clip,
+} from "@/features/canvas/clipboard"
 import {
   ConnectorEdgeView,
   type ConnectorEdge,
@@ -157,6 +177,7 @@ import {
   itemUnder,
   LABEL_MAX,
   removeConnectors,
+  restoreConnectors,
   type Arrows,
   type Connector,
   type ConnectorData,
@@ -187,6 +208,14 @@ import {
   type TextNode,
 } from "@/features/canvas/note-node"
 import { freeSpot } from "@/features/canvas/placement"
+import {
+  CanvasHistory,
+  itemsAfter,
+  planOf,
+  type Drawn,
+  type HistoryState,
+  type Step,
+} from "@/features/canvas/history"
 import {
   DrawingCardNode,
   type DrawingNode,
@@ -233,7 +262,11 @@ import {
   sectionProject,
   type ProjectMove,
 } from "@/features/canvas/project-sections"
-import { CanvasSaver, type SaverState } from "@/features/canvas/saver"
+import {
+  CanvasSaver,
+  type Edited,
+  type SaverState,
+} from "@/features/canvas/saver"
 import {
   dropTarget,
   descendants,
@@ -264,6 +297,7 @@ import {
   itemsOf,
   removeItems,
   resizedTo,
+  restoreItems,
   SECTION_HEIGHT,
   SECTION_MIN_HEIGHT,
   SECTION_MIN_WIDTH,
@@ -285,6 +319,12 @@ import {
   TasksPanel,
 } from "@/features/canvas/tasks-panel"
 import { TaskCardNode, type TaskNode } from "@/features/canvas/task-node"
+import {
+  frameOf,
+  SNAP_DISTANCE,
+  snapTo,
+  type Guide,
+} from "@/features/canvas/snap"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -477,6 +517,103 @@ function useCanvasSaver(
   }, [saver])
   const state = useSyncExternalStore(saver.subscribe, saver.getSnapshot)
   return [saver, state]
+}
+
+/** The items and lines drawn with these changes over what the server has. */
+function drawnWith(saver: CanvasSaver, changes: Edited): Drawn {
+  const server = saver.server()
+  const items = itemsOf(server.items, changes.overlay)
+  const lines = connectorsOf(
+    server.items,
+    server.connectors,
+    changes.connectors,
+    new Set(items.map((i) => i.clientId))
+  )
+  return {
+    items: new Map(items.map((i) => [i.clientId, i])),
+    lines: new Map(lines.map((l) => [l.clientId, l])),
+  }
+}
+
+/** The open canvas's Undo history (#225), made from the saver's edits. */
+function useCanvasHistory(
+  saver: CanvasSaver
+): [CanvasHistory<Edited>, HistoryState] {
+  const [history] = useState(
+    () =>
+      new CanvasHistory<Edited>(
+        (changes) => drawnWith(saver, changes),
+        (changes) => [changes.overlay, changes.connectors]
+      )
+  )
+  useEffect(() => {
+    saver.setOnEdit(history.edited)
+    return () => saver.setOnEdit(undefined)
+  }, [saver, history])
+  const state = useSyncExternalStore(history.subscribe, history.getSnapshot)
+  return [history, state]
+}
+
+/** The fields that make an item look as it does, for Undo. */
+function fieldsOf(item: Item): Fields {
+  return {
+    x: item.x,
+    y: item.y,
+    width: item.width,
+    height: item.height,
+    z: item.z,
+    parent: item.parent,
+    ...(item.kind === "task" ? {} : { data: item.data }),
+  }
+}
+
+/** Whether an event comes from a field the user types in. */
+function isTyping(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("input, textarea, select, [contenteditable='true']") !== null
+  )
+}
+
+/**
+ * The last copy made in this tab, for a paste with nothing on the system
+ * clipboard (a browser that keeps it from the page), and how many times
+ * each copy was pasted on each canvas: each paste lands a step further.
+ */
+let lastCopy: string | null = null
+const pasteCounts = new Map<string, number>()
+
+/** The alignment guides while items are dragged (#225, spec 6.2). */
+function Guides({ guides }: { guides: readonly Guide[] }) {
+  const zoom = useStore((s) => s.transform[2])
+  if (guides.length === 0) return null
+  const thickness = 1 / zoom
+  return (
+    <ViewportPortal>
+      {guides.map((g) => (
+        <div
+          key={`${g.axis}${g.at}`}
+          aria-hidden="true"
+          className="canvas-guide pointer-events-none absolute"
+          style={
+            g.axis === "x"
+              ? {
+                  left: g.at - thickness / 2,
+                  top: g.from,
+                  width: thickness,
+                  height: g.to - g.from,
+                }
+              : {
+                  left: g.from,
+                  top: g.at - thickness / 2,
+                  width: g.to - g.from,
+                  height: thickness,
+                }
+          }
+        />
+      ))}
+    </ViewportPortal>
+  )
 }
 
 /** Each task by id: the newer of the canvas's copy and the board's. */
@@ -1694,6 +1831,7 @@ function Editor({
           : `${count} lines were not saved: items they join were removed in another tab.`
       )
   )
+  const [history, undoState] = useCanvasHistory(saver)
   const changeProject = useChangeTaskProject()
   const queryClient = useQueryClient()
   // The card goes in as soon as the task is on the board, not after every
@@ -1767,6 +1905,10 @@ function Editor({
   const resized = useRef(new Set<string>())
   /** Items waiting for "Remove section only / and its contents". */
   const [removing, setRemoving] = useState<string[] | null>(null)
+  /** The alignment guides of the drag under way (#225). */
+  const [guides, setGuides] = useState<readonly Guide[]>([])
+  /** Alt is held: a drag does not snap (spec 6.2). */
+  const altHeld = useRef(false)
   const paneRef = useRef<HTMLDivElement>(null)
   const [initialViewport] = useState(() => readViewport(canvasId))
 
@@ -2340,7 +2482,7 @@ function Editor({
       }
     }
     if (dragging.size > 0) {
-      const places = withContents(laid, dragging)
+      const places = withContents(laid, snapped(dragging))
       for (const [id, at] of places) nextLive[id] = at
       // The first dragged item's landing only: this runs on every move.
       const [landing] = landings(laid, places, { first: true })
@@ -2353,7 +2495,7 @@ function Editor({
       setTargetLabel(move ? `Move to ${move.to.name}` : undefined)
     }
     if (dropped.size > 0) {
-      const places = withContents(laid, dropped)
+      const places = withContents(laid, snapped(dropped, true))
       for (const [id, at] of places) {
         moved.set(id, { ...moved.get(id), ...at })
         nextLive[id] = null
@@ -2403,6 +2545,44 @@ function Editor({
   }
 
   /**
+   * The dragged items' places, moved so they line up with the items
+   * around them (spec 6.2), unless Alt is held; the guides show what they
+   * line up with while dragging, and go on the drop.
+   */
+  function snapped(
+    positions: Map<string, { x: number; y: number }>,
+    dropped = false
+  ): Map<string, { x: number; y: number }> {
+    const byId = new Map(laid.map((i) => [i.clientId, i]))
+    const rects = [...positions].flatMap(([id, at]) => {
+      const item = byId.get(id)
+      return item ? [{ ...shownRect(item), x: at.x, y: at.y }] : []
+    })
+    if (altHeld.current || rects.length === 0) {
+      setGuides([])
+      return positions
+    }
+    const skip = new Set(positions.keys())
+    for (const id of positions.keys()) {
+      if (isSection(byId.get(id))) {
+        for (const inside of descendants(laid, id)) skip.add(inside)
+      }
+    }
+    const others = laid
+      .filter((i) => !skip.has(i.clientId) && !hidden.has(i.clientId))
+      .map(shownRect)
+    const snap = snapTo(frameOf(rects), others, SNAP_DISTANCE / flow.getZoom())
+    setGuides(dropped ? [] : snap.guides)
+    if (snap.dx === 0 && snap.dy === 0) return positions
+    return new Map(
+      [...positions].map(([id, at]) => [
+        id,
+        { x: at.x + snap.dx, y: at.y + snap.dy },
+      ])
+    )
+  }
+
+  /**
    * The items as they are now, with every change made so far, shown as the
    * editor shows them (asShown: an archived project's section is closed):
    * the moves' answers and Undo come after later renders, so the items of
@@ -2446,7 +2626,12 @@ function Editor({
     })
     const gone = still.filter((id) => before.get(id) === null)
     if (back.length === 0 && gone.length === 0) return
-    saver.change((o) => removeItems(changeItems(o, back), gone))
+    // Not a canvas action of the user's but the move's (spec 6.8), and Undo
+    // must not put these cards in the project sections again.
+    history.untracked(
+      () => saver.change((o) => removeItems(changeItems(o, back), gone)),
+      { items: still }
+    )
   }
 
   /**
@@ -2600,6 +2785,12 @@ function Editor({
       }
     }
     const all = [...gone]
+    // The focus on a node that goes stays on the canvas, so its keys (Ctrl+Z
+    // to bring it back) still work.
+    const pane = paneRef.current
+    if (pane && pane.contains(document.activeElement)) {
+      pane.focus({ preventScroll: true })
+    }
     saver.change((o) => removeItems(changeItems(o, changes), all))
     // Their lines go too: a new one is forgotten, a saved one's delete goes
     // with the items' (the server's cascade has already taken it then).
@@ -3114,35 +3305,112 @@ function Editor({
       isSection(section) && same && !section.closed ? at.parent : null
     const clientId = crypto.randomUUID()
     const lines = convertedLines(latest.current!.lines, note.clientId, clientId)
-    saver.change((o) =>
-      addCard(removeItems(o, [note.clientId]), {
-        clientId,
-        taskId: created.id,
-        parent,
-        x: at.x,
-        y: at.y,
-        width: Math.min(
-          Math.max(Math.round(at.width), CARD_MIN_WIDTH),
-          CARD_MAX_WIDTH
-        ),
-        height: CARD_HEIGHT,
-        z: at.z,
-      })
+    const oldLines = latest.current!.lines.filter((l) =>
+      lines.remove.includes(l.clientId)
     )
-    if (lines.remove.length > 0) {
-      saver.changeConnectors((o) => {
-        let next = removeConnectors(o, lines.remove)
-        for (const line of lines.add) next = addConnector(next, line)
-        return next
-      })
-    }
+    // The task is new: the conversion is not in the canvas's history, and
+    // the note and its lines leave it. The notice's Undo turns it back.
+    history.untracked(
+      () => {
+        saver.change((o) =>
+          addCard(removeItems(o, [note.clientId]), {
+            clientId,
+            taskId: created.id,
+            parent,
+            x: at.x,
+            y: at.y,
+            width: Math.min(
+              Math.max(Math.round(at.width), CARD_MIN_WIDTH),
+              CARD_MAX_WIDTH
+            ),
+            height: CARD_HEIGHT,
+            z: at.z,
+          })
+        )
+        if (lines.remove.length > 0) {
+          saver.changeConnectors((o) => {
+            let next = removeConnectors(o, lines.remove)
+            for (const line of lines.add) next = addConnector(next, line)
+            return next
+          })
+        }
+      },
+      { items: [note.clientId], lines: lines.remove }
+    )
     setSelected(new Set([clientId]))
     setSelectedLines(new Set())
     const text = project
       ? `Converted the note to the task “${created.title}” in ${project.name}.`
       : `Converted the note to the task “${created.title}”.`
     setAnnouncement(text)
-    setNotice({ text })
+    setNotice({
+      text,
+      action: {
+        label: "Undo",
+        run: () =>
+          void undoConvert(created, {
+            note: { ...at, kind: "note", data: note.data } as Note,
+            card: clientId,
+            lines: oldLines,
+            newLines: lines.add.map((l) => l.clientId),
+          }),
+      },
+    })
+  }
+
+  /**
+   * Undo of "Convert to task" (#225): deletes the task it made, and the
+   * note comes back where the card is, with its lines. A task changed
+   * since is left alone, as Undo of Quick Create does.
+   */
+  async function undoConvert(
+    created: Task,
+    made: {
+      note: Note
+      card: string
+      lines: readonly Connector[]
+      newLines: readonly string[]
+    }
+  ) {
+    setNotice(null)
+    const now = latest.current!.tasksById.get(created.id)
+    if (now && now.updated_at !== created.updated_at) {
+      setProblem(
+        `“${created.title}” was changed since, so Undo leaves it. You can delete it from its details.`
+      )
+      return
+    }
+    try {
+      await deleteTask.mutateAsync(created.id)
+    } catch (error) {
+      setProblem(`Could not undo “${created.title}”: ${describeError(error)}`)
+      return
+    }
+    // The note back where the card lies now, in its section.
+    const card = itemsNow().get(made.card)
+    const note: Note = card
+      ? { ...made.note, x: card.x, y: card.y, parent: card.parent }
+      : made.note
+    const server = saver.server()
+    // The card's task is gone: no step may bring the card or its lines back.
+    history.untracked(
+      () => {
+        saver.change((o) =>
+          restoreItems(removeItems(o, [made.card]), server.items, [note])
+        )
+        saver.changeConnectors((o) =>
+          restoreConnectors(
+            removeConnectors(o, made.newLines),
+            server.connectors,
+            made.lines
+          )
+        )
+      },
+      { items: [made.card], lines: made.newLines }
+    )
+    resized.current.add(note.clientId)
+    setSelected(new Set([note.clientId]))
+    setAnnouncement(`Deleted “${created.title}” and put the note back.`)
   }
 
   function middleOfView() {
@@ -3225,8 +3493,12 @@ function Editor({
     )
     const z = topLayer(now)
     const clientId = crypto.randomUUID()
-    saver.change((o) =>
-      addCard(o, { clientId, taskId: created.id, parent, ...rect, z })
+    // Quick Create changes the tasks, so its card is not in the canvas's
+    // history: the notice's Undo takes the task and its card back (6.8).
+    history.untracked(() =>
+      saver.change((o) =>
+        addCard(o, { clientId, taskId: created.id, parent, ...rect, z })
+      )
     )
     setQuick(null)
     setSelected(new Set([clientId]))
@@ -3264,8 +3536,13 @@ function Editor({
     }
     // The server took the task's cards off every canvas; here its card
     // goes at once.
-    if (itemsNow().has(clientId))
-      saver.change((o) => removeItems(o, [clientId]))
+    history.untracked(
+      () => {
+        if (itemsNow().has(clientId))
+          saver.change((o) => removeItems(o, [clientId]))
+      },
+      { items: [clientId] }
+    )
     deselect([clientId])
     setAnnouncement(`Deleted “${created.title}”.`)
   }
@@ -3450,8 +3727,317 @@ function Editor({
         changes.push({ clientId: id, fields: next })
       }
     }
-    if (changes.length > 0) saver.change((o) => changeItems(o, changes))
-  }, [measured, itemById, editing, saver])
+    if (changes.length > 0) {
+      history.amend(() => saver.change((o) => changeItems(o, changes)))
+    }
+  }, [measured, itemById, editing, saver, history])
+
+  /**
+   * Makes the canvas look as one side of a history step says (Undo:
+   * before, Redo: after), and selects the items the step touched.
+   */
+  function applyStep(step: Step, side: "before" | "after") {
+    const server = saver.server()
+    const plan = planOf(step, side, drawnWith(saver, saver.getSnapshot()))
+    saver.change((o) =>
+      removeItems(
+        restoreItems(
+          changeItems(
+            o,
+            plan.change.map((item) => ({
+              clientId: item.clientId,
+              fields: fieldsOf(item),
+            }))
+          ),
+          server.items,
+          plan.restore
+        ),
+        plan.remove
+      )
+    )
+    saver.changeConnectors((o) => {
+      let next = o
+      for (const line of plan.changeLines) {
+        next = changeConnector(next, line.clientId, line.data)
+      }
+      next = restoreConnectors(next, server.connectors, plan.restoreLines)
+      return removeConnectors(next, plan.removeLines)
+    })
+    setEditing(null)
+    setSelected(new Set(itemsAfter(step, side)))
+    setSelectedLines(new Set())
+  }
+
+  /** Ctrl+Z (spec 6.8): the last change on the canvas, taken back. */
+  function undoCanvas() {
+    const step = history.undo(applyStep)
+    setAnnouncement(
+      step ? "Undid the last change on the canvas." : "Nothing to undo."
+    )
+  }
+
+  /** Ctrl+Shift+Z or Ctrl+Y: the change Undo took back, made again. */
+  function redoCanvas() {
+    const step = history.redo(applyStep)
+    setAnnouncement(step ? "Redid the change." : "Nothing to redo.")
+  }
+
+  /** The part of the canvas in view, in canvas coordinates. */
+  function viewRect(): Rect {
+    const rect = paneRef.current?.getBoundingClientRect()
+    if (!rect) return { x: 0, y: 0, width: 0, height: 0 }
+    const a = flow.screenToFlowPosition({ x: rect.left, y: rect.top })
+    const b = flow.screenToFlowPosition({ x: rect.right, y: rect.bottom })
+    return { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y }
+  }
+
+  /** "1 item", "3 items". */
+  const countOf = (n: number) => (n === 1 ? "1 item" : `${n} items`)
+
+  /**
+   * The selection as clipboard text (spec 6.2): the items, what the
+   * selected sections hold and the lines between them. Null if nothing is
+   * selected or it is too big for one save.
+   */
+  function copyText(): { text: string; clip: Clip } | null {
+    const clip = copyOf(
+      items,
+      lines,
+      moving.map((i) => i.clientId),
+      { canvasId, id: crypto.randomUUID() }
+    )
+    if (!clip) return null
+    const text = clipText(clip)
+    if (text.length > CLIP_MAX_BYTES) {
+      setProblem(
+        "The selection is too big to copy at once. Copy it in smaller parts."
+      )
+      return null
+    }
+    return { text, clip }
+  }
+
+  /**
+   * Pastes a copy (from this canvas or another): new items with their
+   * lines, on top of the others, selected. A card of a task that is on this
+   * canvas already (or not known here) is left out (spec 6.2).
+   */
+  function pasteClip(clip: Clip, at?: { x: number; y: number }) {
+    if (clip.items.length === 0) return
+    if (items.length + clip.items.length > ITEMS_MAX) {
+      setProblem(
+        `A canvas holds up to ${ITEMS_MAX} items, so ${countOf(clip.items.length)} more do not fit.`
+      )
+      return
+    }
+    // The server refuses a batch past the lines' limit too, every time.
+    if (lines.length + clip.lines.length > LINES_MAX) {
+      setProblem(
+        `A canvas holds up to ${LINES_MAX} lines, so the ${clip.lines.length === 1 ? "line" : `${clip.lines.length} lines`} of this copy do not fit.`
+      )
+      return
+    }
+    const key = `${clip.id}:${canvasId}`
+    const times = pasteCounts.get(key) ?? 0
+    const place = at ?? pastePlace(clip, canvasId, times, viewRect())
+    const pasted = pasteOf(clip, place, {
+      canAdd: (taskId) => !onCanvas.has(taskId) && tasksById.has(taskId),
+      top: topLayer(items),
+      newId: () => crypto.randomUUID(),
+    })
+    if (!at) pasteCounts.set(key, times + 1)
+    const left =
+      pasted.skipped === 0
+        ? ""
+        : pasted.skipped === 1
+          ? " A task card was left out: a task is on a canvas only once."
+          : ` ${pasted.skipped} task cards were left out: a task is on a canvas only once.`
+    if (pasted.items.length === 0) {
+      setAnnouncement(`Nothing was added.${left}`)
+      setNotice({ text: `Nothing was added.${left}` })
+      return
+    }
+    saver.change((o) => restoreItems(o, [], pasted.items))
+    if (pasted.lines.length > 0) {
+      saver.changeConnectors((o) => restoreConnectors(o, [], pasted.lines))
+    }
+    const ids = new Set(pasted.items.map((i) => i.clientId))
+    setSelected(
+      new Set(
+        pasted.items
+          .filter((i) => i.parent === null || !ids.has(i.parent))
+          .map((i) => i.clientId)
+      )
+    )
+    setSelectedLines(new Set())
+    const text = `${at ? "Duplicated" : "Pasted"} ${countOf(pasted.items.length)}.${left}`
+    setAnnouncement(text)
+    if (left) setNotice({ text })
+  }
+
+  /** Ctrl+D: a copy of the selection next to it, the clipboard untouched. */
+  function duplicate() {
+    const clip = copyOf(
+      items,
+      lines,
+      moving.map((i) => i.clientId),
+      { canvasId, id: crypto.randomUUID() }
+    )
+    if (!clip) return
+    pasteClip(clip, {
+      x: clip.origin.x + PASTE_STEP,
+      y: clip.origin.y + PASTE_STEP,
+    })
+  }
+
+  /** "Copy" in the selection's menu: the system clipboard, if allowed. */
+  async function copyFromMenu() {
+    const copied = copyText()
+    if (!copied) return
+    lastCopy = copied.text
+    try {
+      await navigator.clipboard.writeText(copied.text)
+    } catch {
+      // Kept in this tab; Ctrl+V pastes it here.
+    }
+    setAnnouncement(`Copied ${countOf(copied.clip.items.length)}.`)
+  }
+
+  /**
+   * Bring to front (]) and Send to back ([): the selected items over or
+   * under every other one, in the order they had (spec 6.2). Sections are
+   * always under what they hold, so they keep their layer.
+   */
+  function restack(where: "front" | "back") {
+    const chosen = new Set(selectedItems.map((i) => i.clientId))
+    const list = selectedItems
+      .filter((i) => !isSection(i))
+      .toSorted((a, b) => a.z - b.z)
+    if (list.length === 0) return
+    const rest = items
+      .filter((i) => !isSection(i) && !chosen.has(i.clientId))
+      .map((i) => i.z)
+    const base =
+      where === "front"
+        ? (rest.length > 0 ? Math.max(...rest) : 0) + 1
+        : (rest.length > 0 ? Math.min(...rest) : 0) - list.length
+    saver.change((o) =>
+      changeItems(
+        o,
+        list.map((item, n) => ({
+          clientId: item.clientId,
+          fields: { z: base + n },
+        }))
+      )
+    )
+    setAnnouncement(
+      where === "front"
+        ? `Brought ${countOf(list.length)} to the front.`
+        : `Sent ${countOf(list.length)} to the back.`
+    )
+  }
+
+  /**
+   * Arrows: the selection 1 px further, with Shift 10 px (spec 6.2). Taken
+   * on the way down to a focused node and stopped there: React Flow's own
+   * arrow keys would move the node 5 px more, as a drop (snapping, sections,
+   * and a card's task to a project section's project).
+   */
+  function onArrowKey(event: KeyboardEvent) {
+    if (!event.key.startsWith("Arrow")) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const target = event.target as HTMLElement
+    if (target.closest("input, textarea, select, button")) return
+    if (moving.length === 0 || taskId !== undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.shiftKey ? 10 : 1
+    nudge(
+      event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0,
+      event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0
+    )
+  }
+
+  function nudge(dx: number, dy: number) {
+    const places = withContents(
+      laid,
+      new Map(moving.map((i) => [i.clientId, { x: i.x + dx, y: i.y + dy }]))
+    )
+    saver.change((o) =>
+      changeItems(
+        o,
+        [...places].map(([clientId, at]) => ({ clientId, fields: at }))
+      )
+    )
+  }
+
+  // The latest copy and paste for the page's clipboard events, set once:
+  // a copy or a paste goes to the canvas only while the focus is on it.
+  const clipboard = useRef<{
+    copy(event: ClipboardEvent): void
+    paste(event: ClipboardEvent): void
+  }>(null)
+  useEffect(() => {
+    clipboard.current = {
+      copy(event) {
+        if (selectedItems.length === 0 || taskId !== undefined) return
+        const copied = copyText()
+        event.preventDefault()
+        if (!copied) return
+        lastCopy = copied.text
+        event.clipboardData?.setData("text/plain", copied.text)
+        setAnnouncement(`Copied ${countOf(copied.clip.items.length)}.`)
+      },
+      paste(event) {
+        if (taskId !== undefined) return
+        const text = event.clipboardData?.getData("text/plain") ?? ""
+        // The copy kept in this tab only for a clipboard with nothing on
+        // it: one with a picture, say, is not a canvas copy.
+        const empty = (event.clipboardData?.types.length ?? 0) === 0
+        const clip =
+          parseClip(text) ?? (empty && lastCopy ? parseClip(lastCopy) : null)
+        if (!clip) return
+        event.preventDefault()
+        pasteClip(clip)
+      },
+    }
+  })
+  useEffect(() => {
+    const on = (kind: "copy" | "paste") => (event: ClipboardEvent) => {
+      const pane = paneRef.current
+      const focus = document.activeElement
+      if (!pane || !focus || !pane.contains(focus) || isTyping(focus)) return
+      clipboard.current?.[kind](event)
+    }
+    const copy = on("copy")
+    const paste = on("paste")
+    document.addEventListener("copy", copy)
+    document.addEventListener("paste", paste)
+    return () => {
+      document.removeEventListener("copy", copy)
+      document.removeEventListener("paste", paste)
+    }
+  }, [])
+
+  // Alt held while dragging turns snapping off (spec 6.2).
+  useEffect(() => {
+    const track = (event: { altKey: boolean }) => {
+      altHeld.current = event.altKey
+    }
+    const lost = () => {
+      altHeld.current = false
+    }
+    window.addEventListener("keydown", track)
+    window.addEventListener("keyup", track)
+    window.addEventListener("pointermove", track)
+    window.addEventListener("blur", lost)
+    return () => {
+      window.removeEventListener("keydown", track)
+      window.removeEventListener("keyup", track)
+      window.removeEventListener("pointermove", track)
+      window.removeEventListener("blur", lost)
+    }
+  }, [])
 
   /**
    * Picks a tool. The Section, Shape, Pen and Eraser tools clear the
@@ -3483,6 +4069,69 @@ function Editor({
     const target = event.target as HTMLElement
     if (target.closest("input, textarea, select, button")) return
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+    const mod = (event.ctrlKey || event.metaKey) && !event.altKey
+    // The letter on the key, as the layout has it (Ctrl+Y on QWERTZ is Y);
+    // the key's place only for a layout without Latin letters (Ctrl+Я).
+    const key = /^[a-z]$/i.test(event.key)
+      ? event.key.toLowerCase()
+      : /^Key[A-Z]$/.test(event.code)
+        ? event.code.slice(3).toLowerCase()
+        : event.key
+    if (mod && key === "z") {
+      event.preventDefault()
+      if (taskId !== undefined) return
+      if (event.shiftKey) redoCanvas()
+      else undoCanvas()
+      return
+    }
+    if (mod && !event.shiftKey && key === "y") {
+      event.preventDefault()
+      if (taskId === undefined) redoCanvas()
+      return
+    }
+    if (mod && !event.shiftKey && key === "a") {
+      event.preventDefault()
+      setSelected(
+        new Set(
+          items.filter((i) => !hidden.has(i.clientId)).map((i) => i.clientId)
+        )
+      )
+      setSelectedLines(new Set())
+      return
+    }
+    if (mod && !event.shiftKey && key === "d") {
+      event.preventDefault()
+      if (taskId === undefined && moving.length > 0) duplicate()
+      return
+    }
+    if (plain && (event.key === "]" || event.code === "BracketRight")) {
+      event.preventDefault()
+      restack("front")
+      return
+    }
+    if (plain && (event.key === "[" || event.code === "BracketLeft")) {
+      event.preventDefault()
+      restack("back")
+      return
+    }
+    if (
+      plain &&
+      (event.key === "+" || event.key === "=" || event.code === "NumpadAdd")
+    ) {
+      event.preventDefault()
+      void flow.zoomIn()
+      return
+    }
+    if (
+      plain &&
+      (event.key === "-" ||
+        event.key === "_" ||
+        event.code === "NumpadSubtract")
+    ) {
+      event.preventDefault()
+      void flow.zoomOut()
+      return
+    }
     if (event.key === "Escape" && tool !== "select") {
       event.preventDefault()
       setTool("select")
@@ -3623,6 +4272,34 @@ function Editor({
           {detail.canvas.name}
         </h1>
         <SaveIndicator state={saved} onRetry={() => saver.retry()} />
+        <div className="flex items-center">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            disabled={!undoState.canUndo}
+            onClick={() => {
+              undoCanvas()
+              paneRef.current?.focus({ preventScroll: true })
+            }}
+          >
+            <Undo2Icon aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z)"
+            disabled={!undoState.canRedo}
+            onClick={() => {
+              redoCanvas()
+              paneRef.current?.focus({ preventScroll: true })
+            }}
+          >
+            <Redo2Icon aria-hidden="true" />
+          </Button>
+        </div>
         <Button
           variant="ghost"
           size="sm"
@@ -3664,6 +4341,7 @@ function Editor({
           onDragOver={onDragOver}
           onDrop={onDrop}
           onKeyDown={onKeyDown}
+          onKeyDownCapture={onArrowKey}
         >
           <ReactFlow<CanvasNode, ConnectorEdge>
             nodes={nodes}
@@ -3783,6 +4461,7 @@ function Editor({
                 />
               </ViewportPortal>
             )}
+            <Guides guides={guides} />
             <ToolBar tool={tool} onTool={pickTool} />
             <ZoomControls
               minimap={minimap}
@@ -4006,6 +4685,49 @@ function Editor({
                 >
                   Remove from canvas
                 </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="More actions"
+                        title="More actions"
+                      />
+                    }
+                  >
+                    <EllipsisIcon aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="min-w-48">
+                    <DropdownMenuItem onClick={() => void copyFromMenu()}>
+                      <CopyIcon aria-hidden="true" />
+                      Copy
+                      <DropdownMenuShortcut>Ctrl+C</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={duplicate}>
+                      <CopyPlusIcon aria-hidden="true" />
+                      Duplicate
+                      <DropdownMenuShortcut>Ctrl+D</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={selectedItems.every(isSection)}
+                      onClick={() => restack("front")}
+                    >
+                      <BringToFrontIcon aria-hidden="true" />
+                      Bring to front
+                      <DropdownMenuShortcut>]</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={selectedItems.every(isSection)}
+                      onClick={() => restack("back")}
+                    >
+                      <SendToBackIcon aria-hidden="true" />
+                      Send to back
+                      <DropdownMenuShortcut>[</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </Panel>
             )}
             {selectedItems.length === 0 && selectedLineList.length === 1 && (

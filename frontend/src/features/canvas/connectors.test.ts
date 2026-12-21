@@ -13,6 +13,7 @@ import {
   facingSide,
   itemUnder,
   removeConnectors,
+  restoreConnectors,
   settleConnectors,
   type ServerConnector,
 } from "@/features/canvas/connectors"
@@ -362,5 +363,52 @@ describe("itemUnder", () => {
     expect(
       itemUnder(items, new Set(["card"]), { x: 60, y: 60 })?.clientId
     ).toBe("inner")
+  })
+})
+
+describe("restoreConnectors (#225)", () => {
+  const back = {
+    clientId: "l-1",
+    id: 1,
+    source: "c-1",
+    target: "c-2",
+    data: { ...DEFAULT_CONNECTOR, label: "back" },
+  }
+
+  it("brings back a line the server no longer has as a create", () => {
+    const overlay = restoreConnectors(emptyConnectors, [], [back])
+    expect(
+      buildConnectorBatch(items, [], overlay, new Set(), new Set()).body
+    ).toEqual({
+      create: [
+        {
+          client_id: "l-1",
+          source_client_id: "c-1",
+          target_client_id: "c-2",
+          data: back.data,
+        },
+      ],
+    })
+  })
+
+  it("one the server still has is an update of its data, and a delete if taken off", () => {
+    const server = [line(1, 1, 2)]
+    const overlay = restoreConnectors(
+      removeConnectors(emptyConnectors, ["l-1"]),
+      server,
+      [back]
+    )
+    expect(
+      buildConnectorBatch(items, server, overlay, new Set(), new Set()).body
+    ).toEqual({ update: [{ id: 1, data: back.data }] })
+    expect(
+      buildConnectorBatch(
+        items,
+        server,
+        removeConnectors(overlay, ["l-1"]),
+        new Set(),
+        new Set()
+      ).body
+    ).toEqual({ delete: [1] })
   })
 })
