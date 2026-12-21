@@ -248,6 +248,11 @@ describe("canvas connectors", () => {
       target_side: null,
     })
 
+    // A cancelled drag leaves no line behind, nor its preview.
+    fireEvent.pointerDown(drawer, { button: 0, clientX: 850, clientY: 60 })
+    expect(drawer.querySelector("svg line")).not.toBeNull()
+    fireEvent.pointerCancel(drawer)
+    expect(drawer.querySelector("svg line")).toBeNull()
     // A drag that does not end on another item makes nothing.
     fireEvent.pointerDown(drawer, { button: 0, clientX: 850, clientY: 60 })
     fireEvent.pointerUp(drawer, { button: 0, clientX: 1100, clientY: 700 })

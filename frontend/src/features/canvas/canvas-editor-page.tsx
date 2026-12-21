@@ -716,6 +716,11 @@ function ConnectorDrawer({
         setEnd(local(event))
       }}
       onPointerMove={(event) => start && setEnd(local(event))}
+      // A cancelled touch (a scroll, a second finger) draws nothing.
+      onPointerCancel={() => {
+        setStart(null)
+        setEnd(null)
+      }}
       onPointerUp={(event) => {
         if (!start) return
         setStart(null)
