@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CLIP_MARK, clipText } from "@/features/canvas/clipboard"
 import { tokenStore } from "@/lib/auth/token-store"
 import {
+  canvasConnector,
   canvasItem,
   canvasSection,
   renderCanvasEditor,
@@ -88,8 +89,9 @@ function pasteOfNote() {
  * Card 1 (Design) on its own, "Ideas" (id 10) with card 2 (Build) in it,
  * a note (id 30), and "Later" (id 11), collapsed, with card 4 (Retro).
  */
-function setup() {
+function setup(connectors: ReturnType<typeof canvasConnector>[] = []) {
   return stubCanvasEditor(3, {
+    connectors,
     items: [
       canvasItem(1, 1, { x: 700, y: 20 }),
       canvasSection(10, "Ideas", { width: 600, height: 300 }),
@@ -272,6 +274,26 @@ describe("narrower than 768 px", () => {
       node(screen.getByRole("region", { name: "Section: Later" }))
     await waitFor(() => expect(later()).toHaveFocus(), { timeout: 3000 })
     expect(screen.queryByRole("article", { name: "Retro" })).toBeNull()
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(batches).toEqual([])
+  })
+  it("the Outline shows a line to a hidden card by its collapsed section", async () => {
+    // A line from Design to Retro, which "Later" hides.
+    const { batches } = setup([canvasConnector(20, 1, 4)])
+    renderCanvasEditor()
+    await card("Design")
+    await userEvent.click(screen.getByRole("button", { name: "Outline" }))
+    const outline = await screen.findByRole("navigation", {
+      name: "Canvas outline",
+    })
+    await userEvent.click(
+      within(outline).getByRole("button", {
+        name: "Line: “Design” to “Retro”",
+      })
+    )
+    const later = () =>
+      node(screen.getByRole("region", { name: "Section: Later" }))
+    await waitFor(() => expect(later()).toHaveFocus(), { timeout: 3000 })
     await act(() => new Promise((r) => setTimeout(r, 50)))
     expect(batches).toEqual([])
   })

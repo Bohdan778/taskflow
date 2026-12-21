@@ -4461,22 +4461,35 @@ function Editor({
    * goTo in the view without editing (#227): the item or line in the
    * middle of the view and focused, nothing selected and nothing saved. An
    * item in a collapsed section stays hidden there (expanding it would
-   * change the canvas), so the outermost collapsed section is shown.
+   * change the canvas), so the outermost collapsed section is shown; so is
+   * the one that hides an end of a line.
    */
   function showOnly(clientId: string) {
     // On a phone the Outline covers most of the canvas: it makes way.
     setOutlineOpen(false)
-    const item = itemById.get(clientId)
-    let shown = clientId
-    for (
-      let section = item?.parent ? itemById.get(item.parent) : undefined;
-      section;
-      section = section.parent ? itemById.get(section.parent) : undefined
-    ) {
-      if (isSection(section) && section.data.collapsed) {
-        shown = section.clientId
+    /** The outermost collapsed section an item lies in, if any. */
+    const hiddenIn = (id: string): string | null => {
+      const item = itemById.get(id)
+      let closed: string | null = null
+      for (
+        let section = item?.parent ? itemById.get(item.parent) : undefined;
+        section;
+        section = section.parent ? itemById.get(section.parent) : undefined
+      ) {
+        if (isSection(section) && section.data.collapsed) {
+          closed = section.clientId
+        }
       }
+      return closed
     }
+    // A line is hidden with either of its ends: its first hidden end's
+    // section is shown then.
+    const line = itemById.has(clientId)
+      ? undefined
+      : lines.find((l) => l.clientId === clientId)
+    const shown = line
+      ? (hiddenIn(line.source) ?? hiddenIn(line.target) ?? clientId)
+      : (hiddenIn(clientId) ?? clientId)
     const at = viewPointOf(shown)
     if (!at) return focusOn(shown)
     void flow
