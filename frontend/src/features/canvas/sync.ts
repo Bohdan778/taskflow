@@ -309,6 +309,47 @@ export function removeItems(overlay: Overlay, clientIds: string[]): Overlay {
 export const removeCards = removeItems
 
 /**
+ * Puts items back as they were (#225, Undo and Redo): each one whole, as
+ * an added item, so it goes out as a create if the server no longer has it
+ * (its delete went out) and as an update of every field if it still does.
+ * `serverItems` says which the server has: an entry for one of those counts
+ * as sent, so taking it off again sends a delete and never just forgets it.
+ */
+export function restoreItems(
+  overlay: Overlay,
+  serverItems: readonly ServerItem[],
+  items: readonly Item[]
+): Overlay {
+  if (items.length === 0) return overlay
+  const onServer = new Set(serverItems.map((i) => i.client_id))
+  const next = new Map(overlay)
+  for (const item of items) {
+    const before = next.get(item.clientId)
+    const added: Pick<Edit, "taskId" | "section" | "projectId" | "element"> =
+      item.kind === "task"
+        ? { taskId: item.taskId }
+        : item.kind === "section"
+          ? {
+              section: true,
+              ...(item.projectId !== null ? { projectId: item.projectId } : {}),
+            }
+          : { element: item.kind }
+    next.set(item.clientId, {
+      version: (before?.version ?? 0) + 1,
+      ...added,
+      fields: {
+        ...geometryOf(item),
+        parent: item.parent,
+        ...(item.kind === "task" ? {} : { data: item.data }),
+      },
+      removed: false,
+      sent: (before?.sent ?? false) || onServer.has(item.clientId),
+    })
+  }
+  return next
+}
+
+/**
  * Forgets added cards of these tasks that the server does not have yet:
  * after a 409 (the task is on the canvas already, added in another tab) or
  * a 404 (the task was deleted), so the rest of the batch can go out.
@@ -343,7 +384,8 @@ const DRAWN: ReadonlySet<string> = new Set([
   "drawing",
 ])
 
-function sectionData(data: unknown): SectionData {
+/** A section's data with anything missing at its default. */
+export function sectionData(data: unknown): SectionData {
   const d = (data ?? {}) as Partial<SectionData>
   return {
     name: typeof d.name === "string" ? d.name : SECTION_NAME,

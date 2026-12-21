@@ -57,6 +57,9 @@ export type SaverState = {
   error: string | null
 }
 
+/** The editor's unsaved changes, before or after an edit (#225). */
+export type Edited = Pick<SaverState, "overlay" | "connectors">
+
 export type SaverOptions = {
   canvasId: number
   queryClient: QueryClient
@@ -107,6 +110,8 @@ export class CanvasSaver {
   private onUnnested: ((count: number) => void) | undefined
   private onUnprojected: ((count: number) => void) | undefined
   private onLinesDropped: ((count: number) => void) | undefined
+  /** Said after every change made in the editor (#225, the history). */
+  private onEdit: ((before: Edited, after: Edited) => void) | undefined
 
   constructor(options: SaverOptions) {
     this.options = {
@@ -138,6 +143,23 @@ export class CanvasSaver {
   /** Said when new project sections became plain ones (#219). */
   setOnUnprojected(listener: ((count: number) => void) | undefined) {
     this.onUnprojected = listener
+  }
+
+  /**
+   * Said after each change() and changeConnectors(), with the changes as
+   * they were before and after it: the history makes its steps from them.
+   * The saver's own fixes after a refusal are not edits and say nothing.
+   */
+  setOnEdit(listener: ((before: Edited, after: Edited) => void) | undefined) {
+    this.onEdit = listener
+  }
+
+  /** What the server has: the canvas's items and lines. */
+  server(): {
+    items: CanvasDetail["items"]
+    connectors: CanvasDetail["connectors"]
+  } {
+    return { items: this.serverItems(), connectors: this.serverConnectors() }
   }
 
   subscribe = (listener: () => void) => {
@@ -179,14 +201,22 @@ export class CanvasSaver {
   change(fn: (overlay: Overlay) => Overlay) {
     const overlay = fn(this.state.overlay)
     if (overlay === this.state.overlay) return
+    const before = this.edited()
     this.changed({ overlay })
+    this.onEdit?.(before, this.edited())
   }
 
   /** A change of the lines (#221), saved with the items' changes. */
   changeConnectors(fn: (overlay: ConnectorOverlay) => ConnectorOverlay) {
     const connectors = fn(this.state.connectors)
     if (connectors === this.state.connectors) return
+    const before = this.edited()
     this.changed({ connectors })
+    this.onEdit?.(before, this.edited())
+  }
+
+  private edited(): Edited {
+    return { overlay: this.state.overlay, connectors: this.state.connectors }
   }
 
   private changed(next: Partial<SaverState>) {

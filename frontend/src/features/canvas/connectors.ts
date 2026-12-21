@@ -181,6 +181,32 @@ export function removeConnectors(
 }
 
 /**
+ * Puts lines back as they were (#225, Undo and Redo), each as a line made
+ * here with its data: a create if the server no longer has it, an update of
+ * its data if it does. As with items, one the server has counts as sent.
+ */
+export function restoreConnectors(
+  overlay: ConnectorOverlay,
+  serverConnectors: readonly ServerConnector[],
+  lines: readonly Connector[]
+): ConnectorOverlay {
+  if (lines.length === 0) return overlay
+  const onServer = new Set(serverConnectors.map((c) => c.client_id))
+  const next = new Map(overlay)
+  for (const line of lines) {
+    const before = next.get(line.clientId)
+    next.set(line.clientId, {
+      version: (before?.version ?? 0) + 1,
+      added: { source: line.source, target: line.target },
+      data: line.data,
+      removed: false,
+      sent: (before?.sent ?? false) || onServer.has(line.clientId),
+    })
+  }
+  return next
+}
+
+/**
  * The lines to draw: the server's, with the overlay laid on them, each only
  * while both its items are drawn (`drawn`: their client_ids).
  */
