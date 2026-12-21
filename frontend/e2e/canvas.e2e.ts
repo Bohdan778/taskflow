@@ -631,7 +631,7 @@ test("the Outline, Tab in reading order and the arrows work without a mouse", as
 
   // The Outline lists the section with its shape, then the far one; a
   // click brings the far one into view, selected and focused.
-  await page.getByRole("button", { name: "Outline" }).click()
+  await page.getByRole("button", { name: "Outline", exact: true }).click()
   const outline = page.getByRole("navigation", { name: "Canvas outline" })
   await expect(
     outline.getByRole("button", { name: "Section: Plan" })
@@ -678,6 +678,7 @@ test("the Outline, Tab in reading order and the arrows work without a mouse", as
     .toBe(true)
 
   // With nothing selected, the arrows pan the view.
+  await expect(page.getByText(/selected$/)).toHaveCount(0)
   const viewport = page.locator(".react-flow__viewport")
   const before = await viewport.getAttribute("style")
   await editor.focus()
