@@ -342,6 +342,17 @@ describe("from 768 to 1023 px", () => {
     expect(panel.parentElement).toHaveClass("absolute")
     expect(toggle).toHaveAttribute("aria-controls", panel.parentElement!.id)
 
+    // Esc in the search with words in it leaves the panel open (the
+    // browser clears the words).
+    const search = within(panel).getByRole("searchbox", {
+      name: "Search tasks",
+    })
+    await userEvent.type(search, "dom")
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(
+      screen.getByRole("complementary", { name: "Tasks" })
+    ).toBeInTheDocument()
+
     // Esc closes it, back to its button.
     fireEvent.keyDown(within(panel).getByRole("tab", { name: "Tasks" }), {
       key: "Escape",

@@ -4967,6 +4967,16 @@ function Editor({
             onKeyDown={(event) => {
               if (!overCanvas || event.key !== "Escape") return
               if (event.defaultPrevented) return
+              // Esc in a search with words first clears them (the
+              // browser's own), the next one closes the panel.
+              const field = event.target
+              if (
+                field instanceof HTMLInputElement &&
+                field.type === "search" &&
+                field.value !== ""
+              ) {
+                return
+              }
               event.preventDefault()
               setPanelOpen(false)
               panelButton.current?.focus()
