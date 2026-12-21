@@ -98,7 +98,7 @@ import { Input } from "@/components/ui/input"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
 import { freeSpot } from "@/features/canvas/placement"
-import { quickPlace } from "@/features/canvas/quick-create"
+import { quickPlace, quickPlaceAfter } from "@/features/canvas/quick-create"
 import { QuickCreateField } from "@/features/canvas/quick-create-field"
 import {
   asShown,
@@ -1536,7 +1536,12 @@ function Editor({
         ? { ...i, height: heights[i.clientId].height }
         : i
     )
-    const { rect, parent } = quickPlace(laidNow, at, projectById)
+    const { rect, parent } = quickPlaceAfter(
+      laidNow,
+      at,
+      latest.current!.projectById,
+      project
+    )
     const z =
       now.reduce(
         (top, i) => (i.kind === "task" ? Math.max(top, i.z) : top),

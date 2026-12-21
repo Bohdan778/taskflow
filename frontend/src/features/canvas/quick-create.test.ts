@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   quickPlace,
+  quickPlaceAfter,
   quickRect,
   quickTitle,
   TITLE_MAX,
@@ -104,6 +105,51 @@ describe("quickPlace", () => {
     })
     expect(
       quickPlace([folded], { x: 200, y: 200 }, projectById).parent
+    ).toBeNull()
+  })
+})
+
+describe("quickPlaceAfter", () => {
+  const backendSection = section("backend", { projectId: 4 })
+  const mobile = project({ id: 7, name: "Mobile" })
+  const withMobile = new Map([...projectById, [7, mobile]])
+  const mobileSection = section("mobile", { projectId: 7 })
+  const plain = section("plain")
+
+  it("keeps the section when it still gives the chosen project", () => {
+    expect(
+      quickPlaceAfter(
+        [backendSection],
+        { x: 200, y: 200 },
+        projectById,
+        backend
+      ).parent
+    ).toBe("backend")
+  })
+
+  it("keeps a plain section, or none, for a task made without a project", () => {
+    expect(
+      quickPlaceAfter([plain], { x: 200, y: 200 }, projectById, null).parent
+    ).toBe("plain")
+    expect(
+      quickPlaceAfter([], { x: 200, y: 200 }, projectById, null).parent
+    ).toBeNull()
+  })
+
+  it("puts the card in no section when the project section moved away", () => {
+    expect(
+      quickPlaceAfter([plain], { x: 200, y: 200 }, projectById, backend)
+    ).toEqual({ rect: quickRect({ x: 200, y: 200 }), parent: null })
+  })
+
+  it("puts the card in no section when another project's section is now there", () => {
+    expect(
+      quickPlaceAfter([mobileSection], { x: 200, y: 200 }, withMobile, backend)
+        .parent
+    ).toBeNull()
+    expect(
+      quickPlaceAfter([mobileSection], { x: 200, y: 200 }, withMobile, null)
+        .parent
     ).toBeNull()
   })
 })

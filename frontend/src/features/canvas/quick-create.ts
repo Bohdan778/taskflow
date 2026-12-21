@@ -71,6 +71,24 @@ export function quickPlace(
   }
 }
 
+/**
+ * Where the card goes once the task exists, made in `chosen` (null: no
+ * project) when Enter was pressed. The canvas may have changed while the
+ * server answered: the card goes in the section now under the point only
+ * if that section would give the same project, else in none, so a task's
+ * project and its card's section never disagree.
+ */
+export function quickPlaceAfter(
+  items: readonly Item[],
+  point: { x: number; y: number },
+  projectById: ReadonlyMap<number, Project>,
+  chosen: Project | null
+): Pick<QuickPlace, "rect" | "parent"> {
+  const { rect, parent, project } = quickPlace(items, point, projectById)
+  const same = (project?.id ?? null) === (chosen?.id ?? null)
+  return { rect, parent: same ? parent : null }
+}
+
 /** The title to send: trimmed, or null when nothing is left. */
 export function quickTitle(text: string): string | null {
   const trimmed = text.trim()
