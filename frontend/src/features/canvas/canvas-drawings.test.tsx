@@ -226,6 +226,27 @@ describe("the eraser", () => {
     expect(screen.queryByRole("group", { name: /^Drawing/ })).toBeNull()
   })
 
+  it("forgets the strokes touched when the tool changes mid-press", async () => {
+    const { batches } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "Design" })
+    fireEvent.keyDown(pane(), { key: "p" })
+    stroke(pen(), WAVE)
+    await waitFor(() => expect(sent(batches).create).toHaveLength(1))
+
+    fireEvent.keyDown(pane(), { key: "e" })
+    fireEvent.pointerDown(eraser(), { button: 0, clientX: 400, clientY: 200 })
+    fireEvent.pointerMove(eraser(), { clientX: 402, clientY: 400 })
+    fireEvent.keyDown(pane(), { key: "Escape" })
+    // The next press of the eraser, far from the stroke, takes nothing.
+    fireEvent.keyDown(pane(), { key: "e" })
+    stroke(eraser(), [{ x: 900, y: 600 }])
+
+    const drawing = screen.getByRole("group", { name: /^Drawing/ })
+    expect(drawing.querySelector("svg")).not.toHaveClass("opacity-30")
+    expect(sent(batches).delete).toEqual([])
+  })
+
   it("erases nothing where it touched no stroke", async () => {
     const { batches } = setup()
     renderCanvasEditor()

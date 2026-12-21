@@ -1150,7 +1150,8 @@ const ERASER_RADIUS = 8
  * Over the canvas (under its panels) while the Eraser tool is on (#224): a
  * press, and every move while pressed, hands the editor the stretch the
  * pointer went over (screen pixels), so it can mark the strokes touched;
- * the release erases them. A ring shows how far it reaches.
+ * the release erases them, and a cancelled press or the tool put away
+ * forgets them. A ring shows how far it reaches.
  */
 function EraserLayer({
   onTouch,
@@ -1164,6 +1165,8 @@ function EraserLayer({
   const box = useRef<HTMLDivElement>(null)
   const last = useRef<{ x: number; y: number } | null>(null)
   const [ring, setRing] = useState<{ x: number; y: number } | null>(null)
+  // The tool put away mid-press (Esc, another tool): what it touched stays.
+  useEffect(() => onCancel, [onCancel])
   const local = (p: { x: number; y: number }) => {
     const rect = box.current!.getBoundingClientRect()
     return { x: p.x - rect.left, y: p.y - rect.top }
@@ -1748,6 +1751,11 @@ function Editor({
    */
   const erasingNow = useRef<Set<string>>(new Set())
   const [erasing, setErasing] = useState<ReadonlySet<string>>(new Set())
+  /** Forgets the strokes touched: the press was cancelled or the tool put away. */
+  const forgetErasing = useCallback(() => {
+    erasingNow.current = new Set()
+    setErasing(new Set())
+  }, [])
   /** The note being turned into a task, while its task is made. */
   const [converting, setConverting] = useState<string | null>(null)
   /**
@@ -3742,10 +3750,7 @@ function Editor({
               <EraserLayer
                 onTouch={onErase}
                 onDone={finishErasing}
-                onCancel={() => {
-                  erasingNow.current = new Set()
-                  setErasing(new Set())
-                }}
+                onCancel={forgetErasing}
               />
             )}
             {tool === "connector" && (
