@@ -165,7 +165,7 @@ export const ShapeCardNode = memo(function ShapeCardNode({
           position="bottom-right"
           minWidth={SHAPE_MIN_SIZE}
           minHeight={SHAPE_MIN_SIZE}
-          className="nodrag canvas-section-resize"
+          className="nodrag canvas-resize-handle"
         />
       )}
     </>

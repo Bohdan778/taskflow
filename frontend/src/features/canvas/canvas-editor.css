@@ -82,7 +82,7 @@
   outline-offset: 2px;
 }
 
-.canvas-editor .react-flow__resize-control.handle.canvas-section-resize {
+.canvas-editor .react-flow__resize-control.handle.canvas-resize-handle {
   width: 14px;
   height: 14px;
   border: 2px solid var(--ring);

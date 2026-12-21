@@ -249,7 +249,7 @@ test("shapes are drawn, styled, written in and resized", async ({
 
   // The corner handle of the selected diamond makes it bigger.
   const handle = page.locator(
-    ".react-flow__resize-control.canvas-section-resize"
+    ".react-flow__resize-control.canvas-resize-handle"
   )
   const corner = await middle(handle)
   await page.mouse.move(corner.x, corner.y)
