@@ -185,6 +185,20 @@ describe("narrower than 768 px", () => {
     expect(screen.queryByText("1 card selected")).toBeNull()
   })
 
+  it("opens a task once on a double tap: Back goes back to the canvas", async () => {
+    setup()
+    const { router } = renderCanvasEditor()
+    const design = await card("Design")
+    // A double tap: two clicks and a double click on the card.
+    fireEvent.click(design)
+    await screen.findByRole("dialog", { name: "Design" })
+    fireEvent.click(design)
+    fireEvent.doubleClick(design)
+    expect(router.state.location.pathname).toBe("/canvas/3/tasks/1")
+    await act(() => router.navigate(-1))
+    expect(router.state.location.pathname).toBe("/canvas/3")
+  })
+
   it("never edits by keyboard: tools, Delete, Undo and Enter on a note do nothing", async () => {
     const { batches } = setup()
     renderCanvasEditor()

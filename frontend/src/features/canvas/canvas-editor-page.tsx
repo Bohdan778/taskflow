@@ -5007,8 +5007,9 @@ function Editor({
             onConnectEnd={onConnectEnd}
             isValidConnection={(c) => c.source !== c.target}
             onNodeDoubleClick={(_, node) => {
+              // In the view the tap before it has opened the task already.
+              if (viewOnly) return
               if (node.type === "task") open(node.data.task.id)
-              else if (viewOnly) return
               else if (node.type === "section") editName(node.id)
               else edit(node.id)
             }}
@@ -5019,6 +5020,9 @@ function Editor({
                 ? (event, node) => {
                     if (node.type !== "task") return
                     if ((event.target as Element).closest("button")) return
+                    // A double tap is two taps: the second opens nothing
+                    // more (no second history entry to go back through).
+                    if (taskId === String(node.data.task.id)) return
                     open(node.data.task.id)
                   }
                 : undefined
