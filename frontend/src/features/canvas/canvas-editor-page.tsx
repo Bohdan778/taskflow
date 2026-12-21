@@ -4391,7 +4391,27 @@ function Editor({
         }
       }
     }
-    for (const id of closed) toggleSection(id)
+    if (closed.size > 0) {
+      // One change for all of them: one Undo closes them again.
+      const opened = [...closed].flatMap((id) => {
+        const section = itemById.get(id)
+        return isSection(section) ? [section] : []
+      })
+      saver.change((o) =>
+        changeItems(
+          o,
+          opened.map((section) => ({
+            clientId: section.clientId,
+            fields: { data: { ...section.data, collapsed: false } },
+          }))
+        )
+      )
+      setAnnouncement(
+        opened.length === 1
+          ? `Expanded the section “${opened[0].data.name}”.`
+          : `Expanded ${opened.length} sections.`
+      )
+    }
     setSelected(item ? new Set([clientId]) : new Set())
     setSelectedLines(line ? new Set([clientId]) : new Set())
     const at = viewPointOf(clientId)

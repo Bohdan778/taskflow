@@ -148,6 +148,11 @@ describe("canvas Outline", () => {
         })
       )
     )
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((s) => s.textContent === "Expanded the section “Later”.")
+    ).toBe(true)
   })
 
   it("finds items by their words", async () => {
