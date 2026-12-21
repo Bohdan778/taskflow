@@ -114,7 +114,7 @@ DESCRIPTION = (
     "TaskFlow in Telegram: today's tasks and events at a glance. Send or "
     "forward any text message to make it a task, finish tasks and mark your habits "
     "in one tap.\n\n"
-    "Reminders come before deadlines and events, with Done and Snooze buttons, "
+    "Reminders come before deadlines and events, with buttons to finish or snooze them, "
     "plus a morning plan, an evening summary and a nudge for habits not yet "
     "marked.\n\n"
     "To connect your account, open TaskFlow, go to Settings → Telegram and "

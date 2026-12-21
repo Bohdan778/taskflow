@@ -1771,8 +1771,9 @@ def test_description_names_what_the_bot_does():
         "today's tasks",
         "forward",  # quick add: a sent or forwarded message becomes a task
         "habits",
-        "done",
-        "snooze",
+        # Reminder buttons (#202), without promising both on every one: Done
+        # is on task reminders only, and a late one may offer no snooze.
+        "buttons to finish or snooze",
         "morning plan",
         "evening summary",
     ):
