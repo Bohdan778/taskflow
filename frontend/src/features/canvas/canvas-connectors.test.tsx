@@ -194,9 +194,29 @@ describe("canvas connectors", () => {
       expect(document.querySelector(".react-flow__edge")).toBeNull()
     )
     await waitFor(() => expect(batches[0]?.items?.delete).toEqual([2]))
-    // The server's cascade takes the line; nothing else goes out for it.
-    expect(sent(batches).delete).toEqual([])
+    // The line's delete goes in the same batch; the server's cascade has
+    // already taken it with the card by then.
+    expect(batches).toHaveLength(1)
+    expect(sent(batches).delete).toEqual([20])
     expect(connectors).toEqual([])
+  })
+
+  it("forgets a new line to a card taken off before it was saved", async () => {
+    const { batches } = setup()
+    renderCanvasEditor()
+    fireEvent.click(await card("Ship"))
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Connect to…" })
+    )
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Design" })
+    )
+    await line("Line from “Ship” to “Design”")
+    fireEvent.click(await card("Ship"))
+    fireEvent.keyDown(node(await card("Ship")), { key: "Delete" })
+
+    await waitFor(() => expect(batches).toHaveLength(1))
+    expect(batches[0]).toEqual({ items: { delete: [3] } })
   })
 
   it("picks the Connector tool with C and joins two items by dragging", async () => {

@@ -118,6 +118,7 @@ import {
 } from "@/features/canvas/connector-edge"
 import {
   addConnector,
+  attachedTo,
   changeConnector,
   CONNECTOR_COLORS,
   connectorsOf,
@@ -1626,6 +1627,15 @@ function Editor({
     }
     const all = [...gone]
     saver.change((o) => removeItems(changeItems(o, changes), all))
+    // Their lines go too: a new one is forgotten, a saved one's delete goes
+    // with the items' (the server's cascade has already taken it then).
+    const attached = attachedTo(lines, gone)
+    saver.changeConnectors((o) => removeConnectors(o, attached))
+    setSelectedLines((s) =>
+      attached.some((id) => s.has(id))
+        ? new Set([...s].filter((id) => !attached.includes(id)))
+        : s
+    )
     deselect(all)
     const list = all.flatMap((id) => itemById.get(id) ?? [])
     const named = list.filter(isSection)
