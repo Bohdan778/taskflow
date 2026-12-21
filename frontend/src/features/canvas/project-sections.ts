@@ -41,6 +41,28 @@ export function isClosed(
   return sectionProject(section, projectById)?.status === "archived"
 }
 
+/**
+ * The items as the editor shows them: a project section with its
+ * project's name, and closed (it takes no task card) when that project is
+ * archived. The editor's items and every later read of the canvas (after a
+ * server answer) go through this, so they agree on which sections are open.
+ */
+export function asShown(
+  items: readonly Item[],
+  projectById: ReadonlyMap<number, Project>
+): Item[] {
+  return items.map((i) => {
+    if (i.kind !== "section") return i
+    const project = sectionProject(i, projectById)
+    if (!project) return i
+    return {
+      ...i,
+      data: { ...i.data, name: project.name },
+      ...(isClosed(i, projectById) ? { closed: true } : {}),
+    }
+  })
+}
+
 export type ProjectMove = {
   clientId: string
   taskId: number

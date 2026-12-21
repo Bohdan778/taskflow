@@ -39,10 +39,12 @@ afterEach(() => {
 })
 
 const backend = project({ id: 4, name: "Backend" })
+const old = project({ id: 5, name: "Old", status: "archived" })
 
 /**
  * The Backend project's section (id 10) at 0, 0, 600 x 400; task 1's card
- * lies in no section, to the right of it.
+ * lies in no section, to the right of it; the archived Old project's
+ * section (id 11) lies under the card, at 650, 300.
  */
 function setup(
   options: {
@@ -57,9 +59,16 @@ function setup(
         height: 400,
       }),
       canvasItem(1, 1, { x: 700, y: 40 }),
+      canvasSection(11, "Old", {
+        project_id: 5,
+        x: 650,
+        y: 300,
+        width: 500,
+        height: 400,
+      }),
     ],
     tasks: [task({ id: 1, title: "API authentication" })],
-    projects: [backend],
+    projects: [backend, old],
     ...options,
   })
 }
@@ -77,7 +86,7 @@ describe("Quick Create on the canvas", () => {
     const { batches, taskCreates } = setup()
     renderCanvasEditor()
     await screen.findByRole("article", { name: "API authentication" })
-    fireEvent.doubleClick(flowPane(), { clientX: 800, clientY: 600 })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
     const input = await field()
     expect(input).toHaveFocus()
     expect(screen.getByText(/Enter to create/)).toBeInTheDocument()
@@ -97,8 +106,8 @@ describe("Quick Create on the canvas", () => {
       expect.objectContaining({
         kind: "task",
         task_id: 900,
-        x: 680,
-        y: 544,
+        x: 180,
+        y: 594,
         width: 240,
         height: 112,
       }),
@@ -125,6 +134,25 @@ describe("Quick Create on the canvas", () => {
     expect(created(batches)).toEqual([
       expect.objectContaining({ task_id: 900, parent_client_id: sectionId }),
     ])
+  })
+
+  it("puts neither the task nor its card in an archived project's section", async () => {
+    const { batches, taskCreates } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("region", { name: "Project section: Old" })
+    fireEvent.doubleClick(flowPane(), { clientX: 900, clientY: 500 })
+    const input = await field()
+    expect(screen.queryByText(/In Old/)).not.toBeInTheDocument()
+    await userEvent.type(input, "Old idea{Enter}")
+    expect(
+      await screen.findByRole("article", { name: "Old idea" })
+    ).toBeInTheDocument()
+    expect(taskCreates).toEqual([{ title: "Old idea", priority: 3 }])
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    expect(created(batches)).toEqual([
+      expect.objectContaining({ task_id: 900 }),
+    ])
+    expect(created(batches)[0]).not.toHaveProperty("parent_client_id")
   })
 
   it("does not open on a double click on a card: that opens its details", async () => {

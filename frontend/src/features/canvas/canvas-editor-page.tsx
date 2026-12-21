@@ -101,12 +101,11 @@ import { freeSpot } from "@/features/canvas/placement"
 import { quickPlace } from "@/features/canvas/quick-create"
 import { QuickCreateField } from "@/features/canvas/quick-create-field"
 import {
+  asShown,
   gridIn,
-  isClosed,
   openTasksOf,
   otherProjectSection,
   projectMoves,
-  sectionProject,
   type ProjectMove,
 } from "@/features/canvas/project-sections"
 import { CanvasSaver, type SaverState } from "@/features/canvas/saver"
@@ -681,6 +680,7 @@ function Editor({
   const latest = useRef<{
     serverItems: CanvasDetail["items"]
     tasksById: ReadonlyMap<number, Task>
+    projectById: ReadonlyMap<number, Project>
     board: readonly Task[]
     measured: Record<string, { width: number; height: number }>
   }>(null)
@@ -719,20 +719,14 @@ function Editor({
   )
   const items = useMemo(
     () =>
-      itemsOf(detail.items, saved.overlay)
-        .filter((i) => i.kind !== "task" || tasksById.has(i.taskId))
-        // A project section shows its project's name, and an archived
-        // project's takes no task card (spec 6.5).
-        .map((i) => {
-          if (i.kind !== "section") return i
-          const project = sectionProject(i, projectById)
-          if (!project) return i
-          return {
-            ...i,
-            data: { ...i.data, name: project.name },
-            ...(isClosed(i, projectById) ? { closed: true } : {}),
-          }
-        }),
+      // A project section shows its project's name, and an archived
+      // project's takes no task card (spec 6.5).
+      asShown(
+        itemsOf(detail.items, saved.overlay).filter(
+          (i) => i.kind !== "task" || tasksById.has(i.taskId)
+        ),
+        projectById
+      ),
     [detail.items, saved.overlay, tasksById, projectById]
   )
   const cards = useMemo(
@@ -1073,13 +1067,15 @@ function Editor({
   }
 
   /**
-   * The items as they are now, with every change made so far: the moves'
-   * answers and Undo come after later renders, so the items of the render
-   * that started them may be out of date.
+   * The items as they are now, with every change made so far, shown as the
+   * editor shows them (asShown: an archived project's section is closed):
+   * the moves' answers and Undo come after later renders, so the items of
+   * the render that started them may be out of date.
    */
   function itemsNow(): Map<string, Item> {
+    const { serverItems, projectById: projects } = latest.current!
     return new Map(
-      itemsOf(latest.current!.serverItems, saver.getSnapshot().overlay).map(
+      asShown(itemsOf(serverItems, saver.getSnapshot().overlay), projects).map(
         (i) => [i.clientId, i]
       )
     )
@@ -1702,6 +1698,7 @@ function Editor({
     latest.current = {
       serverItems: detail.items,
       tasksById,
+      projectById,
       board: board.data ?? [],
       measured,
     }
