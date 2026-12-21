@@ -1762,6 +1762,24 @@ async def test_publish_description():
     assert "Settings" in bot.DESCRIPTION
 
 
+def test_description_names_what_the_bot_does():
+    """The text before Start is the bot's only pitch: it names each thing the
+    bot does, quick add (#203), reminder buttons (#202) and habits (#201)
+    included, not only the commands of #31."""
+    text = bot.DESCRIPTION.lower()
+    for feature in (
+        "today's tasks",
+        "forward",  # quick add: a sent or forwarded message becomes a task
+        "habits",
+        "done",
+        "snooze",
+        "morning plan",
+        "evening summary",
+    ):
+        assert feature in text, feature
+    assert "habits" in bot.SHORT_DESCRIPTION.lower()
+
+
 class _DescriptionDown(FakeTelegram):
     async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
         if isinstance(method, SetMyDescription):
