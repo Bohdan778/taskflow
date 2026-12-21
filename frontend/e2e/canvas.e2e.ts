@@ -358,6 +358,13 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   await expect(
     page.getByRole("group", { name: "Drawing, medium" })
   ).toHaveCount(1)
+  // The line lies where the pointer went: its start is where the press was.
+  const start = await onStroke(
+    page.getByRole("group", { name: "Drawing, medium" }),
+    0
+  )
+  expect(Math.abs(start.x - (middleX - 300))).toBeLessThanOrEqual(1)
+  expect(Math.abs(start.y - (middleY - 140))).toBeLessThanOrEqual(1)
   await page.getByRole("button", { name: "Thick" }).click()
   await page.getByRole("combobox", { name: "Pen color" }).selectOption("Red")
   await wave(middleX - 120, middleY)
