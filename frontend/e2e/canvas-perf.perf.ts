@@ -10,7 +10,7 @@ import {
   seedTasks,
   type Seeded,
 } from "./canvas-seed.ts"
-import { SCREENSHOT_DIR } from "./env.ts"
+import { AUTH_DIR, SCREENSHOT_DIR } from "./env.ts"
 import { api, logShot } from "./helpers.ts"
 
 /**
@@ -35,6 +35,8 @@ import { api, logShot } from "./helpers.ts"
  */
 
 const OUT = resolve(SCREENSHOT_DIR, "perf")
+/** The perf user's logged-in browser state (in .auth, never uploaded). */
+const STATE = resolve(AUTH_DIR, "perf-state.json")
 const VIEWPORT = { width: 1440, height: 900 }
 
 /** What the check holds a canvas to, at 4x slowdown, in each view. */
@@ -64,7 +66,7 @@ let user: { email: string; password: string }
 const canvases: Record<number, Seeded> = {}
 const runs: Run[] = []
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ browser }) => {
   user = {
     email: `e2e-perf-${randomUUID()}@example.com`,
     password: `E2e-${randomUUID()}`,
@@ -86,6 +88,14 @@ test.beforeAll(async () => {
     )
   }
   mkdirSync(OUT, { recursive: true })
+
+  // One login for all the pages: the API allows only a few logins of one
+  // email from one address in 15 minutes (#236).
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.goto("/")
+  await context.storageState({ path: STATE })
+  await context.close()
 })
 
 /** A logged-in page of the perf user, `cpu` times slower. */
@@ -95,15 +105,10 @@ async function newPage(browser: Browser, cpu: number, colorScheme = "light") {
     colorScheme: colorScheme as "light" | "dark",
     locale: "en-US",
     timezoneId: "UTC",
+    storageState: STATE,
   })
   const page = await context.newPage()
-  await page.goto("/login")
-  await page.getByLabel("Email").fill(user.email)
-  await page.getByLabel("Password", { exact: true }).fill(user.password)
-  await page.getByRole("button", { name: "Log in" }).click()
-  await expect(
-    page.getByRole("heading", { name: "Dashboard", exact: true })
-  ).toBeVisible()
+  await page.goto("/")
   if (cpu > 1) {
     const cdp = await context.newCDPSession(page)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu })
