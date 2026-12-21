@@ -502,8 +502,8 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   const grab = { x: boxB.x + boxB.width / 2, y: boxB.y + boxB.height / 2 }
   const shift = boxA.x + 4 * zoom - boxB.x
   // React Flow starts a drag once the pointer has moved past its threshold
-  // and measures from there: a 1 px move starts it, so B then trails the
-  // pointer by 1 px and ends 3 px from A's edge.
+  // and measures from there: a 1 px move (away from A) starts it, so B
+  // ends 5 px from A's edge, within the 6 px that snap.
   await page.mouse.move(grab.x, grab.y)
   await page.mouse.down()
   await page.mouse.move(grab.x - 1, grab.y)

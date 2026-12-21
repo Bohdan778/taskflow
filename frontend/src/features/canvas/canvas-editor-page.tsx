@@ -3925,7 +3925,27 @@ function Editor({
     )
   }
 
-  /** Arrows: the selection 1 px further, with Shift 10 px (spec 6.2). */
+  /**
+   * Arrows: the selection 1 px further, with Shift 10 px (spec 6.2). Taken
+   * on the way down to a focused node and stopped there: React Flow's own
+   * arrow keys would move the node 5 px more, as a drop (snapping, sections,
+   * and a card's task to a project section's project).
+   */
+  function onArrowKey(event: KeyboardEvent) {
+    if (!event.key.startsWith("Arrow")) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const target = event.target as HTMLElement
+    if (target.closest("input, textarea, select, button")) return
+    if (moving.length === 0 || taskId !== undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.shiftKey ? 10 : 1
+    nudge(
+      event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0,
+      event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0
+    )
+  }
+
   function nudge(dx: number, dy: number) {
     const places = withContents(
       laid,
@@ -4072,25 +4092,6 @@ function Editor({
     if (plain && (event.key === "[" || event.code === "BracketLeft")) {
       event.preventDefault()
       restack("back")
-      return
-    }
-    if (
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      event.key.startsWith("Arrow") &&
-      moving.length > 0
-    ) {
-      event.preventDefault()
-      const step = event.shiftKey ? 10 : 1
-      nudge(
-        event.key === "ArrowLeft"
-          ? -step
-          : event.key === "ArrowRight"
-            ? step
-            : 0,
-        event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0
-      )
       return
     }
     if (
@@ -4320,6 +4321,7 @@ function Editor({
           onDragOver={onDragOver}
           onDrop={onDrop}
           onKeyDown={onKeyDown}
+          onKeyDownCapture={onArrowKey}
         >
           <ReactFlow<CanvasNode, ConnectorEdge>
             nodes={nodes}

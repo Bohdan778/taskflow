@@ -460,6 +460,23 @@ describe("layers and keys", () => {
     await waitFor(() => expect(items.find((i) => i.id === 3)?.z).toBe(0))
   })
 
+  it("an arrow on a focused node moves it 1 px, once", async () => {
+    const { batches } = setupNotes()
+    renderCanvasEditor()
+    const low = await screen.findByRole("group", { name: "Note: Low" })
+    fireEvent.click(low)
+    low.focus()
+    fireEvent.keyDown(low, { key: "ArrowRight", code: "ArrowRight" })
+    await waitFor(() => expect(sent(batches).update).not.toEqual([]))
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    expect(sent(batches).update).toEqual([
+      expect.objectContaining({ id: 1, x: 41, y: 80 }),
+    ])
+    // React Flow's own 5 px move of a focused node (which would go through
+    // the drop: snapping, sections, a task's project) never runs.
+    expect(screen.queryByText(/Moved selected node/)).not.toBeInTheDocument()
+  })
+
   it("Ctrl+A selects everything and Shift+arrows move it by 10", async () => {
     const { batches } = setupNotes()
     renderCanvasEditor()
