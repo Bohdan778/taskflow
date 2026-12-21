@@ -39,7 +39,9 @@ export function outlineOf(items: readonly Item[]): OutlineEntry[] {
   for (const item of items) {
     const parent =
       item.parent !== null && known.has(item.parent) ? item.parent : null
-    byParent.set(parent, [...(byParent.get(parent) ?? []), item])
+    const siblings = byParent.get(parent)
+    if (siblings) siblings.push(item)
+    else byParent.set(parent, [item])
   }
   // Each section is walked once, so a broken parent chain cannot loop.
   const walked = new Set<string | null>()
