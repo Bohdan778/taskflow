@@ -74,7 +74,7 @@ createdb -U postgres taskflow
 cp .env.example .env      # PowerShell: Copy-Item .env.example .env
 ```
 
-Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `DOMAIN` (ім'я хоста сайту без `https://`, з нього виводяться `CORS_ORIGINS` і `GOOGLE_REDIRECT_URI`; локально порожнє), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `https://DOMAIN`, а без `DOMAIN` — `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` і `CREDENTIALS_ENCRYPTION_KEY` (див. [Google Calendar](#google-calendar)). Ліміти запитів (#236): `RATE_LIMIT_ENABLED` (`true`), `RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP` (5 невдалих спроб входу на email з однієї адреси), `RATE_LIMIT_LOGIN_PER_EMAIL` (50 на email з усіх адрес разом), `RATE_LIMIT_LOGIN_PER_IP` (30 спроб з однієї адреси), `RATE_LIMIT_LOGIN_WINDOW_MINUTES` (15), `RATE_LIMIT_REGISTER_PER_IP` (10), `RATE_LIMIT_REGISTER_WINDOW_MINUTES` (60), `RATE_LIMIT_GOOGLE_PER_USER` (20 початків підключення Google Calendar), `RATE_LIMIT_GOOGLE_WINDOW_MINUTES` (60), `RATE_LIMIT_PASSWORD_CHANGE_PER_USER` (5 спроб зміни пароля на користувача, #237), `RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES` (15), завантаження файлів `RATE_LIMIT_UPLOAD_PER_USER` (100 на користувача) за `RATE_LIMIT_UPLOAD_WINDOW_MINUTES` (60), а `ATTACHMENTS_MAX_BYTES_PER_USER` (500 МБ) обмежує всі файли одного користувача разом (#241). Лічильники в Redis; понад ліміт API відповідає `429` з `Retry-After`, а якщо Redis недоступний, ліміти пропускаються.
+Обов'язкові змінні: `DATABASE_URL` (`postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow`) і `SECRET_KEY` (мін. 16 символів). Необов'язкові (є значення за замовчуванням): `ENV` (`dev`/`test`/`prod`), `DOMAIN` (ім'я хоста сайту без `https://`, з нього виводяться `CORS_ORIGINS` і `GOOGLE_REDIRECT_URI`; локально порожнє), `ACCESS_TOKEN_EXPIRE_MINUTES` (30), `REFRESH_TOKEN_EXPIRE_DAYS` (14), `CORS_ORIGINS` (через кому, за замовчуванням `https://DOMAIN`, а без `DOMAIN` — `http://localhost:5173`), `REDIS_URL` (брокер фонового worker, за замовчуванням `redis://localhost:6379/0`; у `.env.example` стоїть `redis://127.0.0.1:6379/0`, бо на Windows з `localhost` з'єднання з Redis з compose триває близько 2 с, див. [Типові проблеми](#типові-проблеми)), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` і `CREDENTIALS_ENCRYPTION_KEY` (див. [Google Calendar](#google-calendar)). Ліміти запитів (#236): `RATE_LIMIT_ENABLED` (`true`), `RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP` (5 невдалих спроб входу на email з однієї адреси), `RATE_LIMIT_LOGIN_PER_EMAIL` (50 на email з усіх адрес разом), `RATE_LIMIT_LOGIN_PER_IP` (30 спроб з однієї адреси), `RATE_LIMIT_LOGIN_WINDOW_MINUTES` (15), `RATE_LIMIT_REGISTER_PER_IP` (10), `RATE_LIMIT_REGISTER_WINDOW_MINUTES` (60), `RATE_LIMIT_GOOGLE_PER_USER` (20 початків підключення Google Calendar), `RATE_LIMIT_GOOGLE_WINDOW_MINUTES` (60), `RATE_LIMIT_PASSWORD_CHANGE_PER_USER` (5 спроб зміни пароля на користувача, #237), `RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES` (15), завантаження файлів `RATE_LIMIT_UPLOAD_PER_USER` (100 на користувача) за `RATE_LIMIT_UPLOAD_WINDOW_MINUTES` (60), а `ATTACHMENTS_MAX_BYTES_PER_USER` (500 МБ) обмежує всі файли одного користувача разом (#241). Лічильники в Redis; понад ліміт API відповідає `429` з `Retry-After`, а якщо Redis недоступний, ліміти пропускаються.
 
 Усі налаштування читаються лише через `app/core/config.py`; решта коду не звертається до `os.environ`.
 
@@ -256,9 +256,18 @@ Worker поруч з API на хості (та сама база з `.env`), Red
 
 ```bash
 docker compose up -d redis
-celery -A app.worker:celery_app worker -B --loglevel=INFO    # Windows: додай --pool=solo
+celery -A app.worker:celery_app worker -B --loglevel=INFO    # worker разом з beat (Linux, macOS)
 celery -A app.worker:celery_app inspect ping                 # перевірка
 ```
+
+На Windows `-B` не працює (`-B option does not work on Windows`), тож worker і beat запускай двома процесами, кожен у своєму терміналі:
+
+```powershell
+celery -A app.worker:celery_app worker --pool=solo --loglevel=INFO
+celery -A app.worker:celery_app beat --loglevel=INFO
+```
+
+Beat пише свій розклад у `celerybeat-schedule*` у теці, з якої його запустили; ці файли в `.gitignore`.
 
 ## Production
 
@@ -503,6 +512,18 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.p
    python -m app.bot
    ```
 
+   На хості бот сам себе не перезапускає. Якщо база закрила з'єднання, яке тримає блокування (на хмарній базі на кшталт Neon таке бувало вже за 1–2 години), бот пише в лог `The database connection holding the bot's lock is gone` (якщо з'єднання зникло без помилки, цього рядка немає) і завершується з останнім рядком `The bot lost its lock with the database connection that held it, so it stopped; its restart takes the lock again.` Команди й кнопки тоді мовчки перестають працювати, хоча нагадування від worker ідуть далі. Тому надовго запускай його в циклі, що перезапускає бота за 5 с:
+
+   ```powershell
+   while ($true) { python -m app.bot; Start-Sleep -Seconds 5 }
+   ```
+
+   ```bash
+   while true; do python -m app.bot; sleep 5; done
+   ```
+
+   Зупиняє цикл `Ctrl+C`. Цикл перезапускає бота після будь-якого виходу, тож якщо бот завершується одразу після старту з іншою помилкою (немає токена, `already running on this database`), вона повторюватиметься кожні 5 с: зупини цикл і виправ причину.
+
    Або в Docker: `docker compose --profile telegram up -d` (змінні `TELEGRAM_BOT_TOKEN` і `TELEGRAM_BOT_USERNAME` з оточення). На один токен має працювати один процес бота: Telegram віддає кожне повідомлення лише одному, тож другий процес мовчки забирав би частину повідомлень. Тому другий процес на тій самій базі одразу зупиняється з повідомленням `A bot process for @<бот> is already running on this database` (advisory-блокування в Postgres, #175). Процес на іншій базі цього не бачить, тому кожне середовище має свого бота (див. нижче).
 
    Опис бота (текст у порожньому чаті до **Start** і в профілі) бот сам задає при старті з `DESCRIPTION` і `SHORT_DESCRIPTION` у `app/modules/telegram/bot.py`; так само меню команд. Код задає їх без мови, тож змінювати їх у BotFather марно: наступний старт поверне текст з коду. Описів і команд для окремих мов у BotFather не задавай: їх код не перезаписує, і користувачі з такою мовою бачили б їх замість тексту з коду.
@@ -521,10 +542,10 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.p
    Опис і меню команд у BotFather не задавай: їх задає код (див. вище).
 2. **Токен** — це пароль бота. Він лежить лише в `.env` того середовища, де працюють API, worker і бот (compose бере змінні з `.env` поруч з `docker-compose.yml`), а не в Git, чатах чи скриншотах. Якщо токен засвітився, у BotFather `/revoke` видає новий, а старий перестає працювати.
 3. **Постійна робота:** бот, API і worker мають працювати з однією базою: посилання з **Connect Telegram** API записує в свою базу, а бот шукає його у своїй. Тому:
-   - поки API на хості з `DATABASE_URL` на `localhost:5432`, бот теж запускай на хості, `python -m app.bot`;
+   - поки API на хості з `DATABASE_URL` на `localhost:5432`, бот теж запускай на хості, у циклі з автоперезапуском (див. [Telegram-бот](#telegram-бот));
    - профіль `telegram` у compose бере базу compose (на хості це `localhost:5433`): вмикай його, лише коли API і worker теж працюють з нею.
 
-   Обидва способи одразу не запускай: на різних базах вони не бачать блокування один одного і ділять повідомлення. `docker compose --profile telegram up -d` піднімає бота з `restart: unless-stopped`, тож після збою чи перезапуску Docker він стартує знову. Якщо обірвалося з'єднання з базою, яке тримає блокування (наприклад, перезапустили Postgres), бот сам зупиняється, а перезапуск бере блокування знову. Поки все працює на комп'ютері розробника, бот відповідає, лише коли той увімкнений, а сайт на `localhost` доступний тільки з нього. Для інших людей потрібен сервер (#40, #41, #44).
+   Обидва способи одразу не запускай: на різних базах вони не бачать блокування один одного і ділять повідомлення. `docker compose --profile telegram up -d` піднімає бота з `restart: unless-stopped`, тож після збою чи перезапуску Docker він стартує знову. Якщо обірвалося з'єднання з базою, яке тримає блокування (наприклад, перезапустили Postgres), бот сам зупиняється, а перезапуск бере блокування знову (на хості його робить цикл з автоперезапуском, див. [Telegram-бот](#telegram-бот)). Поки все працює на комп'ютері розробника, бот відповідає, лише коли той увімкнений, а сайт на `localhost` доступний тільки з нього. Для інших людей потрібен сервер (#40, #41, #44).
 4. **Перевірка від початку до кінця:** на сайті **Settings → Telegram → Connect Telegram**, посилання відкриває бота з описом з коду, **Start** прив'язує акаунт (картка показує `Connected as @<твій username>`, а без username просто `Connected`), а `/today` у боті показує задачі цього акаунта.
 
 **Прив'язка.** У застосунку **Settings → Telegram → Connect Telegram** дає одноразове посилання `t.me/<бот>?start=<токен>` на 10 хвилин (`TELEGRAM_LINK_TOKEN_TTL_MINUTES`, 1–1440). Відповідь містить `expires_at` і `expires_in` (секунди): картка рахує строк від моменту відповіді, тож годинник комп'ютера, що відстає чи поспішає, на нього не впливає. Telegram відкриває бота, кнопка **Start** надсилає `/start <токен>`, і бот прив'язує цей Telegram до акаунта. Токен спрацьовує один раз; нове посилання скасовує попереднє; у базі лише SHA-256 токена. Якщо цей Telegram уже прив'язаний до іншого акаунта, прив'язка переходить на новий. `/start` у групі бот ігнорує. API: `GET /api/v1/telegram` (статус і чи налаштований бот), `POST /api/v1/telegram/link-token` (503 без бота), `DELETE /api/v1/telegram` (відв'язати; заодно скасовує незавершене посилання). «Log out of all devices» і зміна пароля теж відв'язують Telegram і скасовують незавершене посилання (#313): чат, прив'язаний із викраденим токеном, інакше лишився б.
@@ -566,7 +587,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.p
 
 ### Нагадування
 
-Нагадування в Telegram (#32) створює worker (`app/modules/reminders/service.py`, beat раз на хвилину), тож потрібні запущений worker з `-B`, прив'язаний Telegram і змінні `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` у самого worker (у compose він бере їх з оточення, як і бот). Без бота чи без прив'язки нагадування не створюються. Час у тексті показано в поясі з Settings. Текст у HTML, як і відповіді на команди (`⏰ <b>Write report</b>` і другим рядком `Due at 18:00 · #12`); payload зберігає `parse_mode`, тож нагадування, збережене до #200 без нього, надсилається простим текстом.
+Нагадування в Telegram (#32) створює worker (`app/modules/reminders/service.py`, beat раз на хвилину), тож потрібні запущені worker і beat (`worker -B` або на Windows два процеси, див. [Фоновий worker](#фоновий-worker-і-сповіщення)), прив'язаний Telegram і змінні `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` у самого worker (у compose він бере їх з оточення, як і бот). Без бота чи без прив'язки нагадування не створюються. Час у тексті показано в поясі з Settings. Текст у HTML, як і відповіді на команди (`⏰ <b>Write report</b>` і другим рядком `Due at 18:00 · #12`); payload зберігає `parse_mode`, тож нагадування, збережене до #200 без нього, надсилається простим текстом.
 
 Під нагадуванням є кнопки (#202). Під нагадуванням про дедлайн це `✓ Done`, `⏰ 15 min`, `⏰ 1 h`, під нагадуванням про подію `⏰ 5 min`, `⏰ 15 min`, `⏰ 1 h`. 5 хвилин є лише для подій, бо нагадування про подію типово приходить за 15 хвилин.
 - **Кнопки будуються під час відправки.** Кнопку відкладання, після якої нагадування прийшло б у момент дедлайну чи початку або пізніше, бот не показує.
@@ -612,12 +633,12 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.p
 
 ### Синхронізація з Google Calendar
 
-Одностороння (#39): TaskFlow → Google. Тому «Log out of all devices» і зміна пароля від'єднують Google Calendar і відкликають доступ у Google (#313): з викраденим токеном можна було б підключити свій Google-акаунт і отримувати чужий розклад. Нова подія, її зміна чи видалення в TaskFlow за пів хвилини-хвилину з'являються в основному календарі (`primary`) підключеного акаунта. Те, що змінили в самому Google Calendar, назад не приходить, а наступна зміна події в TaskFlow перезапише копію в Google. Потрібен запущений worker з `-B` (див. [Фоновий worker](#фоновий-worker-і-сповіщення)) і налаштований Google у його `.env`.
+Одностороння (#39): TaskFlow → Google. Тому «Log out of all devices» і зміна пароля від'єднують Google Calendar і відкликають доступ у Google (#313): з викраденим токеном можна було б підключити свій Google-акаунт і отримувати чужий розклад. Нова подія, її зміна чи видалення в TaskFlow за пів хвилини-хвилину з'являються в основному календарі (`primary`) підключеного акаунта. Те, що змінили в самому Google Calendar, назад не приходить, а наступна зміна події в TaskFlow перезапише копію в Google. Потрібні запущені worker і beat (`worker -B` або на Windows два процеси, див. [Фоновий worker](#фоновий-worker-і-сповіщення)) і налаштований Google у його `.env`.
 
 - **Що копіюється.** Назва, опис, початок і кінець. Після підключення копіюються події, які ще не закінчились; минулі — лише якщо їх змінити. Після відключення копії в Google лишаються. Якщо підключити той самий акаунт знову, наявні копії оновлюються, а не дублюються.
 - **Як це влаштовано** (`app/modules/integrations/sync.py`). Кожен запис події додає рядок у `calendar_sync_jobs` у тій самій транзакції, лише якщо користувач підключив Google. Запит до розкладу ніколи не чекає Google, і збій Google не зачіпає події TaskFlow. Beat-задача `calendar.sync` раз на 30 с бере готові завдання пачками по 50, до 4 пачок за раз, оновлює access token (він не зберігається) і записує подію в Google. Id події в Google вибирає TaskFlow і зберігає в `schedule_events.external_event_id` ще до запиту, тож повтор після загубленої відповіді оновлює ту саму подію, а не створює другу. Подію, видалену в самому Google, наступна зміна створює знову під новим id. Зміна події під час синхронізації не губиться: вона піде наступним проходом.
 - **Помилки.** Тимчасові (Google чи мережа сервера недоступні, 5xx, 429, ліміти запитів, вимкнений у Google Cloud Calendar API) повторюються через 1, 2, 4 … хв, далі щогодини, скільки знадобиться: довгий збій не губить жодної зміни. Запит, який Google відхиляє (інші 4xx), не повторюється: завдання знімається, а подія піде знову при наступній зміні. Остання помилка видна в `last_error` (`GET /api/v1/integrations/google-calendar`) і як попередження в картці Settings. Вона зникає після вдалого проходу, коли жодна подія вже не чекає на повтор. Якщо Google більше не приймає refresh token (доступ забрали в акаунті, сплив тиждень у режимі **Testing**, знято дозвіл на календар або змінено `CREDENTIALS_ENCRYPTION_KEY`), стан стає `reconnect_required`, завдання чекають, а після **Reconnect** у Settings усе надсилається знову.
-- **Кілька worker.** Узяте завдання інші worker не беруть 10 хв, тож кілька worker з `-B` подію не дублюють.
+- **Кілька worker.** Узяте завдання інші worker не беруть 10 хв, тож кілька worker з beat подію не дублюють.
 
 ## Логи
 
@@ -635,7 +656,10 @@ API, worker і бот пишуть лог однаково, у stderr (#230, `ap
 | `password authentication failed` | Невірний пароль у `DATABASE_URL` |
 | `database "taskflow" does not exist` | Не виконано крок 4 |
 | `connection refused` на порту 5432 | PostgreSQL не запущений (на Windows: служба `postgresql-x64-NN`) |
-| `Could not connect to the message broker` (`Error 10061 connecting to localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
+| `Could not connect to the message broker` (`Error 10061 connecting to 127.0.0.1:6379` чи `localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
+| `celery ... worker -B`: `-B option does not work on Windows` | На Windows beat запускай окремим процесом: `celery -A app.worker:celery_app beat`, а worker без `-B` і з `--pool=solo`, див. [Фоновий worker](#фоновий-worker-і-сповіщення) |
+| `/health/ready` на Windows дає 503 з `redis: "fail"` і `worker: "fail"`, хоча Redis і worker працюють | `REDIS_URL` з `localhost`: Windows спершу пробує IPv6 (`::1`), а Redis з compose слухає лише `127.0.0.1`, тож з'єднання з `ping` триває близько 2 с (виміряно 2,1 с, з `127.0.0.1` 0,01 с) і не вкладається в таймаут перевірки, 2 с. Постав у `.env` `REDIS_URL=redis://127.0.0.1:6379/0` і перезапусти API, worker і beat |
+| Бот перестав відповідати на команди й кнопки, у лозі `The database connection holding the bot's lock is gone` чи `The bot lost its lock with the database connection that held it, so it stopped` | База закрила з'єднання з блокуванням бота, і бот, як задумано, завершився. Запусти його знову; на хості запускай у циклі з автоперезапуском, див. [Telegram-бот](#telegram-бот) |
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
 | `alembic upgrade head`: `Cannot limit descriptions to 5000 characters: rows with a longer description (tasks: N, …)` | У базі є описи, довші за 5000 символів. Міграція їх не обрізає (це текст користувача) і зупиняється, нічого не змінивши. Скороти ці описи (`SELECT id FROM tasks WHERE char_length(description) > 5000`, так само для `habits`, `schedule_events`, `projects`) і запусти міграцію знову |
