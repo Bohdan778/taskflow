@@ -304,6 +304,58 @@ describe("Quick Create on the canvas", () => {
     await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
   })
 
+  it("waits while the task is being created: Escape, blur and a new double click change nothing", async () => {
+    let answer: (response: Response) => void = () => {}
+    const { taskCreates, tasks } = setup({
+      taskCreate: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
+    const input = await field()
+    await userEvent.type(input, "Renew domain{Enter}")
+    expect(await screen.findByText("Creating…")).toBeInTheDocument()
+    const form = screen.getByRole("form", { name: "New task" })
+    const place = form.style.transform
+    fireEvent.keyDown(input, { key: "Escape" })
+    fireEvent.blur(input)
+    fireEvent.doubleClick(flowPane(), { clientX: 900, clientY: 100 })
+    expect(await field()).toHaveValue("Renew domain")
+    expect(screen.getByRole("form", { name: "New task" }).style.transform).toBe(
+      place
+    )
+    // As the server would: the task is on the board from now on.
+    const made = task({ id: 900, title: "Renew domain", project_id: null })
+    tasks.push(made)
+    answer(json(201, made))
+    expect(
+      await screen.findByRole("article", { name: "Renew domain" })
+    ).toBeInTheDocument()
+    expect(taskCreates).toHaveLength(1)
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+  })
+
+  it("keeps the canvas's keys out of the field", async () => {
+    setup()
+    renderCanvasEditor()
+    const card = await screen.findByRole("article", {
+      name: "API authentication",
+    })
+    fireEvent.click(card.closest<HTMLElement>(".react-flow__node")!)
+    expect(await screen.findByText("1 card selected")).toBeInTheDocument()
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
+    const input = await field()
+    await userEvent.type(input, "kfv{Backspace}{Delete}")
+    expect(input).toHaveValue("kf")
+    expect(screen.getByRole("button", { name: "Select" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(
+      screen.getByRole("article", { name: "API authentication" })
+    ).toBeInTheDocument()
+  })
+
   it("keeps the field and its text when the create fails, and tries again on Enter", async () => {
     let refuse = true
     let projectLoads = 0
