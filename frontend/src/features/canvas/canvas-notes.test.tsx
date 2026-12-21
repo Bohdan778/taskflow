@@ -384,3 +384,22 @@ describe("the size of notes and text", () => {
     expect(sent(batches).delete).toEqual([])
   })
 })
+
+describe("editing a note", () => {
+  it("goes on when the window loses the focus", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "Idea")],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    fireEvent.doubleClick(node(await screen.findByRole("note")))
+    const field = await screen.findByRole("textbox", { name: "Note text" })
+
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    fireEvent.blur(field)
+    hasFocus.mockRestore()
+
+    expect(screen.getByRole("textbox", { name: "Note text" })).toBe(field)
+    expect(sent(batches).update).toEqual([])
+  })
+})

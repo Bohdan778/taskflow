@@ -1329,8 +1329,8 @@ function Editor({
         setAnnouncement("Removed the empty text.")
         return
       }
+      // Its size is already followed: edit() and placeElement mark it.
       if (text === null) return
-      resized.current.add(clientId)
       saver.change((o) =>
         changeItems(o, [{ clientId, fields: { data: { ...item.data, text } } }])
       )

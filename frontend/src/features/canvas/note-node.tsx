@@ -118,7 +118,11 @@ function Field({
         rows={1}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        onBlur={end}
+        // Switching to another window or tab blurs the field too: the edit
+        // goes on there, as the focus comes back to the field.
+        onBlur={() => {
+          if (document.hasFocus()) end()
+        }}
         onKeyDown={onKeyDown}
         onFocus={(event) => {
           const length = event.target.value.length
