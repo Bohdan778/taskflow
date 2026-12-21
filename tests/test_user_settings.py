@@ -300,6 +300,11 @@ async def test_the_defaults_the_frontend_shows_are_a_new_users(client, user):
         "work_days",
     }
 
+    # The card says the days as "first to last" (DEFAULT_WORK_DAYS_TEXT):
+    # true only while they run in a row.
+    days = defaults["work_days"]
+    assert days == list(range(days[0], days[-1] + 1)), "work_days are not in a row"
+
     settings = (await client.get(URL, headers=user["headers"])).json()
 
     for key, value in defaults.items():
