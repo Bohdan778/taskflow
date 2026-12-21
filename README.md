@@ -659,6 +659,7 @@ npm run dev               # http://localhost:5173
 | `npm run format` / `format:check` | Prettier (з сортуванням Tailwind-класів) |
 | `npm run typecheck` | TypeScript без збірки |
 | `npm test` | Vitest + Testing Library |
+| `npm run e2e` | Playwright у справжньому браузері, потрібні запущений API і збірка ([E2E](#тести-в-браузері-e2e)) |
 | `npm run gen:api` | типи API з `openapi.json` у `src/lib/api/schema.d.ts` |
 
 ### Production-образ frontend
@@ -686,6 +687,34 @@ playwright-cli --version
 ```
 
 Окремий браузер не потрібен: з `--browser=chrome` використовується встановлений Chrome.
+
+### Тести в браузері (E2E)
+
+Playwright (`frontend/e2e/*.e2e.ts`, конфіг `frontend/playwright.config.ts`) у Chromium проходить вхід, сторінку задач і Canvas: створення полотна, секцію, Quick Create і лінію між ними (а після перезавантаження перевіряє, що все збереглося на сервері). Кожен сценарій іде двічі, у світлій і темній темі, і зберігає скриншоти в `frontend/e2e-screenshots/<light|dark>/`. Перед сценаріями `e2e/auth.setup.ts` реєструє нового тестового користувача з випадковим паролем і входить через форму; його дані лежать у `frontend/e2e/.auth/` (у `.gitignore`).
+
+У CI це job **e2e**: PostgreSQL і Redis як сервіси лише на `127.0.0.1` раннера, API на самому раннері, frontend через `vite preview`. Секретів репозиторію він не бере і нічого назовні не відкриває. Скриншоти лежать в артефакті `e2e-screenshots` запуску (на сторінці запуску в Actions, внизу, 14 днів), а якщо тест упав, ще й `e2e-report` зі звітом і trace (`npx playwright show-report <тека>`). Репозиторій публічний, тож артефакти може завантажити будь-хто з акаунтом GitHub: у них лише тестові дані цього запуску.
+
+Локально (окрема база, щоб тестові користувачі не потрапили в dev-базу):
+
+```bash
+# 1. API з окремою базою, наприклад taskflow_e2e (створи її, як у кроці 4)
+export DATABASE_URL=postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow_e2e
+export CORS_ORIGINS=http://127.0.0.1:4173
+# Кожен прогін реєструє користувача (ліміт 10 на годину з адреси, #236)
+export RATE_LIMIT_ENABLED=false
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 2. В іншому терміналі: збірка для цього API, браузер (один раз) і тести
+cd frontend
+VITE_API_URL=http://127.0.0.1:8000 npm run build   # PowerShell: $env:VITE_API_URL="http://127.0.0.1:8000"; npm run build
+npx playwright install chromium
+npm run e2e                     # vite preview Playwright запускає сам
+npm run e2e -- --project=light  # лише світла тема
+npm run e2e -- --headed         # з вікном браузера
+```
+
+Адреси можна змінити через `E2E_BASE_URL` (frontend, типово `http://127.0.0.1:4173`, порт `vite preview`, а не `npm run dev`: інакше Playwright узяв би запущений dev-сервер з його `.env`) і `E2E_API_URL` (API, типово `http://127.0.0.1:8000`); збірка має звертатися до того самого API. Файли тестів закінчуються на `.e2e.ts`, а не `.test.ts`, тож Vitest їх не бере. Сценарії короткі й стабільні: краще мало тестів, ніж тести, що падають випадково.
 
 ### Типи API
 
@@ -801,6 +830,7 @@ GitHub Actions (`.github/workflows/ci.yml`) запускається на кож
 - **lint-and-types**: `ruff check .` і `mypy` (конфіги: `ruff.toml`, `mypy.ini`), а також відповідність `frontend/openapi.json` до API;
 - **tests**: `pytest` проти сервісу PostgreSQL 16 (`DATABASE_URL` і `SECRET_KEY` задаються в workflow);
 - **frontend**: ESLint, Prettier, відповідність `schema.d.ts` до `openapi.json`, TypeScript, Vitest, збірка;
+- **e2e**: Playwright у Chromium проти API на раннері, світла й темна тема, скриншоти в артефакті запуску ([Тести в браузері (E2E)](#тести-в-браузері-e2e));
 - **frontend-image**: збірка `frontend/Dockerfile` під `linux/amd64`, контейнер стає healthy, працює не від root і віддає застосунок, зокрема глибокі маршрути (`frontend/scripts/check-image.sh`).
 - **prod-compose**: `docker-compose.prod.yml` повністю: стек healthy, PostgreSQL і Redis без портів хоста, база в UTC; через Caddy з локальним CA: редирект на HTTPS, заголовки безпеки, реєстрація, вхід і задача, ліміти тіла запиту, а API бачить адресу клієнта й не вірить підробленому `X-Forwarded-For` ([Production-конфігурація compose](#production-конфігурація-compose)).
 

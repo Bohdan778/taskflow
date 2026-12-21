@@ -107,6 +107,116 @@ jobs:
       - name: No JavaScript chunk over 500 kB
         run: npm run check:chunks
 
+  # Browser end-to-end tests (frontend/e2e): Playwright drives Chromium
+  # through login, the tasks page and the canvas (a section, Quick Create, a
+  # line), in the light and the dark theme. Everything stays on this runner:
+  # a throwaway database and Redis on 127.0.0.1, the API on the runner, a
+  # test user with a random password made for each run, and no secret of the
+  # repository. The screenshots are an artifact of the run, to look at a PR
+  # without a deploy (README, "E2E").
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # The same ECR Public mirror as in tests (#317).
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: taskflow
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # Rate limits (#236) keep their counters here; without Redis the API
+      # would skip them and try to reach it on every login.
+      redis:
+        image: public.ecr.aws/docker/library/redis:7-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ENV: dev
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/taskflow
+      REDIS_URL: redis://127.0.0.1:6379/0
+      SECRET_KEY: ci-secret-key-not-for-production
+      # The frontend on vite preview below; the API allows only this origin.
+      CORS_ORIGINS: http://127.0.0.1:4173
+      E2E_BASE_URL: http://127.0.0.1:4173
+      E2E_API_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: Migrate the database
+        run: alembic upgrade head
+      - name: Start the API
+        run: |
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:8000/health && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/api.log"
+          exit 1
+      - uses: actions/setup-node@v7
+        with:
+          # The same Node as the frontend job and windows.yml.
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Build the frontend for the API on this runner
+        run: npm run build
+        working-directory: frontend
+        env:
+          VITE_API_URL: http://127.0.0.1:8000
+      # The headless Chromium of the @playwright/test version in package-lock.json,
+      # with the system libraries it needs.
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+        working-directory: frontend
+      - name: Playwright
+        run: npm run e2e
+        working-directory: frontend
+      - name: Screenshots (light and dark)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-screenshots
+          path: frontend/e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      # The HTML report with a trace of each failed test (open it with
+      # `npx playwright show-report`). Test data only: the throwaway user
+      # and tasks of this run.
+      - name: Report of a failed run
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: API log
+        if: always()
+        run: cat "$RUNNER_TEMP/api.log" || true
+
   # The production frontend image (#233): it builds for linux/amd64, turns
   # healthy as its unprivileged user and serves the app, deep routes included
   # (frontend/scripts/check-image.sh).
