@@ -362,7 +362,12 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   // pen's color list, where the editor takes no keys.)
   await page.getByRole("button", { name: "Select" }).click()
   await expect(page.getByTestId("pen-layer")).toHaveCount(0)
-  await page.mouse.click(middleX - 300 + 40, middleY - 140)
+  // On the line itself, at its fifth corner: Playwright checks that the
+  // line, not something over it, takes the click.
+  await page
+    .getByRole("group", { name: "Drawing, medium" })
+    .locator(".canvas-drawing-hit")
+    .click({ position: { x: 40, y: 0 }, timeout: 5000 })
   await expect(page.getByText("1 drawing selected")).toBeVisible()
   await page.getByRole("combobox", { name: "Thickness" }).selectOption("Thin")
   await page.getByRole("combobox", { name: "Color" }).selectOption("Blue")
