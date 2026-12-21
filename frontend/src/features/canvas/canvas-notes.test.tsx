@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CanvasChanges } from "@/features/canvas/api"
+import { storeViewport } from "@/features/canvas/viewport"
 import { tokenStore } from "@/lib/auth/token-store"
 import {
   canvasConnector,
@@ -403,6 +404,33 @@ describe("the size of notes and text", () => {
       )
     )
     expect(sent(batches).delete).toEqual([])
+  })
+
+  it("puts a card from the panel clear of the notes", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      // jsdom measures the note at 1200 × 800 (the stub's fallback); it
+      // covers the middle of the view (0, 0 here), where the card would go.
+      items: [canvasNote(1, "Idea", { x: -600, y: -400 })],
+      tasks: [task({ id: 5, title: "Write API docs" })],
+    })
+    storeViewport(3, { x: 0, y: 0, zoom: 1 })
+    renderCanvasEditor()
+    await screen.findByRole("note")
+
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Add to canvas: Write API docs",
+      })
+    )
+
+    await waitFor(() => expect(sent(batches).create).toHaveLength(1))
+    const [card] = sent(batches).create
+    const overlaps =
+      card.x < 600 &&
+      card.x + card.width > -600 &&
+      card.y < 400 &&
+      card.y + card.height > -400
+    expect(overlaps).toBe(false)
   })
 })
 

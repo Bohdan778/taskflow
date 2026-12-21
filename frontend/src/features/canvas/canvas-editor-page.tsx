@@ -1983,8 +1983,10 @@ function Editor({
   /** Puts a task's card with its middle at a point of the canvas. */
   function addAt(task: Task, point: { x: number; y: number }) {
     if (onCanvas.has(task.id)) return
-    // Measured heights where known: a card's height follows its title.
-    const rects = laid.filter((i) => i.kind === "task")
+    // Measured sizes where known: a card's height follows its title, a
+    // note's or a text's size its words. Sections hold items, so they do
+    // not count.
+    const rects = laid.filter((i) => !isSection(i))
     const size = { width: CARD_WIDTH, height: CARD_HEIGHT }
     const spot = freeSpot(rects, point, size)
     const z = cards.reduce((top, c) => Math.max(top, c.z), 0) + 1
