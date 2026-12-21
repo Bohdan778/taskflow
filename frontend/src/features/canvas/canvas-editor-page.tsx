@@ -4191,40 +4191,101 @@ function Editor({
 
   /**
    * Focuses an item or a line (its last stop with `last`), once React Flow
-   * has drawn it: one just brought into view is drawn a frame later.
+   * has drawn it: one just brought into view is drawn a frame later. If it
+   * never is, the canvas keeps the focus, so Tab goes on from there.
    */
   function focusOn(clientId: string, last = false, tries = 20) {
     const element = graphElement(paneRef.current, clientId)
     if (element) {
       const stops = last ? stopsIn(element) : [element]
-      stops[stops.length - 1].focus({ preventScroll: true })
+      focusShown(stops[stops.length - 1], clientId)
       return
     }
     if (tries > 0) {
       requestAnimationFrame(() => focusOn(clientId, last, tries - 1))
+    } else {
+      paneRef.current?.focus({ preventScroll: true })
     }
   }
 
-  /** Whether an element lies wholly inside the canvas pane on screen. */
-  function inView(element: HTMLElement): boolean {
+  /**
+   * Whether an element is on screen in the canvas pane: with `whole`, all
+   * of it (a control on an item), else any of it (an item or a line, as
+   * React Flow's own focus check counts them).
+   */
+  function inView(element: HTMLElement, whole: boolean): boolean {
     const pane = paneRef.current?.getBoundingClientRect()
     const box = element.getBoundingClientRect()
     // No layout (a test without one): nothing to bring into view.
     if (!pane || pane.width === 0 || box.width === 0) return true
-    return (
-      box.left >= pane.left &&
-      box.right <= pane.right &&
-      box.top >= pane.top &&
-      box.bottom <= pane.bottom
-    )
+    return whole
+      ? box.left >= pane.left &&
+          box.right <= pane.right &&
+          box.top >= pane.top &&
+          box.bottom <= pane.bottom
+      : box.right > pane.left &&
+          box.left < pane.right &&
+          box.bottom > pane.top &&
+          box.top < pane.bottom
   }
 
-  /** Tab's next stop: the item or line, brought into view if it is not. */
-  function tabTo(clientId: string, last: boolean) {
-    const element = graphElement(paneRef.current, clientId)
-    const at = element && inView(element) ? null : middleOf(clientId)
+  /**
+   * Where the middle of the view goes to show an item: the item's middle,
+   * or, for one bigger than the view (a big section), a point that shows
+   * its top left with a margin, where its header and buttons are.
+   */
+  function viewPointOf(clientId: string): { x: number; y: number } | null {
+    const middle = middleOf(clientId)
+    const item = laid.find((i) => i.clientId === clientId)
+    const pane = paneRef.current?.getBoundingClientRect()
+    if (!middle || !item || !pane || pane.width === 0) return middle
+    const rect = shownRect(item)
+    const zoom = flow.getZoom()
+    const width = pane.width / zoom
+    const height = pane.height / zoom
+    const margin = 40 / zoom
+    return {
+      x:
+        rect.width > width - 2 * margin
+          ? rect.x - margin + width / 2
+          : middle.x,
+      y:
+        rect.height > height - 2 * margin
+          ? rect.y - margin + height / 2
+          : middle.y,
+    }
+  }
+
+  /**
+   * Focuses a Tab stop and moves the view so it shows: an item when none
+   * of it does (see viewPointOf), a control on an item when not all of it.
+   */
+  function focusShown(stop: HTMLElement, clientId: string) {
+    stop.focus({ preventScroll: true })
+    const item = stop.matches(GRAPH)
+    if (inView(stop, !item)) return
+    let at: { x: number; y: number } | null
+    if (item) {
+      at = viewPointOf(clientId)
+    } else {
+      const box = stop.getBoundingClientRect()
+      at = flow.screenToFlowPosition({
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
+      })
+    }
     if (at) {
       void flow.setCenter(at.x, at.y, { zoom: flow.getZoom(), duration: 0 })
+    }
+  }
+
+  /** Tab's next stop: the item or line, brought into view if not drawn. */
+  function tabTo(clientId: string, last: boolean) {
+    if (!graphElement(paneRef.current, clientId)) {
+      const at = viewPointOf(clientId)
+      if (at) {
+        void flow.setCenter(at.x, at.y, { zoom: flow.getZoom(), duration: 0 })
+      }
     }
     focusOn(clientId, last)
   }
@@ -4252,7 +4313,7 @@ function Editor({
       const next = back ? at - 1 : at + 1
       if (next >= 0 && next < stops.length) {
         event.preventDefault()
-        stops[next].focus()
+        focusShown(stops[next], host.dataset.id ?? "")
         return
       }
       leave(event, host.dataset.id ?? null, back, host)
@@ -4333,7 +4394,7 @@ function Editor({
     for (const id of closed) toggleSection(id)
     setSelected(item ? new Set([clientId]) : new Set())
     setSelectedLines(line ? new Set([clientId]) : new Set())
-    const at = middleOf(clientId)
+    const at = viewPointOf(clientId)
     if (!at) return focusOn(clientId)
     void flow
       .setCenter(at.x, at.y, {

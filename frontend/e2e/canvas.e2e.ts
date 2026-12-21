@@ -692,4 +692,18 @@ test("the Outline, Tab in reading order and the arrows work without a mouse", as
   await width.press("Enter")
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   await expect.poll(sectionWidth).toBe(900)
+
+  // Zoomed in, the section is bigger than the view; Tab from it to its
+  // Collapse button brings that button into view.
+  await editor.focus()
+  for (let i = 0; i < 9; i++) await page.keyboard.press("+")
+  await expect(page.getByRole("button", { name: /^Zoom 400%/ })).toBeVisible()
+  await page.keyboard.press("Tab")
+  await expect(section).toBeFocused()
+  await page.keyboard.press("Tab")
+  const collapse = page.getByRole("button", {
+    name: "Collapse section: Plan",
+  })
+  await expect(collapse).toBeFocused()
+  await expect(collapse).toBeInViewport({ ratio: 1 })
 })
