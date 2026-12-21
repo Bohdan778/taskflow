@@ -452,3 +452,35 @@
 .dark .canvas-editor .canvas-shape-border-gray {
   stroke: #9ca3af;
 }
+
+/*
+ * Drawings (#224). The node's box takes no pointer: only the stroke (and a
+ * wider unseen line under it) does, so a stroke around cards leaves them
+ * clickable. The color comes from the canvas-text-<color> classes.
+ */
+.canvas-editor .react-flow__node-drawing {
+  pointer-events: none !important;
+}
+.canvas-editor .canvas-drawing path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.canvas-editor .canvas-drawing .canvas-drawing-hit {
+  stroke: transparent;
+  pointer-events: stroke;
+}
+.canvas-editor .canvas-drawing .canvas-drawing-line {
+  pointer-events: stroke;
+}
+.canvas-editor .canvas-drawing-selected .canvas-drawing-line {
+  filter: drop-shadow(0 0 2px var(--ring));
+}
+.canvas-editor .canvas-drawing-frame {
+  fill: none;
+  stroke: var(--ring);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}

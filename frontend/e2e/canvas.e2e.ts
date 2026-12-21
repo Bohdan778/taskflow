@@ -296,3 +296,121 @@ test("shapes are drawn, styled, written in and resized", async ({
   ).toBeVisible()
   await expect(page.getByRole("group", { name: "Diamond" })).toBeVisible()
 })
+
+test("pencil strokes are drawn, restyled and erased whole", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E drawings", testInfo) },
+    token: auth,
+  })
+
+  await page.goto(`/canvas/${canvas.id}`)
+  const pane = await paneBox(page)
+  const empty = { x: pane.x + 120, y: pane.y + 60 }
+  const middleX = pane.x + pane.width / 2
+  const middleY = pane.y + pane.height / 2
+
+  // A shape the eraser must leave, under the strokes.
+  await page.mouse.click(empty.x, empty.y)
+  await page.keyboard.press("s")
+  await page.mouse.click(middleX, middleY)
+  await expect(page.getByRole("group", { name: "Rectangle" })).toBeVisible()
+  await page.mouse.click(empty.x, empty.y)
+
+  /** A wave from `x` to `x + 240` at `y`, drawn with the pen. */
+  async function wave(x: number, y: number) {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (let i = 1; i <= 24; i++) {
+      await page.mouse.move(x + i * 10, y + (i % 2 === 0 ? 0 : 16))
+    }
+    await page.mouse.up()
+  }
+
+  // Pen (P): a medium stroke in the default color, then a thick red one
+  // across the rectangle; the pen stays on between them.
+  await page.keyboard.press("p")
+  await wave(middleX - 300, middleY - 140)
+  await expect(
+    page.getByRole("group", { name: "Drawing, medium" })
+  ).toHaveCount(1)
+  await page.getByRole("button", { name: "Thick" }).click()
+  await page.getByRole("combobox", { name: "Pen color" }).selectOption("Red")
+  await wave(middleX - 120, middleY)
+  await expect(
+    page.getByRole("group", { name: "Drawing, thick" })
+  ).toBeVisible()
+  // Shift: a straight line, medium and in the default color again.
+  await page.getByRole("button", { name: "Medium" }).click()
+  await page
+    .getByRole("combobox", { name: "Pen color" })
+    .selectOption("Default")
+  await page.keyboard.down("Shift")
+  await wave(middleX - 300, middleY + 160)
+  await page.keyboard.up("Shift")
+  await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(3)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await snap(page, testInfo, "canvas-drawings")
+
+  // Select (V): a click on the first stroke's line picks it; the bar makes
+  // it thin and blue.
+  await page.keyboard.press("Escape")
+  await page.mouse.click(middleX - 300 + 40, middleY - 140)
+  await expect(page.getByText("1 drawing selected")).toBeVisible()
+  await page.getByRole("combobox", { name: "Thickness" }).selectOption("Thin")
+  await page.getByRole("combobox", { name: "Color" }).selectOption("Blue")
+  await expect(
+    page.getByRole("group", { name: "Drawing, thin" }).getByTestId("drawing")
+  ).toHaveAttribute("data-color", "blue")
+
+  // Eraser (E): a drag down across the thick stroke over the rectangle
+  // takes that stroke, whole, and leaves the rectangle and the others.
+  await page.mouse.click(empty.x, empty.y)
+  await page.keyboard.press("e")
+  await page.mouse.move(middleX - 20, middleY - 60)
+  await page.mouse.down()
+  await page.mouse.move(middleX - 20, middleY + 20, { steps: 6 })
+  await page.mouse.move(middleX - 18, middleY + 60, { steps: 6 })
+  await page.mouse.up()
+  await expect(page.getByText("Erased a drawing.")).toBeAttached()
+  await expect(page.getByRole("group", { name: "Drawing, thick" })).toHaveCount(
+    0
+  )
+  await expect(page.getByRole("group", { name: "Rectangle" })).toBeVisible()
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.mouse.click(empty.x, empty.y)
+  await snap(page, testInfo, "canvas-drawings-erased")
+
+  const saved = await api<{
+    items: { kind: string; width: number; height: number; data: unknown }[]
+  }>(`/canvases/${canvas.id}`, { token: auth })
+  expect(saved.items.filter((i) => i.kind === "shape")).toHaveLength(1)
+  const drawings = saved.items
+    .filter((i) => i.kind === "drawing")
+    .map(
+      (i) =>
+        i as {
+          width: number
+          height: number
+          data: { points: number[][]; size: string; color: string }
+        }
+    )
+  expect(drawings.map((d) => [d.data.size, d.data.color]).sort()).toEqual([
+    ["m", "default"],
+    ["s", "blue"],
+  ])
+  const straight = drawings.find((d) => d.data.size === "m")!
+  expect(straight.data.points).toHaveLength(2)
+  for (const d of drawings) {
+    for (const [x, y] of d.data.points) {
+      expect(x).toBeLessThanOrEqual(d.width)
+      expect(y).toBeLessThanOrEqual(d.height)
+    }
+  }
+
+  await page.reload()
+  await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(2)
+})
