@@ -284,6 +284,27 @@ describe("notes and text on the canvas", () => {
     ).toHaveLength(2)
   })
 
+  it("converts a note pressed while it is still typed in", async () => {
+    const { taskCreates } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "")],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    fireEvent.doubleClick(node(await screen.findByRole("note")))
+    const field = await screen.findByRole("textbox", { name: "Note text" })
+    await userEvent.type(field, "Call Ana")
+
+    const convert = screen.getByRole("button", { name: "Convert to task" })
+    expect(convert).toBeEnabled()
+    await userEvent.click(convert)
+
+    await waitFor(() => expect(taskCreates).toHaveLength(1))
+    expect(taskCreates[0]).toMatchObject({ title: "Call Ana" })
+    expect(
+      await screen.findByRole("article", { name: "Call Ana" })
+    ).toBeInTheDocument()
+  })
+
   it("offers no Convert to task for an empty note", async () => {
     stubCanvasEditor(3, { items: [canvasNote(1, "  ")], tasks: [] })
     renderCanvasEditor()

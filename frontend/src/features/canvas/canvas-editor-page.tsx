@@ -958,17 +958,20 @@ function ConnectorBar({
 function NoteControls({
   note,
   converting,
+  editing,
   onColor,
   onEdit,
   onConvert,
 }: {
   note: Note
   converting: boolean
+  /** Being typed in: its text is saved as Convert is pressed. */
+  editing: boolean
   onColor(color: NoteColor): void
   onEdit(): void
   onConvert(): void
 }) {
-  const empty = note.data.text.trim() === ""
+  const empty = !editing && note.data.text.trim() === ""
   return (
     <>
       <NativeSelect
@@ -2254,9 +2257,16 @@ function Editor({
    * in one change the note goes and the task's card takes its place, its
    * section and its lines. A failed POST leaves the note as it was.
    */
-  async function convertNote(note: Note) {
+  async function convertNote(noteId: string) {
+    // Pressed while the note is typed in: leaving the field has just saved
+    // its text, so the note is read as it is now.
+    const note = itemsNow().get(noteId)
+    if (note?.kind !== "note" || converting !== null) return
     const made = noteToTask(note.data.text)
-    if (!made || converting !== null) return
+    if (!made) {
+      setAnnouncement("The note is empty, so there is no task to make.")
+      return
+    }
     setEditing(null)
     const under = note.parent ? itemById.get(note.parent) : undefined
     if (isSection(under) && under.projectId !== null && !projects.data) {
@@ -2939,13 +2949,14 @@ function Editor({
                       key={selectedItems[0].clientId}
                       note={selectedItems[0]}
                       converting={converting === selectedItems[0].clientId}
+                      editing={editing === selectedItems[0].clientId}
                       onColor={(color) => {
                         const note = selectedItems[0] as Note
                         restyle(note.clientId, { ...note.data, color })
                       }}
                       onEdit={() => edit(selectedItems[0].clientId)}
                       onConvert={() =>
-                        void convertNote(selectedItems[0] as Note)
+                        void convertNote(selectedItems[0].clientId)
                       }
                     />
                   )}
