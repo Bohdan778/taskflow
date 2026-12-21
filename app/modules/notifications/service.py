@@ -263,8 +263,10 @@ async def _record_failure(
             delay = max(delay, error.retry_after)
         values["status"] = NotificationStatus.PENDING
         values["next_attempt_at"] = func.now() + delay
+        then = f"retry in {int(delay.total_seconds())}s"
     else:
         values["status"] = NotificationStatus.FAILED
+        then = "giving up"
     if isinstance(error, TransientDeliveryError):
         # The error's first line only, without the chat id (#359): no payload,
         # which is the user's content, and no traceback, whose cause may hold
@@ -274,7 +276,7 @@ async def _record_failure(
             notification.id,
             notification.attempts,
             _CHAT_ID.sub("chat <id>", values["last_error"].splitlines()[0]),
-            f"retry in {int(delay.total_seconds())}s" if retry else "giving up",
+            then,
         )
     await session.execute(
         update(Notification)
