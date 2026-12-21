@@ -139,6 +139,16 @@ describe("narrower than 768 px", () => {
     expect(
       screen.queryByRole("button", { name: "Rename section: Ideas" })
     ).toBeNull()
+    // Screen readers hear the keys of the view, not the editor's.
+    const described = node(await card("Design")).getAttribute(
+      "aria-describedby"
+    )!
+    expect(document.getElementById(described)).toHaveTextContent(
+      "Enter opens a card's task, the arrow keys move the view."
+    )
+    expect(document.getElementById(described)).not.toHaveTextContent(
+      /Delete|Space selects/
+    )
     // Zoom and the Outline stay.
     expect(screen.getByRole("button", { name: "Outline" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled()

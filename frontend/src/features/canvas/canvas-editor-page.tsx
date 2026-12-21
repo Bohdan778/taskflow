@@ -470,6 +470,15 @@ const ARIA_LABELS = {
   "edge.a11yDescription.default": "Space selects the line, Delete removes it.",
 } satisfies Partial<AriaLabelConfig>
 
+/** The same words for the view without editing (#227): it only looks. */
+const VIEW_ARIA_LABELS = {
+  "node.a11yDescription.default":
+    "Tab and Shift+Tab go through the items. Enter opens a card's task, the arrow keys move the view.",
+  "node.a11yDescription.keyboardDisabled":
+    "Tab and Shift+Tab go through the items. Enter opens a card's task, the arrow keys move the view.",
+  "edge.a11yDescription.default": "A line between two items.",
+} satisfies Partial<AriaLabelConfig>
+
 const isSection = (item: Item | undefined): item is Section =>
   item?.kind === "section"
 
@@ -5042,7 +5051,7 @@ function Editor({
             onDoubleClick={viewOnly ? undefined : onPaneDoubleClick}
             // The pane around it is the canvas, named after it.
             aria-label="Items on the canvas"
-            ariaLabelConfig={ARIA_LABELS}
+            ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             {tool === "section" && (
