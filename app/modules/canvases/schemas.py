@@ -35,6 +35,8 @@ from app.schemas.common import BodyId, NotSent
 # Spec 8.2 and 6.2.
 CANVASES_MAX = 100  # a user's canvases
 ITEMS_MAX = 2000  # items of one canvas
+CONNECTORS_MAX = 2000  # connectors of one canvas
+CONNECTOR_LABEL_MAX = 100
 PREVIEW_MAX = 50  # rectangles in a canvas's preview in the list
 COORD_MAX = 1_000_000
 CARD_MIN_WIDTH = 200
@@ -270,21 +272,101 @@ class ItemChanges(BaseModel):
         return self
 
 
+ConnectorColor = Literal[
+    "default", "blue", "green", "amber", "red", "violet", "pink", "teal", "slate"
+]
+Side = Literal["top", "right", "bottom", "left"]
+
+
+class ConnectorData(BaseModel):
+    """How a connector is drawn (#221, spec 6.7). The color is a name, not
+    a hex, so the dark theme shows its own shade of it (spec 6.6). The sides
+    say where the line meets its items (null: wherever is nearest)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    arrows: Literal["end", "both", "none"] = "end"
+    line: Literal["solid", "dashed"] = "solid"
+    color: ConnectorColor = "default"
+    label: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=CONNECTOR_LABEL_MAX)
+    ] = ""
+    source_side: Side | None = None
+    target_side: Side | None = None
+
+
+class ConnectorCreate(BaseModel):
+    """A line from one item of the canvas to another (#221). Each end is
+    given once: by the item's id or by its client_id (also an item created
+    in the same batch). An end that is not an item of this canvas drops the
+    line (dropped_connectors), as a stale parent does for an item."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: uuid.UUID
+    source_id: BodyId | None = None
+    source_client_id: uuid.UUID | None = None
+    target_id: BodyId | None = None
+    target_client_id: uuid.UUID | None = None
+    data: ConnectorData = Field(default_factory=ConnectorData)
+
+    @model_validator(mode="after")
+    def one_of_each_end(self):
+        for end in ("source", "target"):
+            given = [
+                v
+                for v in (getattr(self, f"{end}_id"), getattr(self, f"{end}_client_id"))
+                if v is not None
+            ]
+            if len(given) != 1:
+                raise ValueError(f"give {end}_id or {end}_client_id, one of them")
+        return self
+
+
+class ConnectorUpdate(BaseModel):
+    """A connector's new data, replaced whole; its ends never change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: BodyId
+    data: ConnectorData
+
+
+class ConnectorChanges(BaseModel):
+    create: list[ConnectorCreate] = Field(default_factory=list, max_length=CONNECTORS_MAX)
+    update: list[ConnectorUpdate] = Field(default_factory=list, max_length=CONNECTORS_MAX)
+    delete: list[BodyId] = Field(default_factory=list, max_length=CONNECTORS_MAX)
+
+    @model_validator(mode="after")
+    def once_each(self):
+        _unique([c.client_id for c in self.create], "connector client_id")
+        _unique([c.id for c in self.update], "updated connector id")
+        return self
+
+
 class CanvasChanges(BaseModel):
-    """Body of POST /canvases/{id}/changes: applied all or nothing, deletes
-    first, then creates, then updates. Connectors get a field of their own
-    in stage B."""
+    """Body of POST /canvases/{id}/changes: applied all or nothing. Items
+    first (deletes, creates, updates), then connectors (deletes, creates,
+    updates), so a line can join items created in the same batch."""
 
     items: ItemChanges = Field(default_factory=ItemChanges)
+    connectors: ConnectorChanges = Field(default_factory=ConnectorChanges)
 
 
 class CanvasChangesResult(BaseModel):
     """items: every created, repeated or updated item as saved. ids: the
     client_id of each created or repeated item and its id. skipped: ids of
-    updates whose item is no longer on the canvas (the client drops them)."""
+    updates whose item is no longer on the canvas (the client drops them).
+    The connector_ fields say the same of connectors; dropped_connectors:
+    client_ids of creates not saved because an end is not an item of this
+    canvas (the client drops them too)."""
 
     model_config = ConfigDict(from_attributes=True)
 
     items: list[CanvasItemRead]
     ids: dict[uuid.UUID, int]
     skipped: list[int]
+    connectors: list[CanvasConnectorRead]
+    connector_ids: dict[uuid.UUID, int]
+    skipped_connectors: list[int]
+    dropped_connectors: list[uuid.UUID]

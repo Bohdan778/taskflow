@@ -12,6 +12,14 @@ from tests.locks import run_after_commit_of
 from tests.test_canvas_changes import _fill
 from tests.test_canvases import URL, _canvas, _task, card
 
+# What a batch without connectors answers about them (#221).
+NO_CONNECTORS = {
+    "connectors": [],
+    "connector_ids": {},
+    "skipped_connectors": [],
+    "dropped_connectors": [],
+}
+
 
 async def _items(db_engine, canvas_id: int) -> list:
     async with db_engine.connect() as conn:
@@ -68,7 +76,7 @@ async def test_update_of_a_card_whose_task_is_being_deleted_is_skipped(
         r = await run_after_commit_of(conn, request)
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"items": [], "ids": {}, "skipped": [item_id]}
+    assert r.json() == {**NO_CONNECTORS, "items": [], "ids": {}, "skipped": [item_id]}
 
 
 async def test_card_saved_past_the_api_meanwhile_is_a_409_not_a_500(
@@ -198,3 +206,66 @@ async def test_change_of_a_canvas_being_deleted_is_404(client, auth_headers, db_
             r = await run_after_commit_of(conn, request)
         assert r.status_code == 404, (method, path, r.text)
         c = await _canvas(client, auth_headers)
+
+
+async def _two_cards(client, headers, canvas_id) -> tuple[int, int, int]:
+    """Two cards; their ids and the task of the second."""
+    a, b = await _task(client, headers), await _task(client, headers)
+    r = await client.post(
+        f"{URL}/{canvas_id}/changes",
+        json={"items": {"create": [card(a["id"]), card(b["id"], x=400)]}},
+        headers=headers,
+    )
+    ids = r.json()["ids"]
+    return *ids.values(), b["id"]  # type: ignore[return-value]
+
+
+async def test_a_line_to_a_card_whose_task_is_being_deleted_is_dropped(
+    client, auth_headers, db_engine
+):
+    """The task's DELETE has removed the card, uncommitted. Without the lock
+    on the ends the batch would read the card and its insert would then fail
+    the foreign key check with a 500 (#221)."""
+    c = await _canvas(client, auth_headers)
+    a, b, task_b = await _two_cards(client, auth_headers, c["id"])
+    client_id = str(uuid.uuid4())
+    request = client.post(
+        f"{URL}/{c['id']}/changes",
+        json={"connectors": {"create": [{"client_id": client_id, "source_id": a, "target_id": b}]}},
+        headers=auth_headers,
+    )
+    async with db_engine.connect() as conn:
+        await conn.execute(text("DELETE FROM tasks WHERE id = :id"), {"id": task_b})
+        r = await run_after_commit_of(conn, request)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["dropped_connectors"] == [client_id]
+    async with db_engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM canvas_connectors")) == 0
+
+
+async def test_a_task_deleted_while_a_line_to_its_card_is_saved_takes_the_line(
+    client, auth_headers, db_engine
+):
+    """The batch holds the ends: the task's DELETE waits for it, then its
+    cascade takes the card and the new line together."""
+    c = await _canvas(client, auth_headers)
+    a, b, task_b = await _two_cards(client, auth_headers, c["id"])
+    async with db_engine.connect() as batch:
+        await batch.execute(
+            text("SELECT id FROM canvas_items WHERE id IN (:a, :b) FOR KEY SHARE"),
+            {"a": a, "b": b},
+        )
+        await batch.execute(
+            text(
+                "INSERT INTO canvas_connectors (canvas_id, client_id, source_id, target_id, data)"
+                " VALUES (:c, gen_random_uuid(), :a, :b, '{}')"
+            ),
+            {"c": c["id"], "a": a, "b": b},
+        )
+        deleted = client.delete(f"/api/v1/tasks/{task_b}", headers=auth_headers)
+        r = await run_after_commit_of(batch, deleted)
+
+    assert r.status_code == 204, r.text
+    async with db_engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM canvas_connectors")) == 0

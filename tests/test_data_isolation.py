@@ -186,6 +186,7 @@ FOREIGN_REQUESTS = [
     ("DELETE", "/canvases/{id}", "canvas", None),
     ("POST", "/canvases/{id}/duplicate", "canvas", None),
     ("POST", "/canvases/{id}/changes", "canvas", {"items": {"delete": [1]}}),
+    ("POST", "/canvases/{id}/changes", "canvas", {"connectors": {"delete": [1]}}),
 ]
 
 

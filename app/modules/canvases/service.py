@@ -17,8 +17,13 @@ cycle:
 4. Task rows, FOR KEY SHARE (task_service.ensure_all_linkable): a task being
    deleted is either gone when its card is written or waits for it (#81).
 5. Item rows, FOR NO KEY UPDATE, by the updates of a batch.
+6. Item rows at the ends of the batch's new connectors, FOR KEY SHARE (#221):
+   a task being deleted takes its card (and the card's lines) first, so the
+   line is dropped, or waits for the batch and its cascade takes the line.
+7. Connector rows, FOR NO KEY UPDATE, by the connector updates of a batch.
 Deleting a task takes the task row and then its cards (the cascade), never a
-canvas row, so it cannot close a cycle with a batch either. Renaming or
+canvas row, so it cannot close a cycle with a batch either: a task has one
+card per canvas, so it never waits on a second item the batch holds. Renaming or
 deleting a project takes the project row and then its sections."""
 
 import uuid
@@ -36,6 +41,7 @@ from app.modules.canvases.models import (
     DATA_MAX_BYTES,
     ITEM_DATA_SIZE,
     NAME_MAX,
+    UNIQUE_CONNECTOR_CLIENT_ID,
     UNIQUE_ITEM_CLIENT_ID,
     UNIQUE_TASK,
     Canvas,
@@ -48,10 +54,12 @@ from app.modules.canvases.schemas import (
     CARD_MAX_WIDTH,
     CARD_MIN_HEIGHT,
     CARD_MIN_WIDTH,
+    CONNECTORS_MAX,
     ITEMS_MAX,
     PREVIEW_MAX,
     SECTION_MIN_HEIGHT,
     SECTION_MIN_WIDTH,
+    ConnectorChanges,
     ItemChanges,
     ItemUpdate,
     SectionData,
@@ -84,6 +92,10 @@ class TaskAlreadyOnCanvas(ValueError):
     """A card of this task is already on the canvas (or twice in the batch)."""
 
 
+class TooManyConnectors(ValueError):
+    """The batch would leave more than CONNECTORS_MAX connectors on the canvas."""
+
+
 class ClientIdTaken(ValueError):
     """The client_id belongs to an item that is not this one: of another
     kind or task (a client bug, not a repeat), or saved by another writer
@@ -105,6 +117,10 @@ class SectionsTooDeep(InvalidItem):
     section of its own. A stale batch can do it: another tab nested the
     sections meanwhile, so the client may drop its section moves and send
     the rest."""
+
+
+class InvalidConnector(InvalidItem):
+    """A connector with the same item at both ends."""
 
 
 NESTING = "Sections nest at most two deep: a section can lie in a section that lies in none"
@@ -136,6 +152,10 @@ class ChangesResult:
     items: list[CanvasItem]
     ids: dict[uuid.UUID, int]
     skipped: list[int]
+    connectors: list[CanvasConnector] = field(default_factory=list)
+    connector_ids: dict[uuid.UUID, int] = field(default_factory=dict)
+    skipped_connectors: list[int] = field(default_factory=list)
+    dropped_connectors: list[uuid.UUID] = field(default_factory=list)
 
 
 async def _lock_user_canvases(session: AsyncSession, user_id: int) -> None:
@@ -168,6 +188,22 @@ def _shown_items(user_id: int):
     return or_(
         CanvasItem.task_id.is_(None),
         and_(Task.user_id == user_id, task_service.visible_tasks()),
+    )
+
+
+def _shown_connectors(user_id: int, canvas_id: int):
+    """Connectors whose both ends are items of the canvas the user is shown
+    (_shown_items): a line to a card written past the API for someone
+    else's task is shown, changed and repeated nowhere."""
+    shown = (
+        select(CanvasItem.id)
+        .outerjoin(Task, Task.id == CanvasItem.task_id)
+        .where(CanvasItem.canvas_id == canvas_id, _shown_items(user_id))
+    )
+    return and_(
+        CanvasConnector.canvas_id == canvas_id,
+        CanvasConnector.source_id.in_(shown),
+        CanvasConnector.target_id.in_(shown),
     )
 
 
@@ -364,7 +400,7 @@ async def get_canvas(session: AsyncSession, user_id: int, canvas_id: int) -> Can
     )
     connectors = await session.scalars(
         select(CanvasConnector)
-        .where(CanvasConnector.canvas_id == canvas.id)
+        .where(_shown_connectors(user_id, canvas.id))
         .order_by(CanvasConnector.id)
     )
     tasks = await session.scalars(
@@ -419,7 +455,9 @@ async def _flush(session: AsyncSession) -> None:
         # client_id while this batch waited on the unique index.
         if violates(e, UNIQUE_VIOLATION, UNIQUE_TASK):
             raise TaskAlreadyOnCanvas() from e
-        if violates(e, UNIQUE_VIOLATION, UNIQUE_ITEM_CLIENT_ID):
+        if violates(e, UNIQUE_VIOLATION, UNIQUE_ITEM_CLIENT_ID) or violates(
+            e, UNIQUE_VIOLATION, UNIQUE_CONNECTOR_CLIENT_ID
+        ):
             raise ClientIdTaken() from e
         # schemas.ItemData measures data as JSON text, which Postgres's jsonb
         # text can still outgrow (numbers written out in full).
@@ -650,16 +688,22 @@ async def _set_parents(
 
 
 async def apply_changes(
-    session: AsyncSession, user_id: int, canvas_id: int, changes: ItemChanges
+    session: AsyncSession,
+    user_id: int,
+    canvas_id: int,
+    changes: ItemChanges,
+    connectors: ConnectorChanges | None = None,
 ) -> ChangesResult:
     """POST /canvases/{id}/changes: deletes, then creates, then updates, all
     under the canvas lock. Deletes go first, so a batch that removes a card
     and puts its task back (an undo of the removal, merged into one batch)
-    leaves the card on the canvas. Any error leaves the whole batch unsaved
-    (the caller does not commit). A delete of an item not on the canvas
-    does nothing; an update of one is skipped. Raises CanvasNotFound,
-    TaskNotFound, ProjectNotFound, TaskAlreadyOnCanvas, ClientIdTaken,
-    InvalidItem, TooManyItems. Does not commit."""
+    leaves the card on the canvas. Connectors come after the items
+    (_apply_connectors), so a line can join items made in the same batch.
+    Any error leaves the whole batch unsaved (the caller does not commit).
+    A delete of an item not on the canvas does nothing; an update of one is
+    skipped. Raises CanvasNotFound, TaskNotFound, ProjectNotFound,
+    TaskAlreadyOnCanvas, ClientIdTaken, InvalidItem (InvalidConnector),
+    TooManyItems, TooManyConnectors. Does not commit."""
     canvas = await _user_canvas(session, user_id, canvas_id, lock="update")
     project_names = await _lock_projects(session, user_id, changes)
     deleted: set[int] = set()
@@ -690,7 +734,8 @@ async def apply_changes(
     )
     if (count or 0) > ITEMS_MAX:
         raise TooManyItems(count)
-    if created or changed or deleted:
+    lines = await _apply_connectors(session, user_id, canvas, connectors or ConnectorChanges())
+    if created or changed or deleted or lines.changed:
         canvas.updated_at = func.now()
         await session.flush()
     shown = {item.id for item in (*found, *(item for item, _ in updated))}
@@ -702,4 +747,173 @@ async def apply_changes(
             .execution_options(populate_existing=True)
         )
     )
-    return ChangesResult(items=items, ids=ids, skipped=skipped)
+    saved = list(
+        await session.scalars(
+            select(CanvasConnector)
+            .where(CanvasConnector.id.in_(lines.shown))
+            .order_by(CanvasConnector.id)
+            .execution_options(populate_existing=True)
+        )
+    )
+    return ChangesResult(
+        items=items,
+        ids=ids,
+        skipped=skipped,
+        connectors=saved,
+        connector_ids=lines.ids,
+        skipped_connectors=lines.skipped,
+        dropped_connectors=lines.dropped,
+    )
+
+
+@dataclass
+class _ConnectorsDone:
+    """What a batch did to the connectors: the ids to answer with, each
+    created or repeated connector's id by client_id, the updates skipped,
+    the creates dropped and whether anything changed."""
+
+    shown: set[int] = field(default_factory=set)
+    ids: dict[uuid.UUID, int] = field(default_factory=dict)
+    skipped: list[int] = field(default_factory=list)
+    dropped: list[uuid.UUID] = field(default_factory=list)
+    changed: bool = False
+
+
+async def _connector_ends(
+    session: AsyncSession, user_id: int, canvas: Canvas, changes: ConnectorChanges
+) -> tuple[set[int], dict[uuid.UUID, int]]:
+    """The items the creates name as ends that are shown on this canvas, by
+    id and by client_id, their rows locked FOR KEY SHARE in id order (order
+    6 of the module's locks). An id or client_id of an item elsewhere, on
+    another canvas or another user's, is simply not among them."""
+    ids = {end for c in changes.create for end in (c.source_id, c.target_id) if end is not None}
+    client_ids = {
+        end
+        for c in changes.create
+        for end in (c.source_client_id, c.target_client_id)
+        if end is not None
+    }
+    if not ids and not client_ids:
+        return set(), {}
+    rows = (
+        await session.execute(
+            select(CanvasItem.id, CanvasItem.client_id)
+            .outerjoin(Task, Task.id == CanvasItem.task_id)
+            .where(
+                CanvasItem.canvas_id == canvas.id,
+                _shown_items(user_id),
+                or_(CanvasItem.id.in_(ids), CanvasItem.client_id.in_(client_ids)),
+            )
+            .order_by(CanvasItem.id)
+            .with_for_update(of=CanvasItem, read=True, key_share=True)
+        )
+    ).all()
+    return {row.id for row in rows}, {row.client_id: row.id for row in rows}
+
+
+async def _apply_connectors(
+    session: AsyncSession, user_id: int, canvas: Canvas, changes: ConnectorChanges
+) -> _ConnectorsDone:
+    """The batch's connectors, after its items: deletes, creates, updates.
+
+    A create whose client_id is a connector of this canvas is a repeat and
+    gives that connector back (with other ends: ClientIdTaken). A create
+    with an end that is not a shown item of this canvas (removed in another
+    tab, or never here) is dropped, so a stale batch is saved without it,
+    not refused forever. The same item at both ends is InvalidConnector. An
+    update replaces the data; one of a connector not on the canvas is
+    skipped, a delete of one does nothing."""
+    done = _ConnectorsDone()
+    if changes.delete:
+        gone = await session.scalars(
+            delete(CanvasConnector)
+            .where(
+                CanvasConnector.canvas_id == canvas.id,
+                CanvasConnector.id.in_(changes.delete),
+            )
+            .returning(CanvasConnector.id)
+        )
+        done.changed = bool(list(gone))
+    if changes.create:
+        existing = {
+            c.client_id: c
+            for c in await session.scalars(
+                select(CanvasConnector).where(
+                    _shown_connectors(user_id, canvas.id),
+                    CanvasConnector.client_id.in_([c.client_id for c in changes.create]),
+                )
+            )
+        }
+        item_ids, by_client_id = await _connector_ends(session, user_id, canvas, changes)
+
+        def end(item_id: int | None, client_id: uuid.UUID | None) -> int | None:
+            if client_id is not None:
+                return by_client_id.get(client_id)
+            return item_id if item_id in item_ids else None
+
+        new: list[CanvasConnector] = []
+        for c in changes.create:
+            source = end(c.source_id, c.source_client_id)
+            target = end(c.target_id, c.target_client_id)
+            same = existing.get(c.client_id)
+            if same is not None:
+                if (same.source_id, same.target_id) != (source, target):
+                    raise ClientIdTaken(c.client_id)
+                done.shown.add(same.id)
+                done.ids[c.client_id] = same.id
+                continue
+            if source is None or target is None:
+                done.dropped.append(c.client_id)
+                continue
+            if source == target:
+                raise InvalidConnector(f"A connector joins two items, not one (item {source})")
+            new.append(
+                CanvasConnector(
+                    canvas_id=canvas.id,
+                    client_id=c.client_id,
+                    source_id=source,
+                    target_id=target,
+                    data=c.data.model_dump(),
+                )
+            )
+        if new:
+            session.add_all(new)
+            await _flush(session)
+            done.changed = True
+            for connector in new:
+                done.shown.add(connector.id)
+                done.ids[connector.client_id] = connector.id
+    if changes.update:
+        found = {
+            c.id: c
+            for c in await session.scalars(
+                select(CanvasConnector)
+                .where(
+                    _shown_connectors(user_id, canvas.id),
+                    CanvasConnector.id.in_([u.id for u in changes.update]),
+                )
+                .order_by(CanvasConnector.id)
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+        }
+        for change in changes.update:
+            saved = found.get(change.id)
+            if saved is None:
+                done.skipped.append(change.id)
+                continue
+            data = change.data.model_dump()
+            if saved.data != data:
+                saved.data = data
+                done.changed = True
+            done.shown.add(saved.id)
+        await _flush(session)
+    if done.changed:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(CanvasConnector)
+            .where(CanvasConnector.canvas_id == canvas.id)
+        )
+        if (count or 0) > CONNECTORS_MAX:
+            raise TooManyConnectors(count)
+    return done

@@ -2867,7 +2867,7 @@
           "canvases"
         ],
         "summary": "Apply Changes",
-        "description": "A batch of item changes, saved all or nothing: deletes, then creates,\nthen updates (a card removed and put back in one batch stays). A create\nwhose client_id is already on the canvas returns that item and changes\nnothing, so a repeated batch is safe. An update of an item no longer on\nthe canvas is skipped (its id is in `skipped`); a delete of one does\nnothing. Items are task cards and sections; parent_client_id or\nparent_id puts an item in a section, null takes it out.",
+        "description": "A batch of item changes, saved all or nothing: deletes, then creates,\nthen updates (a card removed and put back in one batch stays). A create\nwhose client_id is already on the canvas returns that item and changes\nnothing, so a repeated batch is safe. An update of an item no longer on\nthe canvas is skipped (its id is in `skipped`); a delete of one does\nnothing. Items are task cards and sections; parent_client_id or\nparent_id puts an item in a section, null takes it out. Connectors come\nafter the items: a line's ends are items of this canvas, by id or by\nclient_id (also items created in the batch); a line with an end not on\nthe canvas is not saved and its client_id is in `dropped_connectors`.",
         "operationId": "apply_changes_api_v1_canvases__canvas_id__changes_post",
         "security": [
           {
@@ -3192,11 +3192,14 @@
         "properties": {
           "items": {
             "$ref": "#/components/schemas/ItemChanges"
+          },
+          "connectors": {
+            "$ref": "#/components/schemas/ConnectorChanges"
           }
         },
         "type": "object",
         "title": "CanvasChanges",
-        "description": "Body of POST /canvases/{id}/changes: applied all or nothing, deletes\nfirst, then creates, then updates. Connectors get a field of their own\nin stage B."
+        "description": "Body of POST /canvases/{id}/changes: applied all or nothing. Items\nfirst (deletes, creates, updates), then connectors (deletes, creates,\nupdates), so a line can join items created in the same batch."
       },
       "CanvasChangesResult": {
         "properties": {
@@ -3223,16 +3226,52 @@
             },
             "type": "array",
             "title": "Skipped"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/CanvasConnectorRead"
+            },
+            "type": "array",
+            "title": "Connectors"
+          },
+          "connector_ids": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Connector Ids"
+          },
+          "skipped_connectors": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skipped Connectors"
+          },
+          "dropped_connectors": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Dropped Connectors"
           }
         },
         "type": "object",
         "required": [
           "items",
           "ids",
-          "skipped"
+          "skipped",
+          "connectors",
+          "connector_ids",
+          "skipped_connectors",
+          "dropped_connectors"
         ],
         "title": "CanvasChangesResult",
-        "description": "items: every created, repeated or updated item as saved. ids: the\nclient_id of each created or repeated item and its id. skipped: ids of\nupdates whose item is no longer on the canvas (the client drops them)."
+        "description": "items: every created, repeated or updated item as saved. ids: the\nclient_id of each created or repeated item and its id. skipped: ids of\nupdates whose item is no longer on the canvas (the client drops them).\nThe connector_ fields say the same of connectors; dropped_connectors:\nclient_ids of creates not saved because an end is not an item of this\ncanvas (the client drops them too)."
       },
       "CanvasConnectorRead": {
         "properties": {
@@ -3569,6 +3608,211 @@
         },
         "type": "object",
         "title": "CanvasUpdate"
+      },
+      "ConnectorChanges": {
+        "properties": {
+          "create": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorCreate"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Create"
+          },
+          "update": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorUpdate"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Update"
+          },
+          "delete": {
+            "items": {
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Delete"
+          }
+        },
+        "type": "object",
+        "title": "ConnectorChanges"
+      },
+      "ConnectorCreate": {
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Client Id"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "target_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Client Id"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ConnectorData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "client_id"
+        ],
+        "title": "ConnectorCreate",
+        "description": "A line from one item of the canvas to another (#221). Each end is\ngiven once: by the item's id or by its client_id (also an item created\nin the same batch). An end that is not an item of this canvas drops the\nline (dropped_connectors), as a stale parent does for an item."
+      },
+      "ConnectorData": {
+        "properties": {
+          "arrows": {
+            "type": "string",
+            "enum": [
+              "end",
+              "both",
+              "none"
+            ],
+            "title": "Arrows",
+            "default": "end"
+          },
+          "line": {
+            "type": "string",
+            "enum": [
+              "solid",
+              "dashed"
+            ],
+            "title": "Line",
+            "default": "solid"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "default",
+              "blue",
+              "green",
+              "amber",
+              "red",
+              "violet",
+              "pink",
+              "teal",
+              "slate"
+            ],
+            "title": "Color",
+            "default": "default"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Label",
+            "default": ""
+          },
+          "source_side": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "right",
+                  "bottom",
+                  "left"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Side"
+          },
+          "target_side": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "right",
+                  "bottom",
+                  "left"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Side"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ConnectorData",
+        "description": "How a connector is drawn (#221, spec 6.7). The color is a name, not\na hex, so the dark theme shows its own shade of it (spec 6.6). The sides\nsay where the line meets its items (null: wherever is nearest)."
+      },
+      "ConnectorUpdate": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Id"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ConnectorData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "data"
+        ],
+        "title": "ConnectorUpdate",
+        "description": "A connector's new data, replaced whole; its ends never change."
       },
       "DailyProgress": {
         "properties": {
