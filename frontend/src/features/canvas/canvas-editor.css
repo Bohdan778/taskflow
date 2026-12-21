@@ -183,3 +183,134 @@
   outline: none;
   stroke-width: 3.5;
 }
+
+/*
+ * Notes and text (#222). Each color by name, its light shade and its dark
+ * one (spec 6.6): a note is a pale sticker with dark words in the light
+ * theme and a deep one with light words in the dark theme; a text takes
+ * the 700 shade, or the 400 one in the dark theme, so it stays readable
+ * on the canvas's background.
+ */
+.canvas-editor .react-flow__node-note,
+.canvas-editor .react-flow__node-text {
+  padding: 0;
+  border-radius: 0.375rem;
+}
+
+.canvas-editor .react-flow__node-note:focus-visible,
+.canvas-editor .react-flow__node-text:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent);
+  outline-offset: 2px;
+}
+
+.canvas-editor .canvas-placeholder {
+  opacity: 0.6;
+  font-style: italic;
+}
+
+.canvas-editor .canvas-note {
+  color: #1f2937;
+}
+.canvas-editor .canvas-note-yellow {
+  background: #fef08a;
+}
+.canvas-editor .canvas-note-orange {
+  background: #fed7aa;
+}
+.canvas-editor .canvas-note-red {
+  background: #fecaca;
+}
+.canvas-editor .canvas-note-pink {
+  background: #fbcfe8;
+}
+.canvas-editor .canvas-note-violet {
+  background: #ddd6fe;
+}
+.canvas-editor .canvas-note-blue {
+  background: #bfdbfe;
+}
+.canvas-editor .canvas-note-green {
+  background: #bbf7d0;
+}
+.canvas-editor .canvas-note-gray {
+  background: #e5e7eb;
+}
+.dark .canvas-editor .canvas-note {
+  color: #f9fafb;
+}
+.dark .canvas-editor .canvas-note-yellow {
+  background: #713f12;
+}
+.dark .canvas-editor .canvas-note-orange {
+  background: #7c2d12;
+}
+.dark .canvas-editor .canvas-note-red {
+  background: #7f1d1d;
+}
+.dark .canvas-editor .canvas-note-pink {
+  background: #831843;
+}
+.dark .canvas-editor .canvas-note-violet {
+  background: #4c1d95;
+}
+.dark .canvas-editor .canvas-note-blue {
+  background: #1e3a8a;
+}
+.dark .canvas-editor .canvas-note-green {
+  background: #14532d;
+}
+.dark .canvas-editor .canvas-note-gray {
+  background: #374151;
+}
+
+.canvas-editor .canvas-text {
+  color: var(--foreground);
+}
+.canvas-editor .canvas-text-yellow {
+  color: #a16207;
+}
+.canvas-editor .canvas-text-orange {
+  color: #c2410c;
+}
+.canvas-editor .canvas-text-red {
+  color: #b91c1c;
+}
+.canvas-editor .canvas-text-pink {
+  color: #be185d;
+}
+.canvas-editor .canvas-text-violet {
+  color: #6d28d9;
+}
+.canvas-editor .canvas-text-blue {
+  color: #1d4ed8;
+}
+.canvas-editor .canvas-text-green {
+  color: #15803d;
+}
+.canvas-editor .canvas-text-gray {
+  color: #4b5563;
+}
+.dark .canvas-editor .canvas-text-yellow {
+  color: #facc15;
+}
+.dark .canvas-editor .canvas-text-orange {
+  color: #fb923c;
+}
+.dark .canvas-editor .canvas-text-red {
+  color: #f87171;
+}
+.dark .canvas-editor .canvas-text-pink {
+  color: #f472b6;
+}
+.dark .canvas-editor .canvas-text-violet {
+  color: #a78bfa;
+}
+.dark .canvas-editor .canvas-text-blue {
+  color: #60a5fa;
+}
+.dark .canvas-editor .canvas-text-green {
+  color: #4ade80;
+}
+.dark .canvas-editor .canvas-text-gray {
+  color: #9ca3af;
+}
