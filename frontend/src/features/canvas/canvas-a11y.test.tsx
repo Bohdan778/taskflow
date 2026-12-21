@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { CanvasChanges } from "@/features/canvas/api"
-import { readViewport } from "@/features/canvas/viewport"
+import { readViewport, storeViewport } from "@/features/canvas/viewport"
 import { tokenStore } from "@/lib/auth/token-store"
 import {
   canvasConnector,
@@ -72,6 +72,14 @@ const pane = () => document.querySelector<HTMLElement>(".canvas-editor")!
 const nodeOf = async (name: string) => node(await card(name))
 const sectionNode = async (name: string) =>
   node(await screen.findByRole("region", { name: `Section: ${name}` }))
+
+/** Presses Tab until the focus is in `element`, at most 10 times. */
+async function tabInto(element: HTMLElement) {
+  for (let i = 0; i < 10 && !element.contains(document.activeElement); i++) {
+    await userEvent.tab()
+  }
+  expect(element.contains(document.activeElement)).toBe(true)
+}
 
 /** Every item change sent, all batches together. */
 const updates = (batches: CanvasChanges[]) =>
@@ -207,7 +215,7 @@ describe("Tab on the canvas", () => {
     expect(
       within(ideas).getByRole("button", { name: "Collapse section: Ideas" })
     ).toHaveFocus()
-    while (!design.contains(document.activeElement)) await userEvent.tab()
+    await tabInto(design)
     expect(design).toHaveFocus()
     await userEvent.tab()
     expect(
@@ -219,9 +227,9 @@ describe("Tab on the canvas", () => {
     ).toHaveFocus()
     await userEvent.tab()
     expect(build).toHaveFocus()
-    while (!ship.contains(document.activeElement)) await userEvent.tab()
+    await tabInto(ship)
     expect(ship).toHaveFocus()
-    while (!later.contains(document.activeElement)) await userEvent.tab()
+    await tabInto(later)
     expect(later).toHaveFocus()
   })
 
@@ -269,18 +277,19 @@ describe("Tab on the canvas", () => {
 
 describe("canvas keys", () => {
   it("pans the view with the arrows when nothing is selected", async () => {
+    storeViewport(3, { x: 100, y: 200, zoom: 1 })
     setup()
     renderCanvasEditor()
     await card("Design")
     act(() => pane().focus())
-    const before = readViewport(3)
     fireEvent.keyDown(pane(), { key: "ArrowRight" })
+    await waitFor(() =>
+      expect(readViewport(3)).toMatchObject({ x: 50, y: 200 })
+    )
     fireEvent.keyDown(pane(), { key: "ArrowDown", shiftKey: true })
-    await waitFor(() => {
-      const now = readViewport(3)!
-      expect(now.x).toBeCloseTo((before?.x ?? now.x + 50) - 50)
-      expect(now.y).toBeCloseTo((before?.y ?? now.y + 250) - 250)
-    })
+    await waitFor(() =>
+      expect(readViewport(3)).toMatchObject({ x: 50, y: -50, zoom: 1 })
+    )
   })
 
   it("keeps the focus on the canvas when the arrows pan from a focused item", async () => {
