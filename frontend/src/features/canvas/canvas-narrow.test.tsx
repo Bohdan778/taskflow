@@ -239,6 +239,25 @@ describe("narrower than 768 px", () => {
     expect(batches).toEqual([])
   })
 
+  it("the arrows on a focused item pan the view, and Space selects nothing", async () => {
+    const { batches } = setup()
+    renderCanvasEditor()
+    const note = await screen.findByRole("group", {
+      name: "Note: Remember the logo",
+    })
+    const viewport = document.querySelector<HTMLElement>(
+      ".react-flow__viewport"
+    )!
+    const before = viewport.style.transform
+    note.focus()
+    fireEvent.keyDown(note, { key: " ", code: "Space" })
+    fireEvent.keyDown(note, { key: "ArrowRight" })
+    await waitFor(() => expect(viewport.style.transform).not.toBe(before))
+    expect(screen.queryByText(/\d+ (cards?|items?|notes?) selected/)).toBeNull()
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(batches).toEqual([])
+  })
+
   it("Enter on a card still opens its details", async () => {
     setup()
     renderCanvasEditor()
