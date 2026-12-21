@@ -14,6 +14,7 @@
  * forgotten. The server never changes a line's ends, only its data, and
  * takes a line off with either of its items.
  */
+import { strokeHit } from "@/features/canvas/drawings"
 import { shownRect } from "@/features/canvas/sections"
 import type { Item } from "@/features/canvas/sync"
 import type { components } from "@/lib/api"
@@ -377,10 +378,15 @@ export function facingSide(
   return dy >= 0 ? "bottom" : "top"
 }
 
+/** How near a stroke's line a point counts as on it, in canvas pixels. */
+const STROKE_REACH = 6
+
 /**
  * The item under a point of the canvas that a line there would join: a
  * card, a note or a text before a section, a section inside another before
- * the outer one.
+ * the outer one. A pencil stroke (#224) is there only on its line: the
+ * empty rest of its box lets the point through to what lies under it, as
+ * it does for the pointer.
  * Items in `hidden` (in a collapsed section) are not there.
  */
 export function itemUnder(
@@ -393,6 +399,7 @@ export function itemUnder(
   return items
     .filter((i) => {
       if (hidden.has(i.clientId)) return false
+      if (i.kind === "drawing") return strokeHit(i, point, point, STROKE_REACH)
       const r = shownRect(i)
       return (
         point.x >= r.x &&
