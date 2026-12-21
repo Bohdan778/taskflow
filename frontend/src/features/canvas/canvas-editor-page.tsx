@@ -725,11 +725,14 @@ function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
 function FrameDrawer({
   hint,
   frameClassName,
+  evenSides = false,
   onDraw,
   children,
 }: {
   hint: string
   frameClassName: string
+  /** Shift draws even sides: the frame shown follows it as the pointer moves. */
+  evenSides?: boolean
   onDraw(
     from: { x: number; y: number },
     to: { x: number; y: number },
@@ -739,6 +742,7 @@ function FrameDrawer({
 }) {
   const [start, setStart] = useState<{ x: number; y: number } | null>(null)
   const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
+  const [shift, setShift] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const local = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect()
@@ -760,7 +764,11 @@ function FrameDrawer({
         setStart(local(event))
         setEnd(local(event))
       }}
-      onPointerMove={(event) => start && setEnd(local(event))}
+      onPointerMove={(event) => {
+        if (!start) return
+        setEnd(local(event))
+        setShift(event.shiftKey)
+      }}
       onPointerUp={(event) => {
         if (!start) return
         const last = local(event)
@@ -769,7 +777,18 @@ function FrameDrawer({
         onDraw(client(start), client(last), event.shiftKey)
       }}
     >
-      <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-card py-1 pr-3 pl-1 text-sm text-muted-foreground shadow-xs">
+      <div
+        className={cn(
+          "absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-card py-1 pr-3 pl-1 text-sm text-muted-foreground shadow-xs",
+          // A hint alone lets the press through; one with choices keeps it,
+          // so a press beside a choice draws nothing under the card.
+          !children && "pointer-events-none"
+        )}
+        onPointerDown={
+          children ? (event) => event.stopPropagation() : undefined
+        }
+        onPointerUp={children ? (event) => event.stopPropagation() : undefined}
+      >
         {children}
         <p className={cn("pointer-events-none py-0.5", !children && "pl-2")}>
           {hint}
@@ -778,16 +797,17 @@ function FrameDrawer({
       {start && end && (
         <div
           aria-hidden="true"
+          data-testid="drawn-frame"
           className={cn(
             "absolute border-2 border-dashed border-primary bg-primary/10",
             frameClassName
           )}
-          style={{
-            left: Math.min(start.x, end.x),
-            top: Math.min(start.y, end.y),
-            width: Math.abs(end.x - start.x),
-            height: Math.abs(end.y - start.y),
-          }}
+          style={(({ x, y, width, height }) => ({
+            left: x,
+            top: y,
+            width,
+            height,
+          }))(drawnFrame(start, end, evenSides && shift))}
         />
       )}
     </div>
@@ -3229,6 +3249,7 @@ function Editor({
             {tool === "shape" && (
               <FrameDrawer
                 hint="Drag to draw, Shift for even sides, or click to place. Esc to stop."
+                evenSides
                 frameClassName={
                   shapeKind === "ellipse"
                     ? "rounded-[50%]"

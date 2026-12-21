@@ -186,6 +186,42 @@ describe("shapes on the canvas", () => {
     expect(screen.queryByText("1 card selected")).not.toBeInTheDocument()
   })
 
+  it("shows the frame being drawn with even sides while Shift is held", async () => {
+    setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "Design" })
+    fireEvent.keyDown(pane(), { key: "s" })
+
+    fireEvent.pointerDown(drawer(), { button: 0, clientX: 300, clientY: 300 })
+    fireEvent.pointerMove(drawer(), { clientX: 380, clientY: 330 })
+    const frame = screen.getByTestId("drawn-frame")
+    expect(frame.style.width).toBe("80px")
+    expect(frame.style.height).toBe("30px")
+    fireEvent.pointerMove(drawer(), {
+      clientX: 380,
+      clientY: 330,
+      shiftKey: true,
+    })
+    expect(frame.style.height).toBe("80px")
+  })
+
+  it("draws nothing on a press beside the kinds", async () => {
+    const { batches } = setup()
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "Design" })
+    fireEvent.keyDown(pane(), { key: "s" })
+
+    const hint = screen.getByText(/Drag to draw, Shift for even sides/)
+    fireEvent.pointerDown(hint.parentElement!, { button: 0 })
+    fireEvent.pointerUp(hint.parentElement!, {})
+
+    expect(screen.getByRole("button", { name: "Shape" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(batches).toEqual([])
+  })
+
   it("puts one in the middle of the view with Enter, never under 24", async () => {
     const { batches } = setup()
     renderCanvasEditor()
