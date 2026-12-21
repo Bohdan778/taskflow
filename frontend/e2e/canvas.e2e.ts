@@ -773,7 +773,9 @@ test.describe("on a phone", () => {
     const card = page.getByRole("article", { name: title })
     await expect(card).toBeVisible()
     await expect(
-      page.getByText("Editing is available on a larger screen")
+      page.getByText("Editing is available on a larger screen", {
+        exact: true,
+      })
     ).toBeVisible()
     await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0)
@@ -850,7 +852,9 @@ test.describe("on a tablet", () => {
     await expect(page.getByRole("article", { name: title })).toBeVisible()
     await expect(page.getByRole("toolbar", { name: "Tools" })).toBeVisible()
     await expect(
-      page.getByText("Editing is available on a larger screen")
+      page.getByText("Editing is available on a larger screen", {
+        exact: true,
+      })
     ).toHaveCount(0)
     const toggle = page.getByRole("button", { name: "Tasks panel" })
     await expect(toggle).toHaveAttribute("aria-pressed", "false")
