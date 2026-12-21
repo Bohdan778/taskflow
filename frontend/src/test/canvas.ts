@@ -177,7 +177,9 @@ export function canvasSection(
  * its project (#219), unless `taskPatch` answers instead. POST /tasks
  * (Quick Create, #220) adds a task to `tasks`, from id 900, unless
  * `taskCreate` answers instead; `board` answers GET /tasks instead of the
- * list (a slow reload, say), and `projectList` GET /projects. Batches, task patches and the bodies of
+ * list (a slow reload, say), and `projectList` GET /projects. DELETE
+ * /tasks/{id} removes a task and its cards, unless `taskDelete` answers
+ * instead. Batches, task patches and the bodies of
  * created tasks are recorded.
  */
 export function stubCanvasEditor(
@@ -191,6 +193,7 @@ export function stubCanvasEditor(
     taskCreate,
     board,
     projectList,
+    taskDelete,
   }: {
     items: CanvasItem[]
     tasks: Task[]
@@ -202,11 +205,13 @@ export function stubCanvasEditor(
     ) => Response | Promise<Response> | undefined
     board?: (tasks: Task[]) => Response | Promise<Response>
     projectList?: Handler
+    taskDelete?: (taskId: number) => Response | undefined
   }
 ) {
   const batches: CanvasChanges[] = []
   const taskPatches: { taskId: number; body: Partial<Task> }[] = []
   const taskCreates: Partial<Task>[] = []
+  const taskDeletes: number[] = []
   let nextTaskId = 900
   let nextId = 500
   const detail = (): CanvasDetail => ({
@@ -293,27 +298,63 @@ export function stubCanvasEditor(
     tasks.push(made)
     return json(201, made)
   }
-  for (const task of tasks) {
-    extra[`GET /api/v1/tasks/${task.id}`] = () => json(200, task)
-    extra[`PATCH /api/v1/tasks/${task.id}`] = async (request) => {
+  // The tasks given, and those POST /tasks makes (from 900): stubApi takes
+  // its handlers once, so the new ids get theirs up front. Each handler
+  // finds its task when called.
+  const ids = [
+    ...tasks.map((t) => t.id),
+    ...Array.from({ length: 10 }, (_, i) => 900 + i),
+  ]
+  for (const id of ids) {
+    const find = () => tasks.find((t) => t.id === id)
+    const missing = () => apiError(404, "not_found", "Task not found")
+    extra[`GET /api/v1/tasks/${id}`] = () => {
+      const task = find()
+      return task ? json(200, task) : missing()
+    }
+    extra[`PATCH /api/v1/tasks/${id}`] = async (request) => {
       const body = (await request.json()) as Partial<Task>
-      taskPatches.push({ taskId: task.id, body })
-      const refused = taskPatch?.(task.id, body)
+      taskPatches.push({ taskId: id, body })
+      const refused = taskPatch?.(id, body)
       if (refused) return refused
+      const task = find()
+      if (!task) return missing()
       Object.assign(task, body, { updated_at: new Date().toISOString() })
       return json(200, task)
     }
-    extra[`PATCH /api/v1/tasks/${task.id}/status`] = async (request) => {
+    extra[`PATCH /api/v1/tasks/${id}/status`] = async (request) => {
       const { status } = (await request.json()) as { status: Task["status"] }
+      const task = find()
+      if (!task) return missing()
       Object.assign(task, {
         status,
         updated_at: new Date().toISOString(),
       })
       return json(200, task)
     }
+    extra[`DELETE /api/v1/tasks/${id}`] = () => {
+      taskDeletes.push(id)
+      const refused = taskDelete?.(id)
+      if (refused) return refused
+      const at = tasks.findIndex((t) => t.id === id)
+      if (at >= 0) tasks.splice(at, 1)
+      // The server takes the task's cards off its canvases.
+      for (let k = items.length - 1; k >= 0; k--) {
+        if (items[k].task_id === id) items.splice(k, 1)
+      }
+      return new Response(null, { status: 204 })
+    }
   }
   const stub = stubTasks(tasks, { projects, extra })
-  return { ...stub, batches, items, taskPatches, taskCreates, tasks }
+  return {
+    ...stub,
+    batches,
+    items,
+    taskPatches,
+    taskCreates,
+    taskDeletes,
+    tasks,
+  }
 }
 
 export function renderCanvasEditor(path = "/canvas/3") {

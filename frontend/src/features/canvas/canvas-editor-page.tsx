@@ -19,7 +19,8 @@
  *
  * Quick Create (spec 6.4): the Task tool (K) or a double click on the empty
  * canvas opens a title field there; Enter creates the task (POST /tasks), in
- * the project of the project section under it if any, and then its card.
+ * the project of the project section under it if any, and then its card;
+ * the notice's Undo deletes that task again (spec 6.8).
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -165,6 +166,7 @@ import {
   useChangeTaskProject,
   projectOptionsKey,
   useCreateTask,
+  useDeleteTask,
   useProjectOptions,
   type Project,
 } from "@/features/tasks/api"
@@ -680,6 +682,7 @@ function Editor({
   // The card goes in as soon as the task is on the board, not after every
   // tasks query has reloaded.
   const createTask = useCreateTask({ waitForReload: false })
+  const deleteTask = useDeleteTask()
   // What the moves' answers and Undo read later (itemsNow, undoMoves).
   const latest = useRef<{
     serverItems: CanvasDetail["items"]
@@ -1585,8 +1588,39 @@ function Editor({
       ? `Created “${created.title}” in ${project.name}.`
       : `Created “${created.title}”.`
     setAnnouncement(text)
-    setNotice({ text })
+    setNotice({
+      text,
+      action: { label: "Undo", run: () => void undoCreate(created, clientId) },
+    })
     paneRef.current?.focus({ preventScroll: true })
+  }
+
+  /**
+   * Undo of Quick Create (spec 6.8): deletes the task it made, and its card
+   * goes. A task changed since (renamed, its status or details edited, here
+   * or elsewhere) is left alone, so Undo never throws away later work.
+   */
+  async function undoCreate(created: Task, clientId: string) {
+    setNotice(null)
+    const now = latest.current!.tasksById.get(created.id)
+    if (now && now.updated_at !== created.updated_at) {
+      setProblem(
+        `“${created.title}” was changed since, so Undo leaves it. You can delete it from its details.`
+      )
+      return
+    }
+    try {
+      await deleteTask.mutateAsync(created.id)
+    } catch (error) {
+      setProblem(`Could not undo “${created.title}”: ${describeError(error)}`)
+      return
+    }
+    // The server took the task's cards off every canvas; here its card
+    // goes at once.
+    if (itemsNow().has(clientId))
+      saver.change((o) => removeItems(o, [clientId]))
+    deselect([clientId])
+    setAnnouncement(`Deleted “${created.title}”.`)
   }
 
   function cancelQuick() {

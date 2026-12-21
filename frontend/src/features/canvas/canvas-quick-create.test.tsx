@@ -49,7 +49,7 @@ const old = project({ id: 5, name: "Old", status: "archived" })
 function setup(
   options: Pick<
     Parameters<typeof stubCanvasEditor>[1],
-    "taskCreate" | "board" | "projectList"
+    "taskCreate" | "board" | "projectList" | "taskDelete"
   > = {}
 ) {
   return stubCanvasEditor(3, {
@@ -353,6 +353,79 @@ describe("Quick Create on the canvas", () => {
     )
     expect(
       screen.getByRole("article", { name: "API authentication" })
+    ).toBeInTheDocument()
+  })
+
+  /** Double-clicks outside sections and creates "Renew domain". */
+  async function createOne() {
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
+    await userEvent.type(await field(), "Renew domain{Enter}")
+    expect(
+      await screen.findByRole("article", { name: "Renew domain" })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+  }
+
+  it("undoes a Quick Create from the notice: the task and its card go", async () => {
+    const { taskDeletes, tasks, items } = setup()
+    renderCanvasEditor()
+    await createOne()
+    const notice = screen.getByRole("region", { name: "Notice" })
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("article", { name: "Renew domain" })
+      ).not.toBeInTheDocument()
+    )
+    expect(taskDeletes).toEqual([900])
+    expect(tasks.map((t) => t.id)).toEqual([1])
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    expect(items.some((i) => i.task_id === 900)).toBe(false)
+    expect(
+      screen.queryByRole("region", { name: "Notice" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("article", { name: "API authentication" })
+    ).toBeInTheDocument()
+  })
+
+  it("leaves a task changed since alone: Undo deletes nothing", async () => {
+    const { taskDeletes } = setup()
+    renderCanvasEditor()
+    await createOne()
+    // Marked done from its card: the task is not the one Quick Create made.
+    const card = screen.getByRole("article", { name: "Renew domain" })
+    const done = within(card).getByRole("button", {
+      name: "Done: Renew domain",
+    })
+    await userEvent.click(done)
+    await waitFor(() => expect(done).toHaveAttribute("aria-pressed", "true"))
+    const notice = screen.getByRole("region", { name: "Notice" })
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "“Renew domain” was changed since, so Undo leaves it."
+    )
+    expect(taskDeletes).toEqual([])
+    expect(
+      screen.getByRole("article", { name: "Renew domain" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the task and its card when the delete fails", async () => {
+    const { taskDeletes } = setup({
+      taskDelete: () => apiError(500, "server_error", "Boom"),
+    })
+    renderCanvasEditor()
+    await createOne()
+    const notice = screen.getByRole("region", { name: "Notice" })
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not undo “Renew domain”"
+    )
+    expect(taskDeletes).toEqual([900])
+    expect(
+      screen.getByRole("article", { name: "Renew domain" })
     ).toBeInTheDocument()
   })
 
