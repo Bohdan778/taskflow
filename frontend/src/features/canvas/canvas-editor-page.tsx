@@ -2,7 +2,7 @@
  * /canvas/:canvasId (and /canvas/:canvasId/tasks/:taskId with a task's
  * details open over it): the canvas editor with task cards (stage A3 of
  * docs/canvas/plan.md, #217), sections (B1, #218) and project sections
- * (B2, #219), and Quick Create (B3, #220).
+ * (B2, #219), Quick Create (B3, #220) and connectors (B4, #221).
  *
  * The items are itemsOf(the canvas's items, the unsaved overlay); React
  * Flow gets them as controlled nodes, sections first and below the cards.
@@ -21,6 +21,14 @@
  * canvas opens a title field there; Enter creates the task (POST /tasks), in
  * the project of the project section under it if any, and then its card;
  * the notice's Undo deletes that task again (spec 6.8).
+ *
+ * Connectors (spec 6.7): lines between two items, drawn as React Flow
+ * edges between the items' handles, so they follow the items. A line is
+ * made by dragging from a selected item's handle, with the Connector tool
+ * (C) by dragging from one item to another, or with "Connect to…" in the
+ * item's bar (spec 6.10); a selected line gets its own bar for its arrows,
+ * style, color and label. A line goes with either of its items (the server
+ * takes it with them; here it is no longer drawn).
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -33,13 +41,18 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  ConnectionMode,
   useReactFlow,
   useStore,
   ViewportPortal,
+  type EdgeChange,
+  type EdgeTypes,
   type NodeChange,
   type NodeTypes,
+  type OnConnectEnd,
   type Viewport,
 } from "@xyflow/react"
+import { cn } from "cn"
 import {
   ArrowLeftIcon,
   CloudAlertIcon,
@@ -55,6 +68,7 @@ import {
   PlusIcon,
   ScanIcon,
   ShapesIcon,
+  SplineIcon,
   SquareDashedIcon,
   SquarePlusIcon,
   XIcon,
@@ -98,6 +112,24 @@ import {
 import { Input } from "@/components/ui/input"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
+import {
+  ConnectorEdgeView,
+  type ConnectorEdge,
+} from "@/features/canvas/connector-edge"
+import {
+  addConnector,
+  changeConnector,
+  CONNECTOR_COLORS,
+  connectorsOf,
+  facingSide,
+  itemUnder,
+  LABEL_MAX,
+  removeConnectors,
+  type Arrows,
+  type Connector,
+  type ConnectorData,
+  type Side,
+} from "@/features/canvas/connectors"
 import { freeSpot } from "@/features/canvas/placement"
 import { quickPlace, quickPlaceAfter } from "@/features/canvas/quick-create"
 import { QuickCreateField } from "@/features/canvas/quick-create-field"
@@ -183,10 +215,11 @@ import { SharedBlockerProvider, useSharedBlocker } from "@/lib/shared-blocker"
 import { browserTimezone } from "@/lib/timezone"
 
 const nodeTypes: NodeTypes = { task: TaskCardNode, section: SectionCardNode }
+const edgeTypes: EdgeTypes = { connector: ConnectorEdgeView }
 
 type CanvasNode = TaskNode | SectionNode
 
-type Tool = "select" | "task" | "section"
+type Tool = "select" | "task" | "section" | "connector"
 
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
@@ -518,12 +551,16 @@ function WidthField({
   )
 }
 
-/** The left tool bar (spec 5.1): Select (V), Task (K) and Section (F) for now. */
+/**
+ * The left tool bar (spec 5.1): Select (V), Task (K), Section (F) and
+ * Connector (C) for now.
+ */
 function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
   const tools = [
     { id: "select", label: "Select", key: "V", Icon: MousePointer2Icon },
     { id: "task", label: "Task", key: "K", Icon: SquarePlusIcon },
     { id: "section", label: "Section", key: "F", Icon: SquareDashedIcon },
+    { id: "connector", label: "Connector", key: "C", Icon: SplineIcon },
   ] as const
   return (
     <Panel
@@ -639,6 +676,193 @@ function TaskPlacer({
   )
 }
 
+/**
+ * Over the canvas (under its panels) while the Connector tool is on: a drag
+ * from one item to another joins them with a line (spec 6.7). In screen
+ * pixels, as SectionDrawer; the editor finds the items under the points.
+ */
+function ConnectorDrawer({
+  itemAt,
+  onConnect,
+}: {
+  itemAt(point: { x: number; y: number }): string | undefined
+  onConnect(source: string, target: string): void
+}) {
+  const [start, setStart] = useState<{
+    x: number
+    y: number
+    id: string
+  } | null>(null)
+  const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const local = (event: PointerEvent) => {
+    const rect = box.current!.getBoundingClientRect()
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  }
+  return (
+    <div
+      ref={box}
+      // As SectionDrawer: above the nodes (4), under React Flow's panels (5).
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        const id = itemAt({ x: event.clientX, y: event.clientY })
+        if (id === undefined) return
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+        setStart({ ...local(event), id })
+        setEnd(local(event))
+      }}
+      onPointerMove={(event) => start && setEnd(local(event))}
+      onPointerUp={(event) => {
+        if (!start) return
+        setStart(null)
+        setEnd(null)
+        const target = itemAt({ x: event.clientX, y: event.clientY })
+        if (target !== undefined && target !== start.id) {
+          onConnect(start.id, target)
+        }
+      }}
+    >
+      <p className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-xs">
+        Drag from one item to another to connect them. Esc to stop.
+      </p>
+      {start && end && (
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 size-full overflow-visible"
+        >
+          <line
+            x1={start.x}
+            y1={start.y}
+            x2={end.x}
+            y2={end.y}
+            className="stroke-primary"
+            strokeWidth={2}
+            strokeDasharray="6 5"
+          />
+        </svg>
+      )}
+    </div>
+  )
+}
+
+const ARROWS: readonly { value: Arrows; label: string }[] = [
+  { value: "end", label: "Arrow at the end" },
+  { value: "both", label: "Arrows at both ends" },
+  { value: "none", label: "No arrows" },
+]
+
+/**
+ * The label of a selected line: saved when the field is left or Enter is
+ * pressed, Escape puts the saved one back.
+ */
+function LabelField({
+  label,
+  onChange,
+}: {
+  label: string
+  onChange(label: string): void
+}) {
+  const [draft, setDraft] = useState(label)
+  const [shown, setShown] = useState(label)
+  if (label !== shown) {
+    setShown(label)
+    setDraft(label)
+  }
+  const save = () => {
+    const next = draft.trim()
+    if (next !== label) onChange(next)
+    else setDraft(label)
+  }
+  return (
+    <Input
+      aria-label="Label"
+      placeholder="Label"
+      maxLength={LABEL_MAX}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") save()
+        if (event.key === "Escape") setDraft(label)
+      }}
+      className="h-7 w-36"
+    />
+  )
+}
+
+/** The bar of a selected line: its arrows, line, color and label. */
+function ConnectorBar({
+  line,
+  name,
+  onChange,
+  onRemove,
+}: {
+  line: Connector
+  name: string
+  onChange(data: ConnectorData): void
+  onRemove(): void
+}) {
+  const data = line.data
+  const set = (fields: Partial<ConnectorData>) =>
+    onChange({ ...data, ...fields })
+  return (
+    <Panel
+      position="top-center"
+      className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-1 pl-3 text-sm shadow-xs"
+      aria-label={name}
+    >
+      <span className="whitespace-nowrap text-muted-foreground">
+        1 line selected
+      </span>
+      <select
+        aria-label="Arrows"
+        value={data.arrows}
+        onChange={(event) => set({ arrows: event.target.value as Arrows })}
+        className="h-7 rounded-md border bg-background px-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {ARROWS.map((a) => (
+          <option key={a.value} value={a.value}>
+            {a.label}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-pressed={data.line === "dashed"}
+        onClick={() =>
+          set({ line: data.line === "dashed" ? "solid" : "dashed" })
+        }
+      >
+        Dashed
+      </Button>
+      <select
+        aria-label="Color"
+        value={data.color}
+        onChange={(event) =>
+          set({ color: event.target.value as ConnectorData["color"] })
+        }
+        className="h-7 rounded-md border bg-background px-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {CONNECTOR_COLORS.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <LabelField
+        key={line.clientId}
+        label={data.label}
+        onChange={(label) => set({ label })}
+      />
+      <Button size="sm" variant="ghost" onClick={onRemove}>
+        Remove line
+      </Button>
+    </Panel>
+  )
+}
+
 function Editor({
   canvasId,
   detail,
@@ -704,6 +928,10 @@ function Editor({
     Record<string, { width: number; height: number }>
   >({})
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  /** The selected lines (#221), by client_id. */
+  const [selectedLines, setSelectedLines] = useState<ReadonlySet<string>>(
+    new Set()
+  )
   const [live, setLive] = useState<Record<string, Live>>({})
   const [tool, setTool] = useState<Tool>("select")
   /** The section whose name is being edited. */
@@ -746,6 +974,16 @@ function Editor({
     [items]
   )
   const hidden = useMemo(() => hiddenItems(items), [items])
+  const lines = useMemo(
+    () =>
+      connectorsOf(
+        detail.items,
+        detail.connectors,
+        saved.connectors,
+        new Set(items.map((i) => i.clientId))
+      ),
+    [detail.items, detail.connectors, saved.connectors, items]
+  )
   // What each section holds, counted once per change of the items, not on
   // every pointer move of a drag.
   const counts = useMemo(
@@ -952,6 +1190,122 @@ function Editor({
     projectById,
     itemById,
   ])
+
+  /** What an item is called in a line's name and in "Connect to…". */
+  const nameOf = useCallback(
+    (item: Item | undefined) =>
+      item === undefined
+        ? "an item"
+        : item.kind === "task"
+          ? `“${tasksById.get(item.taskId)?.title ?? "card"}”`
+          : `the section “${item.data.name}”`,
+    [tasksById]
+  )
+
+  const edges = useMemo<ConnectorEdge[]>(
+    () =>
+      lines.map((line) => {
+        const source = itemById.get(line.source)!
+        const target = itemById.get(line.target)!
+        return {
+          id: line.clientId,
+          type: "connector",
+          source: line.source,
+          target: line.target,
+          // A line saved without its sides meets each item on the side
+          // that faces the other one.
+          sourceHandle:
+            line.data.source_side ??
+            facingSide(shownRect(source), shownRect(target)),
+          targetHandle:
+            line.data.target_side ??
+            facingSide(shownRect(target), shownRect(source)),
+          selected: selectedLines.has(line.clientId),
+          hidden: hidden.has(line.source) || hidden.has(line.target),
+          ariaLabel: `Line from ${nameOf(source)} to ${nameOf(target)}${line.data.label ? `: ${line.data.label}` : ""}`,
+          data: { line: line.data },
+        }
+      }),
+    [lines, itemById, selectedLines, hidden, nameOf]
+  )
+
+  function onEdgesChange(changes: EdgeChange<ConnectorEdge>[]) {
+    const next: Record<string, boolean> = {}
+    for (const change of changes) {
+      if (change.type === "select") next[change.id] = change.selected
+    }
+    if (Object.keys(next).length === 0) return
+    setSelectedLines((s) => {
+      const set = new Set(s)
+      for (const [id, on] of Object.entries(next)) {
+        if (on) set.add(id)
+        else set.delete(id)
+      }
+      return set
+    })
+  }
+
+  /** A new line from one item to another, selected so its bar shows. */
+  function connect(
+    source: string,
+    target: string,
+    sides: { source?: Side; target?: Side } = {}
+  ) {
+    const from = itemById.get(source)
+    const to = itemById.get(target)
+    if (!from || !to || source === target) return
+    const clientId = crypto.randomUUID()
+    saver.changeConnectors((o) =>
+      addConnector(o, {
+        clientId,
+        source,
+        target,
+        data: {
+          source_side:
+            sides.source ?? facingSide(shownRect(from), shownRect(to)),
+          target_side:
+            sides.target ?? facingSide(shownRect(to), shownRect(from)),
+        },
+      })
+    )
+    setSelected(new Set())
+    setSelectedLines(new Set([clientId]))
+    setAnnouncement(`Connected ${nameOf(from)} to ${nameOf(to)}.`)
+  }
+
+  /** The item under a point of the screen, for the Connector tool. */
+  function itemAt(point: { x: number; y: number }) {
+    return itemUnder(laid, hidden, flow.screenToFlowPosition(point))?.clientId
+  }
+
+  /** A drag from an item's handle: to another handle or anywhere on an item. */
+  const onConnectEnd: OnConnectEnd = (event, state) => {
+    const source = state.fromNode?.id
+    if (source === undefined) return
+    const point = "changedTouches" in event ? event.changedTouches[0] : event
+    const target =
+      state.toNode?.id ?? itemAt({ x: point.clientX, y: point.clientY })
+    if (target === undefined || target === source) return
+    connect(source, target, {
+      source: (state.fromHandle?.id as Side | null) ?? undefined,
+      target: state.toNode
+        ? ((state.toHandle?.id as Side | null) ?? undefined)
+        : undefined,
+    })
+  }
+
+  function changeLine(clientId: string, data: ConnectorData) {
+    saver.changeConnectors((o) => changeConnector(o, clientId, data))
+  }
+
+  function removeLines(ids: string[]) {
+    if (ids.length === 0) return
+    saver.changeConnectors((o) => removeConnectors(o, ids))
+    setSelectedLines((s) => new Set([...s].filter((id) => !ids.includes(id))))
+    setAnnouncement(
+      ids.length === 1 ? "Removed the line." : `Removed ${ids.length} lines.`
+    )
+  }
 
   function onNodesChange(changes: NodeChange<CanvasNode>[]) {
     const moved = new Map<string, Fields>()
@@ -1664,6 +2018,15 @@ function Editor({
   const selectedCards = selectedItems.filter(
     (i): i is Card => i.kind === "task"
   )
+  const selectedLineList = lines.filter((l) => selectedLines.has(l.clientId))
+  /** "Connect to…": the items a line from the one selected item can go to. */
+  const connectTargets =
+    selectedItems.length === 1
+      ? items.filter(
+          (i) =>
+            i.clientId !== selectedItems[0].clientId && !hidden.has(i.clientId)
+        )
+      : []
   const moving = topmost(selectedItems, itemById)
   const targets = sectionTargets(laid, moving)
 
@@ -1799,8 +2162,17 @@ function Editor({
       setTool("task")
       return
     }
+    if (plain && (event.key === "c" || event.key === "C")) {
+      setTool("connector")
+      return
+    }
     if (event.key === "Delete" || event.key === "Backspace") {
-      if (taskId === undefined && selectedItems.length > 0) {
+      if (taskId !== undefined) return
+      if (selectedLineList.length > 0) {
+        event.preventDefault()
+        removeLines(selectedLineList.map((l) => l.clientId))
+      }
+      if (selectedItems.length > 0) {
         event.preventDefault()
         requestRemove(selectedItems.map((i) => i.clientId))
       }
@@ -1911,7 +2283,10 @@ function Editor({
         )}
         <div
           ref={paneRef}
-          className="canvas-editor relative min-w-0 flex-1 outline-none"
+          className={cn(
+            "canvas-editor relative min-w-0 flex-1 outline-none",
+            tool === "connector" && "canvas-connecting"
+          )}
           // A click on the empty canvas focuses it (not the page), so the
           // canvas's keys (V, F, Shift+1…) work after it.
           tabIndex={-1}
@@ -1919,10 +2294,18 @@ function Editor({
           onDrop={onDrop}
           onKeyDown={onKeyDown}
         >
-          <ReactFlow<CanvasNode>
+          <ReactFlow<CanvasNode, ConnectorEdge>
             nodes={nodes}
             onNodesChange={onNodesChange}
             nodeTypes={nodeTypes}
+            edges={edges}
+            onEdgesChange={onEdgesChange}
+            edgeTypes={edgeTypes}
+            // A line may end on any of an item's four handles, or anywhere
+            // on it (onConnectEnd); it never changes a task.
+            connectionMode={ConnectionMode.Loose}
+            onConnectEnd={onConnectEnd}
+            isValidConnection={(c) => c.source !== c.target}
             onNodeDoubleClick={(_, node) =>
               node.type === "task" ? open(node.data.task.id) : editName(node.id)
             }
@@ -1951,6 +2334,9 @@ function Editor({
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             {tool === "section" && <SectionDrawer onDraw={onDraw} />}
+            {tool === "connector" && (
+              <ConnectorDrawer itemAt={itemAt} onConnect={connect} />
+            )}
             {tool === "task" && (
               <TaskPlacer
                 onPlace={(point) => openQuick(flow.screenToFlowPosition(point))}
@@ -2078,6 +2464,32 @@ function Editor({
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
+                {connectTargets.length > 0 && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={<Button size="sm" variant="ghost" />}
+                    >
+                      <SplineIcon data-icon="inline-start" aria-hidden="true" />
+                      Connect to…
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent className="max-h-72 min-w-48">
+                      {connectTargets.map((item) => (
+                        <DropdownMenuItem
+                          key={item.clientId}
+                          onClick={() =>
+                            connect(selectedItems[0].clientId, item.clientId)
+                          }
+                        >
+                          <span className="truncate">
+                            {item.kind === "task"
+                              ? (tasksById.get(item.taskId)?.title ?? "Card")
+                              : `Section: ${item.data.name}`}
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -2088,6 +2500,19 @@ function Editor({
                   Remove from canvas
                 </Button>
               </Panel>
+            )}
+            {selectedItems.length === 0 && selectedLineList.length === 1 && (
+              <ConnectorBar
+                line={selectedLineList[0]}
+                name={
+                  edges.find((e) => e.id === selectedLineList[0].clientId)
+                    ?.ariaLabel ?? "Line"
+                }
+                onChange={(data) =>
+                  changeLine(selectedLineList[0].clientId, data)
+                }
+                onRemove={() => removeLines([selectedLineList[0].clientId])}
+              />
             )}
           </ReactFlow>
           {items.length === 0 && tool === "select" && !quick && (

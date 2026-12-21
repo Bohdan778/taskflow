@@ -28,19 +28,19 @@
 
 **Files:** `app/modules/canvases/schemas.py`, `service.py`, `router.py`, `tests/test_canvas_connectors.py`, `tests/test_data_isolation.py`.
 
-- [ ] Tests: create between two cards and read back; a card made in the same batch by client_id; default data; every style field; label stripped, 101 characters 422; unknown field 422; both ends given twice or not at all 422; same item at both ends 422; an end on another canvas, of another user, missing: dropped, nothing saved, rest of the batch saved; repeat returns the same; repeat with other ends 409; update replaces data, unknown id skipped; delete, unknown delete does nothing; deleting an item, a task, the canvas takes its lines; a card removed and put back in one batch with a line to it; limit 409; duplicate copies lines; GET hides a line to a hidden card; updated_at moves.
-- [ ] See them fail, implement, see them pass; ruff, mypy, pytest.
+- [x] Tests: create between two cards and read back; a card made in the same batch by client_id; default data; every style field; label stripped, 101 characters 422; unknown field 422; both ends given twice or not at all 422; same item at both ends 422; an end on another canvas, of another user, missing: dropped, nothing saved, rest of the batch saved; repeat returns the same; repeat with other ends 409; update replaces data, unknown id skipped; delete, unknown delete does nothing; deleting an item, a task, the canvas takes its lines; a card removed and put back in one batch with a line to it; limit 409; duplicate copies lines; GET hides a line to a hidden card; updated_at moves.
+- [x] See them fail, implement, see them pass; ruff, mypy, pytest.
 
 ### Task 2: Frontend data and saver
 
 **Files:** `frontend/src/features/canvas/connectors.ts`, `connectors.test.ts`, `saver.ts`, `saver.test.ts`, `api` types (`openapi.json`, `schema.d.ts`).
 
-- [ ] Tests: connectors drawn from server and overlay; add, change, remove; batch with ends on the server, ends created in the batch, an end not saved yet waits, an end gone drops it; removed and sent without id sends the create again; settle by version; result applied (deleted, skipped, dropped, cascaded with items).
-- [ ] Implement, see them pass.
+- [x] Tests: connectors drawn from server and overlay; add, change, remove; batch with ends on the server, ends created in the batch, an end not saved yet waits, an end gone drops it; removed and sent without id sends the create again; settle by version; result applied (deleted, skipped, dropped, cascaded with items).
+- [x] Implement, see them pass.
 
 ### Task 3: Editor
 
 **Files:** `connector-edge.tsx`, `task-node.tsx`, `section-node.tsx`, `canvas-editor-page.tsx`, `canvas-editor.css`, `canvas-connectors.test.tsx`.
 
-- [ ] Tests: lines drawn from the canvas; "Connect to…" creates one; a line's bar changes arrows, line, color, label and removes it; Delete on a selected line; removing a card removes its lines; `C` picks the tool.
-- [ ] Implement; README Canvas section; lint, format, typecheck, tests, build, chunks.
+- [x] Tests: lines drawn from the canvas; "Connect to…" creates one; a line's bar changes arrows, line, color, label and removes it; Delete on a selected line; removing a card removes its lines; `C` picks the tool.
+- [x] Implement; README Canvas section; lint, format, typecheck, tests, build, chunks.

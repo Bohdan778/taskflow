@@ -29,6 +29,7 @@ import {
 } from "lucide-react"
 import { memo } from "react"
 
+import { ConnectorHandles } from "@/features/canvas/connector-edge"
 import { dayStart, today } from "@/features/calendar/dates"
 import { CARD_MAX_WIDTH, CARD_MIN_WIDTH } from "@/features/canvas/sync"
 import { useSetTaskStatus, type Project } from "@/features/tasks/api"
@@ -235,6 +236,7 @@ export const TaskCardNode = memo(function TaskCardNode({
           )}
         </div>
       </article>
+      <ConnectorHandles />
       {selected && (
         // Outside the card's box: its overflow-hidden would clip the
         // control's edge, and a press there would drag the card instead.

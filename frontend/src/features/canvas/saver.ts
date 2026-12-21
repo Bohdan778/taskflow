@@ -27,6 +27,13 @@ import {
   type CanvasDetail,
 } from "@/features/canvas/api"
 import {
+  applyConnectorResult,
+  buildConnectorBatch,
+  emptyConnectors,
+  settleConnectors,
+  type ConnectorOverlay,
+} from "@/features/canvas/connectors"
+import {
   applyResult,
   buildBatch,
   dropAddedCards,
@@ -43,6 +50,8 @@ export type SaveStatus = "saved" | "saving" | "error"
 
 export type SaverState = {
   overlay: Overlay
+  /** The connectors' unsaved changes (#221). */
+  connectors: ConnectorOverlay
   status: SaveStatus
   /** Why the last batch failed, once the editor gave up retrying. */
   error: string | null
@@ -81,6 +90,7 @@ async function taskStillExists(taskId: number): Promise<boolean> {
 export class CanvasSaver {
   private state: SaverState = {
     overlay: emptyOverlay,
+    connectors: emptyConnectors,
     status: "saved",
     error: null,
   }
@@ -145,14 +155,36 @@ export class CanvasSaver {
     )
   }
 
+  private serverConnectors() {
+    return (
+      this.options.queryClient.getQueryData<CanvasDetail>(this.key)
+        ?.connectors ?? []
+    )
+  }
+
+  private get pending(): boolean {
+    return this.state.overlay.size > 0 || this.state.connectors.size > 0
+  }
+
   /** A change made in the editor: on screen now, saved after the delay. */
   change(fn: (overlay: Overlay) => Overlay) {
     const overlay = fn(this.state.overlay)
     if (overlay === this.state.overlay) return
+    this.changed({ overlay })
+  }
+
+  /** A change of the lines (#221), saved with the items' changes. */
+  changeConnectors(fn: (overlay: ConnectorOverlay) => ConnectorOverlay) {
+    const connectors = fn(this.state.connectors)
+    if (connectors === this.state.connectors) return
+    this.changed({ connectors })
+  }
+
+  private changed(next: Partial<SaverState>) {
     this.attempt = 0
+    this.state = { ...this.state, ...next }
     this.set({
-      overlay,
-      status: overlay.size > 0 || this.inFlight ? "saving" : "saved",
+      status: this.pending || this.inFlight ? "saving" : "saved",
       error: null,
     })
     this.schedule(this.options.delay)
@@ -177,7 +209,7 @@ export class CanvasSaver {
 
   /** Whether something is not saved yet (waiting, in flight or failed). */
   get unsaved(): boolean {
-    return this.inFlight || this.state.overlay.size > 0
+    return this.inFlight || this.pending
   }
 
   /**
@@ -201,38 +233,82 @@ export class CanvasSaver {
 
   private async flush(): Promise<void> {
     if (this.inFlight) return // the batch in flight sends the rest after it
-    const batch = buildBatch(this.serverItems(), this.state.overlay)
-    if (!batch.body) {
+    const items = this.serverItems()
+    const batch = buildBatch(items, this.state.overlay)
+    // A line goes out once its items are on the server or created in the
+    // same batch; one to a card added here that waits waits with it.
+    const creating = new Set(
+      (batch.body?.items?.create ?? []).map((c) => c.client_id)
+    )
+    const waiting = new Set(
+      [...batch.overlay].flatMap(([clientId, edit]) =>
+        (edit.taskId !== undefined || edit.section) && !edit.removed
+          ? [clientId]
+          : []
+      )
+    )
+    const lines = buildConnectorBatch(
+      items,
+      this.serverConnectors(),
+      this.state.connectors,
+      creating,
+      waiting
+    )
+    if (!batch.body && !lines.body) {
       this.set({
         overlay: batch.overlay,
-        status: batch.overlay.size > 0 ? this.state.status : "saved",
+        connectors: lines.overlay,
+        status:
+          batch.overlay.size > 0 || lines.overlay.size > 0
+            ? this.state.status
+            : "saved",
       })
       return
     }
+    const body: CanvasChanges = {
+      ...(batch.body ?? {}),
+      ...(lines.body ? { connectors: lines.body } : {}),
+    }
     this.inFlight = true
-    this.set({ overlay: batch.overlay, status: "saving", error: null })
+    this.set({
+      overlay: batch.overlay,
+      connectors: lines.overlay,
+      status: "saving",
+      error: null,
+    })
     const { queryClient } = this.options
     try {
-      const result = await this.options.send(this.options.canvasId, batch.body)
+      const result = await this.options.send(this.options.canvasId, body)
       // A reload that set out before the batch was saved would bring the
       // old items back over the saved ones, so it is cancelled. It may have
       // been asked for a reason of its own (a task changed or was deleted
       // meanwhile), so it runs again once the saved items are in.
       const reloading = queryClient.isFetching({ queryKey: this.key }) > 0
       void queryClient.cancelQueries({ queryKey: this.key })
-      queryClient.setQueryData<CanvasDetail>(this.key, (detail) =>
-        detail
-          ? { ...detail, items: applyResult(detail.items, batch.body!, result) }
-          : detail
-      )
+      queryClient.setQueryData<CanvasDetail>(this.key, (detail) => {
+        if (!detail) return detail
+        const saved = applyResult(detail.items, body, result)
+        return {
+          ...detail,
+          items: saved,
+          connectors: applyConnectorResult(
+            detail.connectors,
+            saved,
+            body,
+            result
+          ),
+        }
+      })
       if (reloading) {
         void queryClient.refetchQueries({ queryKey: this.key, exact: true })
       }
       this.inFlight = false
       this.attempt = 0
       const overlay = settle(this.state.overlay, batch.covers)
-      this.set({ overlay, status: overlay.size > 0 ? "saving" : "saved" })
-      if (overlay.size > 0) {
+      const connectors = settleConnectors(this.state.connectors, lines.covers)
+      const left = overlay.size > 0 || connectors.size > 0
+      this.set({ overlay, connectors, status: left ? "saving" : "saved" })
+      if (left) {
         this.schedule(this.closing ? 0 : this.options.delay)
       }
     } catch (error) {

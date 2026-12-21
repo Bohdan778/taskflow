@@ -6,6 +6,12 @@ import {
   type CanvasChanges,
   type CanvasDetail,
 } from "@/features/canvas/api"
+import {
+  addConnector,
+  changeConnector,
+  DEFAULT_CONNECTOR,
+  removeConnectors,
+} from "@/features/canvas/connectors"
 import { CanvasSaver } from "@/features/canvas/saver"
 import {
   addCard,
@@ -69,6 +75,14 @@ async function loadsAs(items: ServerItem[]) {
 
 const geometry = { x: 10, y: 20, width: 240, height: 112, z: 1 }
 
+/** What an answer without connectors says of them (#221). */
+const noConnectors = {
+  connectors: [],
+  connector_ids: {},
+  skipped_connectors: [],
+  dropped_connectors: [],
+}
+
 let queryClient: QueryClient
 
 beforeEach(() => {
@@ -95,10 +109,34 @@ function savingServer() {
       ...item(u.id, 7),
       ...u,
     }))
+    const known = [
+      ...(queryClient.getQueryData<CanvasDetail>(canvasKey(3))?.items ?? []),
+      ...created,
+    ]
+    const idOf = (clientId: string | null | undefined) =>
+      known.find((i) => i.client_id === clientId)?.id ?? 0
+    const lines = (body.connectors?.create ?? []).map((c) => ({
+      id: nextId++,
+      client_id: c.client_id,
+      source_id: idOf(c.source_client_id),
+      target_id: idOf(c.target_client_id),
+      data: { ...DEFAULT_CONNECTOR, ...c.data },
+    }))
+    const changed = (body.connectors?.update ?? []).map((u) => ({
+      id: u.id,
+      client_id: `l-${u.id}`,
+      source_id: 1,
+      target_id: 1,
+      data: u.data,
+    }))
     return {
       items: [...created, ...updated],
       ids: Object.fromEntries(created.map((c) => [c.client_id, c.id])),
       skipped: [],
+      connectors: [...lines, ...changed],
+      connector_ids: Object.fromEntries(lines.map((c) => [c.client_id, c.id])),
+      skipped_connectors: [],
+      dropped_connectors: [],
     }
   })
 }
@@ -156,7 +194,12 @@ describe("CanvasSaver", () => {
     saver.change((o) => changeCards(o, [{ clientId: "c-1", fields: { x: 9 } }]))
     await vi.advanceTimersByTimeAsync(500)
     expect(send).toHaveBeenCalledTimes(1)
-    answer({ items: [{ ...item(1, 7), x: 5 }], ids: {}, skipped: [] })
+    answer({
+      ...noConnectors,
+      items: [{ ...item(1, 7), x: 5 }],
+      ids: {},
+      skipped: [],
+    })
     await vi.advanceTimersByTimeAsync(500)
     expect(send).toHaveBeenCalledTimes(2)
     expect(send).toHaveBeenLastCalledWith(3, {
@@ -374,7 +417,12 @@ describe("CanvasSaver", () => {
     await vi.advanceTimersByTimeAsync(500)
     saver.change((o) => changeCards(o, [{ clientId: "c-2", fields: { x: 9 } }]))
     saver.dispose()
-    answer({ items: [{ ...item(1, 7), x: 5 }], ids: {}, skipped: [] })
+    answer({
+      ...noConnectors,
+      items: [{ ...item(1, 7), x: 5 }],
+      ids: {},
+      skipped: [],
+    })
     await vi.advanceTimersByTimeAsync(0)
     expect(send).toHaveBeenCalledTimes(2)
     expect(send).toHaveBeenLastCalledWith(3, {
@@ -428,10 +476,121 @@ describe("CanvasSaver", () => {
     void queryClient.refetchQueries({ queryKey: canvasKey(3) })
     await vi.advanceTimersByTimeAsync(0)
     expect(loads).toBe(2)
-    answer({ items: [{ ...item(1, 7), x: 5 }], ids: {}, skipped: [] })
+    answer({
+      ...noConnectors,
+      items: [{ ...item(1, 7), x: 5 }],
+      ids: {},
+      skipped: [],
+    })
     await vi.advanceTimersByTimeAsync(0)
     finish()
     await vi.advanceTimersByTimeAsync(10)
     expect(loads).toBe(3)
+  })
+
+  describe("connectors (#221)", () => {
+    it("sends a line with the card it joins in one batch, then settles", async () => {
+      const send = savingServer()
+      const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+      saver.change((o) =>
+        addCard(o, { clientId: "new", taskId: 8, ...geometry })
+      )
+      saver.changeConnectors((o) =>
+        addConnector(o, { clientId: "line", source: "c-1", target: "new" })
+      )
+
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(send).toHaveBeenCalledTimes(1)
+      const body = send.mock.calls[0][1]
+      expect(body.items?.create?.map((c) => c.client_id)).toEqual(["new"])
+      expect(body.connectors?.create).toEqual([
+        {
+          client_id: "line",
+          source_client_id: "c-1",
+          target_client_id: "new",
+          data: DEFAULT_CONNECTOR,
+        },
+      ])
+      expect(saver.getSnapshot().status).toBe("saved")
+      expect(saver.getSnapshot().connectors.size).toBe(0)
+      const saved = queryClient.getQueryData<CanvasDetail>(canvasKey(3))!
+      expect(saved.connectors.map((c) => [c.client_id, c.source_id])).toEqual([
+        ["line", 1],
+      ])
+      expect(saver.unsaved).toBe(false)
+    })
+
+    it("sends only lines when no item changed, and their updates and deletes", async () => {
+      queryClient.setQueryData(canvasKey(3), {
+        ...detail([item(1, 7), item(2, 8)]),
+        connectors: [
+          {
+            id: 30,
+            client_id: "l-30",
+            source_id: 1,
+            target_id: 2,
+            data: DEFAULT_CONNECTOR,
+          },
+          {
+            id: 31,
+            client_id: "l-31",
+            source_id: 2,
+            target_id: 1,
+            data: DEFAULT_CONNECTOR,
+          },
+        ],
+      })
+      const send = savingServer()
+      const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+      saver.changeConnectors((o) =>
+        removeConnectors(
+          changeConnector(o, "l-30", { ...DEFAULT_CONNECTOR, label: "next" }),
+          ["l-31"]
+        )
+      )
+      expect(saver.unsaved).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(send.mock.calls[0][1]).toEqual({
+        connectors: {
+          delete: [31],
+          update: [{ id: 30, data: { ...DEFAULT_CONNECTOR, label: "next" } }],
+        },
+      })
+      const saved = queryClient.getQueryData<CanvasDetail>(canvasKey(3))!
+      expect(saved.connectors.map((c) => c.id)).toEqual([30])
+      expect(saver.getSnapshot().status).toBe("saved")
+    })
+
+    it("sends a line to a card taken off and put back with that card", async () => {
+      const send = savingServer()
+      const saver = new CanvasSaver({ canvasId: 3, queryClient, send })
+      // Card c-1 was taken off and its task put back in a new card: the
+      // server deletes first, so both go in one batch, and the line too.
+      saver.change((o) => removeCards(o, ["c-1"]))
+      saver.change((o) =>
+        addCard(o, { clientId: "again", taskId: 7, ...geometry })
+      )
+      saver.change((o) =>
+        addCard(o, { clientId: "other", taskId: 9, ...geometry })
+      )
+      saver.changeConnectors((o) =>
+        addConnector(o, { clientId: "line", source: "other", target: "again" })
+      )
+
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(send).toHaveBeenCalledTimes(1)
+      const creates = send.mock.calls.flatMap(
+        (c) => c[1].connectors?.create?.map((l) => l.client_id) ?? []
+      )
+      expect(creates).toEqual(["line"])
+      const withLine = send.mock.calls.find((c) => c[1].connectors?.create)!
+      expect(
+        withLine[1].items?.create?.map((c) => c.client_id) ?? []
+      ).toContain("again")
+    })
   })
 })
