@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { readViewport, storeViewport } from "@/features/canvas/viewport"
+import {
+  motionDuration,
+  readViewport,
+  storeViewport,
+} from "@/features/canvas/viewport"
 
 afterEach(() => localStorage.clear())
 
@@ -27,5 +31,28 @@ describe("viewport", () => {
       JSON.stringify({ x: 0, y: 0, zoom: 9 })
     )
     expect(readViewport(3)?.zoom).toBe(4)
+  })
+})
+
+describe("motionDuration", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const prefers = (reduce: boolean) =>
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: reduce && query === "(prefers-reduced-motion: reduce)",
+        }) as MediaQueryList
+    )
+
+  it("keeps the animation by default", () => {
+    prefers(false)
+    expect(motionDuration(300)).toBe(300)
+  })
+
+  it("drops it when the system asks for reduced motion", () => {
+    prefers(true)
+    expect(motionDuration(300)).toBe(0)
   })
 })

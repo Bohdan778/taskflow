@@ -568,3 +568,143 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
     "B",
   ])
 })
+
+test("the Outline, Tab in reading order and the arrows work without a mouse", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E outline", testInfo) },
+    token: auth,
+  })
+  const plan = crypto.randomUUID()
+  const shape = (text: string, x: number, y: number, parent?: string) => ({
+    client_id: crypto.randomUUID(),
+    kind: "shape",
+    x,
+    y,
+    width: 160,
+    height: 100,
+    z: 1,
+    data: { shape: "rectangle", text },
+    ...(parent ? { parent_client_id: parent } : {}),
+  })
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: {
+      items: {
+        create: [
+          {
+            client_id: plan,
+            kind: "section",
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 300,
+            z: 0,
+            data: { name: "Plan", collapsed: false },
+          },
+          shape("Inside", 40, 80, plan),
+          // Far from the rest: out of view at 100 %.
+          shape("Far", 4000, 2400),
+        ],
+      },
+    },
+  })
+  type Saved = { items: { kind: string; width: number }[] }
+  const sectionWidth = async () =>
+    (await api<Saved>(`/canvases/${canvas.id}`, { token: auth })).items.find(
+      (i) => i.kind === "section"
+    )!.width
+
+  page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
+  await page.goto(`/canvas/${canvas.id}`)
+  const section = page.getByRole("group", { name: "Section: Plan" })
+  const inside = page.getByRole("group", { name: "Rectangle: Inside" })
+  const far = page.getByRole("group", { name: "Rectangle: Far" })
+  await expect(inside).toBeVisible()
+  // At 100 % the section and the far shape are not both in view.
+  const editor = page.locator(".canvas-editor")
+  await editor.focus()
+  await page.keyboard.press("Control+0")
+  await expect(page.getByRole("button", { name: /^Zoom 100%/ })).toBeVisible()
+
+  // The Outline lists the section with its shape, then the far one; a
+  // click brings the far one into view, selected and focused.
+  await page.getByRole("button", { name: "Outline", exact: true }).click()
+  const outline = page.getByRole("navigation", { name: "Canvas outline" })
+  await expect(
+    outline.getByRole("button", { name: "Section: Plan" })
+  ).toBeVisible()
+  await expect(outline.getByRole("button")).toHaveText([
+    "Plan",
+    "Inside",
+    "Far",
+  ])
+  await outline.getByRole("button", { name: "Rectangle: Far" }).click()
+  await expect(far).toBeFocused()
+  await expect(far).toBeInViewport()
+  await expect(page.getByText("1 shape selected")).toBeVisible()
+  await snap(page, testInfo, "canvas-outline")
+
+  // Tab from the canvas: the section first (it is brought into view),
+  // then its own buttons, the shape in it, then the far shape.
+  await page.keyboard.press("Escape")
+  await editor.focus()
+  await page.keyboard.press("Tab")
+  await expect(section).toBeFocused()
+  await expect(section).toBeInViewport()
+  for (let i = 0; i < 4; i++) {
+    const focused = await inside.evaluate((el) =>
+      (el as unknown as { matches(s: string): boolean }).matches(":focus")
+    )
+    if (focused) break
+    await page.keyboard.press("Tab")
+  }
+  await expect(inside).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(far).toBeFocused()
+  await expect(far).toBeInViewport()
+  // Shift+Tab goes back into the shape in the section.
+  await page.keyboard.press("Shift+Tab")
+  await expect
+    .poll(() =>
+      inside.evaluate((el) =>
+        (el as unknown as { matches(s: string): boolean }).matches(
+          ":focus-within"
+        )
+      )
+    )
+    .toBe(true)
+
+  // With nothing selected, the arrows pan the view.
+  await expect(page.getByText(/selected$/)).toHaveCount(0)
+  const viewport = page.locator(".react-flow__viewport")
+  const before = await viewport.getAttribute("style")
+  await editor.focus()
+  await page.keyboard.press("ArrowRight")
+  await expect(viewport).not.toHaveAttribute("style", before ?? "")
+
+  // A section's width set in its field, without dragging its corner.
+  await outline.getByRole("button", { name: "Section: Plan" }).click()
+  await expect(page.getByText("1 section selected")).toBeVisible()
+  const width = page.getByRole("spinbutton", { name: "Width" })
+  await width.fill("900")
+  await width.press("Enter")
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await expect.poll(sectionWidth).toBe(900)
+
+  // Zoomed in, the section is bigger than the view; Tab from it to its
+  // Collapse button brings that button into view.
+  await editor.focus()
+  for (let i = 0; i < 9; i++) await page.keyboard.press("+")
+  await expect(page.getByRole("button", { name: /^Zoom 400%/ })).toBeVisible()
+  await page.keyboard.press("Tab")
+  await expect(section).toBeFocused()
+  await page.keyboard.press("Tab")
+  const collapse = page.getByRole("button", {
+    name: "Collapse section: Plan",
+  })
+  await expect(collapse).toBeFocused()
+  await expect(collapse).toBeInViewport({ ratio: 1 })
+})

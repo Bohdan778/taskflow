@@ -41,3 +41,15 @@ export function storeViewport(canvasId: number, viewport: Viewport) {
     // Storage full or off: the view simply is not remembered.
   }
 }
+
+/**
+ * How long a move of the view lasts: `ms`, or none when the user asked the
+ * system for less motion (prefers-reduced-motion, spec 6.10).
+ */
+export function motionDuration(ms: number): number {
+  const reduced =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  return reduced ? 0 : ms
+}

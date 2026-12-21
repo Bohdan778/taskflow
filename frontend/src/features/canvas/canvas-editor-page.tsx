@@ -66,6 +66,7 @@ import {
   useReactFlow,
   useStore,
   ViewportPortal,
+  type AriaLabelConfig,
   type EdgeChange,
   type EdgeTypes,
   type NodeChange,
@@ -87,6 +88,7 @@ import {
   CloudAlertIcon,
   FolderIcon,
   FolderInputIcon,
+  ListTreeIcon,
   CloudCheckIcon,
   EraserIcon,
   ListPlusIcon,
@@ -112,6 +114,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -151,6 +154,10 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
+import {
+  CanvasOutline,
+  type OutlineName,
+} from "@/features/canvas/canvas-outline"
 import {
   clipText,
   CLIP_MAX_BYTES,
@@ -207,6 +214,7 @@ import {
   type NoteNode,
   type TextNode,
 } from "@/features/canvas/note-node"
+import { flatOrder, outlineOf, stepIn } from "@/features/canvas/outline"
 import { freeSpot } from "@/features/canvas/placement"
 import {
   CanvasHistory,
@@ -328,6 +336,7 @@ import {
 import {
   MAX_ZOOM,
   MIN_ZOOM,
+  motionDuration,
   readViewport,
   storeViewport,
 } from "@/features/canvas/viewport"
@@ -341,6 +350,7 @@ import {
   type Project,
 } from "@/features/tasks/api"
 import { DEFAULT_PRIORITY, type Task } from "@/features/tasks/board"
+import { STATUS_LABELS } from "@/features/tasks/task-form"
 import { TaskDetailsSheet } from "@/features/tasks/task-details-sheet"
 import {
   openedFromPageState,
@@ -379,6 +389,74 @@ type Tool =
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
 const INNER_SECTION_LAYER = -20000
+
+/** The largest side a section may have, as the API checks it. */
+const SECTION_MAX_SIZE = 1_000_000
+
+/** How far one arrow key pans the view, in screen pixels (spec 6.10). */
+const PAN_STEP = 50
+
+/** The elements React Flow draws an item or a line in. */
+const GRAPH = ".react-flow__node, .react-flow__edge"
+
+/** What Tab stops at, as the browser has it. */
+const TABBABLE = [
+  "a[href]",
+  "button:not([disabled])",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ")
+
+/**
+ * The page's Tab stops in document order, without what is hidden, inert
+ * or not drawn (CSS display or visibility, where the browser can tell).
+ */
+function tabbables(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (el) =>
+      !el.closest("[hidden], [inert], [aria-hidden='true']") &&
+      (typeof el.checkVisibility !== "function" ||
+        el.checkVisibility({ visibilityProperty: true }))
+  )
+}
+
+/** The element of an item or a line, if React Flow has drawn it. */
+function graphElement(
+  pane: HTMLElement | null,
+  clientId: string
+): HTMLElement | null {
+  return (
+    pane?.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${clientId}"], .react-flow__edge[data-id="${clientId}"]`
+    ) ?? null
+  )
+}
+
+/** Where Tab stops on an item: the item, then its own controls (a card's Done). */
+function stopsIn(element: HTMLElement): HTMLElement[] {
+  return [
+    element,
+    ...[...element.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+      (el) =>
+        el.closest(GRAPH) === element &&
+        !el.closest("[hidden], [aria-hidden='true']")
+    ),
+  ]
+}
+
+/**
+ * React Flow's words for screen readers (spec 6.10), as the editor works:
+ * Tab goes through the items, Enter opens a task or edits the words.
+ */
+const ARIA_LABELS = {
+  "node.a11yDescription.default":
+    "Tab and Shift+Tab go through the items. Enter opens a task or edits the item's words, Space selects it, the arrow keys move what is selected, Delete takes it off the canvas.",
+  "node.a11yDescription.keyboardDisabled":
+    "Tab and Shift+Tab go through the items. Enter opens a task or edits the item's words, Space selects it, the arrow keys move what is selected, Delete takes it off the canvas.",
+  "edge.a11yDescription.default": "Space selects the line, Delete removes it.",
+} satisfies Partial<AriaLabelConfig>
 
 const isSection = (item: Item | undefined): item is Section =>
   item?.kind === "section"
@@ -848,6 +926,40 @@ function SizeField({
         className="h-7 w-20 tabular-nums"
       />
     </label>
+  )
+}
+
+/**
+ * A selected section's width and height (spec 6.10): resizing without
+ * dragging its corner. A collapsed section shows only its header, so only
+ * its width.
+ */
+function SectionSize({
+  section,
+  onResize,
+}: {
+  section: Section
+  onResize(size: { width?: number; height?: number }): void
+}) {
+  return (
+    <>
+      <SizeField
+        label="Width"
+        min={SECTION_MIN_WIDTH}
+        max={SECTION_MAX_SIZE}
+        value={section.width}
+        onChange={(width) => onResize({ width })}
+      />
+      {!section.data.collapsed && (
+        <SizeField
+          label="Height"
+          min={SECTION_MIN_HEIGHT}
+          max={SECTION_MAX_SIZE}
+          value={section.height}
+          onChange={(height) => onResize({ height })}
+        />
+      )}
+    </>
   )
 }
 
@@ -1804,7 +1916,17 @@ function Editor({
   const tz = useSettings().data?.timezone ?? browserTimezone()
   const board = useBoardTasks()
   const projects = useProjectOptions()
-  const [announcement, setAnnouncement] = useState("")
+  const [announcement, setAnnounced] = useState("")
+  /**
+   * Says `text` in the live region (spec 6.10). The same words twice in a
+   * row are said twice: the region's text changes (a no-break space more or
+   * less), which a screen reader takes as a new message.
+   */
+  const setAnnouncement = useCallback(
+    (text: string) =>
+      setAnnounced((said) => (said === text ? `${text}\u00a0` : text)),
+    []
+  )
   const [problem, setProblem] = useState<string | null>(null)
   const [saver, saved] = useCanvasSaver(
     canvasId,
@@ -1856,6 +1978,10 @@ function Editor({
   const [notice, setNotice] = useState<Notice | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
   const [minimap, setMinimap] = useState(true)
+  /** The Outline (#226, spec 6.10) is shown beside the canvas. */
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const outlineButton = useRef<HTMLButtonElement>(null)
+  const keysId = useId()
   const [measured, setMeasured] = useState<
     Record<string, { width: number; height: number }>
   >({})
@@ -2027,7 +2153,7 @@ function Editor({
         `${collapsed ? "Collapsed" : "Expanded"} the section “${section.data.name}”.`
       )
     },
-    [itemById, items, saver, deselect]
+    [itemById, items, saver, deselect, setAnnouncement]
   )
 
   /** Edits a section's name; a project section's name is its project's. */
@@ -2053,7 +2179,7 @@ function Editor({
       )
       setAnnouncement(`Renamed the section to “${name}”.`)
     },
-    [itemById, saver]
+    [itemById, saver, setAnnouncement]
   )
 
   /**
@@ -2081,7 +2207,7 @@ function Editor({
         changeItems(o, [{ clientId, fields: { data: { ...item.data, text } } }])
       )
     },
-    [itemById, saver]
+    [itemById, saver, setAnnouncement]
   )
 
   // Each note's and text's data, made again only when the items or the
@@ -2350,6 +2476,87 @@ function Editor({
         }
       }),
     [lines, itemById, selectedLines, hidden, nameOf]
+  )
+
+  // The canvas as a list (#226, spec 6.10): the Outline, and the order Tab
+  // goes in. Both from the items as saved, so a drag does not redo them.
+  const outline = useMemo(() => outlineOf(items), [items])
+  /** The lines by where their first item is read, then their second. */
+  const lineList = useMemo(() => {
+    const at = new Map(flatOrder(outline, new Set()).map((id, i) => [id, i]))
+    const place = (id: string) => at.get(id) ?? Number.MAX_SAFE_INTEGER
+    return edges
+      .toSorted(
+        (a, b) =>
+          place(a.source) - place(b.source) || place(a.target) - place(b.target)
+      )
+      .map((edge) => ({
+        clientId: edge.id,
+        // "Line" is the Outline's kind: the name says from what to what.
+        name: (edge.ariaLabel ?? "Line").replace(/^Line from /, ""),
+        hidden: edge.hidden === true,
+      }))
+  }, [outline, edges])
+  const tabOrder = useMemo(
+    () => [
+      ...flatOrder(outline, hidden),
+      ...lineList.filter((l) => !l.hidden).map((l) => l.clientId),
+    ],
+    [outline, hidden, lineList]
+  )
+  // The Outline's callbacks stay the same from one draw to the next, so the
+  // memoised panel does not draw again on every pointer move of a drag.
+  const goToRef = useRef<(clientId: string) => void>(null)
+  const goToLatest = useCallback(
+    (clientId: string) => goToRef.current?.(clientId),
+    []
+  )
+  const closeOutline = useCallback(() => {
+    setOutlineOpen(false)
+    outlineButton.current?.focus()
+  }, [])
+  /** How the Outline names an item. */
+  const outlineName = useCallback(
+    (item: Item): OutlineName => {
+      switch (item.kind) {
+        case "task": {
+          const task = tasksById.get(item.taskId)
+          return {
+            kind: "Task",
+            text: task?.title ?? "Card",
+            detail: task ? STATUS_LABELS[task.status] : undefined,
+          }
+        }
+        case "section": {
+          const project =
+            item.projectId !== null
+              ? projectById.get(item.projectId)
+              : undefined
+          return {
+            kind: item.projectId !== null ? "Project section" : "Section",
+            text: project?.name ?? item.data.name,
+            detail: item.data.collapsed ? "Collapsed" : undefined,
+          }
+        }
+        case "note":
+          return { kind: "Note", text: firstLine(item.data.text) || "Empty" }
+        case "text":
+          return { kind: "Text", text: firstLine(item.data.text) || "Empty" }
+        case "shape":
+          return {
+            kind: shapeTitle(item.data.shape),
+            text: firstLine(item.data.text) || "Empty",
+          }
+        case "drawing":
+          return {
+            kind: "Drawing",
+            text: `${sizeName(item.data.size)} stroke`.replace(/^./, (c) =>
+              c.toUpperCase()
+            ),
+          }
+      }
+    },
+    [tasksById, projectById]
   )
 
   function onEdgesChange(changes: EdgeChange<ConnectorEdge>[]) {
@@ -3948,15 +4155,289 @@ function Editor({
     if (event.ctrlKey || event.metaKey || event.altKey) return
     const target = event.target as HTMLElement
     if (target.closest("input, textarea, select, button")) return
-    if (moving.length === 0 || taskId !== undefined) return
+    if (taskId !== undefined) return
+    const dx =
+      event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0
+    const dy = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0
+    if (moving.length === 0) {
+      // Nothing selected: the arrows pan the view, from the canvas or a
+      // focused item (spec 6.10), Shift by five steps.
+      if (target !== paneRef.current && !target.matches(GRAPH)) return
+      event.preventDefault()
+      event.stopPropagation()
+      // A focused item panned out of view is no longer drawn, and its
+      // focus would fall to the page: the canvas itself keeps it.
+      if (target !== paneRef.current) {
+        paneRef.current?.focus({ preventScroll: true })
+      }
+      const step = event.shiftKey ? PAN_STEP * 5 : PAN_STEP
+      const { x, y, zoom } = flow.getViewport()
+      const viewport = { x: x - dx * step, y: y - dy * step, zoom }
+      void flow.setViewport(viewport)
+      storeViewport(canvasId, viewport)
+      return
+    }
     event.preventDefault()
     event.stopPropagation()
     const step = event.shiftKey ? 10 : 1
-    nudge(
-      event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0,
-      event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0
-    )
+    nudge(dx * step, dy * step)
   }
+
+  /** The middle of an item or a line on the canvas, as it is drawn. */
+  function middleOf(clientId: string): { x: number; y: number } | null {
+    const byId = (id: string) => {
+      const item = laid.find((i) => i.clientId === id)
+      return item ? shownRect(item) : null
+    }
+    const rect = byId(clientId)
+    if (rect) return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+    const line = lines.find((l) => l.clientId === clientId)
+    const from = line && byId(line.source)
+    const to = line && byId(line.target)
+    if (!from || !to) return null
+    return {
+      x: (from.x + from.width / 2 + to.x + to.width / 2) / 2,
+      y: (from.y + from.height / 2 + to.y + to.height / 2) / 2,
+    }
+  }
+
+  /**
+   * Focuses an item or a line (its last stop with `last`), once React Flow
+   * has drawn it: one just brought into view is drawn a frame later. If it
+   * never is, the canvas keeps the focus, so Tab goes on from there.
+   */
+  function focusOn(clientId: string, last = false, tries = 20) {
+    const element = graphElement(paneRef.current, clientId)
+    if (element) {
+      const stops = last ? stopsIn(element) : [element]
+      focusShown(stops[stops.length - 1], clientId)
+      return
+    }
+    if (tries > 0) {
+      requestAnimationFrame(() => focusOn(clientId, last, tries - 1))
+    } else {
+      paneRef.current?.focus({ preventScroll: true })
+    }
+  }
+
+  /**
+   * Whether an element is on screen in the canvas pane: with `whole`, all
+   * of it (a control on an item), else any of it (an item or a line, as
+   * React Flow's own focus check counts them).
+   */
+  function inView(element: HTMLElement, whole: boolean): boolean {
+    const pane = paneRef.current?.getBoundingClientRect()
+    const box = element.getBoundingClientRect()
+    // No layout (a test without one): nothing to bring into view.
+    if (!pane || pane.width === 0 || box.width === 0) return true
+    return whole
+      ? box.left >= pane.left &&
+          box.right <= pane.right &&
+          box.top >= pane.top &&
+          box.bottom <= pane.bottom
+      : box.right > pane.left &&
+          box.left < pane.right &&
+          box.bottom > pane.top &&
+          box.top < pane.bottom
+  }
+
+  /**
+   * Where the middle of the view goes to show an item: the item's middle,
+   * or, for one bigger than the view (a big section), a point that shows
+   * its top left with a margin, where its header and buttons are.
+   */
+  function viewPointOf(clientId: string): { x: number; y: number } | null {
+    const middle = middleOf(clientId)
+    const item = laid.find((i) => i.clientId === clientId)
+    const pane = paneRef.current?.getBoundingClientRect()
+    if (!middle || !item || !pane || pane.width === 0) return middle
+    const rect = shownRect(item)
+    const zoom = flow.getZoom()
+    const width = pane.width / zoom
+    const height = pane.height / zoom
+    const margin = 40 / zoom
+    return {
+      x:
+        rect.width > width - 2 * margin
+          ? rect.x - margin + width / 2
+          : middle.x,
+      y:
+        rect.height > height - 2 * margin
+          ? rect.y - margin + height / 2
+          : middle.y,
+    }
+  }
+
+  /**
+   * Focuses a Tab stop and moves the view so it shows: an item when none
+   * of it does (see viewPointOf), a control on an item when not all of it.
+   */
+  function focusShown(stop: HTMLElement, clientId: string) {
+    stop.focus({ preventScroll: true })
+    const item = stop.matches(GRAPH)
+    if (inView(stop, !item)) return
+    let at: { x: number; y: number } | null
+    if (item) {
+      at = viewPointOf(clientId)
+    } else {
+      const box = stop.getBoundingClientRect()
+      at = flow.screenToFlowPosition({
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
+      })
+    }
+    if (at) {
+      void flow.setCenter(at.x, at.y, { zoom: flow.getZoom(), duration: 0 })
+    }
+  }
+
+  /** Tab's next stop: the item or line, brought into view if not drawn. */
+  function tabTo(clientId: string, last: boolean) {
+    if (!graphElement(paneRef.current, clientId)) {
+      const at = viewPointOf(clientId)
+      if (at) {
+        void flow.setCenter(at.x, at.y, { zoom: flow.getZoom(), duration: 0 })
+      }
+    }
+    focusOn(clientId, last)
+  }
+
+  /**
+   * Tab on the canvas (spec 6.10): through the items in reading order, a
+   * section and then what it holds, each item's own controls after it,
+   * then the lines; Shift+Tab back. Past the last it goes on to the tools,
+   * before the first back to the canvas itself. React Flow draws the items
+   * in its own order and only those in view, so the browser's order would
+   * skip some and jump about.
+   */
+  function onTabKey(event: KeyboardEvent) {
+    if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey)
+      return
+    const pane = paneRef.current
+    if (!pane) return
+    const target = event.target as HTMLElement
+    const back = event.shiftKey
+    const host = target.closest<HTMLElement>(GRAPH)
+    if (host) {
+      const stops = stopsIn(host)
+      const at = stops.indexOf(target)
+      if (at === -1) return
+      const next = back ? at - 1 : at + 1
+      if (next >= 0 && next < stops.length) {
+        event.preventDefault()
+        focusShown(stops[next], host.dataset.id ?? "")
+        return
+      }
+      leave(event, host.dataset.id ?? null, back, host)
+      return
+    }
+    if (target === pane) {
+      if (!back) leave(event, null, false, pane)
+      return
+    }
+    // Shift+Tab from the tools and the other controls over the canvas:
+    // back into the items, at the last one, not wherever React Flow drew it.
+    if (back && pane.contains(target)) {
+      const all = tabbables()
+      const before = all[all.indexOf(target) - 1]
+      if (before && pane.contains(before) && before.closest(GRAPH)) {
+        event.preventDefault()
+        const last = tabOrder.at(-1)
+        if (last === undefined) pane.focus()
+        else tabTo(last, true)
+      }
+    }
+  }
+
+  /** Tab off an item (or off the canvas, current null) to the next stop. */
+  function leave(
+    event: KeyboardEvent,
+    current: string | null,
+    back: boolean,
+    from: HTMLElement
+  ) {
+    const next = stepIn(tabOrder, current, back)
+    if (next < 0) {
+      event.preventDefault()
+      paneRef.current?.focus()
+    } else if (next < tabOrder.length) {
+      event.preventDefault()
+      tabTo(tabOrder[next], back)
+    } else {
+      const after = tabbables().find(
+        (el) =>
+          el !== paneRef.current &&
+          !el.closest(GRAPH) &&
+          (from.compareDocumentPosition(el) &
+            Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0
+      )
+      if (after) {
+        event.preventDefault()
+        after.focus()
+      }
+    }
+  }
+
+  /**
+   * A click in the Outline (#226, spec 6.10): the item or line in the
+   * middle of the view, selected and focused. What a collapsed section
+   * hides is shown first.
+   */
+  function goTo(clientId: string) {
+    const item = itemById.get(clientId)
+    const line = item ? undefined : lines.find((l) => l.clientId === clientId)
+    if (!item && !line) return
+    const ends = item
+      ? [item]
+      : [line!.source, line!.target].map((id) => itemById.get(id))
+    const closed = new Set<string>()
+    for (const end of ends) {
+      for (
+        let section = end?.parent ? itemById.get(end.parent) : undefined;
+        section;
+        section = section.parent ? itemById.get(section.parent) : undefined
+      ) {
+        if (isSection(section) && section.data.collapsed) {
+          closed.add(section.clientId)
+        }
+      }
+    }
+    if (closed.size > 0) {
+      // One change for all of them: one Undo closes them again.
+      const opened = [...closed].flatMap((id) => {
+        const section = itemById.get(id)
+        return isSection(section) ? [section] : []
+      })
+      saver.change((o) =>
+        changeItems(
+          o,
+          opened.map((section) => ({
+            clientId: section.clientId,
+            fields: { data: { ...section.data, collapsed: false } },
+          }))
+        )
+      )
+      setAnnouncement(
+        opened.length === 1
+          ? `Expanded the section “${opened[0].data.name}”.`
+          : `Expanded ${opened.length} sections.`
+      )
+    }
+    setSelected(item ? new Set([clientId]) : new Set())
+    setSelectedLines(line ? new Set([clientId]) : new Set())
+    const at = viewPointOf(clientId)
+    if (!at) return focusOn(clientId)
+    void flow
+      .setCenter(at.x, at.y, {
+        zoom: flow.getZoom(),
+        duration: motionDuration(300),
+      })
+      .then(() => focusOn(clientId))
+  }
+  useEffect(() => {
+    goToRef.current = goTo
+  })
 
   function nudge(dx: number, dy: number) {
     const places = withContents(
@@ -4314,6 +4795,17 @@ function Editor({
           )}
           Tasks panel
         </Button>
+        <Button
+          ref={outlineButton}
+          variant="ghost"
+          size="sm"
+          aria-pressed={outlineOpen}
+          title="The canvas as a list"
+          onClick={() => setOutlineOpen((v) => !v)}
+        >
+          <ListTreeIcon data-icon="inline-start" aria-hidden="true" />
+          Outline
+        </Button>
       </header>
       <div className="flex min-h-0 flex-1">
         {panelOpen && (
@@ -4332,17 +4824,30 @@ function Editor({
         <div
           ref={paneRef}
           className={cn(
-            "canvas-editor relative min-w-0 flex-1 outline-none",
+            "canvas-editor relative min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
             tool === "connector" && "canvas-connecting"
           )}
-          // A click on the empty canvas focuses it (not the page), so the
-          // canvas's keys (V, F, Shift+1…) work after it.
-          tabIndex={-1}
+          // The canvas is a Tab stop, and a click on its empty part focuses
+          // it (not the page), so its keys (V, F, Shift+1, the arrows…)
+          // work after it; Tab goes on to the items (spec 6.10).
+          tabIndex={0}
+          role="group"
+          aria-roledescription="canvas"
+          aria-label={`Canvas ${detail.canvas.name}`}
+          aria-describedby={keysId}
           onDragOver={onDragOver}
           onDrop={onDrop}
           onKeyDown={onKeyDown}
-          onKeyDownCapture={onArrowKey}
+          onKeyDownCapture={(event) => {
+            onTabKey(event)
+            onArrowKey(event)
+          }}
         >
+          <p id={keysId} className="sr-only">
+            Tab goes through the items in reading order, a section and then what
+            it holds. The arrow keys pan the view when nothing is selected.
+            Outline, above the canvas, lists all of it.
+          </p>
           <ReactFlow<CanvasNode, ConnectorEdge>
             nodes={nodes}
             onNodesChange={onNodesChange}
@@ -4381,7 +4886,9 @@ function Editor({
             deleteKeyCode={null}
             zoomOnDoubleClick={false}
             onDoubleClick={onPaneDoubleClick}
-            aria-label="Canvas"
+            // The pane around it is the canvas, named after it.
+            aria-label="Items on the canvas"
+            ariaLabelConfig={ARIA_LABELS}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             {tool === "section" && (
@@ -4563,6 +5070,19 @@ function Editor({
                       onEdit={() => edit(selectedItems[0].clientId)}
                     />
                   )}
+                {selectedItems.length === 1 && isSection(selectedItems[0]) && (
+                  <SectionSize
+                    key={selectedItems[0].clientId}
+                    section={selectedItems[0]}
+                    onResize={(fields) =>
+                      saver.change((o) =>
+                        changeItems(o, [
+                          { clientId: selectedItems[0].clientId, fields },
+                        ])
+                      )
+                    }
+                  />
+                )}
                 {onlyCards && selectedCards.length === 1 && (
                   <SizeField
                     key={selectedCards[0].clientId}
@@ -4773,6 +5293,15 @@ function Editor({
             </div>
           )}
         </div>
+        {outlineOpen && (
+          <CanvasOutline
+            outline={outline}
+            lines={lineList}
+            nameOf={outlineName}
+            onGo={goToLatest}
+            onClose={closeOutline}
+          />
+        )}
       </div>
       <p role="status" className="sr-only">
         {announcement}
