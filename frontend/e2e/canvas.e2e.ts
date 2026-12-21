@@ -98,3 +98,94 @@ test("a section, a Quick Create card and a line between them are saved", async (
   await expect(page.getByRole("article", { name: title })).toBeVisible()
   await expect(page.locator(".react-flow__edge")).toHaveCount(1)
 })
+
+test("a note and a text are saved, and the note becomes a task", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E notes", testInfo) },
+    token: auth,
+  })
+  const title = unique("Ask Artem about limits", testInfo)
+
+  await page.goto(`/canvas/${canvas.id}`)
+  const pane = await paneBox(page)
+  const empty = { x: pane.x + 120, y: pane.y + 60 }
+  const middleX = pane.x + pane.width / 2
+  const middleY = pane.y + pane.height / 2
+
+  // Note tool (N) and a click: the note opens for typing. Enter makes a new
+  // line, Escape ends the edit and keeps the text.
+  await page.mouse.click(empty.x, empty.y)
+  await page.keyboard.press("n")
+  await page.mouse.click(middleX - 200, middleY)
+  const field = page.getByRole("textbox", { name: "Note text" })
+  await expect(field).toBeFocused()
+  await page.keyboard.type(title)
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("Before Friday")
+  await page.keyboard.press("Escape")
+  const note = page.getByRole("note")
+  await expect(note).toContainText("Before Friday")
+  // Still selected: its color from the bar.
+  await page.getByRole("combobox", { name: "Color" }).selectOption("Blue")
+  await expect(note).toHaveAttribute("data-color", "blue")
+
+  // Text tool (T): a caption, then size XL and bold from the bar.
+  await page.mouse.click(empty.x, empty.y)
+  await page.keyboard.press("t")
+  await page.mouse.click(middleX + 150, middleY - 200)
+  await expect(page.getByRole("textbox", { name: "Text" })).toBeFocused()
+  await page.keyboard.type("Stage C")
+  await page.keyboard.press("Escape")
+  const caption = page.locator(".canvas-text", { hasText: "Stage C" })
+  await expect(caption).toBeVisible()
+  await page.getByRole("combobox", { name: "Size" }).selectOption("XL")
+  await page.getByRole("button", { name: "Bold" }).click()
+  await expect(caption).toHaveClass(/font-bold/)
+
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await page.mouse.click(empty.x, empty.y)
+  await snap(page, testInfo, "canvas-notes")
+  // A new canvas opens at 100 %: the note's box on screen is its size.
+  const shown = (await note.boundingBox())!
+
+  // Saved on the server, with the size the words give: the note is wider
+  // than the smallest one (160), the text taller than a line of size M.
+  const saved = await api<{
+    items: { kind: string; width: number; height: number; data: unknown }[]
+  }>(`/canvases/${canvas.id}`, { token: auth })
+  const savedNote = saved.items.find((i) => i.kind === "note")!
+  const savedText = saved.items.find((i) => i.kind === "text")!
+  expect(savedNote.data).toEqual({
+    text: `${title}\nBefore Friday`,
+    color: "blue",
+  })
+  expect(savedNote.width).toBeGreaterThan(160)
+  expect(Math.abs(savedNote.width - shown.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(savedNote.height - shown.height)).toBeLessThanOrEqual(1)
+  expect(savedText.data).toEqual({
+    text: "Stage C",
+    size: "xl",
+    bold: true,
+    color: "default",
+  })
+  expect(savedText.height).toBeGreaterThan(32)
+
+  // After a reload, Convert to task: the card of the new task takes the
+  // note's place.
+  await page.reload()
+  await page.getByRole("note").click()
+  await page.getByRole("button", { name: "Convert to task" }).click()
+  const card = page.getByRole("article", { name: title })
+  await expect(card).toBeVisible()
+  await expect(page.getByRole("note")).toHaveCount(0)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await page.mouse.click(empty.x, empty.y)
+  await snap(page, testInfo, "canvas-note-converted")
+
+  await page.reload()
+  await expect(page.getByRole("article", { name: title })).toBeVisible()
+  await expect(page.getByRole("note")).toHaveCount(0)
+})

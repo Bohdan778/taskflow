@@ -1552,7 +1552,7 @@ export interface components {
         /** ItemChanges */
         ItemChanges: {
             /** Create */
-            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"])[];
+            create?: (components["schemas"]["TaskItemCreate"] | components["schemas"]["SectionItemCreate"] | components["schemas"]["NoteItemCreate"] | components["schemas"]["TextItemCreate"])[];
             /** Update */
             update?: components["schemas"]["ItemUpdate"][];
             /** Delete */
@@ -1561,9 +1561,10 @@ export interface components {
         /**
          * ItemUpdate
          * @description Fields of one item to change; those left out stay. Whether a value
-         *     fits the item's kind (a card's width, a section's data) is checked
-         *     against the item. The kind, the task and the client_id of an item never
-         *     change. A section's data is replaced whole.
+         *     fits the item's kind (a card's width, a section's or a note's data) is
+         *     checked against the item. The kind, the task and the client_id of an
+         *     item never change. Data is replaced whole: what it leaves out takes its
+         *     default.
          */
         ItemUpdate: {
             /** Parent Id */
@@ -1594,6 +1595,60 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /**
+         * NoteData
+         * @description A note (#222, spec 6.6): plain text of up to 2000 characters, line
+         *     breaks and spaces kept as typed (it may be empty), on one of the
+         *     palette's colors, yellow by default.
+         */
+        NoteData: {
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Color
+             * @default yellow
+             * @enum {string}
+             */
+            color: "yellow" | "orange" | "red" | "pink" | "violet" | "blue" | "green" | "gray";
+        };
+        /**
+         * NoteItemCreate
+         * @description A note (#222). It has no task or project; in a project section it
+         *     changes nothing (spec 6.5).
+         */
+        NoteItemCreate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "note";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Z
+             * @default 0
+             */
+            z: number;
+            data?: components["schemas"]["NoteData"];
         };
         /** PasswordChange */
         PasswordChange: {
@@ -2017,6 +2072,69 @@ export interface components {
             username: string | null;
             /** Linked At */
             linked_at: string | null;
+        };
+        /**
+         * TextData
+         * @description A text on the canvas (#222, spec 6.6): a caption without a
+         *     background, in size S, M, L or XL, bold or not, in the text's own color
+         *     (default) or one of the palette's.
+         */
+        TextData: {
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Size
+             * @default m
+             * @enum {string}
+             */
+            size: "s" | "m" | "l" | "xl";
+            /**
+             * Bold
+             * @default false
+             */
+            bold: boolean;
+            /**
+             * Color
+             * @default default
+             */
+            color: "default" | ("yellow" | "orange" | "red" | "pink" | "violet" | "blue" | "green" | "gray");
+        };
+        /**
+         * TextItemCreate
+         * @description A text (#222): as big as its words, so any positive size.
+         */
+        TextItemCreate: {
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Parent Client Id */
+            parent_client_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Z
+             * @default 0
+             */
+            z: number;
+            data?: components["schemas"]["TextData"];
         };
         /**
          * TimeAllocation

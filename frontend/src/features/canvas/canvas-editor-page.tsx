@@ -29,6 +29,14 @@
  * item's bar (spec 6.10); a selected line gets its own bar for its arrows,
  * style, color and label. A line goes with either of its items (the server
  * takes it with them; here it is no longer drawn).
+ *
+ * Notes and text (C1, #222, spec 6.6): the Note (N) and Text (T) tools put
+ * one where the user clicks and open it for typing; a double click, Enter
+ * or "Edit" edits it again. Each is as big as its words: React Flow
+ * measures it, the editor lays it out by that size and saves the size after
+ * an edit (never on load). A text left empty goes. "Convert to task" makes a
+ * task of a note (spec 6.4): the card takes the note's place, section and
+ * lines.
  */
 import "@xyflow/react/dist/style.css"
 import "./canvas-editor.css"
@@ -55,22 +63,27 @@ import {
 import { cn } from "cn"
 import {
   ArrowLeftIcon,
+  BoldIcon,
   CloudAlertIcon,
   FolderIcon,
   FolderInputIcon,
   CloudCheckIcon,
+  ListPlusIcon,
   LoaderCircleIcon,
   MapIcon,
   MinusIcon,
   MousePointer2Icon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PencilIcon,
   PlusIcon,
   ScanIcon,
   ShapesIcon,
   SplineIcon,
   SquareDashedIcon,
   SquarePlusIcon,
+  StickyNoteIcon,
+  TypeIcon,
   XIcon,
 } from "lucide-react"
 import {
@@ -132,6 +145,30 @@ import {
   type ConnectorData,
   type Side,
 } from "@/features/canvas/connectors"
+import {
+  convertedLines,
+  DEFAULT_NOTE,
+  DEFAULT_TEXT,
+  firstLine,
+  NOTE_COLORS,
+  NOTE_MAX_WIDTH,
+  NOTE_MIN_HEIGHT,
+  NOTE_MIN_WIDTH,
+  noteToTask,
+  TEXT_COLORS,
+  TEXT_MIN_HEIGHT,
+  TEXT_MIN_WIDTH,
+  TEXT_SIZES,
+  type NoteColor,
+  type TextColor,
+  type TextSize,
+} from "@/features/canvas/notes"
+import {
+  NoteCardNode,
+  TextCardNode,
+  type NoteNode,
+  type TextNode,
+} from "@/features/canvas/note-node"
 import { freeSpot } from "@/features/canvas/placement"
 import { quickPlace, quickPlaceAfter } from "@/features/canvas/quick-create"
 import { QuickCreateField } from "@/features/canvas/quick-create-field"
@@ -141,6 +178,7 @@ import {
   openTasksOf,
   otherProjectSection,
   projectMoves,
+  sectionProject,
   type ProjectMove,
 } from "@/features/canvas/project-sections"
 import { CanvasSaver, type SaverState } from "@/features/canvas/saver"
@@ -164,6 +202,7 @@ import {
 } from "@/features/canvas/section-node"
 import {
   addCard,
+  addElement,
   addSection,
   CARD_HEIGHT,
   CARD_MAX_WIDTH,
@@ -180,8 +219,11 @@ import {
   type Card,
   type Fields,
   type Geometry,
+  type ElementKind,
   type Item,
+  type Note,
   type Section,
+  type Text,
 } from "@/features/canvas/sync"
 import {
   PROJECT_DRAG_TYPE,
@@ -216,12 +258,17 @@ import { parseRouteId } from "@/lib/route-id"
 import { SharedBlockerProvider, useSharedBlocker } from "@/lib/shared-blocker"
 import { browserTimezone } from "@/lib/timezone"
 
-const nodeTypes: NodeTypes = { task: TaskCardNode, section: SectionCardNode }
+const nodeTypes: NodeTypes = {
+  task: TaskCardNode,
+  section: SectionCardNode,
+  note: NoteCardNode,
+  text: TextCardNode,
+}
 const edgeTypes: EdgeTypes = { connector: ConnectorEdgeView }
 
-type CanvasNode = TaskNode | SectionNode
+type CanvasNode = TaskNode | SectionNode | NoteNode | TextNode
 
-type Tool = "select" | "task" | "section" | "connector"
+type Tool = "select" | "task" | "note" | "text" | "section" | "connector"
 
 /** React Flow layers: sections under the cards, a section in one above it. */
 const SECTION_LAYER = -30000
@@ -229,6 +276,31 @@ const INNER_SECTION_LAYER = -20000
 
 const isSection = (item: Item | undefined): item is Section =>
   item?.kind === "section"
+
+/** A note or a text (#222): drawn by its words, with no task. */
+const isElement = (item: Item | undefined): item is Note | Text =>
+  item?.kind === "note" || item?.kind === "text"
+
+/**
+ * The size to save for a note or a text, from its measured size: whole
+ * pixels, a note within its limits (spec 6.6).
+ */
+function elementSize(
+  item: Note | Text,
+  size: { width: number; height: number }
+): { width: number; height: number } {
+  const width = Math.round(size.width)
+  const height = Math.round(size.height)
+  return item.kind === "note"
+    ? {
+        width: Math.min(Math.max(width, NOTE_MIN_WIDTH), NOTE_MAX_WIDTH),
+        height: Math.max(height, NOTE_MIN_HEIGHT),
+      }
+    : {
+        width: Math.max(width, TEXT_MIN_WIDTH),
+        height: Math.max(height, TEXT_MIN_HEIGHT),
+      }
+}
 
 /** The page under a task's details: the canvas itself. */
 export const canvasPage = (id: number) => `/canvas/${id}`
@@ -556,13 +628,15 @@ function WidthField({
 }
 
 /**
- * The left tool bar (spec 5.1): Select (V), Task (K), Section (F) and
- * Connector (C) for now.
+ * The left tool bar (spec 5.1): Select (V), Task (K), Note (N), Text (T),
+ * Section (F) and Connector (C) for now.
  */
 function ToolBar({ tool, onTool }: { tool: Tool; onTool(tool: Tool): void }) {
   const tools = [
     { id: "select", label: "Select", key: "V", Icon: MousePointer2Icon },
     { id: "task", label: "Task", key: "K", Icon: SquarePlusIcon },
+    { id: "note", label: "Note", key: "N", Icon: StickyNoteIcon },
+    { id: "text", label: "Text", key: "T", Icon: TypeIcon },
     { id: "section", label: "Section", key: "F", Icon: SquareDashedIcon },
     { id: "connector", label: "Connector", key: "C", Icon: SplineIcon },
   ] as const
@@ -654,12 +728,15 @@ function SectionDrawer({
 }
 
 /**
- * Over the canvas (under its panels) while the Task tool is on: a click
- * opens Quick Create's field there. In screen pixels, as SectionDrawer.
+ * Over the canvas (under its panels) while the Task, Note or Text tool is
+ * on: a click opens Quick Create's field there, or puts a note or a text
+ * there. In screen pixels, as SectionDrawer.
  */
-function TaskPlacer({
+function Placer({
+  hint,
   onPlace,
 }: {
+  hint: string
   onPlace(point: { x: number; y: number }): void
 }) {
   return (
@@ -674,7 +751,7 @@ function TaskPlacer({
       }}
     >
       <p className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-xs">
-        Click where the new task goes. Esc to stop.
+        {hint}
       </p>
     </div>
   )
@@ -873,6 +950,124 @@ function ConnectorBar({
   )
 }
 
+/**
+ * What the selection bar offers for one note (#222): its color, Edit and
+ * "Convert to task" (spec 6.4; off for an empty note, there is nothing to
+ * make a task of).
+ */
+function NoteControls({
+  note,
+  converting,
+  editing,
+  onColor,
+  onEdit,
+  onConvert,
+}: {
+  note: Note
+  converting: boolean
+  /** Being typed in: its text is saved as Convert is pressed. */
+  editing: boolean
+  onColor(color: NoteColor): void
+  onEdit(): void
+  onConvert(): void
+}) {
+  const empty = !editing && note.data.text.trim() === ""
+  return (
+    <>
+      <NativeSelect
+        aria-label="Color"
+        value={note.data.color}
+        onChange={(event) => onColor(event.target.value as NoteColor)}
+        size="sm"
+      >
+        {NOTE_COLORS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <Button size="sm" variant="ghost" onClick={onEdit}>
+        <PencilIcon data-icon="inline-start" aria-hidden="true" />
+        Edit
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={empty || converting}
+        title={empty ? "Write something in the note first" : undefined}
+        onClick={onConvert}
+      >
+        {converting ? (
+          <LoaderCircleIcon
+            data-icon="inline-start"
+            aria-hidden="true"
+            className="animate-spin"
+          />
+        ) : (
+          <ListPlusIcon data-icon="inline-start" aria-hidden="true" />
+        )}
+        Convert to task
+      </Button>
+    </>
+  )
+}
+
+/** What the selection bar offers for one text (#222): size, bold, color, Edit. */
+function TextControls({
+  text,
+  onChange,
+  onEdit,
+}: {
+  text: Text
+  onChange(data: Partial<Text["data"]>): void
+  onEdit(): void
+}) {
+  return (
+    <>
+      <NativeSelect
+        aria-label="Size"
+        value={text.data.size}
+        onChange={(event) => onChange({ size: event.target.value as TextSize })}
+        size="sm"
+      >
+        {TEXT_SIZES.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <Button
+        size="icon-sm"
+        variant={text.data.bold ? "secondary" : "ghost"}
+        aria-label="Bold"
+        title="Bold"
+        aria-pressed={text.data.bold}
+        onClick={() => onChange({ bold: !text.data.bold })}
+      >
+        <BoldIcon aria-hidden="true" />
+      </Button>
+      <NativeSelect
+        aria-label="Color"
+        value={text.data.color}
+        onChange={(event) =>
+          onChange({ color: event.target.value as TextColor })
+        }
+        size="sm"
+      >
+        {TEXT_COLORS.map((c) => (
+          <NativeSelectOption key={c.value} value={c.value}>
+            {c.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <Button size="sm" variant="ghost" onClick={onEdit}>
+        <PencilIcon data-icon="inline-start" aria-hidden="true" />
+        Edit
+      </Button>
+    </>
+  )
+}
+
 function Editor({
   canvasId,
   detail,
@@ -930,6 +1125,7 @@ function Editor({
     projectById: ReadonlyMap<number, Project>
     board: readonly Task[]
     measured: Record<string, { width: number; height: number }>
+    lines: readonly Connector[]
   }>(null)
   // The cards' "Move task back" and "Take card out of section", read when
   // pressed: the nodes keep the same data between renders (memo).
@@ -958,6 +1154,17 @@ function Editor({
   const [targetLabel, setTargetLabel] = useState<string | undefined>()
   /** Quick Create's field: the canvas point its card goes to. */
   const [quick, setQuick] = useState<{ x: number; y: number } | null>(null)
+  /** The note or text whose words are being edited (#222). */
+  const [editing, setEditing] = useState<string | null>(null)
+  /** The note being turned into a task, while its task is made. */
+  const [converting, setConverting] = useState<string | null>(null)
+  /**
+   * Notes and texts made, edited or restyled here: their stored size
+   * follows the size React Flow measures (see the effect below). Only
+   * these, so the size an item has in another browser (another font) never
+   * makes a save on load.
+   */
+  const resized = useRef(new Set<string>())
   /** Items waiting for "Remove section only / and its contents". */
   const [removing, setRemoving] = useState<string[] | null>(null)
   const paneRef = useRef<HTMLDivElement>(null)
@@ -1009,14 +1216,17 @@ function Editor({
       ),
     [items, sections]
   )
-  // The items as they lie: a card is as high as its title makes it.
+  // The items as they lie: a card is as high as its title makes it, a
+  // note or a text as big as its words.
   const laid = useMemo(
     () =>
-      items.map((i) =>
-        i.kind === "task" && measured[i.clientId]
-          ? { ...i, height: measured[i.clientId].height }
-          : i
-      ),
+      items.map((i) => {
+        const size = measured[i.clientId]
+        if (!size) return i
+        if (i.kind === "task") return { ...i, height: size.height }
+        if (isElement(i)) return { ...i, ...size }
+        return i
+      }),
     [items, measured]
   )
   const onCanvas = useMemo(() => new Set(cards.map((c) => c.taskId)), [cards])
@@ -1104,6 +1314,61 @@ function Editor({
     [itemById, saver]
   )
 
+  /**
+   * The end of editing a note or a text: its new words (null: unchanged).
+   * A text left empty goes; an empty note stays, as a sticker to fill later.
+   */
+  const finishEdit = useCallback(
+    (clientId: string, text: string | null) => {
+      setEditing((now) => (now === clientId ? null : now))
+      const item = itemById.get(clientId)
+      if (!isElement(item)) return
+      const words = text ?? item.data.text
+      if (item.kind === "text" && words.trim() === "") {
+        saver.change((o) => removeItems(o, [clientId]))
+        setSelected((s) =>
+          s.has(clientId) ? new Set([...s].filter((id) => id !== clientId)) : s
+        )
+        setAnnouncement("Removed the empty text.")
+        return
+      }
+      // Its size is already followed: edit() and placeElement mark it.
+      if (text === null) return
+      saver.change((o) =>
+        changeItems(o, [{ clientId, fields: { data: { ...item.data, text } } }])
+      )
+    },
+    [itemById, saver]
+  )
+
+  // Each note's and text's data, made again only when the items or the
+  // edited one change, not on every pointer move of a drag: the same data
+  // lets memo(NoteCardNode) skip the items that did not change.
+  const elementData = useMemo(() => {
+    const byId = new Map<string, NoteNode["data"] | TextNode["data"]>()
+    for (const item of items) {
+      const editingIt = editing === item.clientId
+      if (item.kind === "note") {
+        byId.set(item.clientId, {
+          text: item.data.text,
+          color: item.data.color,
+          editing: editingIt,
+          onDone: finishEdit,
+        })
+      } else if (item.kind === "text") {
+        byId.set(item.clientId, {
+          text: item.data.text,
+          size: item.data.size,
+          bold: item.data.bold,
+          color: item.data.color,
+          editing: editingIt,
+          onDone: finishEdit,
+        })
+      }
+    }
+    return byId
+  }, [items, editing, finishEdit])
+
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
       const now = live[item.clientId]
@@ -1187,8 +1452,37 @@ function Editor({
         },
       ]
     })
-    return [...sectionNodes, ...cardNodes]
+    const elementNodes = items.flatMap((item): (NoteNode | TextNode)[] => {
+      if (item.kind === "note") {
+        return [
+          {
+            ...placed(item),
+            type: "note",
+            zIndex: item.z,
+            ariaLabel: item.data.text.trim()
+              ? `Note: ${firstLine(item.data.text)}`
+              : "Empty note",
+            data: elementData.get(item.clientId) as NoteNode["data"],
+          },
+        ]
+      }
+      if (item.kind === "text") {
+        return [
+          {
+            ...placed(item),
+            type: "text",
+            zIndex: item.z,
+            ariaLabel: `Text: ${firstLine(item.data.text) || "empty"}`,
+            data: elementData.get(item.clientId) as TextNode["data"],
+          },
+        ]
+      }
+      return []
+    })
+    return [...sectionNodes, ...cardNodes, ...elementNodes]
   }, [
+    items,
+    elementData,
     counts,
     sections,
     cards,
@@ -1209,12 +1503,23 @@ function Editor({
 
   /** What an item is called in a line's name and in "Connect to…". */
   const nameOf = useCallback(
-    (item: Item | undefined) =>
-      item === undefined
-        ? "an item"
-        : item.kind === "task"
-          ? `“${tasksById.get(item.taskId)?.title ?? "card"}”`
-          : `the section “${item.data.name}”`,
+    (item: Item | undefined) => {
+      if (item === undefined) return "an item"
+      switch (item.kind) {
+        case "task":
+          return `“${tasksById.get(item.taskId)?.title ?? "card"}”`
+        case "section":
+          return `the section “${item.data.name}”`
+        case "note":
+          return item.data.text.trim()
+            ? `the note “${firstLine(item.data.text)}”`
+            : "an empty note"
+        case "text":
+          return item.data.text.trim()
+            ? `the text “${firstLine(item.data.text)}”`
+            : "an empty text"
+      }
+    },
     [tasksById]
   )
 
@@ -1655,7 +1960,10 @@ function Editor({
     const list = all.flatMap((id) => itemById.get(id) ?? [])
     const named = list.filter(isSection)
     const kept = mode === "only" && changes.length > 0
-    if (named.length === 0) {
+    if (editing !== null && gone.has(editing)) setEditing(null)
+    if (list.length === 1 && isElement(list[0])) {
+      setAnnouncement(`Removed ${nameOf(list[0])} from the canvas.`)
+    } else if (named.length === 0 && list.every((i) => i.kind === "task")) {
       setAnnouncement(
         list.length === 1
           ? `Removed “${tasksById.get((list[0] as Card).taskId)?.title ?? "card"}” from the canvas. The task stays in Tasks.`
@@ -1675,8 +1983,10 @@ function Editor({
   /** Puts a task's card with its middle at a point of the canvas. */
   function addAt(task: Task, point: { x: number; y: number }) {
     if (onCanvas.has(task.id)) return
-    // Measured heights where known: a card's height follows its title.
-    const rects = laid.filter((i) => i.kind === "task")
+    // Measured sizes where known: a card's height follows its title, a
+    // note's or a text's size its words. Sections hold items, so they do
+    // not count.
+    const rects = laid.filter((i) => !isSection(i))
     const size = { width: CARD_WIDTH, height: CARD_HEIGHT }
     const spot = freeSpot(rects, point, size)
     const z = cards.reduce((top, c) => Math.max(top, c.z), 0) + 1
@@ -1871,6 +2181,174 @@ function Editor({
             height: Math.abs(b.y - a.y),
           }
     )
+  }
+
+  /**
+   * A new note or text at a canvas point (#222): a note with its middle
+   * there, a text starting there; in the section under it, if any, on top
+   * of the other items, and open for typing.
+   */
+  function placeElement(kind: ElementKind, point: { x: number; y: number }) {
+    setTool("select")
+    const size =
+      kind === "note"
+        ? { width: NOTE_MIN_WIDTH, height: NOTE_MIN_HEIGHT }
+        : { width: 160, height: 32 }
+    const rect = {
+      x: Math.round(kind === "note" ? point.x - size.width / 2 : point.x),
+      y: Math.round(point.y - size.height / 2),
+      ...size,
+    }
+    const clientId = crypto.randomUUID()
+    const data = kind === "note" ? DEFAULT_NOTE : DEFAULT_TEXT
+    const z =
+      items.reduce((top, i) => (isSection(i) ? top : Math.max(top, i.z)), 0) + 1
+    const probe: Item =
+      kind === "note"
+        ? {
+            kind,
+            clientId,
+            id: null,
+            parent: null,
+            z,
+            ...rect,
+            data: DEFAULT_NOTE,
+          }
+        : {
+            kind,
+            clientId,
+            id: null,
+            parent: null,
+            z,
+            ...rect,
+            data: DEFAULT_TEXT,
+          }
+    const parent = dropTarget(laid, probe, rect)
+    resized.current.add(clientId)
+    // Its size known from the first render: React Flow hides a node it has
+    // not measured yet, and a hidden field would not take the focus.
+    setMeasured((m) => ({ ...m, [clientId]: size }))
+    saver.change((o) =>
+      addElement(o, { clientId, kind, parent, data, ...rect, z })
+    )
+    setSelected(new Set([clientId]))
+    setSelectedLines(new Set())
+    setEditing(clientId)
+    setAnnouncement(
+      kind === "note"
+        ? "Added a note. Type its text, then press Escape."
+        : "Added a text. Type it, then press Escape."
+    )
+  }
+
+  /** Opens a note's or a text's words for editing. */
+  function edit(clientId: string) {
+    if (!isElement(itemById.get(clientId))) return
+    resized.current.add(clientId)
+    setSelected(new Set([clientId]))
+    setEditing(clientId)
+  }
+
+  /** A note's color, or a text's size, bold or color, from the bar. */
+  function restyle(clientId: string, data: Note["data"] | Text["data"]) {
+    resized.current.add(clientId)
+    saver.change((o) => changeItems(o, [{ clientId, fields: { data } }]))
+  }
+
+  /**
+   * "Convert to task" (spec 6.4): makes the task (in the project of the
+   * active project section the note lies in, as Quick Create does), then
+   * in one change the note goes and the task's card takes its place, its
+   * section and its lines. A failed POST leaves the note as it was.
+   */
+  async function convertNote(noteId: string) {
+    // Pressed while the note is typed in: leaving the field has just saved
+    // its text, so the note is read as it is now.
+    const note = itemsNow().get(noteId)
+    if (note?.kind !== "note" || converting !== null) return
+    const made = noteToTask(note.data.text)
+    if (!made) {
+      setAnnouncement("The note is empty, so there is no task to make.")
+      return
+    }
+    setEditing(null)
+    const under = note.parent ? itemById.get(note.parent) : undefined
+    if (isSection(under) && under.projectId !== null && !projects.data) {
+      setProblem(
+        projects.isError
+          ? "The projects could not be loaded, so a note in a project section cannot be converted yet."
+          : "The projects are still loading. Try again in a moment."
+      )
+      return
+    }
+    const found = sectionProject(under, projectById)
+    const project = found?.status === "active" ? found : null
+    setConverting(note.clientId)
+    let created: Task
+    try {
+      created = await createTask.mutateAsync({
+        title: made.title,
+        ...(made.description !== null ? { description: made.description } : {}),
+        priority: DEFAULT_PRIORITY,
+        ...(project ? { project_id: project.id } : {}),
+      })
+    } catch (error) {
+      // 409: the project was archived since the list loaded.
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: projectOptionsKey })
+      }
+      setProblem(
+        `Could not convert the note: ${describeError(error)} The note stays.`
+      )
+      return
+    } finally {
+      setConverting(null)
+    }
+    // The server has answered: the canvas as it is now. The card goes in
+    // the note's section only if a card there gets the same project, so a
+    // task's project and its card's section never disagree.
+    const now = itemsNow()
+    // A note taken off meanwhile (in another tab, say) still leaves its
+    // place to the card: the task exists now and belongs on the canvas.
+    const at = now.get(note.clientId) ?? note
+    const section = at.parent !== null ? now.get(at.parent) : undefined
+    const there = sectionProject(section, latest.current!.projectById)
+    const same =
+      ((there?.status === "active" ? there.id : null) ?? null) ===
+      (project?.id ?? null)
+    const parent =
+      isSection(section) && same && !section.closed ? at.parent : null
+    const clientId = crypto.randomUUID()
+    const lines = convertedLines(latest.current!.lines, note.clientId, clientId)
+    saver.change((o) =>
+      addCard(removeItems(o, [note.clientId]), {
+        clientId,
+        taskId: created.id,
+        parent,
+        x: at.x,
+        y: at.y,
+        width: Math.min(
+          Math.max(Math.round(at.width), CARD_MIN_WIDTH),
+          CARD_MAX_WIDTH
+        ),
+        height: CARD_HEIGHT,
+        z: at.z,
+      })
+    )
+    if (lines.remove.length > 0) {
+      saver.changeConnectors((o) => {
+        let next = removeConnectors(o, lines.remove)
+        for (const line of lines.add) next = addConnector(next, line)
+        return next
+      })
+    }
+    setSelected(new Set([clientId]))
+    setSelectedLines(new Set())
+    const text = project
+      ? `Converted the note to the task “${created.title}” in ${project.name}.`
+      : `Converted the note to the task “${created.title}”.`
+    setAnnouncement(text)
+    setNotice({ text })
   }
 
   function middleOfView() {
@@ -2125,14 +2603,7 @@ function Editor({
         [...changes].map(([clientId, fields]) => ({ clientId, fields }))
       )
     )
-    const what =
-      roots.length === 1
-        ? `“${
-            isSection(roots[0])
-              ? roots[0].data.name
-              : (tasksById.get(roots[0].taskId)?.title ?? "card")
-          }”`
-        : `${roots.length} items`
+    const what = roots.length === 1 ? nameOf(roots[0]) : `${roots.length} items`
     const into = sectionId ? itemById.get(sectionId) : undefined
     setAnnouncement(
       isSection(into)
@@ -2162,15 +2633,43 @@ function Editor({
       projectById,
       board: board.data ?? [],
       measured,
+      lines,
     }
   })
 
+  // The stored size of a note or text made, edited or restyled here follows
+  // its measured size once its edit has ended: compared on every new
+  // measurement, so a size that changes later (the field goes, a font
+  // loads) is saved too, and one that does not change saves nothing.
+  useEffect(() => {
+    const changes: { clientId: string; fields: Fields }[] = []
+    for (const id of resized.current) {
+      const item = itemById.get(id)
+      if (!isElement(item)) {
+        // Taken off the canvas.
+        resized.current.delete(id)
+        continue
+      }
+      const size = measured[id]
+      if (editing === id || !size) continue
+      const next = elementSize(item, size)
+      if (
+        next.width !== Math.round(item.width) ||
+        next.height !== Math.round(item.height)
+      ) {
+        changes.push({ clientId: id, fields: next })
+      }
+    }
+    if (changes.length > 0) saver.change((o) => changeItems(o, changes))
+  }, [measured, itemById, editing, saver])
+
   /**
-   * Keys with focus on the canvas: Enter opens the focused card or renames
-   * the focused section, Delete and Backspace take the selected items off;
-   * V, K and F pick a tool, Esc puts the Task or Section tool away, and
-   * Enter with one of them opens Quick Create or puts a section in the
-   * middle of the view; Shift+1, Shift+0 and Ctrl+0 (spec 6.1).
+   * Keys with focus on the canvas: Enter opens the focused card, renames
+   * the focused section or edits the focused note or text, Delete and
+   * Backspace take the selected items off; V, K, N, T, F and C pick a tool,
+   * Esc puts it away, and Enter with one of them opens Quick Create or puts
+   * a note, a text or a section in the middle of the view; Shift+1,
+   * Shift+0 and Ctrl+0 (spec 6.1).
    */
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
@@ -2191,6 +2690,14 @@ function Editor({
     }
     if (plain && (event.key === "k" || event.key === "K")) {
       setTool("task")
+      return
+    }
+    if (plain && (event.key === "n" || event.key === "N")) {
+      setTool("note")
+      return
+    }
+    if (plain && (event.key === "t" || event.key === "T")) {
+      setTool("text")
       return
     }
     if (plain && (event.key === "c" || event.key === "C")) {
@@ -2215,6 +2722,11 @@ function Editor({
         openQuick(middleOfView())
         return
       }
+      if (tool === "note" || tool === "text") {
+        event.preventDefault()
+        placeElement(tool, middleOfView())
+        return
+      }
       if (tool === "section") {
         event.preventDefault()
         const middle = middleOfView()
@@ -2231,6 +2743,9 @@ function Editor({
       if (item?.kind === "task") {
         event.preventDefault()
         open(item.taskId)
+      } else if (isElement(item)) {
+        event.preventDefault()
+        edit(item.clientId)
       } else if (item) {
         event.preventDefault()
         editName(item.clientId)
@@ -2337,9 +2852,11 @@ function Editor({
             connectionMode={ConnectionMode.Loose}
             onConnectEnd={onConnectEnd}
             isValidConnection={(c) => c.source !== c.target}
-            onNodeDoubleClick={(_, node) =>
-              node.type === "task" ? open(node.data.task.id) : editName(node.id)
-            }
+            onNodeDoubleClick={(_, node) => {
+              if (node.type === "task") open(node.data.task.id)
+              else if (node.type === "section") editName(node.id)
+              else edit(node.id)
+            }}
             onMoveEnd={(_, viewport: Viewport) =>
               storeViewport(canvasId, viewport)
             }
@@ -2369,8 +2886,21 @@ function Editor({
               <ConnectorDrawer itemAt={itemAt} onConnect={connect} />
             )}
             {tool === "task" && (
-              <TaskPlacer
+              <Placer
+                hint="Click where the new task goes. Esc to stop."
                 onPlace={(point) => openQuick(flow.screenToFlowPosition(point))}
+              />
+            )}
+            {(tool === "note" || tool === "text") && (
+              <Placer
+                hint={
+                  tool === "note"
+                    ? "Click where the note goes. Esc to stop."
+                    : "Click where the text goes. Esc to stop."
+                }
+                onPlace={(point) =>
+                  placeElement(tool, flow.screenToFlowPosition(point))
+                }
               />
             )}
             {quick && (
@@ -2416,9 +2946,38 @@ function Editor({
                       ? "1 card selected"
                       : `${selectedCards.length} cards selected`
                     : selectedItems.length === 1
-                      ? "1 section selected"
+                      ? `1 ${selectedItems[0].kind === "section" ? "section" : selectedItems[0].kind} selected`
                       : `${selectedItems.length} items selected`}
                 </span>
+                {selectedItems.length === 1 &&
+                  selectedItems[0].kind === "note" && (
+                    <NoteControls
+                      key={selectedItems[0].clientId}
+                      note={selectedItems[0]}
+                      converting={converting === selectedItems[0].clientId}
+                      editing={editing === selectedItems[0].clientId}
+                      onColor={(color) => {
+                        const note = selectedItems[0] as Note
+                        restyle(note.clientId, { ...note.data, color })
+                      }}
+                      onEdit={() => edit(selectedItems[0].clientId)}
+                      onConvert={() =>
+                        void convertNote(selectedItems[0].clientId)
+                      }
+                    />
+                  )}
+                {selectedItems.length === 1 &&
+                  selectedItems[0].kind === "text" && (
+                    <TextControls
+                      key={selectedItems[0].clientId}
+                      text={selectedItems[0]}
+                      onChange={(fields) => {
+                        const text = selectedItems[0] as Text
+                        restyle(text.clientId, { ...text.data, ...fields })
+                      }}
+                      onEdit={() => edit(selectedItems[0].clientId)}
+                    />
+                  )}
                 {onlyCards && selectedCards.length === 1 && (
                   <WidthField
                     key={selectedCards[0].clientId}
@@ -2514,7 +3073,11 @@ function Editor({
                           <span className="truncate">
                             {item.kind === "task"
                               ? (tasksById.get(item.taskId)?.title ?? "Card")
-                              : `Section: ${item.data.name}`}
+                              : item.kind === "section"
+                                ? `Section: ${item.data.name}`
+                                : item.kind === "note"
+                                  ? `Note: ${firstLine(item.data.text) || "empty"}`
+                                  : `Text: ${firstLine(item.data.text) || "empty"}`}
                           </span>
                         </DropdownMenuItem>
                       ))}
@@ -2551,7 +3114,7 @@ function Editor({
               <p className="max-w-xs rounded-lg border bg-card/90 p-4 text-center text-sm text-muted-foreground shadow-xs">
                 This canvas is empty. Drag a task from the panel, or press +
                 next to it to put it in the middle of the view. To create a new
-                task, double-click the canvas or press K.
+                task, double-click the canvas or press K; for a note, press N.
               </p>
             </div>
           )}

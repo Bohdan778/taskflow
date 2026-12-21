@@ -379,7 +379,8 @@ export function facingSide(
 
 /**
  * The item under a point of the canvas that a line there would join: a
- * card before a section, a section inside another before the outer one.
+ * card, a note or a text before a section, a section inside another before
+ * the outer one.
  * Items in `hidden` (in a collapsed section) are not there.
  */
 export function itemUnder(
@@ -387,7 +388,8 @@ export function itemUnder(
   hidden: ReadonlySet<string>,
   point: { x: number; y: number }
 ): Item | undefined {
-  const rank = (i: Item) => (i.kind === "task" ? 2 : i.parent !== null ? 1 : 0)
+  const rank = (i: Item) =>
+    i.kind !== "section" ? 2 : i.parent !== null ? 1 : 0
   return items
     .filter((i) => {
       if (hidden.has(i.clientId)) return false

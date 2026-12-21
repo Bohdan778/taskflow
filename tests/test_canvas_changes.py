@@ -243,8 +243,8 @@ async def test_an_empty_batch_changes_nothing(client, auth_headers, canvas):
     assert content["canvas"]["updated_at"] == canvas["updated_at"]
 
 
-@pytest.mark.parametrize("kind", ["note", "text", "shape", "drawing", "board"])
-async def test_kinds_other_than_task_are_not_taken_yet(client, auth_headers, canvas, kind):
+@pytest.mark.parametrize("kind", ["shape", "drawing", "board"])
+async def test_kinds_of_later_stages_are_not_taken_yet(client, auth_headers, canvas, kind):
     t = await _task(client, auth_headers)
     r = await _post(client, auth_headers, canvas["id"], create=[card(t["id"], kind=kind)])
     assert r.status_code == 422, r.text

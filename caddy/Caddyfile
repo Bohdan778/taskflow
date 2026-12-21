@@ -70,11 +70,24 @@
 		request_body @upload {
 			max_size 11MiB
 		}
+		# A canvas's batch of changes (#222): up to 2000 items in one POST,
+		# each with data of up to 64 kB. 2000 notes of 2000 Cyrillic
+		# characters come to about 8 MB of JSON, so 16 MiB covers notes and
+		# text with room to spare. Drawings (#224) are the first items that
+		# could go past it; that stage decides whether the client splits a
+		# batch by size instead.
+		@canvas_changes {
+			method POST
+			path_regexp ^/api/v1/canvases/[0-9]+/changes$
+		}
+		request_body @canvas_changes {
+			max_size 16MiB
+		}
 		# Every other request: JSON of a few kB (descriptions stop at 5000
 		# characters, #253). Over 1 MiB is refused with 413.
 		@other not {
 			method POST
-			path_regexp ^/api/v1/tasks/[0-9]+/attachments$
+			path_regexp ^/api/v1/(tasks/[0-9]+/attachments|canvases/[0-9]+/changes)$
 		}
 		request_body @other {
 			max_size 1MiB

@@ -4744,13 +4744,21 @@
                 },
                 {
                   "$ref": "#/components/schemas/SectionItemCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/NoteItemCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/TextItemCreate"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
+                  "note": "#/components/schemas/NoteItemCreate",
                   "section": "#/components/schemas/SectionItemCreate",
-                  "task": "#/components/schemas/TaskItemCreate"
+                  "task": "#/components/schemas/TaskItemCreate",
+                  "text": "#/components/schemas/TextItemCreate"
                 }
               }
             },
@@ -4855,7 +4863,7 @@
           "id"
         ],
         "title": "ItemUpdate",
-        "description": "Fields of one item to change; those left out stay. Whether a value\nfits the item's kind (a card's width, a section's data) is checked\nagainst the item. The kind, the task and the client_id of an item never\nchange. A section's data is replaced whole."
+        "description": "Fields of one item to change; those left out stay. Whether a value\nfits the item's kind (a card's width, a section's or a note's data) is\nchecked against the item. The kind, the task and the client_id of an\nitem never change. Data is replaced whole: what it leaves out takes its\ndefault."
       },
       "Liveness": {
         "properties": {
@@ -4870,6 +4878,120 @@
           "status"
         ],
         "title": "Liveness"
+      },
+      "NoteData": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Text",
+            "default": ""
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "yellow",
+              "orange",
+              "red",
+              "pink",
+              "violet",
+              "blue",
+              "green",
+              "gray"
+            ],
+            "title": "Color",
+            "default": "yellow"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "NoteData",
+        "description": "A note (#222, spec 6.6): plain text of up to 2000 characters, line\nbreaks and spaces kept as typed (it may be empty), on one of the\npalette's colors, yellow by default."
+      },
+      "NoteItemCreate": {
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "note",
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 480.0,
+            "minimum": 40.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 40.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z",
+            "default": 0
+          },
+          "data": {
+            "$ref": "#/components/schemas/NoteData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "client_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "NoteItemCreate",
+        "description": "A note (#222). It has no task or project; in a project section it\nchanges nothing (spec 6.5)."
       },
       "PasswordChange": {
         "properties": {
@@ -6077,6 +6199,144 @@
           "linked_at"
         ],
         "title": "TelegramStatus"
+      },
+      "TextData": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Text",
+            "default": ""
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l",
+              "xl"
+            ],
+            "title": "Size",
+            "default": "m"
+          },
+          "bold": {
+            "type": "boolean",
+            "title": "Bold",
+            "default": false
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "default"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "yellow",
+                  "orange",
+                  "red",
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "gray"
+                ]
+              }
+            ],
+            "title": "Color",
+            "default": "default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TextData",
+        "description": "A text on the canvas (#222, spec 6.6): a caption without a\nbackground, in size S, M, L or XL, bold or not, in the text's own color\n(default) or one of the palette's."
+      },
+      "TextItemCreate": {
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "text",
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z",
+            "default": 0
+          },
+          "data": {
+            "$ref": "#/components/schemas/TextData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "client_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "TextItemCreate",
+        "description": "A text (#222): as big as its words, so any positive size."
       },
       "TimeAllocation": {
         "properties": {

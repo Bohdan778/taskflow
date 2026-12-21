@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   addCard,
+  addElement,
   addSection,
   applyResult,
   buildBatch,
@@ -264,7 +265,7 @@ describe("sections (#218)", () => {
       section(2, { parent_id: 1, data: { name: "Inner" } }),
       item(3, 7, { parent_id: 2 }),
       item(4, 8, { parent_id: 99 }), // a section not loaded: none
-      item(5, 9, { kind: "note", task_id: null }),
+      item(5, 9, { kind: "shape", task_id: null }), // not drawn yet (#223)
     ]
     expect(itemsOf(items, emptyOverlay)).toEqual([
       expect.objectContaining({
@@ -535,5 +536,116 @@ describe("project sections (#219)", () => {
     const create = buildBatch([], next).body!.items!.create!
     expect(create[0]).toMatchObject({ client_id: "kept", project_id: 4 })
     expect(create[1]).not.toHaveProperty("project_id")
+  })
+})
+
+describe("notes and text (#222)", () => {
+  const note = item(5, 0, {
+    kind: "note",
+    task_id: null,
+    width: 200,
+    height: 120,
+    data: { text: "Ask Artem", color: "blue" },
+  })
+  const text = item(6, 0, {
+    kind: "text",
+    task_id: null,
+    width: 90,
+    height: 32,
+    data: { text: "Launch", size: "xl", bold: true, color: "default" },
+  })
+
+  it("draws them from the server with their data", () => {
+    expect(itemsOf([note, text], emptyOverlay)).toEqual([
+      expect.objectContaining({
+        kind: "note",
+        clientId: "c-5",
+        width: 200,
+        data: { text: "Ask Artem", color: "blue" },
+      }),
+      expect.objectContaining({
+        kind: "text",
+        clientId: "c-6",
+        data: { text: "Launch", size: "xl", bold: true, color: "default" },
+      }),
+    ])
+  })
+
+  it("lays an edited text over the server's", () => {
+    const overlay = changeItems(emptyOverlay, [
+      {
+        clientId: "c-5",
+        fields: { data: { text: "Ask Artem today", color: "green" } },
+      },
+    ])
+    expect(itemsOf([note], overlay)[0]).toEqual(
+      expect.objectContaining({
+        data: { text: "Ask Artem today", color: "green" },
+      })
+    )
+    expect(buildBatch([note], overlay).body).toEqual({
+      items: {
+        update: [{ id: 5, data: { text: "Ask Artem today", color: "green" } }],
+      },
+    })
+  })
+
+  it("creates a new note and a new text in a section", () => {
+    let overlay = addElement(emptyOverlay, {
+      clientId: "n",
+      kind: "note",
+      parent: "s",
+      data: { text: "", color: "yellow" },
+      ...geometry,
+    })
+    overlay = addElement(overlay, {
+      clientId: "t",
+      kind: "text",
+      parent: null,
+      data: { text: "Hi", size: "m", bold: false, color: "red" },
+      ...geometry,
+    })
+    expect(itemsOf([], overlay)).toEqual([
+      expect.objectContaining({ kind: "note", clientId: "n", id: null }),
+      expect.objectContaining({ kind: "text", clientId: "t", id: null }),
+    ])
+    expect(buildBatch([], overlay).body).toEqual({
+      items: {
+        create: [
+          {
+            client_id: "n",
+            kind: "note",
+            parent_client_id: "s",
+            ...geometry,
+            data: { text: "", color: "yellow" },
+          },
+          {
+            client_id: "t",
+            kind: "text",
+            ...geometry,
+            data: { text: "Hi", size: "m", bold: false, color: "red" },
+          },
+        ],
+      },
+    })
+  })
+
+  it("forgets a note taken off before it went out", () => {
+    const overlay = removeItems(
+      addElement(emptyOverlay, {
+        clientId: "n",
+        kind: "note",
+        parent: null,
+        data: { text: "", color: "yellow" },
+        ...geometry,
+      }),
+      ["n"]
+    )
+    expect(overlay.size).toBe(0)
+  })
+
+  it("leaves out kinds it does not draw yet", () => {
+    const shape = item(7, 0, { kind: "shape", task_id: null })
+    expect(itemsOf([shape], emptyOverlay)).toEqual([])
   })
 })

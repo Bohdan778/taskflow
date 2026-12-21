@@ -4,7 +4,7 @@
  * What the server has is the canvas query's data; what the user did since
  * and the server has not confirmed is an overlay on top of it, one entry per
  * item (by client_id, the node id on the canvas): a task card or, from #218,
- * a section. The editor draws the items as `itemsOf(server items, overlay)`,
+ * a section, or from #222 a note or a text. The editor draws the items as `itemsOf(server items, overlay)`,
  * so a reload of the canvas (focus, a task changed elsewhere) never moves an
  * item back: the overlay still lies on the new data (spec 10).
  *
@@ -19,6 +19,16 @@
  * entries not changed since, so a card moved while its save was in flight
  * goes out again in the next batch.
  */
+import {
+  noteData,
+  NOTE_MIN_HEIGHT,
+  NOTE_MIN_WIDTH,
+  TEXT_MIN_HEIGHT,
+  TEXT_MIN_WIDTH,
+  textData,
+  type NoteData,
+  type TextData,
+} from "@/features/canvas/notes"
 import type { components } from "@/lib/api"
 
 export type ServerItem = components["schemas"]["CanvasItemRead"]
@@ -61,12 +71,21 @@ export type Section = ItemBase & {
   closed?: boolean
 }
 
-export type Item = Card | Section
+/** A note (#222, spec 6.6): a coloured sticker with text. */
+export type Note = ItemBase & { kind: "note"; data: Required<NoteData> }
 
-/** What an edit can change: the place, the section, a section's data. */
+/** A text (#222, spec 6.6): a caption without a background. */
+export type Text = ItemBase & { kind: "text"; data: Required<TextData> }
+
+export type Item = Card | Section | Note | Text
+
+/** The kinds of item that are only drawn on the canvas, with no task. */
+export type ElementKind = "note" | "text"
+
+/** What an edit can change: the place, the section, an item's data. */
 export type Fields = Partial<Geometry> & {
   parent?: string | null
-  data?: SectionData
+  data?: SectionData | Required<NoteData> | Required<TextData>
 }
 
 /** A card's size limits, as the API checks them (spec 6.2). */
@@ -90,6 +109,8 @@ export type Edit = {
   section?: true
   /** The project of a project section added here. */
   projectId?: number
+  /** A note or a text added here (#222). */
+  element?: ElementKind
   /** Fields that differ from the server (all of them for an added item). */
   fields: Fields
   /** Taken off the canvas here. */
@@ -104,7 +125,10 @@ export const emptyOverlay: Overlay = new Map()
 
 /** Whether the entry adds an item (the server may not have it yet). */
 function isAdded(edit: Edit | undefined): boolean {
-  return edit !== undefined && (edit.taskId !== undefined || !!edit.section)
+  return (
+    edit !== undefined &&
+    (edit.taskId !== undefined || !!edit.section || !!edit.element)
+  )
 }
 
 function geometryOf(item: Geometry): Geometry {
@@ -160,6 +184,32 @@ export function addSection(
       ...geometryOf(section),
       ...(section.parent ? { parent: section.parent } : {}),
       data: section.data,
+    },
+    removed: false,
+    sent: before?.sent ?? false,
+  })
+  return next
+}
+
+/** A new note or text (#222), in a section or none. */
+export function addElement(
+  overlay: Overlay,
+  element: {
+    clientId: string
+    kind: ElementKind
+    parent: string | null
+    data: Required<NoteData> | Required<TextData>
+  } & Geometry
+): Overlay {
+  const next = new Map(overlay)
+  const before = overlay.get(element.clientId)
+  next.set(element.clientId, {
+    version: (before?.version ?? 0) + 1,
+    element: element.kind,
+    fields: {
+      ...geometryOf(element),
+      ...(element.parent ? { parent: element.parent } : {}),
+      data: element.data,
     },
     removed: false,
     sent: before?.sent ?? false,
@@ -246,6 +296,9 @@ export function dropAddedCards(
   return { overlay: dropped === 0 ? overlay : next, dropped }
 }
 
+/** The kinds of the server's items the editor draws, besides task cards. */
+const DRAWN: ReadonlySet<string> = new Set(["section", "note", "text"])
+
 function sectionData(data: unknown): SectionData {
   const d = (data ?? {}) as Partial<SectionData>
   return {
@@ -267,7 +320,7 @@ export function itemsOf(
   const seen = new Set<string>()
   for (const item of items) {
     const isCard = item.kind === "task" && item.task_id !== null
-    if (!isCard && item.kind !== "section") continue
+    if (!isCard && !DRAWN.has(item.kind)) continue
     seen.add(item.client_id)
     const edit = overlay.get(item.client_id)
     if (edit?.removed) continue
@@ -284,16 +337,28 @@ export function itemsOf(
             ? null
             : (clientIdOf.get(item.parent_id) ?? null),
     }
-    drawn.push(
-      isCard
-        ? { ...base, kind: "task", taskId: item.task_id! }
-        : {
-            ...base,
-            kind: "section",
-            data: data ?? sectionData(item.data),
-            projectId: item.project_id,
-          }
-    )
+    if (isCard) {
+      drawn.push({ ...base, kind: "task", taskId: item.task_id! })
+    } else if (item.kind === "note") {
+      drawn.push({
+        ...base,
+        kind: "note",
+        data: (data as Note["data"] | undefined) ?? noteData(item.data),
+      })
+    } else if (item.kind === "text") {
+      drawn.push({
+        ...base,
+        kind: "text",
+        data: (data as Text["data"] | undefined) ?? textData(item.data),
+      })
+    } else {
+      drawn.push({
+        ...base,
+        kind: "section",
+        data: (data as SectionData | undefined) ?? sectionData(item.data),
+        projectId: item.project_id,
+      })
+    }
   }
   for (const [clientId, edit] of overlay) {
     if (seen.has(clientId) || edit.removed || !isAdded(edit)) continue
@@ -306,24 +371,40 @@ export function itemsOf(
       id: null,
       parent: f.parent ?? null,
     }
-    drawn.push(
-      edit.taskId !== undefined
-        ? {
-            ...base,
-            kind: "task",
-            taskId: edit.taskId,
-            width: f.width ?? CARD_WIDTH,
-            height: f.height ?? CARD_HEIGHT,
-          }
-        : {
-            ...base,
-            kind: "section",
-            width: f.width ?? SECTION_WIDTH,
-            height: f.height ?? SECTION_HEIGHT,
-            data: f.data ?? sectionData(undefined),
-            projectId: edit.projectId ?? null,
-          }
-    )
+    if (edit.taskId !== undefined) {
+      drawn.push({
+        ...base,
+        kind: "task",
+        taskId: edit.taskId,
+        width: f.width ?? CARD_WIDTH,
+        height: f.height ?? CARD_HEIGHT,
+      })
+    } else if (edit.element === "note") {
+      drawn.push({
+        ...base,
+        kind: "note",
+        width: f.width ?? NOTE_MIN_WIDTH,
+        height: f.height ?? NOTE_MIN_HEIGHT,
+        data: noteData(f.data),
+      })
+    } else if (edit.element === "text") {
+      drawn.push({
+        ...base,
+        kind: "text",
+        width: f.width ?? TEXT_MIN_WIDTH,
+        height: f.height ?? TEXT_MIN_HEIGHT,
+        data: textData(f.data),
+      })
+    } else {
+      drawn.push({
+        ...base,
+        kind: "section",
+        width: f.width ?? SECTION_WIDTH,
+        height: f.height ?? SECTION_HEIGHT,
+        data: (f.data as SectionData | undefined) ?? sectionData(undefined),
+        projectId: edit.projectId ?? null,
+      })
+    }
   }
   // A section gone from the canvas (removed in another tab) holds nothing:
   // its items lie in none, as the server saves them.
@@ -446,26 +527,40 @@ export function buildBatch(
       z: f.z ?? 0,
       ...(f.parent ? { parent_client_id: f.parent } : {}),
     }
-    create.push(
-      edit.taskId !== undefined
-        ? {
-            ...base,
-            kind: "task",
-            task_id: edit.taskId,
-            width: f.width ?? CARD_WIDTH,
-            height: f.height ?? CARD_HEIGHT,
-          }
-        : {
-            ...base,
-            kind: "section",
-            width: f.width ?? SECTION_WIDTH,
-            height: f.height ?? SECTION_HEIGHT,
-            data: f.data ?? sectionData(undefined),
-            ...(edit.projectId !== undefined
-              ? { project_id: edit.projectId }
-              : {}),
-          }
-    )
+    if (edit.taskId !== undefined) {
+      create.push({
+        ...base,
+        kind: "task",
+        task_id: edit.taskId,
+        width: f.width ?? CARD_WIDTH,
+        height: f.height ?? CARD_HEIGHT,
+      })
+    } else if (edit.element === "note") {
+      create.push({
+        ...base,
+        kind: "note",
+        width: f.width ?? NOTE_MIN_WIDTH,
+        height: f.height ?? NOTE_MIN_HEIGHT,
+        data: noteData(f.data),
+      })
+    } else if (edit.element === "text") {
+      create.push({
+        ...base,
+        kind: "text",
+        width: f.width ?? TEXT_MIN_WIDTH,
+        height: f.height ?? TEXT_MIN_HEIGHT,
+        data: textData(f.data),
+      })
+    } else {
+      create.push({
+        ...base,
+        kind: "section",
+        width: f.width ?? SECTION_WIDTH,
+        height: f.height ?? SECTION_HEIGHT,
+        data: (f.data as SectionData | undefined) ?? sectionData(undefined),
+        ...(edit.projectId !== undefined ? { project_id: edit.projectId } : {}),
+      })
+    }
     next.set(clientId, { ...edit, sent: true })
   }
 

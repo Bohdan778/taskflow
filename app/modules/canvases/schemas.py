@@ -2,9 +2,9 @@
 
 Items come in a union discriminated by `kind`: it has only the kinds the API
 takes at this stage (task cards and, from #218, sections; from #219 a
-section may belong to a project), so any other kind
-is a 422 while the database already knows all six (spec 8.3). Stage C adds
-notes, text, shapes and drawings as new members.
+section may belong to a project; from #222 notes and text), so any other
+kind is a 422 while the database already knows all six (spec 8.3). Stage C
+adds shapes and drawings as new members.
 
 Every item may lie in a section: its parent is given by `parent_client_id`
 (also a section created in the same batch) or `parent_id`, and null takes it
@@ -21,6 +21,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -45,6 +46,11 @@ CARD_MIN_HEIGHT = 72
 SECTION_MIN_WIDTH = 160
 SECTION_MIN_HEIGHT = 96
 SECTION_NAME_MAX = 100
+# Notes and text (#222, spec 6.6 and 8.2): a note grows with its text up to
+# 480 wide; the smallest sizes only keep an item from vanishing.
+ITEM_TEXT_MAX = 2000
+NOTE_MIN_SIZE = 40
+NOTE_MAX_WIDTH = 480
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)]
 Coordinate = Annotated[float, Field(ge=-COORD_MAX, le=COORD_MAX, allow_inf_nan=False)]
@@ -178,6 +184,36 @@ class SectionData(BaseModel):
     collapsed: bool = False
 
 
+# The palette of notes and text by name (spec 6.6): the frontend gives each
+# its light and dark shade, so the dark theme never shows the light one's hex.
+ItemColor = Literal["yellow", "orange", "red", "pink", "violet", "blue", "green", "gray"]
+ItemText = Annotated[str, StringConstraints(max_length=ITEM_TEXT_MAX)]
+
+
+class NoteData(BaseModel):
+    """A note (#222, spec 6.6): plain text of up to 2000 characters, line
+    breaks and spaces kept as typed (it may be empty), on one of the
+    palette's colors, yellow by default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: ItemText = ""
+    color: ItemColor = "yellow"
+
+
+class TextData(BaseModel):
+    """A text on the canvas (#222, spec 6.6): a caption without a
+    background, in size S, M, L or XL, bold or not, in the text's own color
+    (default) or one of the palette's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: ItemText = ""
+    size: Literal["s", "m", "l", "xl"] = "m"
+    bold: StrictBool = False
+    color: Literal["default"] | ItemColor = "default"
+
+
 class _Parent(BaseModel):
     """The section an item lies in, given once: by the section's client_id
     (also one created in the same batch) or by its id; null for none. A
@@ -229,15 +265,46 @@ class SectionItemCreate(_Parent):
     data: SectionData
 
 
+class NoteItemCreate(_Parent):
+    """A note (#222). It has no task or project; in a project section it
+    changes nothing (spec 6.5)."""
+
+    kind: Literal[CanvasItemKind.NOTE]
+    client_id: uuid.UUID
+    x: Coordinate
+    y: Coordinate
+    width: Annotated[float, Field(ge=NOTE_MIN_SIZE, le=NOTE_MAX_WIDTH, allow_inf_nan=False)]
+    height: Annotated[float, Field(ge=NOTE_MIN_SIZE, le=COORD_MAX, allow_inf_nan=False)]
+    z: Layer = 0
+    data: NoteData = Field(default_factory=NoteData)
+
+
+class TextItemCreate(_Parent):
+    """A text (#222): as big as its words, so any positive size."""
+
+    kind: Literal[CanvasItemKind.TEXT]
+    client_id: uuid.UUID
+    x: Coordinate
+    y: Coordinate
+    width: Size
+    height: Size
+    z: Layer = 0
+    data: TextData = Field(default_factory=TextData)
+
+
 # Each stage adds its kinds here.
-ItemCreate = Annotated[TaskItemCreate | SectionItemCreate, Field(discriminator="kind")]
+ItemCreate = Annotated[
+    TaskItemCreate | SectionItemCreate | NoteItemCreate | TextItemCreate,
+    Field(discriminator="kind"),
+]
 
 
 class ItemUpdate(_Parent):
     """Fields of one item to change; those left out stay. Whether a value
-    fits the item's kind (a card's width, a section's data) is checked
-    against the item. The kind, the task and the client_id of an item never
-    change. A section's data is replaced whole."""
+    fits the item's kind (a card's width, a section's or a note's data) is
+    checked against the item. The kind, the task and the client_id of an
+    item never change. Data is replaced whole: what it leaves out takes its
+    default."""
 
     id: BodyId
     x: Coordinate | NotSent = None
