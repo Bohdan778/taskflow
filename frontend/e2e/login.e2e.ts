@@ -6,7 +6,7 @@ test.describe("login", () => {
   // Logged out: a fresh browser, not the state auth.setup.ts saved.
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test("logs in through the form and lands on the dashboard", async ({
+  test("logs in through the form and returns to the page asked for", async ({
     page,
   }, testInfo) => {
     const user = readUser()
