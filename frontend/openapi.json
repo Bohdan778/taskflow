@@ -3896,7 +3896,7 @@
               "items": {
                 "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 0.0
+                "minimum": -0.05
               },
               "type": "array",
               "maxItems": 2,

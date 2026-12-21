@@ -233,14 +233,21 @@ class ShapeData(BaseModel):
     text: ItemText = ""
 
 
+# Half a step of one decimal: how far rounding can move a point.
+POINT_ROUNDING = 0.05
+
+
 def _one_decimal(v: float) -> float:
     """A point's coordinate as kept: one decimal (spec 8.2), which keeps a
-    stroke of 2000 points well under the 64 KB of an item's data."""
-    return round(v, 1)
+    stroke of 2000 points well under the 64 KB of an item's data. A value
+    that rounds to 0 is 0, never -0.0."""
+    return max(round(v, 1), 0.0)
 
 
 PointCoordinate = Annotated[
-    float, Field(ge=0, le=COORD_MAX, allow_inf_nan=False), AfterValidator(_one_decimal)
+    float,
+    Field(ge=-POINT_ROUNDING, le=COORD_MAX, allow_inf_nan=False),
+    AfterValidator(_one_decimal),
 ]
 # [x, y]: a list, not a tuple, so the data reads back as it was saved.
 Point = Annotated[list[PointCoordinate], Field(min_length=2, max_length=2)]
@@ -262,8 +269,12 @@ class DrawingData(BaseModel):
     color: Literal["default"] | ItemColor = "default"
 
     def fits(self, width: float, height: float) -> bool:
-        """Whether every point lies within a box of this size."""
-        return all(x <= width and y <= height for x, y in self.points)
+        """Whether every point lies within a box of this size, as sent: a
+        point on the edge that rounding moved out by less than half a step
+        still counts as in."""
+        return all(
+            x <= width + POINT_ROUNDING and y <= height + POINT_ROUNDING for x, y in self.points
+        )
 
 
 class _Parent(BaseModel):

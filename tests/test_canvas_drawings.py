@@ -70,6 +70,15 @@ async def test_points_keep_one_decimal(client, auth_headers, canvas):
     assert body["items"][0]["data"]["points"] == [[0.0, 1.3], [100.0, 39.9]]
 
 
+async def test_a_point_on_the_edge_stays_in_after_rounding(client, auth_headers, canvas):
+    # 99.96 rounds to 100.0, past a width of 99.96; -0.04 rounds to 0.
+    d = drawing(width=99.96, height=40, data={"points": [[-0.04, 0], [99.96, 39.96]]})
+
+    body = await _save(client, auth_headers, canvas["id"], create=[d])
+
+    assert body["items"][0]["data"]["points"] == [[0.0, 0.0], [100.0, 40.0]]
+
+
 @pytest.mark.parametrize("size", ["s", "m", "l"])
 async def test_every_thickness_is_taken(client, auth_headers, canvas, size):
     d = drawing(data={"points": POINTS, "size": size})
