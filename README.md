@@ -700,6 +700,8 @@ Playwright (`frontend/e2e/*.e2e.ts`, конфіг `frontend/playwright.config.ts
 # 1. API з окремою базою, наприклад taskflow_e2e (створи її, як у кроці 4)
 export DATABASE_URL=postgresql+asyncpg://postgres:ТВІЙ_ПАРОЛЬ@localhost:5432/taskflow_e2e
 export CORS_ORIGINS=http://127.0.0.1:4173
+# Кожен прогін реєструє користувача (ліміт 10 на годину з адреси, #236)
+export RATE_LIMIT_ENABLED=false
 alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
