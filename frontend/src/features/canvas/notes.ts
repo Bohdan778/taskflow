@@ -109,8 +109,14 @@ export function noteToTask(
   if (trimmed === "") return null
   const [first, ...rest] = trimmed.split("\n")
   const line = first.trim()
-  if (line.length > TITLE_MAX) {
-    return { title: line.slice(0, TITLE_MAX).trimEnd(), description: trimmed }
+  // Characters as the server counts them (code points), so an emoji is
+  // never cut in half.
+  const chars = Array.from(line)
+  if (chars.length > TITLE_MAX) {
+    return {
+      title: chars.slice(0, TITLE_MAX).join("").trimEnd(),
+      description: trimmed,
+    }
   }
   const description = rest.join("\n").trim()
   return { title: line, description: description === "" ? null : description }

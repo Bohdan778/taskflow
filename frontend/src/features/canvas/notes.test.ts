@@ -40,6 +40,14 @@ describe("noteToTask", () => {
     })
   })
 
+  it("counts characters, not halves of an emoji, when it cuts", () => {
+    const line = `${"c".repeat(199)}🚀🚀`
+    expect(noteToTask(line)).toEqual({
+      title: `${"c".repeat(199)}🚀`,
+      description: line,
+    })
+  })
+
   it("takes a first line of exactly 200 characters whole", () => {
     expect(noteToTask("b".repeat(200))).toEqual({
       title: "b".repeat(200),
