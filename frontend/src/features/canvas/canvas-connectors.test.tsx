@@ -4,7 +4,8 @@
  * line's own bar, and gone with their items. Dragging from a handle is
  * checked in a real browser; the logic is in connectors.test.ts.
  */
-import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { focusManager } from "@tanstack/react-query"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -257,5 +258,27 @@ describe("canvas connectors", () => {
     )
     await new Promise((r) => setTimeout(r, 600))
     expect(sent(batches).create).toHaveLength(1)
+  })
+
+  it("closes a line's bar when a collapsed section hides its item", async () => {
+    const { items } = setup()
+    // "Design" lies in "Ideas".
+    items[1] = { ...items[1], parent_id: 10, x: 40, y: 480 }
+    renderCanvasEditor()
+    fireEvent.click(await line("Line from “Design” to “Build”: then"))
+    expect(await screen.findByText("1 line selected")).toBeInTheDocument()
+
+    // Another tab collapsed it; back on this one, the canvas is read again.
+    items[0] = {
+      ...items[0],
+      data: { name: "Ideas", collapsed: true },
+    }
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+
+    expect(await screen.findByText("1 item")).toBeInTheDocument()
+    expect(screen.queryByText("1 line selected")).not.toBeInTheDocument()
   })
 })

@@ -2036,7 +2036,13 @@ function Editor({
   const selectedCards = selectedItems.filter(
     (i): i is Card => i.kind === "task"
   )
-  const selectedLineList = lines.filter((l) => selectedLines.has(l.clientId))
+  // A line to an item in a collapsed section is not drawn, nor selected.
+  const selectedLineList = lines.filter(
+    (l) =>
+      selectedLines.has(l.clientId) &&
+      !hidden.has(l.source) &&
+      !hidden.has(l.target)
+  )
   /** "Connect to…": the items a line from the one selected item can go to. */
   const connectTargets =
     selectedItems.length === 1
