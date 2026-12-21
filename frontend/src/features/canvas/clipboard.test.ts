@@ -199,6 +199,52 @@ describe("parseClip", () => {
     expect(parsed.lines[0].data.label).toHaveLength(100)
   })
 
+  it("cuts texts by characters, never inside one, and trims names as the API does", () => {
+    const emoji = "🙂"
+    const raw = {
+      ...clip,
+      items: [
+        {
+          key: "a",
+          kind: "note",
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 100,
+          z: 0,
+          data: { text: emoji.repeat(2001) },
+        },
+        {
+          key: "b",
+          kind: "section",
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 200,
+          z: 0,
+          data: { name: "\x1f Plan \x85" },
+        },
+        {
+          key: "c",
+          kind: "section",
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 200,
+          z: 0,
+          data: { name: "\x1c\x1d" },
+        },
+      ],
+      lines: [{ source: "a", target: "b", data: { label: emoji.repeat(101) } }],
+    }
+    const parsed = parseClip(JSON.stringify(raw))!
+    const [note, plan, empty] = parsed.items
+    expect(note.kind === "note" && note.data.text).toBe(emoji.repeat(2000))
+    expect(plan.kind === "section" && plan.data.name).toBe("Plan")
+    expect(empty.kind === "section" && empty.data.name).toBe("Section")
+    expect(parsed.lines[0].data.label).toBe(emoji.repeat(100))
+  })
+
   it("never nests three deep, and a parent must be a copied section", () => {
     const raw = {
       ...clip,

@@ -183,6 +183,29 @@ const finite = (v: unknown): v is number =>
 const clamp = (v: number, min: number, max: number) =>
   Math.min(Math.max(v, min), max)
 
+/**
+ * At most `max` characters, as the API counts them (code points), never
+ * cutting one in half: half of an emoji is text the server can't keep.
+ */
+export function cut(text: string, max: number): string {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, max).join("")
+}
+
+/** Space trimmed from both ends as the API's strip() does (Python). */
+function strip(text: string): string {
+  const space = (c: string) => {
+    const code = c.codePointAt(0)!
+    return c.trim() === "" || (code >= 0x1c && code <= 0x1f) || code === 0x85
+  }
+  const chars = Array.from(text)
+  let start = 0
+  let end = chars.length
+  while (start < end && space(chars[start])) start += 1
+  while (end > start && space(chars[end - 1])) end -= 1
+  return chars.slice(start, end).join("")
+}
+
 const id = (v: unknown): v is number =>
   Number.isInteger(v) && (v as number) > 0 && (v as number) <= 2_147_483_647
 
@@ -236,7 +259,7 @@ function clipItemOf(raw: unknown): ClipItem | null {
     z: clamp(z as number, -1_000_000, 1_000_000),
     parent: typeof parent === "string" ? parent : null,
   }
-  const text = (s: string) => s.slice(0, ITEM_TEXT_MAX)
+  const text = (s: string) => cut(s, ITEM_TEXT_MAX)
   switch (kind) {
     case "task":
       if (!id(raw.taskId)) return null
@@ -248,7 +271,7 @@ function clipItemOf(raw: unknown): ClipItem | null {
       }
     case "section": {
       const data = sectionData(raw.data)
-      const name = data.name.trim().slice(0, SECTION_NAME_MAX)
+      const name = strip(cut(strip(data.name), SECTION_NAME_MAX))
       return {
         ...base,
         ...sizeFor("section", width as number, height as number),
@@ -354,7 +377,7 @@ export function parseClip(text: string): Clip | null {
       lines.push({
         source,
         target,
-        data: { ...data, label: data.label.slice(0, 100) },
+        data: { ...data, label: cut(data.label, 100) },
       })
     }
   }
