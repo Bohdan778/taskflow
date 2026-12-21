@@ -3474,7 +3474,7 @@ function Editor({
   /**
    * Keys with focus on the canvas: Enter opens the focused card, renames
    * the focused section or edits the focused note, text or shape, Delete
-   * and Backspace take the selected items off; V, K, N, T, S, F and C pick a
+   * and Backspace take the selected items off; V, K, N, T, S, F, P, E and C pick a
    * tool, Esc puts it away, and Enter with one of them opens Quick Create or
    * puts a note, a text, a shape or a section in the middle of the view; Shift+1,
    * Shift+0 and Ctrl+0 (spec 6.1).
