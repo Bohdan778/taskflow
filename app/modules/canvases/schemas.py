@@ -2,9 +2,9 @@
 
 Items come in a union discriminated by `kind`: it has only the kinds the API
 takes at this stage (task cards and, from #218, sections; from #219 a
-section may belong to a project; from #222 notes and text), so any other
-kind is a 422 while the database already knows all six (spec 8.3). Stage C
-adds shapes and drawings as new members.
+section may belong to a project; from #222 notes and text; from #223
+shapes), so any other kind is a 422 while the database already knows all six
+(spec 8.3). Stage C adds drawings as a new member.
 
 Every item may lie in a section: its parent is given by `parent_client_id`
 (also a section created in the same batch) or `parent_id`, and null takes it
@@ -51,6 +51,8 @@ SECTION_NAME_MAX = 100
 ITEM_TEXT_MAX = 2000
 NOTE_MIN_SIZE = 40
 NOTE_MAX_WIDTH = 480
+# Shapes (#223): the user sets their size; under 24 one can't be picked up.
+SHAPE_MIN_SIZE = 24
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)]
 Coordinate = Annotated[float, Field(ge=-COORD_MAX, le=COORD_MAX, allow_inf_nan=False)]
@@ -214,6 +216,20 @@ class TextData(BaseModel):
     color: Literal["default"] | ItemColor = "default"
 
 
+class ShapeData(BaseModel):
+    """A shape (#223, spec 6.6): a rectangle, a rounded rectangle, an
+    ellipse or a diamond, filled with one of the palette's colors (blue by
+    default) or none, with a border in the text's own color (default), one
+    of the palette's or none, and text inside of up to 2000 characters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shape: Literal["rectangle", "rounded", "ellipse", "diamond"] = "rectangle"
+    fill: Literal["none"] | ItemColor = "blue"
+    border: Literal["none", "default"] | ItemColor = "default"
+    text: ItemText = ""
+
+
 class _Parent(BaseModel):
     """The section an item lies in, given once: by the section's client_id
     (also one created in the same batch) or by its id; null for none. A
@@ -292,9 +308,26 @@ class TextItemCreate(_Parent):
     data: TextData = Field(default_factory=TextData)
 
 
+ShapeSize = Annotated[float, Field(ge=SHAPE_MIN_SIZE, le=COORD_MAX, allow_inf_nan=False)]
+
+
+class ShapeItemCreate(_Parent):
+    """A shape (#223), as big as the user drew it. Like a note, it has no
+    task or project, and a project section it lies in changes nothing."""
+
+    kind: Literal[CanvasItemKind.SHAPE]
+    client_id: uuid.UUID
+    x: Coordinate
+    y: Coordinate
+    width: ShapeSize
+    height: ShapeSize
+    z: Layer = 0
+    data: ShapeData = Field(default_factory=ShapeData)
+
+
 # Each stage adds its kinds here.
 ItemCreate = Annotated[
-    TaskItemCreate | SectionItemCreate | NoteItemCreate | TextItemCreate,
+    TaskItemCreate | SectionItemCreate | NoteItemCreate | TextItemCreate | ShapeItemCreate,
     Field(discriminator="kind"),
 ]
 

@@ -189,3 +189,110 @@ test("a note and a text are saved, and the note becomes a task", async ({
   await expect(page.getByRole("article", { name: title })).toBeVisible()
   await expect(page.getByRole("note")).toHaveCount(0)
 })
+
+test("shapes are drawn, styled, written in and resized", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E shapes", testInfo) },
+    token: auth,
+  })
+
+  await page.goto(`/canvas/${canvas.id}`)
+  const pane = await paneBox(page)
+  const empty = { x: pane.x + 120, y: pane.y + 60 }
+  const middleX = pane.x + pane.width / 2
+  const middleY = pane.y + pane.height / 2
+
+  // Shape tool (S): a drag draws a rectangle of that size (the canvas
+  // opens at 100 %, so screen pixels are canvas units).
+  await page.mouse.click(empty.x, empty.y)
+  await page.keyboard.press("s")
+  await page.mouse.move(middleX - 320, middleY - 60)
+  await page.mouse.down()
+  await page.mouse.move(middleX - 200, middleY, { steps: 4 })
+  await page.mouse.move(middleX - 120, middleY + 40, { steps: 4 })
+  await page.mouse.up()
+  const rectangle = page.getByRole("group", { name: "Rectangle" })
+  await expect(rectangle).toBeVisible()
+  // Its text: Enter opens the field, Escape keeps the words.
+  await rectangle.focus()
+  await page.keyboard.press("Enter")
+  const field = page.getByRole("textbox", { name: "Text of the rectangle" })
+  await expect(field).toBeFocused()
+  await page.keyboard.type("Plan")
+  await page.keyboard.press("Escape")
+  await expect(
+    page.getByRole("group", { name: "Rectangle: Plan" })
+  ).toBeVisible()
+
+  // An ellipse picked over the canvas, a click puts one of 160 x 100; then
+  // a diamond with no fill and a red border from the bar.
+  await page.keyboard.press("s")
+  await page.getByRole("radio", { name: "Ellipse" }).click()
+  await page.mouse.click(middleX + 60, middleY - 120)
+  await expect(page.getByRole("group", { name: "Ellipse" })).toBeVisible()
+  await page.keyboard.press("s")
+  await page.getByRole("radio", { name: "Rounded rectangle" }).click()
+  await page.mouse.click(middleX + 60, middleY + 80)
+  const rounded = page.getByRole("group", { name: "Rounded rectangle" })
+  await expect(rounded).toBeVisible()
+  await page.getByRole("combobox", { name: "Shape" }).selectOption("Diamond")
+  await page.getByRole("combobox", { name: "Fill" }).selectOption("No fill")
+  await page.getByRole("combobox", { name: "Border" }).selectOption("Red")
+  const diamond = page.getByRole("group", { name: "Diamond" })
+  await expect(diamond.locator(".canvas-shape")).toHaveAttribute(
+    "data-border",
+    "red"
+  )
+
+  // The corner handle of the selected diamond makes it bigger.
+  const handle = page.locator(
+    ".react-flow__resize-control.canvas-resize-handle"
+  )
+  const corner = await middle(handle)
+  await page.mouse.move(corner.x, corner.y)
+  await page.mouse.down()
+  await page.mouse.move(corner.x + 30, corner.y + 20, { steps: 4 })
+  await page.mouse.move(corner.x + 60, corner.y + 40, { steps: 4 })
+  await page.mouse.up()
+
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await page.mouse.click(empty.x, empty.y)
+  await snap(page, testInfo, "canvas-shapes")
+
+  const saved = await api<{
+    items: { kind: string; width: number; height: number; data: unknown }[]
+  }>(`/canvases/${canvas.id}`, { token: auth })
+  const shapes = saved.items.filter((i) => i.kind === "shape")
+  expect(shapes).toHaveLength(3)
+  const byKind = new Map(
+    shapes.map((s) => [(s.data as { shape: string }).shape, s])
+  )
+  const drawn = byKind.get("rectangle")!
+  expect(drawn.data).toEqual({
+    shape: "rectangle",
+    fill: "blue",
+    border: "default",
+    text: "Plan",
+  })
+  expect(Math.abs(drawn.width - 200)).toBeLessThanOrEqual(1)
+  expect(Math.abs(drawn.height - 100)).toBeLessThanOrEqual(1)
+  expect(byKind.get("ellipse")).toMatchObject({ width: 160, height: 100 })
+  const resized = byKind.get("diamond")!
+  expect(resized.data).toEqual({
+    shape: "diamond",
+    fill: "none",
+    border: "red",
+    text: "",
+  })
+  expect(Math.abs(resized.width - 220)).toBeLessThanOrEqual(2)
+  expect(Math.abs(resized.height - 140)).toBeLessThanOrEqual(2)
+
+  await page.reload()
+  await expect(
+    page.getByRole("group", { name: "Rectangle: Plan" })
+  ).toBeVisible()
+  await expect(page.getByRole("group", { name: "Diamond" })).toBeVisible()
+})

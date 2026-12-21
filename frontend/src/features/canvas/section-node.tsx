@@ -214,7 +214,7 @@ export const SectionCardNode = memo(function SectionCardNode({
           position="bottom-right"
           minWidth={SECTION_MIN_WIDTH}
           minHeight={SECTION_MIN_HEIGHT}
-          className="nodrag canvas-section-resize"
+          className="nodrag canvas-resize-handle"
         />
       )}
     </>

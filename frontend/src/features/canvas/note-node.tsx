@@ -30,7 +30,7 @@ import {
   type TextSize,
 } from "@/features/canvas/notes"
 
-type Editable = {
+export type Editable = {
   text: string
   /** The text is being edited. */
   editing: boolean
@@ -130,29 +130,34 @@ function Field({
           const length = event.target.value.length
           event.target.setSelectionRange(length, length)
         }}
-        className="nodrag nowheel col-start-1 row-start-1 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 [color:inherit] outline-none [font:inherit]"
+        className="nodrag nowheel col-start-1 row-start-1 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 [text-align:inherit] [color:inherit] outline-none [font:inherit]"
       />
     </>
   )
 }
 
-/** The words of a note or a text: shown, or being edited. */
-function Words({
+/**
+ * The words of a note, a text or a shape (#223): shown, or being edited.
+ * Without a placeholder, an empty item shows no words.
+ */
+export function Words({
   id,
   text,
   editing,
   onDone,
   label,
   placeholder,
-}: Editable & { id: string; label: string; placeholder: string }) {
+}: Editable & { id: string; label: string; placeholder?: string }) {
   return (
     <div className="grid">
       {editing ? (
         <Field id={id} text={text} onDone={onDone} label={label} />
       ) : text === "" ? (
-        <p className="canvas-placeholder col-start-1 row-start-1">
-          {placeholder}
-        </p>
+        placeholder && (
+          <p className="canvas-placeholder col-start-1 row-start-1">
+            {placeholder}
+          </p>
+        )
       ) : (
         <Mirror text={text} />
       )}

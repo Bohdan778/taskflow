@@ -4750,6 +4750,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/TextItemCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/ShapeItemCreate"
                 }
               ],
               "discriminator": {
@@ -4757,6 +4760,7 @@
                 "mapping": {
                   "note": "#/components/schemas/NoteItemCreate",
                   "section": "#/components/schemas/SectionItemCreate",
+                  "shape": "#/components/schemas/ShapeItemCreate",
                   "task": "#/components/schemas/TaskItemCreate",
                   "text": "#/components/schemas/TextItemCreate"
                 }
@@ -5564,6 +5568,165 @@
         ],
         "title": "SectionItemCreate",
         "description": "A section (#218); with project_id, a project section (#219, spec\n6.5) of one of the user's projects, archived ones too. Its data.name is\nthe project's name whatever the client sends. The project of a section\nnever changes: an update has no project_id."
+      },
+      "ShapeData": {
+        "properties": {
+          "shape": {
+            "type": "string",
+            "enum": [
+              "rectangle",
+              "rounded",
+              "ellipse",
+              "diamond"
+            ],
+            "title": "Shape",
+            "default": "rectangle"
+          },
+          "fill": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "none"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "yellow",
+                  "orange",
+                  "red",
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "gray"
+                ]
+              }
+            ],
+            "title": "Fill",
+            "default": "blue"
+          },
+          "border": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "default"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "yellow",
+                  "orange",
+                  "red",
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "gray"
+                ]
+              }
+            ],
+            "title": "Border",
+            "default": "default"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Text",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ShapeData",
+        "description": "A shape (#223, spec 6.6): a rectangle, a rounded rectangle, an\nellipse or a diamond, filled with one of the palette's colors (blue by\ndefault) or none, with a border in the text's own color (default), one\nof the palette's or none, and text inside of up to 2000 characters."
+      },
+      "ShapeItemCreate": {
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "shape",
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 24.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 24.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z",
+            "default": 0
+          },
+          "data": {
+            "$ref": "#/components/schemas/ShapeData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "client_id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "ShapeItemCreate",
+        "description": "A shape (#223), as big as the user drew it. Like a note, it has no\ntask or project, and a project section it lies in changes nothing."
       },
       "StreakUnit": {
         "type": "string",

@@ -16,6 +16,7 @@ import {
   itemsOf,
   removeCards,
   removeItems,
+  resizedTo,
   settle,
   type ServerItem,
 } from "@/features/canvas/sync"
@@ -265,7 +266,7 @@ describe("sections (#218)", () => {
       section(2, { parent_id: 1, data: { name: "Inner" } }),
       item(3, 7, { parent_id: 2 }),
       item(4, 8, { parent_id: 99 }), // a section not loaded: none
-      item(5, 9, { kind: "shape", task_id: null }), // not drawn yet (#223)
+      item(5, 9, { kind: "drawing", task_id: null }), // not drawn yet (#224)
     ]
     expect(itemsOf(items, emptyOverlay)).toEqual([
       expect.objectContaining({
@@ -645,7 +646,119 @@ describe("notes and text (#222)", () => {
   })
 
   it("leaves out kinds it does not draw yet", () => {
-    const shape = item(7, 0, { kind: "shape", task_id: null })
-    expect(itemsOf([shape], emptyOverlay)).toEqual([])
+    const drawing = item(7, 0, { kind: "drawing", task_id: null })
+    expect(itemsOf([drawing], emptyOverlay)).toEqual([])
+  })
+})
+
+describe("shapes (#223)", () => {
+  const shape = item(8, 0, {
+    kind: "shape",
+    task_id: null,
+    width: 160,
+    height: 100,
+    data: { shape: "ellipse", fill: "green", border: "none", text: "Start" },
+  })
+
+  it("draws them from the server with their data, unknown values at defaults", () => {
+    const odd = item(9, 0, {
+      kind: "shape",
+      task_id: null,
+      data: { shape: "star", fill: "#fff" },
+    })
+    expect(itemsOf([shape, odd], emptyOverlay)).toEqual([
+      expect.objectContaining({
+        kind: "shape",
+        clientId: "c-8",
+        width: 160,
+        height: 100,
+        data: {
+          shape: "ellipse",
+          fill: "green",
+          border: "none",
+          text: "Start",
+        },
+      }),
+      expect.objectContaining({
+        kind: "shape",
+        clientId: "c-9",
+        data: { shape: "rectangle", fill: "blue", border: "default", text: "" },
+      }),
+    ])
+  })
+
+  it("sends a resize and a new kind as an update", () => {
+    const data = {
+      shape: "diamond",
+      fill: "green",
+      border: "none",
+      text: "Start",
+    } as const
+    const overlay = changeItems(emptyOverlay, [
+      { clientId: "c-8", fields: { width: 300, height: 24, data } },
+    ])
+    expect(itemsOf([shape], overlay)[0]).toEqual(
+      expect.objectContaining({ width: 300, height: 24, data })
+    )
+    expect(buildBatch([shape], overlay).body).toEqual({
+      items: { update: [{ id: 8, width: 300, height: 24, data }] },
+    })
+  })
+
+  it("creates a new shape in a section", () => {
+    const data = {
+      shape: "rounded",
+      fill: "none",
+      border: "red",
+      text: "",
+    } as const
+    const overlay = addElement(emptyOverlay, {
+      clientId: "sh",
+      kind: "shape",
+      parent: "s",
+      data,
+      ...geometry,
+    })
+    expect(itemsOf([], overlay)).toEqual([
+      expect.objectContaining({
+        kind: "shape",
+        clientId: "sh",
+        id: null,
+        data,
+      }),
+    ])
+    expect(buildBatch([], overlay).body).toEqual({
+      items: {
+        create: [
+          {
+            client_id: "sh",
+            kind: "shape",
+            parent_client_id: "s",
+            ...geometry,
+            data,
+          },
+        ],
+      },
+    })
+  })
+})
+
+describe("resizedTo", () => {
+  it("keeps a shape at least 24 by 24, in whole pixels (#223)", () => {
+    expect(resizedTo("shape", { width: 301.6, height: 80.2 })).toEqual({
+      width: 302,
+      height: 80,
+    })
+    expect(resizedTo("shape", { width: 3, height: 10 })).toEqual({
+      width: 24,
+      height: 24,
+    })
+  })
+
+  it("keeps a section at least 160 by 96", () => {
+    expect(resizedTo("section", { width: 40, height: 40 })).toEqual({
+      width: 160,
+      height: 96,
+    })
   })
 })
