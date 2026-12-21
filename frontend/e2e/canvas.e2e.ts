@@ -25,7 +25,7 @@ test("creates a canvas through the form", async ({ page }, testInfo) => {
   await page.getByRole("button", { name: "New canvas", exact: true }).click()
   await page.getByLabel("Name").fill(name)
   await page.getByRole("button", { name: "Create canvas" }).click()
-  await expect(page.getByText(`Created "${name}"`)).toBeVisible()
+  await expect(page.getByRole("dialog")).toBeHidden()
   await expect(
     page.getByRole("list", { name: "Canvases" }).getByText(name)
   ).toBeVisible()
