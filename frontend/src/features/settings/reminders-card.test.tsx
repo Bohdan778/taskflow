@@ -95,13 +95,30 @@ describe("Reminders card", () => {
     expect(morningSwitch(region)).toBeChecked()
     expect(eveningSwitch(region)).not.toBeChecked()
     expect(saveButton(region)).toHaveAttribute("aria-disabled", "true")
-    // The range is said before anything is typed wrong.
+    // The range is said before anything is typed wrong, and the default
+    // always, so a changed value can be put back (#360).
     expect(taskMinutes(region)).toHaveAccessibleDescription(
-      "1 to 1440 (a day)."
+      "1 to 1440 (a day). Default: 60 minutes."
     )
     expect(eventMinutes(region)).toHaveAccessibleDescription(
-      "1 to 1440 (a day)."
+      "1 to 1440 (a day). Default: 15 minutes."
     )
+    expect(habitTime(region)).toHaveAccessibleDescription(
+      "In your time zone. Default: 20:00."
+    )
+  })
+
+  it("says the default working hours with the plan and the summary", async () => {
+    stubReminders()
+    const region = await renderReminders()
+
+    // Not where to change them: no page edits them yet (#367).
+    const hours = /Default working hours: 09:00–18:00, Monday to Friday\.$/
+    expect(morningSwitch(region)).toHaveAccessibleDescription(hours)
+    expect(eveningSwitch(region)).toHaveAccessibleDescription(hours)
+    expect(
+      within(region).getByText(/All reminders are on by default\./)
+    ).toBeVisible()
   })
 
   it("saves only what changed", async () => {
@@ -232,7 +249,7 @@ describe("Reminders card", () => {
       const field = taskMinutes(region)
       expect(field).toHaveAttribute("aria-invalid", "true")
       expect(field).toHaveAccessibleDescription(
-        "Enter a whole number of minutes from 1 to 1440."
+        "Enter a whole number of minutes from 1 to 1440. Default: 60 minutes."
       )
       expect(field).toHaveFocus()
       expect(patched).toEqual([])
@@ -267,7 +284,7 @@ describe("Reminders card", () => {
       expect(eventMinutes(region)).toHaveAttribute("aria-invalid", "true")
     )
     expect(eventMinutes(region)).toHaveAccessibleDescription(
-      "Input should be less than or equal to 1440"
+      "Input should be less than or equal to 1440 Default: 15 minutes."
     )
     expect(taskMinutes(region)).not.toHaveAttribute("aria-invalid")
   })
@@ -377,7 +394,7 @@ describe("Reminders card", () => {
 
     expect(habitTime(region)).toHaveAttribute("aria-invalid", "true")
     expect(habitTime(region)).toHaveAccessibleDescription(
-      "Enter a time, such as 20:00."
+      "Enter a time, such as 20:00. Default: 20:00."
     )
     expect(patched).toHaveLength(0)
   })
@@ -410,7 +427,7 @@ describe("Reminders card", () => {
       expect(habitTime(region)).toHaveAttribute("aria-invalid", "true")
     )
     expect(habitTime(region)).toHaveAccessibleDescription(
-      "Input should be in a valid time format"
+      "Input should be in a valid time format Default: 20:00."
     )
   })
 

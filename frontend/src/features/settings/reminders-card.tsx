@@ -23,6 +23,10 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { type UserSettings, useSettings } from "@/features/calendar/api"
+import {
+  DEFAULT_WORK_DAYS_TEXT,
+  SETTINGS_DEFAULTS,
+} from "@/features/settings/defaults"
 import { useUpdateSettings } from "@/features/settings/settings-api"
 import { useTelegramStatus } from "@/features/settings/telegram-api"
 import { ApiError, describeError } from "@/lib/api/errors"
@@ -46,6 +50,8 @@ type Draft = Partial<Record<Toggle, boolean> & Record<Typed, string>>
 const MAX_LEAD = 1440
 const LEAD_ERROR = `Enter a whole number of minutes from 1 to ${MAX_LEAD}.`
 const TIME_ERROR = "Enter a time, such as 20:00."
+/** Said with the plan and the summary: no page edits these yet (#367). */
+const WORKING_HOURS = `Default working hours: ${SETTINGS_DEFAULTS.work_day_start}–${SETTINGS_DEFAULTS.work_day_end}, ${DEFAULT_WORK_DAYS_TEXT}.`
 const LEADS: Lead[] = ["task_due_lead_minutes", "event_start_lead_minutes"]
 const TYPED: Typed[] = [...LEADS, "habit_reminder_time"]
 const TOGGLES: Toggle[] = [
@@ -130,7 +136,7 @@ export function RemindersCard() {
         </CardTitle>
         <CardDescription>
           Messages from the TaskFlow bot in Telegram, at the times in your
-          working hours and time zone.
+          working hours and time zone. All reminders are on by default.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -280,6 +286,7 @@ function RemindersForm({
           <LeadField
             reasonId={reasonId}
             label="Minutes before the deadline"
+            defaultMinutes={SETTINGS_DEFAULTS.task_due_lead_minutes}
             value={typedText("task_due_lead_minutes")}
             error={errors.task_due_lead_minutes}
             disabled={!enabled || !isOn("remind_task_due")}
@@ -299,6 +306,7 @@ function RemindersForm({
           <LeadField
             reasonId={reasonId}
             label="Minutes before the event"
+            defaultMinutes={SETTINGS_DEFAULTS.event_start_lead_minutes}
             value={typedText("event_start_lead_minutes")}
             error={errors.event_start_lead_minutes}
             disabled={!enabled || !isOn("remind_event_start")}
@@ -310,7 +318,7 @@ function RemindersForm({
         <ReminderSwitch
           reasonId={reasonId}
           label="Morning plan"
-          description="Today's tasks and events when your working day starts, on working days."
+          description={`Today's tasks and events when your working day starts, on working days. ${WORKING_HOURS}`}
           checked={isOn("morning_plan")}
           disabled={!enabled}
           onChange={(on) => edit({ morning_plan: on })}
@@ -319,7 +327,7 @@ function RemindersForm({
         <ReminderSwitch
           reasonId={reasonId}
           label="Evening summary"
-          description="What you did and what is left when your working day ends, on working days."
+          description={`What you did and what is left when your working day ends, on working days. ${WORKING_HOURS}`}
           checked={isOn("evening_summary")}
           disabled={!enabled}
           onChange={(on) => edit({ evening_summary: on })}
@@ -410,6 +418,7 @@ function ReminderSwitch({
 
 function LeadField({
   label,
+  defaultMinutes,
   value,
   error,
   disabled,
@@ -418,6 +427,8 @@ function LeadField({
   onChange,
 }: {
   label: string
+  /** What a new account has, said beside the field (#360). */
+  defaultMinutes: number
   value: string
   error: string | undefined
   disabled: boolean
@@ -428,8 +439,10 @@ function LeadField({
   const id = useId()
   const errorId = useId()
   const rangeId = useId()
-  // The error takes the range's place: it says the range too.
-  const describedBy = [error ? errorId : rangeId, reasonId]
+  const defaultId = useId()
+  // The error takes the range's place: it says the range too. The default
+  // stays, as what to put back.
+  const describedBy = [error ? errorId : rangeId, defaultId, reasonId]
     .filter(Boolean)
     .join(" ")
   return (
@@ -461,6 +474,9 @@ function LeadField({
           1 to {MAX_LEAD} (a day).
         </FieldDescription>
       )}
+      <FieldDescription id={defaultId}>
+        Default: {defaultMinutes} minutes.
+      </FieldDescription>
     </Field>
   )
 }
@@ -485,7 +501,8 @@ function TimeField({
   const id = useId()
   const errorId = useId()
   const hintId = useId()
-  const describedBy = [error ? errorId : hintId, reasonId]
+  const defaultId = useId()
+  const describedBy = [error ? errorId : hintId, defaultId, reasonId]
     .filter(Boolean)
     .join(" ")
   return (
@@ -512,6 +529,9 @@ function TimeField({
       ) : (
         <FieldDescription id={hintId}>In your time zone.</FieldDescription>
       )}
+      <FieldDescription id={defaultId}>
+        Default: {SETTINGS_DEFAULTS.habit_reminder_time}.
+      </FieldDescription>
     </Field>
   )
 }

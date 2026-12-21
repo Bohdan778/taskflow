@@ -1,6 +1,9 @@
 """UserSettings: GET/PATCH /api/v1/users/me/settings (issue #10)."""
 
+import json
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -268,3 +271,39 @@ async def test_patch_habit_reminder_time(client, user):
 async def test_habit_reminder_time_must_be_a_minute_of_the_day(client, user, value):
     r = await client.patch(URL, json={"habit_reminder_time": value}, headers=user["headers"])
     assert r.status_code == 422, r.text
+
+
+FRONTEND_DEFAULTS = Path(__file__).resolve().parent.parent / (
+    "frontend/src/features/settings/defaults.ts"
+)
+
+
+def _frontend_defaults() -> dict:
+    """SETTINGS_DEFAULTS from the frontend, one `key: value,` per line."""
+    source = FRONTEND_DEFAULTS.read_text(encoding="utf-8")
+    block = re.search(r"SETTINGS_DEFAULTS = \{\n(.*?)\n\} as const", source, re.S)
+    assert block is not None, "SETTINGS_DEFAULTS not found in defaults.ts"
+    pairs = re.findall(r"^\s*(\w+): (.+),$", block.group(1), re.M)
+    return {key: json.loads(value) for key, value in pairs}
+
+
+async def test_the_defaults_the_frontend_shows_are_a_new_users(client, user):
+    """Settings → Reminders says each field's default (#360): it must be what
+    a new account gets, or the hint would put back a wrong value."""
+    defaults = _frontend_defaults()
+    assert set(defaults) == {
+        "task_due_lead_minutes",
+        "event_start_lead_minutes",
+        "habit_reminder_time",
+        "work_day_start",
+        "work_day_end",
+        "work_days",
+    }
+
+    settings = (await client.get(URL, headers=user["headers"])).json()
+
+    for key, value in defaults.items():
+        given = settings[key]
+        if key.endswith(("_time", "_start", "_end")):
+            given = given[:5]  # "20:00:00" from the API, "20:00" in the hint
+        assert given == value, key
