@@ -244,6 +244,39 @@ describe("Undo and Redo", () => {
   })
 })
 
+describe("Undo after a conversion was undone", () => {
+  it("never brings back the card of the deleted task", async () => {
+    const { items, taskDeletes } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "Ask Artem", { x: 40, y: 80 })],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    fireEvent.click(node(await screen.findByRole("note")))
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Convert to task" })
+    )
+    const card = await screen.findByRole("article", { name: "Ask Artem" })
+    // A step of the card's own: it moves.
+    fireEvent.click(card)
+    key("ArrowRight", { code: "ArrowRight" })
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    const notice = screen.getByRole("region", { name: "Notice" })
+    await userEvent.click(within(notice).getByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(taskDeletes).toEqual([900]))
+    expect(await screen.findByRole("note")).toBeInTheDocument()
+
+    undoKey()
+
+    expect(await screen.findByText("Nothing to undo.")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("article", { name: "Ask Artem" })
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(items.map((i) => i.kind)).toEqual(["note"]))
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+  })
+})
+
 describe("copy, paste and Duplicate", () => {
   function setupTwo() {
     return stubCanvasEditor(3, {

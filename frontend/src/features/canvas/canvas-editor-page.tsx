@@ -3391,18 +3391,22 @@ function Editor({
       ? { ...made.note, x: card.x, y: card.y, parent: card.parent }
       : made.note
     const server = saver.server()
-    history.untracked(() => {
-      saver.change((o) =>
-        restoreItems(removeItems(o, [made.card]), server.items, [note])
-      )
-      saver.changeConnectors((o) =>
-        restoreConnectors(
-          removeConnectors(o, made.newLines),
-          server.connectors,
-          made.lines
+    // The card's task is gone: no step may bring the card or its lines back.
+    history.untracked(
+      () => {
+        saver.change((o) =>
+          restoreItems(removeItems(o, [made.card]), server.items, [note])
         )
-      )
-    })
+        saver.changeConnectors((o) =>
+          restoreConnectors(
+            removeConnectors(o, made.newLines),
+            server.connectors,
+            made.lines
+          )
+        )
+      },
+      { items: [made.card], lines: made.newLines }
+    )
     resized.current.add(note.clientId)
     setSelected(new Set([note.clientId]))
     setAnnouncement(`Deleted “${created.title}” and put the note back.`)
