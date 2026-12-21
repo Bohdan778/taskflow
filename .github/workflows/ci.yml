@@ -184,10 +184,10 @@ jobs:
         working-directory: frontend
         env:
           VITE_API_URL: http://127.0.0.1:8000
-      # The Chromium of the @playwright/test version in package-lock.json,
+      # The headless Chromium of the @playwright/test version in package-lock.json,
       # with the system libraries it needs.
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --only-shell chromium
         working-directory: frontend
       - name: Playwright
         run: npm run e2e
