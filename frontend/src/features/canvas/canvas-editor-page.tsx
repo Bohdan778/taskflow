@@ -4142,6 +4142,11 @@ function Editor({
       if (target !== paneRef.current && !target.matches(GRAPH)) return
       event.preventDefault()
       event.stopPropagation()
+      // A focused item panned out of view is no longer drawn, and its
+      // focus would fall to the page: the canvas itself keeps it.
+      if (target !== paneRef.current) {
+        paneRef.current?.focus({ preventScroll: true })
+      }
       const step = event.shiftKey ? PAN_STEP * 5 : PAN_STEP
       const { x, y, zoom } = flow.getViewport()
       const viewport = { x: x - dx * step, y: y - dy * step, zoom }

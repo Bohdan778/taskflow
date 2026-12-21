@@ -278,6 +278,17 @@ describe("canvas keys", () => {
     })
   })
 
+  it("keeps the focus on the canvas when the arrows pan from a focused item", async () => {
+    setup()
+    renderCanvasEditor()
+    const design = await nodeOf("Design")
+    act(() => design.focus())
+    fireEvent.keyDown(design, { key: "ArrowRight" })
+    // Panned out of view, the item is not drawn: the canvas holds the focus.
+    expect(pane()).toHaveFocus()
+    expect(screen.queryByText("1 card selected")).toBeNull()
+  })
+
   it("says the same message again when it comes twice", async () => {
     setup()
     renderCanvasEditor()
