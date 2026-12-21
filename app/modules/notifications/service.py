@@ -20,11 +20,12 @@ Times come from the database clock (#65)."""
 import asyncio
 import enum
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, and_, cast, func, or_, select, update
+from sqlalchemy import DateTime, and_, case, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +47,9 @@ QUEUED_TIMEOUT = timedelta(minutes=5)
 SENDING_TIMEOUT = timedelta(minutes=5)
 DISPATCH_BATCH = 100
 _ERROR_MAX = 1000
+_EXPIRED = "expired: its time passed before it could be sent"
+# Telegram's flood control names the chat: a user's identifier (#359).
+_CHAT_ID = re.compile(r"\bchat -?\d+")
 
 Send = Callable[[Notification], Awaitable[None]]
 
@@ -178,7 +182,13 @@ async def deliver(session: AsyncSession, notification_id: int, send: Send) -> De
         .values(
             status=NotificationStatus.FAILED,
             updated_at=func.now(),
-            last_error="expired: its time passed before it could be sent",
+            # Keep why an earlier attempt failed (#359): a reminder that
+            # missed its time because Telegram was down reads differently
+            # from one nobody got to.
+            last_error=case(
+                (Notification.last_error.is_(None), _EXPIRED),
+                else_=func.left(_EXPIRED + "; last error: " + Notification.last_error, _ERROR_MAX),
+            ),
         )
         .returning(Notification.id)
         .execution_options(synchronize_session=False)
@@ -253,8 +263,21 @@ async def _record_failure(
             delay = max(delay, error.retry_after)
         values["status"] = NotificationStatus.PENDING
         values["next_attempt_at"] = func.now() + delay
+        then = f"retry in {int(delay.total_seconds())}s"
     else:
         values["status"] = NotificationStatus.FAILED
+        then = "giving up"
+    if isinstance(error, TransientDeliveryError):
+        # The error's first line only, without the chat id (#359): no payload,
+        # which is the user's content, and no traceback, whose cause may hold
+        # the bot token in its URL. The full text is in last_error.
+        logger.warning(
+            "notification %s attempt %s failed (%s), %s",
+            notification.id,
+            notification.attempts,
+            _CHAT_ID.sub("chat <id>", values["last_error"].splitlines()[0]),
+            then,
+        )
     await session.execute(
         update(Notification)
         .where(
