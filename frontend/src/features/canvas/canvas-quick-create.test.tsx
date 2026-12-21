@@ -306,9 +306,14 @@ describe("Quick Create on the canvas", () => {
 
   it("keeps the field and its text when the create fails, and tries again on Enter", async () => {
     let refuse = true
+    let projectLoads = 0
     const { batches, taskCreates } = setup({
       taskCreate: () =>
         refuse ? apiError(409, "conflict", "Project is archived") : undefined,
+      projectList: () => {
+        projectLoads += 1
+        return json(200, [backend, old])
+      },
     })
     renderCanvasEditor()
     await screen.findByRole("region", { name: "Project section: Backend" })
@@ -322,6 +327,8 @@ describe("Quick Create on the canvas", () => {
     expect(input).toHaveFocus()
     expect(input).toHaveAttribute("aria-invalid", "true")
     expect(batches).toEqual([])
+    // The project may have been archived: its list loads again.
+    await waitFor(() => expect(projectLoads).toBe(2))
     refuse = false
     await userEvent.keyboard("{Enter}")
     expect(

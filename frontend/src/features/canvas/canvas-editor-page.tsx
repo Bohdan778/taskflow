@@ -163,6 +163,7 @@ import {
 import {
   useBoardTasks,
   useChangeTaskProject,
+  projectOptionsKey,
   useCreateTask,
   useProjectOptions,
   type Project,
@@ -675,6 +676,7 @@ function Editor({
       )
   )
   const changeProject = useChangeTaskProject()
+  const queryClient = useQueryClient()
   // The card goes in as soon as the task is on the board, not after every
   // tasks query has reloaded.
   const createTask = useCreateTask({ waitForReload: false })
@@ -1538,11 +1540,21 @@ function Editor({
     if (!quick) return
     const at = quick
     const { project } = quickPlace(laid, at, projectById)
-    const created = await createTask.mutateAsync({
-      title,
-      priority: DEFAULT_PRIORITY,
-      ...(project ? { project_id: project.id } : {}),
-    })
+    let created: Task
+    try {
+      created = await createTask.mutateAsync({
+        title,
+        priority: DEFAULT_PRIORITY,
+        ...(project ? { project_id: project.id } : {}),
+      })
+    } catch (error) {
+      // 409: the project was archived since the list loaded. With the list
+      // reloaded, the field shows no project and Enter makes the task.
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: projectOptionsKey })
+      }
+      throw error
+    }
     // The server has answered: the canvas as it is now.
     const now = [...itemsNow().values()]
     const heights = latest.current!.measured
