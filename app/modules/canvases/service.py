@@ -64,16 +64,21 @@ from app.modules.canvases.schemas import (
     CARD_MIN_WIDTH,
     CONNECTORS_MAX,
     ITEMS_MAX,
+    NOTE_MAX_WIDTH,
+    NOTE_MIN_SIZE,
     PREVIEW_MAX,
     SECTION_MIN_HEIGHT,
     SECTION_MIN_WIDTH,
     ConnectorChanges,
     ItemChanges,
+    ItemCreate,
     ItemUpdate,
+    NoteData,
     SectionData,
     SectionItemCreate,
     TaskCardData,
     TaskItemCreate,
+    TextData,
 )
 from app.modules.projects.models import Project
 from app.modules.tasks import service as task_service
@@ -451,6 +456,28 @@ def _check_item(item: CanvasItem) -> None:
             ) from e
         if item.data != data:
             item.data = data  # the name stripped, collapsed filled in
+    elif item.kind == CanvasItemKind.NOTE:
+        if not NOTE_MIN_SIZE <= item.width <= NOTE_MAX_WIDTH or item.height < NOTE_MIN_SIZE:
+            raise InvalidItem(
+                f"A note is {NOTE_MIN_SIZE} to {NOTE_MAX_WIDTH} wide and at least "
+                f"{NOTE_MIN_SIZE} high (item {item.id})"
+            )
+        _check_data(item, NoteData, "A note keeps a text of up to 2000 characters and a color")
+    elif item.kind == CanvasItemKind.TEXT:
+        _check_data(
+            item, TextData, "A text keeps a text of up to 2000 characters, a size, bold and a color"
+        )
+
+
+def _check_data(item: CanvasItem, schema: type[NoteData | TextData], what: str) -> None:
+    """An updated note's or text's data as its schema has it: defaults
+    filled in, anything else a 422."""
+    try:
+        data = schema.model_validate(item.data).model_dump()
+    except ValidationError as e:
+        raise InvalidItem(f"{what} (item {item.id})") from e
+    if item.data != data:
+        item.data = data
 
 
 async def _flush(session: AsyncSession) -> None:
@@ -531,7 +558,7 @@ async def _follow_project_names(
             s.data = {**s.data, "name": name}
 
 
-def _new_item(canvas: Canvas, c: TaskItemCreate | SectionItemCreate) -> CanvasItem:
+def _new_item(canvas: Canvas, c: ItemCreate) -> CanvasItem:
     """The row of a create, without its parent (set once every create of
     the batch has an id)."""
     return CanvasItem(
