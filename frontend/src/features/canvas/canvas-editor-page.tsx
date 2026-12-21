@@ -2955,6 +2955,19 @@ function Editor({
   }, [measured, itemById, editing, saver])
 
   /**
+   * Picks a tool. The Section and Shape tools clear the selection: what they
+   * draw does not use it, and the selection bar would cover their hint and
+   * the kinds of shape over the canvas (top center too).
+   */
+  function pickTool(next: Tool) {
+    setTool(next)
+    if (next === "section" || next === "shape") {
+      setSelected(new Set())
+      setSelectedLines(new Set())
+    }
+  }
+
+  /**
    * Keys with focus on the canvas: Enter opens the focused card, renames
    * the focused section or edits the focused note, text or shape, Delete
    * and Backspace take the selected items off; V, K, N, T, S, F and C pick a
@@ -2976,7 +2989,7 @@ function Editor({
       return
     }
     if (plain && (event.key === "f" || event.key === "F")) {
-      setTool("section")
+      pickTool("section")
       return
     }
     if (plain && (event.key === "k" || event.key === "K")) {
@@ -2996,7 +3009,7 @@ function Editor({
       return
     }
     if (plain && (event.key === "s" || event.key === "S")) {
-      setTool("shape")
+      pickTool("shape")
       return
     }
     if (event.key === "Delete" || event.key === "Backspace") {
@@ -3233,7 +3246,7 @@ function Editor({
                 />
               </ViewportPortal>
             )}
-            <ToolBar tool={tool} onTool={setTool} />
+            <ToolBar tool={tool} onTool={pickTool} />
             <ZoomControls
               minimap={minimap}
               onMinimap={() => setMinimap((v) => !v)}

@@ -167,6 +167,25 @@ describe("shapes on the canvas", () => {
     expect(Math.abs(second.x - first.x - 320 * scale)).toBeLessThanOrEqual(1)
   })
 
+  it("clears the selection as the tool is picked, so its bar never covers the kinds", async () => {
+    setup([canvasItem(1, 1), canvasShape(2, { text: "Start" }, { x: 600 })])
+    renderCanvasEditor()
+
+    fireEvent.click(
+      node(await screen.findByRole("group", { name: "Rectangle: Start" }))
+    )
+    expect(await screen.findByText("1 shape selected")).toBeInTheDocument()
+    fireEvent.keyDown(pane(), { key: "s" })
+    expect(screen.queryByText("1 shape selected")).not.toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Ellipse" })).toBeInTheDocument()
+
+    // The Section tool too: its hint lies in the same place.
+    fireEvent.click(node(screen.getByRole("article", { name: "Design" })))
+    expect(await screen.findByText("1 card selected")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Section" }))
+    expect(screen.queryByText("1 card selected")).not.toBeInTheDocument()
+  })
+
   it("puts one in the middle of the view with Enter, never under 24", async () => {
     const { batches } = setup()
     renderCanvasEditor()
