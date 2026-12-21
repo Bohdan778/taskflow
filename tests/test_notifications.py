@@ -345,6 +345,26 @@ async def test_a_transient_failure_is_logged_without_payload_or_cause(sessions, 
     assert "Secret plan" not in caplog.text and "TOKEN" not in caplog.text
 
 
+async def test_a_flood_control_warning_has_one_line_and_no_chat_id(sessions, user, caplog):
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+    # str(TelegramRetryAfter), which the Telegram channel passes on.
+    error = TransientDeliveryError(
+        "Telegram server says - Flood control exceeded on method 'SendMessage' in chat "
+        "987654321. Retry in 5 seconds.\nOriginal description: Too Many Requests",
+        retry_after=timedelta(seconds=5),
+    )
+    with caplog.at_level(logging.WARNING, logger="app.modules.notifications.service"):
+        async with sessions() as s:
+            await service.deliver(s, nid, Recorder(error))
+    [record] = caplog.records
+    message = record.getMessage()
+    assert "Flood control exceeded" in message and "in chat <id>" in message
+    assert "987654321" not in message and "\n" not in message
+    # The full text stays in the table, where it was before (#359).
+    assert "987654321" in ((await _row(sessions, nid)).last_error or "")
+
+
 async def test_a_notification_before_its_expiry_is_sent(sessions, user):
     nid = await _create(sessions, user["id"], payload={"expires_at": FUTURE.isoformat()})
     await _dispatch(sessions)

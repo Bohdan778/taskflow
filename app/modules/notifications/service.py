@@ -20,6 +20,7 @@ Times come from the database clock (#65)."""
 import asyncio
 import enum
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -47,6 +48,8 @@ SENDING_TIMEOUT = timedelta(minutes=5)
 DISPATCH_BATCH = 100
 _ERROR_MAX = 1000
 _EXPIRED = "expired: its time passed before it could be sent"
+# Telegram's flood control names the chat: a user's identifier (#359).
+_CHAT_ID = re.compile(r"\bchat -?\d+")
 
 Send = Callable[[Notification], Awaitable[None]]
 
@@ -263,13 +266,14 @@ async def _record_failure(
     else:
         values["status"] = NotificationStatus.FAILED
     if isinstance(error, TransientDeliveryError):
-        # The error text only (#359): no payload, which is the user's content,
-        # and no traceback, whose cause may hold the bot token in its URL.
+        # The error's first line only, without the chat id (#359): no payload,
+        # which is the user's content, and no traceback, whose cause may hold
+        # the bot token in its URL. The full text is in last_error.
         logger.warning(
             "notification %s attempt %s failed (%s), %s",
             notification.id,
             notification.attempts,
-            values["last_error"],
+            _CHAT_ID.sub("chat <id>", values["last_error"].splitlines()[0]),
             f"retry in {int(delay.total_seconds())}s" if retry else "giving up",
         )
     await session.execute(
