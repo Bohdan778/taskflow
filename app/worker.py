@@ -1,6 +1,11 @@
 """Background worker (#29): Celery on Redis (settings.REDIS_URL).
 
-    celery -A app.worker:celery_app worker -B   (Windows: add --pool=solo)
+    celery -A app.worker:celery_app worker -B
+
+Windows refuses -B, so there beat is a process of its own:
+
+    celery -A app.worker:celery_app worker --pool=solo
+    celery -A app.worker:celery_app beat
 
 It logs like the API (#230, app/core/log_config.py): LOG_FORMAT and LOG_LEVEL
 from the settings, not --loglevel.
