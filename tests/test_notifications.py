@@ -322,8 +322,10 @@ async def test_an_expiry_keeps_a_long_earlier_error_within_the_limit(sessions, u
     async with sessions() as s:
         assert await service.deliver(s, nid, Recorder()) == DeliveryOutcome.FAILED
     last_error = (await _row(sessions, nid)).last_error
-    assert last_error is not None and last_error.startswith("expired")
-    assert "x" in last_error and len(last_error) == service._ERROR_MAX
+    assert last_error is not None and len(last_error) == service._ERROR_MAX
+    # The expiry comes first, the earlier error after it, cut at its tail.
+    assert last_error.startswith(service._EXPIRED + "; last error: xxx")
+    assert last_error.endswith("x")
 
 
 async def test_a_transient_failure_is_logged_without_payload_or_cause(sessions, user, caplog):
