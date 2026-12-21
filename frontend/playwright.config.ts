@@ -2,6 +2,10 @@ import { defineConfig, devices } from "@playwright/test"
 
 import { BASE_URL, STATE_FILE } from "./e2e/env.ts"
 
+// An address without a port means the protocol's own.
+const url = new URL(BASE_URL)
+const PORT = url.port || (url.protocol === "https:" ? "443" : "80")
+
 // Browser end-to-end tests (e2e/*.e2e.ts). They need the API running on
 // E2E_API_URL (default http://127.0.0.1:8000) and a build of the frontend
 // made with VITE_API_URL set to the same address; Playwright starts
@@ -60,7 +64,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npm run preview -- --host 127.0.0.1 --port ${new URL(BASE_URL).port} --strictPort`,
+    command: `npm run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
