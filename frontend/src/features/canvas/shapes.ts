@@ -16,6 +16,8 @@ export type ShapeBorder = NonNullable<ShapeData["border"]>
 
 /** A shape's smallest side, as the API checks it: smaller can't be picked up. */
 export const SHAPE_MIN_SIZE = 24
+/** …and its largest, the API's coordinate limit. */
+export const SHAPE_MAX_SIZE = 1_000_000
 /** A shape put by a click or by Enter. */
 export const SHAPE_WIDTH = 160
 export const SHAPE_HEIGHT = 100

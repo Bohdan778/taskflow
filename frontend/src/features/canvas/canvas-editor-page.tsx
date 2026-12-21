@@ -187,6 +187,7 @@ import {
   SHAPE_FILLS,
   SHAPE_HEIGHT,
   SHAPE_KINDS,
+  SHAPE_MAX_SIZE,
   SHAPE_MIN_SIZE,
   SHAPE_WIDTH,
   shapeName,
@@ -606,16 +607,23 @@ function ZoomControls({
 }
 
 /**
- * The selected card's width as a number field: the way to resize without
- * dragging (spec 6.10). Enter or leaving the field saves it, within
- * 200–480; Escape puts the card's width back.
+ * A selected item's width or height as a number field: the way to resize
+ * without dragging (spec 6.10), for a card's width (200–480) and a shape's
+ * sides (#223). Enter or leaving the field saves it, within min–max;
+ * Escape puts the item's size back.
  */
-function WidthField({
-  width,
+function SizeField({
+  label,
+  value: width,
+  min,
+  max,
   onChange,
 }: {
-  width: number
-  onChange(width: number): void
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange(value: number): void
 }) {
   const [draft, setDraft] = useState(String(Math.round(width)))
   // The width changed from outside (the handle, a reload): the field
@@ -631,21 +639,18 @@ function WidthField({
       setDraft(String(Math.round(width)))
       return
     }
-    const next = Math.min(
-      Math.max(Math.round(value), CARD_MIN_WIDTH),
-      CARD_MAX_WIDTH
-    )
+    const next = Math.min(Math.max(Math.round(value), min), max)
     setDraft(String(next))
     if (next !== Math.round(width)) onChange(next)
   }
   return (
     <label className="flex items-center gap-1.5 text-muted-foreground">
-      Width
+      {label}
       <Input
         type="number"
         inputMode="numeric"
-        min={CARD_MIN_WIDTH}
-        max={CARD_MAX_WIDTH}
+        min={min}
+        max={max}
         step={10}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
@@ -1193,10 +1198,12 @@ function TextControls({
 function ShapeControls({
   shape,
   onChange,
+  onResize,
   onEdit,
 }: {
   shape: Shape
   onChange(data: Partial<Shape["data"]>): void
+  onResize(size: { width?: number; height?: number }): void
   onEdit(): void
 }) {
   return (
@@ -1243,6 +1250,20 @@ function ShapeControls({
           </NativeSelectOption>
         ))}
       </NativeSelect>
+      <SizeField
+        label="Width"
+        min={SHAPE_MIN_SIZE}
+        max={SHAPE_MAX_SIZE}
+        value={shape.width}
+        onChange={(width) => onResize({ width })}
+      />
+      <SizeField
+        label="Height"
+        min={SHAPE_MIN_SIZE}
+        max={SHAPE_MAX_SIZE}
+        value={shape.height}
+        onChange={(height) => onResize({ height })}
+      />
       <Button size="sm" variant="ghost" onClick={onEdit}>
         <PencilIcon data-icon="inline-start" aria-hidden="true" />
         Edit
@@ -3309,6 +3330,13 @@ function Editor({
                         const shape = selectedItems[0] as Shape
                         restyle(shape.clientId, { ...shape.data, ...fields })
                       }}
+                      onResize={(fields) =>
+                        saver.change((o) =>
+                          changeItems(o, [
+                            { clientId: selectedItems[0].clientId, fields },
+                          ])
+                        )
+                      }
                       onEdit={() => edit(selectedItems[0].clientId)}
                     />
                   )}
@@ -3325,9 +3353,12 @@ function Editor({
                     />
                   )}
                 {onlyCards && selectedCards.length === 1 && (
-                  <WidthField
+                  <SizeField
                     key={selectedCards[0].clientId}
-                    width={selectedCards[0].width}
+                    label="Width"
+                    min={CARD_MIN_WIDTH}
+                    max={CARD_MAX_WIDTH}
+                    value={selectedCards[0].width}
                     onChange={(width) =>
                       saver.change((o) =>
                         changeItems(o, [

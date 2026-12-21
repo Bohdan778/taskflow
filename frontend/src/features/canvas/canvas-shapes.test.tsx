@@ -282,6 +282,30 @@ describe("shapes on the canvas", () => {
     ).toBe(false)
   })
 
+  it("sets a shape's width and height in the bar, never under 24", async () => {
+    const { batches } = setup([canvasShape(2, { text: "Start" })])
+    renderCanvasEditor()
+
+    fireEvent.click(
+      node(await screen.findByRole("group", { name: "Rectangle: Start" }))
+    )
+    const width = await screen.findByRole("spinbutton", { name: "Width" })
+    const height = screen.getByRole("spinbutton", { name: "Height" })
+    expect(width).toHaveValue(160)
+    expect(height).toHaveValue(100)
+    await userEvent.clear(width)
+    await userEvent.type(width, "300{Enter}")
+    await userEvent.clear(height)
+    await userEvent.type(height, "5{Enter}")
+    expect(height).toHaveValue(24)
+
+    await waitFor(() =>
+      expect(sent(batches).update.at(-1)).toEqual(
+        expect.objectContaining({ id: 2, width: 300, height: 24 })
+      )
+    )
+  })
+
   it("edits a shape's text on a double click; an empty shape stays", async () => {
     const { batches, items } = setup([
       canvasShape(2, { shape: "ellipse", text: "" }),
