@@ -5,7 +5,7 @@
  * whether the eraser touches a stroke.
  *
  * A stroke is a polyline. Its item is the box around its points, with room
- * for the line's thickness, and its points are kept relative to the box's
+ * for the thickest line, and its points are kept relative to the box's
  * corner with one decimal (spec 8.2), so the server can check that they lie
  * in it and a stroke of 2000 points stays well under 64 KB.
  */
@@ -127,7 +127,7 @@ const oneDecimal = (v: number) => Math.round(v * 10) / 10
  * pointer went, simplified within `epsilon` (more, if it still has over
  * 2000 points); with `straight` (Shift), only the first and the last. A
  * press without a move is a dot: the same point twice. The box is in whole
- * pixels, with room for half the line's width on each side.
+ * pixels, with room for half the thickest line's width on each side.
  */
 export function toStroke(
   points: readonly Point[],
@@ -147,7 +147,9 @@ export function toStroke(
     kept = simplify(drawn, epsilon)
   }
   if (kept.length === 1) kept = [kept[0], kept[0]]
-  const pad = strokeWidth(options.size) / 2 + 1
+  // Room for the thickest line, not only this one's: a stroke made
+  // thicker from the selection bar still lies within its box.
+  const pad = Math.max(...DRAWING_SIZES.map((s) => s.width)) / 2 + 1
   const x = Math.floor(Math.min(...kept.map((p) => p.x)) - pad)
   const y = Math.floor(Math.min(...kept.map((p) => p.y)) - pad)
   const relative = kept.map((p): [number, number] => [

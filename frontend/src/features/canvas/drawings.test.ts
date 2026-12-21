@@ -87,7 +87,7 @@ describe("simplify", () => {
 })
 
 describe("toStroke", () => {
-  it("frames the points with room for the line and keeps them relative", () => {
+  it("frames the points with room for the thickest line and keeps them relative", () => {
     const stroke = toStroke(
       [
         { x: 100.04, y: 200 },
@@ -95,16 +95,17 @@ describe("toStroke", () => {
       ],
       { size: "m", color: "blue", epsilon: 0.5 }
     )
-    // Half of 4 px and 1 px more on each side.
+    // Half of the thickest line (8 px) and 1 px more on each side, so a
+    // stroke made thicker from the bar still fits its box.
     expect(stroke).toEqual({
-      x: 97,
-      y: 197,
-      width: 56,
-      height: 67,
+      x: 95,
+      y: 195,
+      width: 60,
+      height: 71,
       data: {
         points: [
-          [3, 3],
-          [53, 63.3],
+          [5, 5],
+          [55, 65.3],
         ],
         size: "m",
         color: "blue",
@@ -119,11 +120,12 @@ describe("toStroke", () => {
     }))
     for (const size of ["s", "m", "l"] as const) {
       const s = toStroke(wave, { size, color: "default", epsilon: 0.5 })
+      // Room for the thickest line, whatever the stroke's own.
       for (const [x, y] of s.data.points) {
-        expect(x).toBeGreaterThanOrEqual(strokeWidth(size) / 2)
-        expect(y).toBeGreaterThanOrEqual(strokeWidth(size) / 2)
-        expect(x).toBeLessThanOrEqual(s.width - strokeWidth(size) / 2)
-        expect(y).toBeLessThanOrEqual(s.height - strokeWidth(size) / 2)
+        expect(x).toBeGreaterThanOrEqual(strokeWidth("l") / 2)
+        expect(y).toBeGreaterThanOrEqual(strokeWidth("l") / 2)
+        expect(x).toBeLessThanOrEqual(s.width - strokeWidth("l") / 2)
+        expect(y).toBeLessThanOrEqual(s.height - strokeWidth("l") / 2)
         expect(Math.round(x * 10)).toBe(x * 10)
       }
     }
@@ -135,8 +137,8 @@ describe("toStroke", () => {
     const zigzag = line(6000, (i) => ({ x: i, y: i % 2 === 0 ? 0 : 3 }))
     const s = toStroke(zigzag, { size: "s", color: "default", epsilon: 0.5 })
     expect(s.data.points.length).toBeLessThanOrEqual(DRAWING_POINTS_MAX)
-    expect(s.data.points[0]).toEqual([2, 2])
-    expect(s.data.points.at(-1)![0]).toBe(5999 + 2)
+    expect(s.data.points[0]).toEqual([5, 5])
+    expect(s.data.points.at(-1)![0]).toBe(5999 + 5)
   })
 
   it("draws a straight line from the first point to the last with Shift", () => {
@@ -149,8 +151,8 @@ describe("toStroke", () => {
       { size: "s", color: "default", epsilon: 0.5, straight: true }
     )
     expect(s.data.points).toEqual([
-      [2, 2],
-      [102, 2],
+      [5, 5],
+      [105, 5],
     ])
   })
 
