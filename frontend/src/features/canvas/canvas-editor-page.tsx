@@ -4068,20 +4068,26 @@ function Editor({
     if (target.closest("input, textarea, select, button")) return
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey
-    const key = event.key.toLowerCase()
-    if (mod && (key === "z" || event.code === "KeyZ")) {
+    // The letter on the key, as the layout has it (Ctrl+Y on QWERTZ is Y);
+    // the key's place only for a layout without Latin letters (Ctrl+Я).
+    const key = /^[a-z]$/i.test(event.key)
+      ? event.key.toLowerCase()
+      : /^Key[A-Z]$/.test(event.code)
+        ? event.code.slice(3).toLowerCase()
+        : event.key
+    if (mod && key === "z") {
       event.preventDefault()
       if (taskId !== undefined) return
       if (event.shiftKey) redoCanvas()
       else undoCanvas()
       return
     }
-    if (mod && !event.shiftKey && (key === "y" || event.code === "KeyY")) {
+    if (mod && !event.shiftKey && key === "y") {
       event.preventDefault()
       if (taskId === undefined) redoCanvas()
       return
     }
-    if (mod && !event.shiftKey && (key === "a" || event.code === "KeyA")) {
+    if (mod && !event.shiftKey && key === "a") {
       event.preventDefault()
       setSelected(
         new Set(
@@ -4091,7 +4097,7 @@ function Editor({
       setSelectedLines(new Set())
       return
     }
-    if (mod && !event.shiftKey && (key === "d" || event.code === "KeyD")) {
+    if (mod && !event.shiftKey && key === "d") {
       event.preventDefault()
       if (taskId === undefined && moving.length > 0) duplicate()
       return

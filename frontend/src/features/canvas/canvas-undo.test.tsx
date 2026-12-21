@@ -180,6 +180,27 @@ describe("Undo and Redo", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument()
   })
 
+  it("goes by the letter on the key: Ctrl+Y on QWERTZ redoes, Ctrl+Я on the Ukrainian layout undoes", async () => {
+    const { items } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "Ask Artem")],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    fireEvent.click(node(await screen.findByRole("note")))
+    fireEvent.change(await screen.findByLabelText("Color"), {
+      target: { value: "blue" },
+    })
+    await waitFor(() => expect(items[0].data).toMatchObject({ color: "blue" }))
+    // Ukrainian: the Z key types "я".
+    key("я", { ctrlKey: true, code: "KeyZ" })
+    await waitFor(() =>
+      expect(items[0].data).toMatchObject({ color: "yellow" })
+    )
+    // QWERTZ: Y lies where QWERTY has Z.
+    key("y", { ctrlKey: true, code: "KeyZ" })
+    await waitFor(() => expect(items[0].data).toMatchObject({ color: "blue" }))
+  })
+
   it("the Undo and Redo buttons take back and redo a note's color", async () => {
     const { items } = stubCanvasEditor(3, {
       items: [canvasNote(1, "Ask Artem")],
