@@ -3,8 +3,8 @@
 Items come in a union discriminated by `kind`: it has only the kinds the API
 takes at this stage (task cards and, from #218, sections; from #219 a
 section may belong to a project; from #222 notes and text; from #223
-shapes), so any other kind is a 422 while the database already knows all six
-(spec 8.3). Stage C adds drawings as a new member.
+shapes; from #224 drawings), so any other kind is a 422 while the database
+already knows them all (spec 8.3).
 
 Every item may lie in a section: its parent is given by `parent_client_id`
 (also a section created in the same batch) or `parent_id`, and null takes it
@@ -53,6 +53,9 @@ NOTE_MIN_SIZE = 40
 NOTE_MAX_WIDTH = 480
 # Shapes (#223): the user sets their size; under 24 one can't be picked up.
 SHAPE_MIN_SIZE = 24
+# Drawings (#224, spec 8.2): a stroke keeps at most 2000 points after the
+# client simplifies it, relative to the item's x and y, one decimal each.
+DRAWING_POINTS_MAX = 2000
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX)]
 Coordinate = Annotated[float, Field(ge=-COORD_MAX, le=COORD_MAX, allow_inf_nan=False)]
@@ -230,6 +233,39 @@ class ShapeData(BaseModel):
     text: ItemText = ""
 
 
+def _one_decimal(v: float) -> float:
+    """A point's coordinate as kept: one decimal (spec 8.2), which keeps a
+    stroke of 2000 points well under the 64 KB of an item's data."""
+    return round(v, 1)
+
+
+PointCoordinate = Annotated[
+    float, Field(ge=0, le=COORD_MAX, allow_inf_nan=False), AfterValidator(_one_decimal)
+]
+# [x, y]: a list, not a tuple, so the data reads back as it was saved.
+Point = Annotated[list[PointCoordinate], Field(min_length=2, max_length=2)]
+
+
+class DrawingData(BaseModel):
+    """A pencil stroke (#224, spec 6.6): a polyline of 2 to 2000 points
+    (a dot is the same point twice), each [x, y] from the item's x and y, so
+    it lies within the item's width and height; a thickness (s, m, l) and
+    the text's own color (default) or one of the palette's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    points: Annotated[
+        list[Point],
+        Field(min_length=2, max_length=DRAWING_POINTS_MAX),
+    ]
+    size: Literal["s", "m", "l"] = "m"
+    color: Literal["default"] | ItemColor = "default"
+
+    def fits(self, width: float, height: float) -> bool:
+        """Whether every point lies within a box of this size."""
+        return all(x <= width and y <= height for x, y in self.points)
+
+
 class _Parent(BaseModel):
     """The section an item lies in, given once: by the section's client_id
     (also one created in the same batch) or by its id; null for none. A
@@ -325,9 +361,34 @@ class ShapeItemCreate(_Parent):
     data: ShapeData = Field(default_factory=ShapeData)
 
 
+class DrawingItemCreate(_Parent):
+    """A drawing (#224): one stroke, its box around its points. Like a
+    shape, it has no task or project and holds nothing."""
+
+    kind: Literal[CanvasItemKind.DRAWING]
+    client_id: uuid.UUID
+    x: Coordinate
+    y: Coordinate
+    width: Size
+    height: Size
+    z: Layer = 0
+    data: DrawingData
+
+    @model_validator(mode="after")
+    def points_inside(self):
+        if not self.data.fits(self.width, self.height):
+            raise ValueError("every point of a drawing lies within its width and height")
+        return self
+
+
 # Each stage adds its kinds here.
 ItemCreate = Annotated[
-    TaskItemCreate | SectionItemCreate | NoteItemCreate | TextItemCreate | ShapeItemCreate,
+    TaskItemCreate
+    | SectionItemCreate
+    | NoteItemCreate
+    | TextItemCreate
+    | ShapeItemCreate
+    | DrawingItemCreate,
     Field(discriminator="kind"),
 ]
 

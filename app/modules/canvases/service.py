@@ -71,6 +71,7 @@ from app.modules.canvases.schemas import (
     SECTION_MIN_WIDTH,
     SHAPE_MIN_SIZE,
     ConnectorChanges,
+    DrawingData,
     ItemChanges,
     ItemCreate,
     ItemUpdate,
@@ -479,11 +480,25 @@ def _check_item(item: CanvasItem) -> None:
             ShapeData,
             "A shape keeps its kind, a fill, a border and a text of up to 2000 characters",
         )
+    elif item.kind == CanvasItemKind.DRAWING:
+        _check_data(
+            item,
+            DrawingData,
+            "A drawing keeps 2 to 2000 points, a size and a color",
+        )
+        if not DrawingData.model_validate(item.data).fits(item.width, item.height):
+            raise InvalidItem(
+                f"Every point of a drawing lies within its width and height (item {item.id})"
+            )
 
 
-def _check_data(item: CanvasItem, schema: type[NoteData | TextData | ShapeData], what: str) -> None:
-    """An updated note's, text's or shape's data as its schema has it: defaults
-    filled in, anything else a 422."""
+def _check_data(
+    item: CanvasItem,
+    schema: type[NoteData | TextData | ShapeData | DrawingData],
+    what: str,
+) -> None:
+    """An updated note's, text's, shape's or drawing's data as its schema
+    has it: defaults filled in, anything else a 422."""
     try:
         data = schema.model_validate(item.data).model_dump()
     except ValidationError as e:

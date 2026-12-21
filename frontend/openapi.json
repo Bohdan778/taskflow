@@ -3889,6 +3889,152 @@
         "title": "Dashboard",
         "description": "The start page (spec 4.2) for the user's today, in the timezone from\ntheir settings. Open tasks are those in todo or in_progress; see README,\n\"Dashboard\", for each block."
       },
+      "DrawingData": {
+        "properties": {
+          "points": {
+            "items": {
+              "items": {
+                "type": "number",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "minItems": 2,
+            "title": "Points"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ],
+            "title": "Size",
+            "default": "m"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "default"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "yellow",
+                  "orange",
+                  "red",
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "gray"
+                ]
+              }
+            ],
+            "title": "Color",
+            "default": "default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "points"
+        ],
+        "title": "DrawingData",
+        "description": "A pencil stroke (#224, spec 6.6): a polyline of 2 to 2000 points\n(a dot is the same point twice), each [x, y] from the item's x and y, so\nit lies within the item's width and height; a thickness (s, m, l) and\nthe text's own color (default) or one of the palette's."
+      },
+      "DrawingItemCreate": {
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Client Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "drawing",
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Id"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          },
+          "z": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": -2147483647.0,
+            "title": "Z",
+            "default": 0
+          },
+          "data": {
+            "$ref": "#/components/schemas/DrawingData"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "client_id",
+          "x",
+          "y",
+          "width",
+          "height",
+          "data"
+        ],
+        "title": "DrawingItemCreate",
+        "description": "A drawing (#224): one stroke, its box around its points. Like a\nshape, it has no task or project and holds nothing."
+      },
       "EventPage": {
         "properties": {
           "events": {
@@ -4753,11 +4899,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/ShapeItemCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/DrawingItemCreate"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
+                  "drawing": "#/components/schemas/DrawingItemCreate",
                   "note": "#/components/schemas/NoteItemCreate",
                   "section": "#/components/schemas/SectionItemCreate",
                   "shape": "#/components/schemas/ShapeItemCreate",
