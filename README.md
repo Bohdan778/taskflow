@@ -512,7 +512,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.p
    python -m app.bot
    ```
 
-   На хості бот сам себе не перезапускає. Якщо база закрила з'єднання, яке тримає блокування (на хмарній базі на кшталт Neon таке бувало вже за 1–2 години), бот пише в лог `The database connection holding the bot's lock is gone` і завершується. Команди й кнопки тоді мовчки перестають працювати, хоча нагадування від worker ідуть далі. Тому надовго запускай його в циклі, що перезапускає бота за 5 с:
+   На хості бот сам себе не перезапускає. Якщо база закрила з'єднання, яке тримає блокування (на хмарній базі на кшталт Neon таке бувало вже за 1–2 години), бот пише в лог `The database connection holding the bot's lock is gone` (якщо з'єднання зникло без помилки, цього рядка немає) і завершується з останнім рядком `The bot lost its lock with the database connection that held it, so it stopped; its restart takes the lock again.` Команди й кнопки тоді мовчки перестають працювати, хоча нагадування від worker ідуть далі. Тому надовго запускай його в циклі, що перезапускає бота за 5 с:
 
    ```powershell
    while ($true) { python -m app.bot; Start-Sleep -Seconds 5 }
@@ -657,7 +657,7 @@ API, worker і бот пишуть лог однаково, у stderr (#230, `ap
 | `Could not connect to the message broker` (`Error 10061 connecting to 127.0.0.1:6379` чи `localhost:6379`) у celery | Redis не запущений: `docker compose up -d redis` |
 | `celery ... worker -B`: `-B option does not work on Windows` | На Windows beat запускай окремим процесом: `celery -A app.worker:celery_app beat`, а worker без `-B` і з `--pool=solo`, див. [Фоновий worker](#фоновий-worker-і-сповіщення) |
 | `/health/ready` на Windows дає 503 з `redis: "fail"` і `worker: "fail"`, хоча Redis і worker працюють | `REDIS_URL` з `localhost`: Windows спершу пробує IPv6 (`::1`), а Redis з compose слухає лише `127.0.0.1`, тож з'єднання з `ping` триває близько 2 с (виміряно 2,1 с, з `127.0.0.1` 0,01 с) і не вкладається в таймаут перевірки, 2 с. Постав у `.env` `REDIS_URL=redis://127.0.0.1:6379/0` і перезапусти API, worker і beat |
-| Бот перестав відповідати на команди й кнопки, у лозі `The database connection holding the bot's lock is gone` | База закрила з'єднання з блокуванням бота, і бот, як задумано, завершився. Запусти його знову; на хості запускай у циклі з автоперезапуском, див. [Telegram-бот](#telegram-бот) |
+| Бот перестав відповідати на команди й кнопки, у лозі `The database connection holding the bot's lock is gone` чи `The bot lost its lock with the database connection that held it, so it stopped` | База закрила з'єднання з блокуванням бота, і бот, як задумано, завершився. Запусти його знову; на хості запускай у циклі з автоперезапуском, див. [Telegram-бот](#telegram-бот) |
 | `ModuleNotFoundError` | Не активовано venv або не виконано `pip install -r requirements.txt` |
 | `alembic: command not found` | venv не активовано |
 | `alembic upgrade head`: `Cannot limit descriptions to 5000 characters: rows with a longer description (tasks: N, …)` | У базі є описи, довші за 5000 символів. Міграція їх не обрізає (це текст користувача) і зупиняється, нічого не змінивши. Скороти ці описи (`SELECT id FROM tasks WHERE char_length(description) > 5000`, так само для `habits`, `schedule_events`, `projects`) і запусти міграцію знову |
