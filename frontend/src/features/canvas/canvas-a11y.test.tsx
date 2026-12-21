@@ -183,6 +183,29 @@ describe("canvas Outline", () => {
     expect(within(outline).getByText("Nothing matches.")).toBeInTheDocument()
   })
 
+  it("takes the focus when opened, says how many match", async () => {
+    setup()
+    renderCanvasEditor()
+    await openOutline()
+    const find = screen.getByRole("searchbox", { name: "Find on the canvas" })
+    expect(find).toHaveFocus()
+    await userEvent.type(find, "task")
+    expect(screen.getByText("4 matches")).toBeInTheDocument()
+  })
+
+  it("closes with Escape, and the focus goes back to its button", async () => {
+    setup()
+    renderCanvasEditor()
+    await openOutline()
+    await userEvent.keyboard("{Escape}")
+    expect(
+      screen.queryByRole("navigation", { name: "Canvas outline" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Outline", pressed: false })
+    ).toHaveFocus()
+  })
+
   it("closes, and the focus goes back to its button", async () => {
     setup()
     renderCanvasEditor()

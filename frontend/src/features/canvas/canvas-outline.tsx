@@ -15,7 +15,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react"
-import { memo, useId, useMemo, useState } from "react"
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -55,20 +55,37 @@ export const CanvasOutline = memo(function CanvasOutline({
   const titleId = useId()
   const [query, setQuery] = useState("")
   const words = query.trim().toLowerCase()
-  const shown = useMemo(() => {
-    if (!words) return outline
-    return filterOutline(outline, (item) => {
+  const [shown, found] = useMemo(() => {
+    if (!words) return [outline, 0]
+    let found = 0
+    const shown = filterOutline(outline, (item) => {
       const { kind, text, detail } = nameOf(item)
-      return `${kind} ${text} ${detail ?? ""}`.toLowerCase().includes(words)
+      const match = `${kind} ${text} ${detail ?? ""}`
+        .toLowerCase()
+        .includes(words)
+      if (match) found++
+      return match
     })
+    return [shown, found]
   }, [outline, nameOf, words])
   const shownLines = words
-    ? lines.filter((l) => l.name.toLowerCase().includes(words))
+    ? lines.filter((l) => `line ${l.name}`.toLowerCase().includes(words))
     : lines
   const count = countOf(outline)
+  /** What matches the search itself, not the sections around it. */
+  const matches = found + shownLines.length
+  const search = useRef<HTMLInputElement>(null)
+  // Opened, the Outline takes the focus: its search first.
+  useEffect(() => search.current?.focus(), [])
   return (
     <aside
       aria-labelledby={titleId}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault()
+          onClose()
+        }
+      }}
       className="flex w-72 shrink-0 flex-col border-l bg-card"
     >
       <div className="flex items-center gap-2 border-b px-3 py-2">
@@ -91,6 +108,7 @@ export const CanvasOutline = memo(function CanvasOutline({
       </div>
       <div className="p-2">
         <Input
+          ref={search}
           type="search"
           aria-label="Find on the canvas"
           placeholder="Find on the canvas"
@@ -99,6 +117,9 @@ export const CanvasOutline = memo(function CanvasOutline({
           className="h-8"
         />
       </div>
+      <p role="status" className="sr-only">
+        {words ? (matches === 1 ? "1 match" : `${matches} matches`) : ""}
+      </p>
       <nav
         aria-label="Canvas outline"
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 text-sm"
