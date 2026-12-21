@@ -9,6 +9,25 @@ async function paneBox(page: Page) {
   return box!
 }
 
+/**
+ * A point on a pencil stroke's line on screen, `share` of the way along
+ * it: where a click or the eraser touches the line itself.
+ */
+async function onStroke(stroke: Locator, share: number) {
+  return stroke.locator(".canvas-drawing-line").evaluate((line, share) => {
+    const path = line as unknown as {
+      getTotalLength(): number
+      getPointAtLength(l: number): { x: number; y: number }
+      ownerSVGElement: {
+        getScreenCTM(): { a: number; d: number; e: number; f: number }
+      }
+    }
+    const p = path.getPointAtLength(path.getTotalLength() * share)
+    const m = path.ownerSVGElement.getScreenCTM()
+    return { x: m.a * p.x + m.e, y: m.d * p.y + m.f }
+  }, share)
+}
+
 /** Middle of an element on screen. */
 async function middle(locator: Locator) {
   const box = await locator.boundingBox()
@@ -362,14 +381,12 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   // pen's color list, where the editor takes no keys.)
   await page.getByRole("button", { name: "Select" }).click()
   await expect(page.getByTestId("pen-layer")).toHaveCount(0)
-  // On the wave's line itself (the straight line is medium too), at its
-  // fifth corner: Playwright checks that the line, not something over it,
-  // takes the click.
-  await page
-    .getByRole("group", { name: "Drawing, medium" })
-    .first()
-    .locator(".canvas-drawing-hit")
-    .click({ position: { x: 40, y: 0 }, timeout: 5000 })
+  // On the wave's line itself (the straight line is medium too).
+  const onWave = await onStroke(
+    page.getByRole("group", { name: "Drawing, medium" }).first(),
+    0.2
+  )
+  await page.mouse.click(onWave.x, onWave.y)
   await expect(page.getByText("1 drawing selected")).toBeVisible()
   await page.getByRole("combobox", { name: "Thickness" }).selectOption("Thin")
   await page.getByRole("combobox", { name: "Color" }).selectOption("Blue")
@@ -382,10 +399,14 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   await page.mouse.click(empty.x, empty.y)
   await page.keyboard.press("e")
   await expect(page.getByTestId("eraser-layer")).toBeVisible()
-  await page.mouse.move(middleX - 20, middleY - 60)
+  const onThick = await onStroke(
+    page.getByRole("group", { name: "Drawing, thick" }),
+    0.4
+  )
+  await page.mouse.move(onThick.x, onThick.y - 60)
   await page.mouse.down()
-  await page.mouse.move(middleX - 20, middleY + 20, { steps: 6 })
-  await page.mouse.move(middleX - 18, middleY + 60, { steps: 6 })
+  await page.mouse.move(onThick.x, onThick.y, { steps: 6 })
+  await page.mouse.move(onThick.x + 2, onThick.y + 60, { steps: 6 })
   await page.mouse.up()
   await expect(page.getByText("Erased a drawing.")).toBeAttached()
   await expect(page.getByRole("group", { name: "Drawing, thick" })).toHaveCount(
