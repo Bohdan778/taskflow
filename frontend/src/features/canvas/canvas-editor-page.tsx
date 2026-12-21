@@ -311,6 +311,16 @@ const isElement = (item: Item | undefined): item is Note | Text =>
 const isShape = (item: Item | undefined): item is Shape =>
   item?.kind === "shape"
 
+/**
+ * The layer over every item but sections, for a new card, note, text or
+ * shape: a card put on a filled shape is drawn over it, not hidden.
+ */
+function topLayer(items: Iterable<Item>): number {
+  let top = 0
+  for (const i of items) if (!isSection(i)) top = Math.max(top, i.z)
+  return top + 1
+}
+
 /** An item with words to edit: a note, a text or a shape (#223). */
 const isWritable = (item: Item | undefined): item is Note | Text | Shape =>
   isElement(item) || isShape(item)
@@ -2230,7 +2240,7 @@ function Editor({
     const rects = laid.filter((i) => !isSection(i))
     const size = { width: CARD_WIDTH, height: CARD_HEIGHT }
     const spot = freeSpot(rects, point, size)
-    const z = cards.reduce((top, c) => Math.max(top, c.z), 0) + 1
+    const z = topLayer(items)
     const clientId = crypto.randomUUID()
     const card: Card = {
       kind: "task",
@@ -2339,7 +2349,7 @@ function Editor({
         : i
     )
     const { places, grow } = gridIn(laidNow, current, open.length)
-    const z = nowCards.reduce((top, c) => Math.max(top, c.z), 0) + 1
+    const z = topLayer(now.values())
     saver.change((o) => {
       let next = grow
         ? changeItems(o, [{ clientId: section.clientId, fields: grow }])
@@ -2445,8 +2455,7 @@ function Editor({
     }
     const clientId = crypto.randomUUID()
     const data = kind === "note" ? DEFAULT_NOTE : DEFAULT_TEXT
-    const z =
-      items.reduce((top, i) => (isSection(i) ? top : Math.max(top, i.z)), 0) + 1
+    const z = topLayer(items)
     const probe: Item =
       kind === "note"
         ? {
@@ -2499,8 +2508,7 @@ function Editor({
     }
     const clientId = crypto.randomUUID()
     const data = { ...DEFAULT_SHAPE, shape: shapeKind }
-    const z =
-      items.reduce((top, i) => (isSection(i) ? top : Math.max(top, i.z)), 0) + 1
+    const z = topLayer(items)
     const probe: Shape = {
       kind: "shape",
       clientId,
@@ -2741,11 +2749,7 @@ function Editor({
       latest.current!.projectById,
       project
     )
-    const z =
-      now.reduce(
-        (top, i) => (i.kind === "task" ? Math.max(top, i.z) : top),
-        0
-      ) + 1
+    const z = topLayer(now)
     const clientId = crypto.randomUUID()
     saver.change((o) =>
       addCard(o, { clientId, taskId: created.id, parent, ...rect, z })

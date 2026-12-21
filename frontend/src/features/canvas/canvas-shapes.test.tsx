@@ -306,6 +306,29 @@ describe("shapes on the canvas", () => {
     )
   })
 
+  it("puts a new card over the shapes, not under a filled one", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      items: [canvasItem(1, 1, { z: 2 }), canvasShape(2, {}, { z: 9 })],
+      tasks: [
+        task({ id: 1, title: "Design" }),
+        task({ id: 5, title: "Write the brief" }),
+      ],
+    })
+    renderCanvasEditor()
+
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Add to canvas: Write the brief",
+      })
+    )
+
+    await waitFor(() =>
+      expect(sent(batches).create).toEqual([
+        expect.objectContaining({ kind: "task", task_id: 5, z: 10 }),
+      ])
+    )
+  })
+
   it("edits a shape's text on a double click; an empty shape stays", async () => {
     const { batches, items } = setup([
       canvasShape(2, { shape: "ellipse", text: "" }),
