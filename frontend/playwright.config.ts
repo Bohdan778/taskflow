@@ -70,6 +70,9 @@ export default defineConfig({
           {
             name: "perf",
             testMatch: /.*\.perf\.ts$/,
+            // A retry would seed everything again; the numbers of one run
+            // are what the check is about.
+            retries: 0,
             use: { ...devices["Desktop Chrome"] },
           },
         ]

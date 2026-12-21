@@ -50,6 +50,8 @@ type Run = {
   view: "fit" | "100%"
   openMs: number
   rendered: number
+  /** Nodes in the page a second after opening: only what is on screen. */
+  settled: number
   pan: Frames
   zoom: Frames
   drag?: Frames
@@ -136,7 +138,9 @@ async function open(page: Page, canvasId: number) {
     { polling: "raf", timeout: 60_000 }
   )
   const { at, rendered } = (await handle.jsonValue())!
-  return { openMs: Math.round(at), rendered }
+  await page.waitForTimeout(1000)
+  const settled = await page.locator(".react-flow__node").count()
+  return { openMs: Math.round(at), rendered, settled }
 }
 
 /** Runs `action` while counting animation frames. */
@@ -282,20 +286,6 @@ for (const size of [500, 2000] as const) {
       for (const r of runs.filter((r) => r.items === size && r.cpu === cpu)) {
         console.log(JSON.stringify(r))
       }
-      if (cpu === 4) {
-        for (const r of runs.filter((r) => r.items === size && r.cpu === 4)) {
-          expect
-            .soft(r.openMs, `open, ${size} items, ${r.view}`)
-            .toBeLessThanOrEqual(BUDGET[size].openMs)
-          for (const action of ["pan", "zoom", "drag"] as const) {
-            const f = r[action]
-            if (!f) continue
-            expect
-              .soft(f.fps, `${action} fps, ${size} items, ${r.view}`)
-              .toBeGreaterThanOrEqual(BUDGET[size].fps)
-          }
-        }
-      }
     })
   }
 }
@@ -330,6 +320,24 @@ test("screenshots of both canvases in both themes", async ({ browser }) => {
   }
 })
 
+// Last, so one slow canvas does not keep the others from being measured.
+test("the canvases meet the targets at 4x CPU", () => {
+  expect(runs.length).toBeGreaterThan(0)
+  for (const r of runs.filter((r) => r.cpu === 4)) {
+    const budget = BUDGET[r.items as keyof typeof BUDGET]
+    expect
+      .soft(r.openMs, `open, ${r.items} items, ${r.view}`)
+      .toBeLessThanOrEqual(budget.openMs)
+    for (const action of ["pan", "zoom", "drag"] as const) {
+      const f = r[action]
+      if (!f) continue
+      expect
+        .soft(f.fps, `${action} fps, ${r.items} items, ${r.view}`)
+        .toBeGreaterThanOrEqual(budget.fps)
+    }
+  }
+})
+
 test.afterAll(() => {
   if (runs.length === 0) return
   writeFileSync(resolve(OUT, "results.json"), JSON.stringify(runs, null, 2))
@@ -339,11 +347,11 @@ test.afterAll(() => {
     "",
     "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms.",
     "",
-    "| items | CPU | view | open ms | nodes rendered | pan | zoom | drag card |",
+    "| items | CPU | view | open ms | nodes at open / after 1 s | pan | zoom | drag card |",
     "|---|---|---|---|---|---|---|---|",
     ...runs.map(
       (r) =>
-        `| ${r.items} | ${r.cpu}x | ${r.view} | ${r.openMs} | ${r.rendered} | ${cell(r.pan)} | ${cell(r.zoom)} | ${cell(r.drag)} |`
+        `| ${r.items} | ${r.cpu}x | ${r.view} | ${r.openMs} | ${r.rendered} / ${r.settled} | ${cell(r.pan)} | ${cell(r.zoom)} | ${cell(r.drag)} |`
     ),
     "",
   ].join("\n")
