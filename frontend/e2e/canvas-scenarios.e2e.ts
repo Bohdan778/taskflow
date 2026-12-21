@@ -331,12 +331,16 @@ test("scenarios 1 to 10 of the spec on one canvas", async ({
   await expect(details).toBeVisible()
   await details.getByLabel("Status").selectOption({ label: "Done" })
   await details.getByRole("button", { name: "Save changes" }).click()
+  await expect(details.getByText("Changes saved")).toBeVisible()
+  await snap(page, testInfo, "scenario-08-details-done")
+  // The card under the details (hidden from the accessibility tree while
+  // they are open) shows the task done once they close.
+  await details.getByRole("button", { name: "Close" }).click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(
     first.getByRole("button", { name: `Done: API errors ${tag}` })
   ).toHaveAttribute("aria-pressed", "true")
-  await snap(page, testInfo, "scenario-08-details-done")
-  await details.getByRole("button", { name: "Close" }).click()
-  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await snap(page, testInfo, "scenario-08-card-done")
 
   // 9. A card taken off the canvas: the task stays in TaskFlow.
   const off = page.getByRole("article", { name: authB })
