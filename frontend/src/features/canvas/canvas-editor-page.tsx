@@ -1338,6 +1338,34 @@ function Editor({
     [itemById, saver]
   )
 
+  // Each note's and text's data, made again only when the items or the
+  // edited one change, not on every pointer move of a drag: the same data
+  // lets memo(NoteCardNode) skip the items that did not change.
+  const elementData = useMemo(() => {
+    const byId = new Map<string, NoteNode["data"] | TextNode["data"]>()
+    for (const item of items) {
+      const editingIt = editing === item.clientId
+      if (item.kind === "note") {
+        byId.set(item.clientId, {
+          text: item.data.text,
+          color: item.data.color,
+          editing: editingIt,
+          onDone: finishEdit,
+        })
+      } else if (item.kind === "text") {
+        byId.set(item.clientId, {
+          text: item.data.text,
+          size: item.data.size,
+          bold: item.data.bold,
+          color: item.data.color,
+          editing: editingIt,
+          onDone: finishEdit,
+        })
+      }
+    }
+    return byId
+  }, [items, editing, finishEdit])
+
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
       const now = live[item.clientId]
@@ -1431,12 +1459,7 @@ function Editor({
             ariaLabel: item.data.text.trim()
               ? `Note: ${firstLine(item.data.text)}`
               : "Empty note",
-            data: {
-              text: item.data.text,
-              color: item.data.color,
-              editing: editing === item.clientId,
-              onDone: finishEdit,
-            },
+            data: elementData.get(item.clientId) as NoteNode["data"],
           },
         ]
       }
@@ -1447,14 +1470,7 @@ function Editor({
             type: "text",
             zIndex: item.z,
             ariaLabel: `Text: ${firstLine(item.data.text) || "empty"}`,
-            data: {
-              text: item.data.text,
-              size: item.data.size,
-              bold: item.data.bold,
-              color: item.data.color,
-              editing: editing === item.clientId,
-              onDone: finishEdit,
-            },
+            data: elementData.get(item.clientId) as TextNode["data"],
           },
         ]
       }
@@ -1463,8 +1479,7 @@ function Editor({
     return [...sectionNodes, ...cardNodes, ...elementNodes]
   }, [
     items,
-    editing,
-    finishEdit,
+    elementData,
     counts,
     sections,
     cards,
