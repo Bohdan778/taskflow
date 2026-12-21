@@ -497,35 +497,29 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   // Drag B left until its left edge is 4 px from A's: it snaps onto it, and
   // a guide shows what it lines up with while dragging.
   const boxA = (await a.boundingBox())!
-  let boxB = (await b.boundingBox())!
   const zoom = boxA.width / 160
-  const grab = { x: boxB.x + boxB.width / 2, y: boxB.y + boxB.height / 2 }
-  const shift = boxA.x + 4 * zoom - boxB.x
-  // React Flow starts a drag once the pointer has moved past its threshold
-  // and measures from there: a 1 px move (away from A) starts it, so B
-  // ends 5 px from A's edge, within the 6 px that snap.
-  await page.mouse.move(grab.x, grab.y)
-  await page.mouse.down()
-  await page.mouse.move(grab.x - 1, grab.y)
-  const where = async (label: string) => {
-    const [ba, bb] = [await a.boundingBox(), await b.boundingBox()]
-    const view = await page
-      .locator(".react-flow__viewport")
-      .getAttribute("style")
-    console.log(
-      `diag ${label}: A ${ba?.x} B ${bb?.x},${bb?.y} view ${view} pane ${JSON.stringify(await paneBox(page))}`
-    )
+  /**
+   * Presses on B and drags it until its left edge would lie at `x` on
+   * screen. React Flow starts a drag only once the pointer has gone some
+   * pixels and measures from there, so two small moves start it first and
+   * the rest is aimed from where B is then.
+   */
+  const dragB = async (x: number, direction: -1 | 1) => {
+    const box = (await b.boundingBox())!
+    const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.mouse.move(pointer.x, pointer.y)
+    await page.mouse.down()
+    pointer.x += 3 * direction
+    await page.mouse.move(pointer.x, pointer.y)
+    pointer.x += 3 * direction
+    await page.mouse.move(pointer.x, pointer.y)
+    const now = (await b.boundingBox())!
+    await page.mouse.move(pointer.x + (x - now.x), pointer.y, { steps: 8 })
   }
-  await where("down")
-  await page.mouse.move(grab.x + shift / 2, grab.y, { steps: 4 })
-  await where(`half, pointer ${grab.x + shift / 2}`)
-  await page.mouse.move(grab.x + shift, grab.y, { steps: 4 })
-  await where(`end, pointer ${grab.x + shift}`)
-  // B follows the pointer, onto A's left edge.
-  await expect
-    .poll(async () => Math.round((await b.boundingBox())!.x - boxA.x))
-    .toBe(0)
+  await dragB(boxA.x + 4 * zoom, -1)
   await expect(page.locator(".canvas-guide").first()).toBeVisible()
+  // B lies on A's left edge.
+  expect(Math.round((await b.boundingBox())!.x - boxA.x)).toBe(0)
   await snap(page, testInfo, "canvas-snap-guide")
   await page.mouse.up()
   await expect(page.locator(".canvas-guide")).toHaveCount(0)
@@ -533,14 +527,8 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   await expect.poll(() => xOf("B")).toBe(100)
 
   // With Alt held, it goes exactly where it is dragged.
-  boxB = (await b.boundingBox())!
-  const middle = { x: boxB.x + boxB.width / 2, y: boxB.y + boxB.height / 2 }
   await page.keyboard.down("Alt")
-  await page.mouse.move(middle.x, middle.y)
-  await page.mouse.down()
-  // The 1 px that starts the drag, then 4 px more.
-  await page.mouse.move(middle.x + 1, middle.y)
-  await page.mouse.move(middle.x + 1 + 4 * zoom, middle.y, { steps: 4 })
+  await dragB(boxA.x + 4 * zoom, 1)
   await page.mouse.up()
   await page.keyboard.up("Alt")
   await expect.poll(async () => Math.round(await xOf("B"))).toBe(104)
