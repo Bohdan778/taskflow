@@ -3991,9 +3991,11 @@ function Editor({
       paste(event) {
         if (taskId !== undefined) return
         const text = event.clipboardData?.getData("text/plain") ?? ""
+        // The copy kept in this tab only for a clipboard with nothing on
+        // it: one with a picture, say, is not a canvas copy.
+        const empty = (event.clipboardData?.types.length ?? 0) === 0
         const clip =
-          parseClip(text) ??
-          (text === "" && lastCopy ? parseClip(lastCopy) : null)
+          parseClip(text) ?? (empty && lastCopy ? parseClip(lastCopy) : null)
         if (!clip) return
         event.preventDefault()
         pasteClip(clip)

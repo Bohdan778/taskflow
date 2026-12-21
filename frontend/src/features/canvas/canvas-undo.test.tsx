@@ -74,13 +74,18 @@ function sent(batches: CanvasChanges[]) {
 }
 
 /** A clipboard event with a clipboard, as the browser sends on Ctrl+C or Ctrl+V. */
-function clipboardEvent(kind: "copy" | "paste", text = "") {
+function clipboardEvent(
+  kind: "copy" | "paste",
+  text = "",
+  types: string[] = text ? ["text/plain"] : []
+) {
   const data = new Map<string, string>([["text/plain", text]])
   const event = new Event(kind, { bubbles: true, cancelable: true })
   Object.assign(event, {
     clipboardData: {
       setData: (type: string, value: string) => data.set(type, value),
       getData: (type: string) => data.get(type) ?? "",
+      types,
     },
   })
   return { event, data }
@@ -372,6 +377,24 @@ describe("copy, paste and Duplicate", () => {
     document.dispatchEvent(clipboardEvent("paste", text).event)
     await waitFor(() => expect(sent(batches).create).toHaveLength(2))
     expect(sent(batches).create[1]).toMatchObject({ x: 88, y: 128 })
+  })
+
+  it("pastes the tab's last copy from an empty clipboard, but not over a picture", async () => {
+    const { batches } = setupTwo()
+    renderCanvasEditor()
+    const note = node(await screen.findByRole("note"))
+    fireEvent.click(note)
+    note.focus()
+    document.dispatchEvent(clipboardEvent("copy").event)
+    // A picture copied since: no text, but not empty.
+    const picture = clipboardEvent("paste", "", ["Files", "image/png"])
+    document.dispatchEvent(picture.event)
+    expect(picture.event.defaultPrevented).toBe(false)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)))
+    expect(batches).toEqual([])
+    // A browser that keeps the clipboard from the page: the copy kept here.
+    document.dispatchEvent(clipboardEvent("paste").event)
+    await waitFor(() => expect(sent(batches).create).toHaveLength(1))
   })
 
   it("pastes a card from another canvas, with its section and line", async () => {
