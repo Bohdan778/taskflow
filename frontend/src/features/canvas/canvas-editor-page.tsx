@@ -110,6 +110,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useSettings } from "@/features/calendar/api"
 import { useCanvas, type CanvasDetail } from "@/features/canvas/api"
 import {
@@ -824,18 +825,18 @@ function ConnectorBar({
       <span className="whitespace-nowrap text-muted-foreground">
         1 line selected
       </span>
-      <select
+      <NativeSelect
         aria-label="Arrows"
         value={data.arrows}
         onChange={(event) => set({ arrows: event.target.value as Arrows })}
-        className="h-7 rounded-md border bg-background px-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        size="sm"
       >
         {ARROWS.map((a) => (
-          <option key={a.value} value={a.value}>
+          <NativeSelectOption key={a.value} value={a.value}>
             {a.label}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
+      </NativeSelect>
       <Button
         size="sm"
         variant="ghost"
@@ -846,20 +847,20 @@ function ConnectorBar({
       >
         Dashed
       </Button>
-      <select
+      <NativeSelect
         aria-label="Color"
         value={data.color}
         onChange={(event) =>
           set({ color: event.target.value as ConnectorData["color"] })
         }
-        className="h-7 rounded-md border bg-background px-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        size="sm"
       >
         {CONNECTOR_COLORS.map((c) => (
-          <option key={c.value} value={c.value}>
+          <NativeSelectOption key={c.value} value={c.value}>
             {c.name}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
+      </NativeSelect>
       <LabelField
         key={line.clientId}
         label={data.label}
