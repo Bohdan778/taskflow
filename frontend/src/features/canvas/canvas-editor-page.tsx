@@ -818,6 +818,7 @@ function ConnectorBar({
     <Panel
       position="top-center"
       className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-1 pl-3 text-sm shadow-xs"
+      role="toolbar"
       aria-label={name}
     >
       <span className="whitespace-nowrap text-muted-foreground">

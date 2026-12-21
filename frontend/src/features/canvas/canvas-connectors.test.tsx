@@ -131,6 +131,12 @@ describe("canvas connectors", () => {
     renderCanvasEditor()
     fireEvent.click(await line("Line from “Design” to “Build”: then"))
     expect(await screen.findByText("1 line selected")).toBeInTheDocument()
+    // The bar is named after the line for screen readers.
+    expect(
+      screen.getByRole("toolbar", {
+        name: "Line from “Design” to “Build”: then",
+      })
+    ).toBeInTheDocument()
 
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: "Arrows" }),
