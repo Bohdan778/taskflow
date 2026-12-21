@@ -4917,7 +4917,8 @@ function Editor({
             size="sm"
             className="ml-auto"
             aria-pressed={panelOpen}
-            aria-controls={overCanvas ? panelId : undefined}
+            // Names the panel only while it is in the page.
+            aria-controls={overCanvas && panelOpen ? panelId : undefined}
             onClick={() => setPanelOpen((v) => !v)}
           >
             {panelOpen ? (

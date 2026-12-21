@@ -314,6 +314,7 @@ describe("from 768 to 1023 px", () => {
     const toggle = screen.getByRole("button", { name: "Tasks panel" })
     expect(toggle).toHaveAttribute("aria-pressed", "false")
     expect(screen.queryByRole("complementary", { name: "Tasks" })).toBeNull()
+    expect(toggle).not.toHaveAttribute("aria-controls")
 
     await userEvent.click(toggle)
     const panel = screen.getByRole("complementary", { name: "Tasks" })
