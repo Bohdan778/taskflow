@@ -1156,9 +1156,10 @@ function Editor({
   /** The note being turned into a task, while its task is made. */
   const [converting, setConverting] = useState<string | null>(null)
   /**
-   * Notes and texts whose words or style changed: their size, as React Flow
-   * measures it next, is saved. Only after an edit, so the size an item has
-   * in another browser (another font) never makes a save on load.
+   * Notes and texts made, edited or restyled here: their stored size
+   * follows the size React Flow measures (see the effect below). Only
+   * these, so the size an item has in another browser (another font) never
+   * makes a save on load.
    */
   const resized = useRef(new Set<string>())
   /** Items waiting for "Remove section only / and its contents". */
@@ -1626,17 +1627,6 @@ function Editor({
           if (!change.dimensions) break
           if (change.resizing === undefined && !change.setAttributes) {
             nextMeasured[change.id] = change.dimensions
-            const item = itemById.get(change.id)
-            if (isElement(item) && resized.current.has(change.id)) {
-              resized.current.delete(change.id)
-              const size = elementSize(item, change.dimensions)
-              if (
-                size.width !== Math.round(item.width) ||
-                size.height !== Math.round(item.height)
-              ) {
-                moved.set(change.id, size)
-              }
-            }
             break
           }
           const item = itemById.get(change.id)
@@ -2232,6 +2222,7 @@ function Editor({
   /** Opens a note's or a text's words for editing. */
   function edit(clientId: string) {
     if (!isElement(itemById.get(clientId))) return
+    resized.current.add(clientId)
     setSelected(new Set([clientId]))
     setEditing(clientId)
   }
@@ -2614,6 +2605,32 @@ function Editor({
       lines,
     }
   })
+
+  // The stored size of a note or text made, edited or restyled here follows
+  // its measured size once its edit has ended: compared on every new
+  // measurement, so a size that changes later (the field goes, a font
+  // loads) is saved too, and one that does not change saves nothing.
+  useEffect(() => {
+    const changes: { clientId: string; fields: Fields }[] = []
+    for (const id of resized.current) {
+      const item = itemById.get(id)
+      if (!isElement(item)) {
+        // Taken off the canvas.
+        resized.current.delete(id)
+        continue
+      }
+      const size = measured[id]
+      if (editing === id || !size) continue
+      const next = elementSize(item, size)
+      if (
+        next.width !== Math.round(item.width) ||
+        next.height !== Math.round(item.height)
+      ) {
+        changes.push({ clientId: id, fields: next })
+      }
+    }
+    if (changes.length > 0) saver.change((o) => changeItems(o, changes))
+  }, [measured, itemById, editing, saver])
 
   /**
    * Keys with focus on the canvas: Enter opens the focused card, renames

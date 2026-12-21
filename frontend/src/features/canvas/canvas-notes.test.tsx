@@ -321,3 +321,66 @@ describe("notes and text on the canvas", () => {
     expect(items.map((i) => i.kind)).toEqual(["note"])
   })
 })
+
+describe("the size of notes and text", () => {
+  // jsdom has no layout: React Flow measures every note and text at the
+  // fallback size of the stub (1200 × 800), so a note's saved size is
+  // 480 × 800 once it follows its measured one.
+  it("is not saved when the canvas opens", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "Idea")],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    await screen.findByRole("note")
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(batches).toEqual([])
+  })
+
+  it("follows the measured size once an edit ends, even with the same text", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "Idea")],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    fireEvent.doubleClick(node(await screen.findByRole("note")))
+    const field = await screen.findByRole("textbox", { name: "Note text" })
+    // Nothing is saved while the note is edited.
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(batches).toEqual([])
+
+    fireEvent.keyDown(field, { key: "Escape" })
+
+    await waitFor(() =>
+      expect(sent(batches).update).toEqual([{ id: 1, width: 480, height: 800 }])
+    )
+  })
+
+  it("ends the edit with Ctrl+Enter, and Delete in the field leaves the note", async () => {
+    const { batches } = stubCanvasEditor(3, {
+      items: [canvasNote(1, "Idea")],
+      tasks: [],
+    })
+    renderCanvasEditor()
+    fireEvent.doubleClick(node(await screen.findByRole("note")))
+    const field = await screen.findByRole("textbox", { name: "Note text" })
+    fireEvent.keyDown(field, { key: "Delete" })
+    fireEvent.keyDown(field, { key: "Backspace" })
+    await userEvent.type(field, "!")
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+
+    expect(
+      screen.queryByRole("textbox", { name: "Note text" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("note")).toHaveTextContent("Idea!")
+    await waitFor(() =>
+      expect(sent(batches).update).toContainEqual(
+        expect.objectContaining({
+          id: 1,
+          data: { text: "Idea!", color: "yellow" },
+        })
+      )
+    )
+    expect(sent(batches).delete).toEqual([])
+  })
+})

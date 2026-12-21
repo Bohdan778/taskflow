@@ -148,6 +148,8 @@ test("a note and a text are saved, and the note becomes a task", async ({
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   await page.mouse.click(empty.x, empty.y)
   await snap(page, testInfo, "canvas-notes")
+  // A new canvas opens at 100 %: the note's box on screen is its size.
+  const shown = (await note.boundingBox())!
 
   // Saved on the server, with the size the words give: the note is wider
   // than the smallest one (160), the text taller than a line of size M.
@@ -161,6 +163,8 @@ test("a note and a text are saved, and the note becomes a task", async ({
     color: "blue",
   })
   expect(savedNote.width).toBeGreaterThan(160)
+  expect(Math.abs(savedNote.width - shown.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(savedNote.height - shown.height)).toBeLessThanOrEqual(1)
   expect(savedText.data).toEqual({
     text: "Stage C",
     size: "xl",
