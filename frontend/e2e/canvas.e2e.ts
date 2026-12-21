@@ -1,4 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test"
 
 import { api, snap, token, unique } from "./helpers.ts"
 
@@ -707,4 +713,161 @@ test("the Outline, Tab in reading order and the arrows work without a mouse", as
   })
   await expect(collapse).toBeFocused()
   await expect(collapse).toBeInViewport({ ratio: 1 })
+})
+
+/** A canvas with one task's card and a note on it, made through the API. */
+async function canvasWithCard(prefix: string, testInfo: TestInfo) {
+  const auth = await token()
+  const title = unique(`${prefix} task`, testInfo)
+  const created = await api<{ id: number }>("/tasks", {
+    body: { title },
+    token: auth,
+  })
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique(prefix, testInfo) },
+    token: auth,
+  })
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: {
+      items: {
+        create: [
+          {
+            client_id: crypto.randomUUID(),
+            kind: "task",
+            task_id: created.id,
+            x: 0,
+            y: 0,
+            width: 240,
+            height: 112,
+            z: 1,
+          },
+          {
+            client_id: crypto.randomUUID(),
+            kind: "note",
+            x: 0,
+            y: 160,
+            width: 200,
+            height: 120,
+            z: 2,
+            data: { text: "Phone note", color: "yellow" },
+          },
+        ],
+      },
+    },
+  })
+  return { auth, canvas, task: created, title }
+}
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test("the canvas is shown without editing; a task opens and is marked done", async ({
+    page,
+  }, testInfo) => {
+    const { auth, canvas, task, title } = await canvasWithCard(
+      "E2E phone",
+      testInfo
+    )
+    await page.goto(`/canvas/${canvas.id}`)
+    const card = page.getByRole("article", { name: title })
+    await expect(card).toBeVisible()
+    await expect(
+      page.getByText("Editing is available on a larger screen")
+    ).toBeVisible()
+    await expect(page.getByRole("toolbar", { name: "Tools" })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Tasks panel" })).toHaveCount(
+      0
+    )
+    await snap(page, testInfo, "canvas-phone")
+
+    // A drag pans the view (one finger on a phone; the mouse here, as
+    // Playwright has no touch drag) and moves no item.
+    const viewport = page.locator(".react-flow__viewport")
+    const before = await viewport.getAttribute("style")
+    const pane = await paneBox(page)
+    const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height - 60 }
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x - 80, from.y - 120, { steps: 8 })
+    await page.mouse.up()
+    await expect(viewport).not.toHaveAttribute("style", before ?? "")
+
+    // A drag on the note pans too: the note stays where it was.
+    const note = page.getByRole("group", { name: "Note: Phone note" })
+    const noteBefore = await note.boundingBox()
+    const viewBefore = await viewport.getAttribute("style")
+    await page.mouse.move(noteBefore!.x + 20, noteBefore!.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(noteBefore!.x + 80, noteBefore!.y + 60, { steps: 8 })
+    await page.mouse.up()
+    await expect(viewport).not.toHaveAttribute("style", viewBefore ?? "")
+    await expect(page.getByText(/selected$/)).toHaveCount(0)
+
+    // Zoom by its buttons.
+    await page.getByRole("button", { name: "Zoom in" }).click()
+    await expect(page.getByRole("button", { name: /^Zoom \d+%/ })).toBeVisible()
+
+    // Done from the card's circle, as in Tasks.
+    await card.getByRole("button", { name: `Done: ${title}` }).tap()
+    await expect(
+      card.getByRole("button", { name: `Done: ${title}` })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect
+      .poll(
+        async () =>
+          (await api<{ status: string }>(`/tasks/${task.id}`, { token: auth }))
+            .status
+      )
+      .toBe("done")
+
+    // A tap on the card opens its task.
+    await card.getByRole("heading", { name: title }).tap()
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible()
+    await snap(page, testInfo, "canvas-phone-task")
+    await page.getByRole("button", { name: "Close" }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+
+    // Nothing on the canvas changed: the note keeps its place on the server.
+    type Saved = { items: { kind: string; x: number; y: number }[] }
+    const saved = await api<Saved>(`/canvases/${canvas.id}`, { token: auth })
+    expect(saved.items.find((i) => i.kind === "note")).toMatchObject({
+      x: 0,
+      y: 160,
+    })
+  })
+})
+
+test.describe("on a tablet", () => {
+  test.use({ viewport: { width: 900, height: 1000 } })
+
+  test("the Tasks panel opens over the canvas and Esc closes it", async ({
+    page,
+  }, testInfo) => {
+    const { canvas, title } = await canvasWithCard("E2E tablet", testInfo)
+    await page.goto(`/canvas/${canvas.id}`)
+    await expect(page.getByRole("article", { name: title })).toBeVisible()
+    await expect(page.getByRole("toolbar", { name: "Tools" })).toBeVisible()
+    await expect(
+      page.getByText("Editing is available on a larger screen")
+    ).toHaveCount(0)
+    const toggle = page.getByRole("button", { name: "Tasks panel" })
+    await expect(toggle).toHaveAttribute("aria-pressed", "false")
+    const pane = await paneBox(page)
+
+    await toggle.click()
+    const panel = page.getByRole("complementary", { name: "Tasks" })
+    await expect(panel).toBeVisible()
+    // Over the canvas: the canvas keeps its width, the panel lies on it.
+    expect((await paneBox(page)).width).toBe(pane.width)
+    const box = await panel.boundingBox()
+    expect(box!.x).toBeLessThan(pane.x + 10)
+    expect(box!.x + box!.width).toBeGreaterThan(pane.x)
+    await snap(page, testInfo, "canvas-tablet-panel")
+
+    await panel.getByRole("tab", { name: "Tasks" }).press("Escape")
+    await expect(panel).toHaveCount(0)
+    await expect(toggle).toBeFocused()
+  })
 })

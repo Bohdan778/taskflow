@@ -58,6 +58,11 @@ export type SectionNodeData = {
   /** A new name, or null when editing was cancelled. */
   onRename(clientId: string, name: string | null): void
   onToggle(clientId: string): void
+  /**
+   * The view without editing (#227): no Collapse, Expand or Rename, which
+   * would change the canvas.
+   */
+  viewOnly?: boolean
 }
 
 export type SectionNode = Node<SectionNodeData, "section">
@@ -139,17 +144,19 @@ export const SectionCardNode = memo(function SectionCardNode({
           className="canvas-section-header flex shrink-0 items-center gap-1.5 px-2"
           style={{ height: SECTION_HEADER - 4 }}
         >
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-label={`${collapsed ? "Expand" : "Collapse"} section: ${name}`}
-            title={collapsed ? "Expand" : "Collapse"}
-            onClick={() => data.onToggle(id)}
-            onDoubleClick={(event) => event.stopPropagation()}
-            className="nodrag flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <Chevron aria-hidden="true" className="size-4" />
-          </button>
+          {!data.viewOnly && (
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              aria-label={`${collapsed ? "Expand" : "Collapse"} section: ${name}`}
+              title={collapsed ? "Expand" : "Collapse"}
+              onClick={() => data.onToggle(id)}
+              onDoubleClick={(event) => event.stopPropagation()}
+              className="nodrag flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <Chevron aria-hidden="true" className="size-4" />
+            </button>
+          )}
           {project && (
             <FolderIcon
               aria-hidden="true"
@@ -170,7 +177,7 @@ export const SectionCardNode = memo(function SectionCardNode({
             </>
           ) : editing && !data.isProject ? (
             <NameField name={name} onDone={(next) => data.onRename(id, next)} />
-          ) : data.isProject ? (
+          ) : data.isProject || data.viewOnly ? (
             <h3 className="min-w-0 truncate text-sm font-semibold">{name}</h3>
           ) : (
             <>

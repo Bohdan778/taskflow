@@ -59,7 +59,8 @@ export type TaskNodeData = {
   elsewhere?: {
     project: Project
     onMoveBack?(): void
-    onTakeOut(): void
+    /** Absent in the view without editing (#227). */
+    onTakeOut?(): void
   }
 }
 
@@ -223,15 +224,17 @@ export const TaskCardNode = memo(function TaskCardNode({
                   Move task back
                 </button>
               )}
-              <button
-                type="button"
-                aria-label={`Take card out of section: ${task.title}`}
-                onClick={data.elsewhere.onTakeOut}
-                onDoubleClick={(event) => event.stopPropagation()}
-                className="nodrag rounded-md px-1.5 py-0.5 font-medium underline-offset-2 outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                Take card out of section
-              </button>
+              {data.elsewhere.onTakeOut && (
+                <button
+                  type="button"
+                  aria-label={`Take card out of section: ${task.title}`}
+                  onClick={data.elsewhere.onTakeOut}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  className="nodrag rounded-md px-1.5 py-0.5 font-medium underline-offset-2 outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  Take card out of section
+                </button>
+              )}
             </div>
           )}
         </div>
