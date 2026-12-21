@@ -19,7 +19,7 @@ import {
   stubCanvasEditor,
 } from "@/test/canvas"
 import { stubReactFlowGeometry } from "@/test/react-flow"
-import { apiError } from "@/test/render-app"
+import { apiError, json } from "@/test/render-app"
 import { allowSlowBoardRenders, project, task } from "@/test/tasks"
 
 allowSlowBoardRenders()
@@ -47,9 +47,10 @@ const old = project({ id: 5, name: "Old", status: "archived" })
  * section (id 11) lies under the card, at 650, 300.
  */
 function setup(
-  options: {
-    taskCreate?: Parameters<typeof stubCanvasEditor>[1]["taskCreate"]
-  } = {}
+  options: Pick<
+    Parameters<typeof stubCanvasEditor>[1],
+    "taskCreate" | "board"
+  > = {}
 ) {
   return stubCanvasEditor(3, {
     items: [
@@ -253,6 +254,34 @@ describe("Quick Create on the canvas", () => {
     await userEvent.type(await field(), "   {Enter}")
     expect(await field()).toHaveFocus()
     expect(taskCreates).toEqual([])
+  })
+
+  it("adds the card without waiting for the tasks to reload", async () => {
+    let calls = 0
+    let release: () => void = () => {}
+    const reloaded = new Promise<void>((resolve) => (release = resolve))
+    setup({
+      // The first load answers; the reload after the create waits.
+      board: async (tasks) => {
+        calls += 1
+        if (calls > 1) await reloaded
+        return json(200, tasks)
+      },
+    })
+    renderCanvasEditor()
+    await screen.findByRole("article", { name: "API authentication" })
+    fireEvent.doubleClick(flowPane(), { clientX: 300, clientY: 650 })
+    await userEvent.type(await field(), "Renew domain{Enter}")
+    expect(
+      await screen.findByRole("article", { name: "Renew domain" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("textbox", { name: "New task title" })
+    ).not.toBeInTheDocument()
+    expect(calls).toBe(2)
+    release()
+    // The card's batch goes out before the next test's stubs are in.
+    await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
   })
 
   it("keeps the field and its text when the create fails, and tries again on Enter", async () => {

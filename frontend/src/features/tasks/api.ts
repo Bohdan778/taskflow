@@ -197,8 +197,15 @@ export type TaskCreate = components["schemas"]["TaskCreate"]
 /**
  * Creates a task (POST /tasks). The server puts it at the end of To do,
  * so it is added there on the board as soon as the server answers.
+ *
+ * By default the mutation ends once every tasks query has reloaded. With
+ * `waitForReload: false` it ends as soon as the task is on the board and
+ * the reload goes on behind (the canvas's Quick Create, #220, needs only
+ * the board).
  */
-export function useCreateTask() {
+export function useCreateTask({
+  waitForReload = true,
+}: { waitForReload?: boolean } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: TaskCreate) => {
@@ -211,7 +218,8 @@ export function useCreateTask() {
       )
       // A reload during a move would put back the card it is moving.
       if (queryClient.isMutating({ mutationKey: moveKey }) === 0) {
-        return queryClient.invalidateQueries({ queryKey: tasksKey })
+        const reload = queryClient.invalidateQueries({ queryKey: tasksKey })
+        if (waitForReload) return reload
       }
     },
   })

@@ -176,7 +176,8 @@ export function canvasSection(
  * with `tasks`; PATCH /tasks/{id}/status changes one, and PATCH /tasks/{id}
  * its project (#219), unless `taskPatch` answers instead. POST /tasks
  * (Quick Create, #220) adds a task to `tasks`, from id 900, unless
- * `taskCreate` answers instead. Batches, task patches and the bodies of
+ * `taskCreate` answers instead; `board` answers GET /tasks instead of the
+ * list (a slow reload, say). Batches, task patches and the bodies of
  * created tasks are recorded.
  */
 export function stubCanvasEditor(
@@ -188,13 +189,17 @@ export function stubCanvasEditor(
     changes,
     taskPatch,
     taskCreate,
+    board,
   }: {
     items: CanvasItem[]
     tasks: Task[]
     projects?: Project[]
     changes?: Handler
     taskPatch?: (taskId: number, body: Partial<Task>) => Response | undefined
-    taskCreate?: (body: Partial<Task>) => Response | undefined
+    taskCreate?: (
+      body: Partial<Task>
+    ) => Response | Promise<Response> | undefined
+    board?: (tasks: Task[]) => Response | Promise<Response>
   }
 ) {
   const batches: CanvasChanges[] = []
@@ -270,6 +275,7 @@ export function stubCanvasEditor(
       return json(200, { items: saved, ids, skipped: [] })
     },
   }
+  if (board) extra["GET /api/v1/tasks"] = () => board(tasks)
   extra["POST /api/v1/tasks"] = async (request) => {
     const body = (await request.json()) as Partial<Task>
     taskCreates.push(body)

@@ -675,7 +675,9 @@ function Editor({
       )
   )
   const changeProject = useChangeTaskProject()
-  const createTask = useCreateTask()
+  // The card goes in as soon as the task is on the board, not after every
+  // tasks query has reloaded.
+  const createTask = useCreateTask({ waitForReload: false })
   // What the moves' answers and Undo read later (itemsNow, undoMoves).
   const latest = useRef<{
     serverItems: CanvasDetail["items"]
