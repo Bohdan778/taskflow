@@ -2304,6 +2304,8 @@ function Editor({
     // the note's section only if a card there gets the same project, so a
     // task's project and its card's section never disagree.
     const now = itemsNow()
+    // A note taken off meanwhile (in another tab, say) still leaves its
+    // place to the card: the task exists now and belongs on the canvas.
     const at = now.get(note.clientId) ?? note
     const section = at.parent !== null ? now.get(at.parent) : undefined
     const there = sectionProject(section, latest.current!.projectById)
