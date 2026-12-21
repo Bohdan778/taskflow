@@ -789,10 +789,11 @@ test.describe("on a phone", () => {
     const viewport = page.locator(".react-flow__viewport")
     const before = await viewport.getAttribute("style")
     const pane = await paneBox(page)
-    const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height - 60 }
+    // Top left, clear of the zoom bar and the minimap at the bottom.
+    const from = { x: pane.x + 60, y: pane.y + 60 }
     await page.mouse.move(from.x, from.y)
     await page.mouse.down()
-    await page.mouse.move(from.x - 80, from.y - 120, { steps: 8 })
+    await page.mouse.move(from.x + 80, from.y + 120, { steps: 8 })
     await page.mouse.up()
     await expect(viewport).not.toHaveAttribute("style", before ?? "")
 
@@ -807,9 +808,13 @@ test.describe("on a phone", () => {
     await expect(viewport).not.toHaveAttribute("style", viewBefore ?? "")
     await expect(page.getByText(/selected$/)).toHaveCount(0)
 
-    // Zoom by its buttons.
+    // Zoom by its buttons: the percentage goes up.
+    const zoom = page.getByRole("button", { name: /^Zoom \d+%/ })
+    const percent = async () =>
+      Number((await zoom.getAttribute("aria-label"))?.match(/(\d+)%/)?.[1])
+    const zoomBefore = await percent()
     await page.getByRole("button", { name: "Zoom in" }).click()
-    await expect(page.getByRole("button", { name: /^Zoom \d+%/ })).toBeVisible()
+    await expect.poll(percent).toBeGreaterThan(zoomBefore)
 
     // Done from the card's circle, as in Tasks.
     await card.getByRole("button", { name: `Done: ${title}` }).tap()
