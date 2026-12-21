@@ -1212,8 +1212,8 @@ function Editor({
           type: "connector",
           source: line.source,
           target: line.target,
-          // A line saved without its sides meets each item on the side
-          // that faces the other one.
+          // A line without its sides (none picked) meets each item on the
+          // side that faces the other one, as the items lie now.
           sourceHandle:
             line.data.source_side ??
             facingSide(shownRect(source), shownRect(target)),
@@ -1260,11 +1260,11 @@ function Editor({
         clientId,
         source,
         target,
+        // A side only where the user picked a handle: otherwise each end
+        // meets the side that faces the other item, wherever they move.
         data: {
-          source_side:
-            sides.source ?? facingSide(shownRect(from), shownRect(to)),
-          target_side:
-            sides.target ?? facingSide(shownRect(to), shownRect(from)),
+          source_side: sides.source ?? null,
+          target_side: sides.target ?? null,
         },
       })
     )

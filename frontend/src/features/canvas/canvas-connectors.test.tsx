@@ -117,8 +117,9 @@ describe("canvas connectors", () => {
     expect(create).toMatchObject({
       source_client_id: canvasItem(3, 3).client_id,
       target_client_id: ideas.client_id,
-      // Each end on the side that faces the other item.
-      data: { arrows: "end", source_side: "left", target_side: "right" },
+      // No handle was picked: no side is kept, so each end follows the
+      // side that faces the other item as they move.
+      data: { arrows: "end", source_side: null, target_side: null },
     })
     expect(batches[0].items).toBeUndefined()
     await waitFor(() => expect(connectors).toHaveLength(2))
@@ -222,8 +223,8 @@ describe("canvas connectors", () => {
     await line("Line from “Ship” to “Design”")
     await waitFor(() => expect(sent(batches).create).toHaveLength(1))
     expect(sent(batches).create[0].data).toMatchObject({
-      source_side: "left",
-      target_side: "right",
+      source_side: null,
+      target_side: null,
     })
 
     // A drag that does not end on another item makes nothing.
