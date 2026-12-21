@@ -2213,6 +2213,9 @@ function Editor({
           }
     const parent = dropTarget(laid, probe, rect)
     resized.current.add(clientId)
+    // Its size known from the first render: React Flow hides a node it has
+    // not measured yet, and a hidden field would not take the focus.
+    setMeasured((m) => ({ ...m, [clientId]: size }))
     saver.change((o) =>
       addElement(o, { clientId, kind, parent, data, ...rect, z })
     )

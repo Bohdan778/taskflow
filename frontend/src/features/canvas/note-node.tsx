@@ -113,6 +113,9 @@ function Field({
         // Asked for by the user (a new item, a double click, Edit).
         autoFocus
         maxLength={ITEM_TEXT_MAX}
+        // The hidden copy sizes the item, not the textarea's own 20 columns.
+        cols={1}
+        rows={1}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={end}
