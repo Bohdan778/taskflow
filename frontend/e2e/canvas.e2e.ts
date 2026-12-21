@@ -507,8 +507,20 @@ test("items snap into line, and Duplicate, Undo, Redo, copy and paste work", asy
   await page.mouse.move(grab.x, grab.y)
   await page.mouse.down()
   await page.mouse.move(grab.x - 1, grab.y)
+  const where = async (label: string) => {
+    const [ba, bb] = [await a.boundingBox(), await b.boundingBox()]
+    const view = await page
+      .locator(".react-flow__viewport")
+      .getAttribute("style")
+    console.log(
+      `diag ${label}: A ${ba?.x} B ${bb?.x},${bb?.y} view ${view} pane ${JSON.stringify(await paneBox(page))}`
+    )
+  }
+  await where("down")
   await page.mouse.move(grab.x + shift / 2, grab.y, { steps: 4 })
+  await where(`half, pointer ${grab.x + shift / 2}`)
   await page.mouse.move(grab.x + shift, grab.y, { steps: 4 })
+  await where(`end, pointer ${grab.x + shift}`)
   // B follows the pointer, onto A's left edge.
   await expect
     .poll(async () => Math.round((await b.boundingBox())!.x - boxA.x))
