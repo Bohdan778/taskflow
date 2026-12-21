@@ -112,7 +112,7 @@ COMMANDS = [
 # and a test one say the same; BotFather keeps the name, username and photo.
 DESCRIPTION = (
     "TaskFlow in Telegram: today's tasks and events at a glance. Send or "
-    "forward any message to make it a task, finish tasks and mark your habits "
+    "forward any text message to make it a task, finish tasks and mark your habits "
     "in one tap.\n\n"
     "Reminders come before deadlines and events, with Done and Snooze buttons, "
     "plus a morning plan, an evening summary and a nudge for habits not yet "

@@ -1778,6 +1778,9 @@ def test_description_names_what_the_bot_does():
     ):
         assert feature in text, feature
     assert "habits" in bot.SHORT_DESCRIPTION.lower()
+    # Quick add reads a message's text or caption only (on_other), as HELP
+    # says: a sticker or a voice message is not a task.
+    assert "any text" in text and "any message" not in text
 
 
 class _DescriptionDown(FakeTelegram):
