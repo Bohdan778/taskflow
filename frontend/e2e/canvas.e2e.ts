@@ -963,13 +963,46 @@ test("the wheel and the middle button move the view under every tool", async ({
   // While the pen's stroke is being drawn the wheel moves nothing, so the
   // stroke ends up where it was drawn.
   await tools.getByRole("button", { name: "Pen", exact: true }).click()
+  await expect(page.getByTestId("pen-layer")).toBeVisible()
   await page.mouse.move(at.x - 120, at.y)
   await page.mouse.down()
   const drawing = await view(page)
   for (let step = 1; step <= 12; step++) {
     await page.mouse.move(at.x - 120 + step * 20, at.y + (step % 2) * 12)
   }
+  // Playwright's wheel does not wait for the page to handle it: count the
+  // wheels that reach the layer and the pane, and let go only once the
+  // layer has had this one.
+  await page.evaluate(() => {
+    type Target = {
+      addEventListener(
+        type: string,
+        listener: () => void,
+        options: object
+      ): void
+    }
+    const win = globalThis as unknown as {
+      document: { querySelector(selector: string): Target }
+      wheels: { layer: number; pane: number }
+    }
+    const seen = { layer: 0, pane: 0 }
+    win.wheels = seen
+    win.document
+      .querySelector("[data-tool-layer]")
+      .addEventListener("wheel", () => seen.layer++, { capture: true })
+    win.document
+      .querySelector(".react-flow__pane")
+      .addEventListener("wheel", () => seen.pane++, { capture: true })
+  })
+  const wheels = () =>
+    page.evaluate(
+      () =>
+        (globalThis as unknown as { wheels: { layer: number; pane: number } })
+          .wheels
+    )
   await page.mouse.wheel(0, 120)
+  await expect.poll(async () => (await wheels()).layer).toBe(1)
+  expect((await wheels()).pane, "a wheel passed on mid-stroke").toBe(0)
   await page.mouse.up()
   await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(1)
   expect(await view(page)).toEqual(drawing)
