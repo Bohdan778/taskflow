@@ -33,9 +33,9 @@ import { api, logShot } from "./helpers.ts"
  * in either view, or, at 100 %, a gesture under 30 fps or with more than a
  * quarter of its frames over 33 ms (the fps alone would count the idle
  * frames between two input events). The whole canvas on screen is
- * measured and shown, not held to it: after #371 it pans at 34 to 44 fps
- * at 4x on the runner's software rendering, but its share of frames over
- * 33 ms varies from run to run between 8 and 27 %. 2000 items, the limit,
+ * measured and shown, not held to it: after #371 it pans at 28 to 44 fps
+ * at 4x on the runner's software rendering, and its share of frames over
+ * 33 ms varies from run to run between 8 and 30 %. 2000 items, the limit,
  * are measured and shown too. It runs on its own (E2E_PERF=1, the "perf"
  * project in playwright.config.ts): its own user, 1200 tasks of its own.
  */
