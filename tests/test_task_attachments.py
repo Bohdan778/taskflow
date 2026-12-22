@@ -2,9 +2,11 @@
 and how they are sent back."""
 
 import io
+import struct
 import time
 import warnings
 import zipfile
+import zlib
 
 import pytest
 from sqlalchemy import text
@@ -87,6 +89,124 @@ def twice(name: str, first: str, second: str) -> bytes:
     return buffer.getvalue()
 
 
+def unlisted(data: bytes, name: str) -> bytes:
+    """The zip with entry name dropped from its central directory, so that
+    only its local header is left (#335): a reader of the directory does
+    not see it, a repair that walks the local headers does."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        start = archive.start_dir
+    end = data.rindex(b"PK\x05\x06")
+    directory, kept, at = data[start:end], b"", 0
+    count = 0
+    while at < len(directory):
+        name_length, extra_length, comment_length = struct.unpack_from("<3H", directory, at + 28)
+        record = directory[at : at + 46 + name_length + extra_length + comment_length]
+        if record[46 : 46 + name_length] != name.encode():
+            kept += record
+            count += 1
+        at += len(record)
+    record_end = bytearray(data[end : end + 22])
+    struct.pack_into("<2H2L", record_end, 8, count, count, len(kept), start)
+    return data[:start] + kept + bytes(record_end)
+
+
+def renamed(data: bytes, name: str, listed_as: str) -> bytes:
+    """The zip with entry name listed in its central directory as listed_as,
+    a name of the same length; its local header keeps the real one (#335)."""
+    assert len(listed_as) == len(name)
+    at = data.rindex(name.encode())  # the directory comes after the entries
+    return data[:at] + listed_as.encode() + data[at + len(name) :]
+
+
+def padded(data: bytes) -> bytes:
+    """The zip with bytes that no entry owns before its central directory."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        start = archive.start_dir
+    gap = b"\x00" * 64
+    end = data.rindex(b"PK\x05\x06")
+    record_end = bytearray(data[end : end + 22])
+    struct.pack_into("<L", record_end, 16, start + len(gap))
+    return data[:start] + gap + data[start:end] + bytes(record_end)
+
+
+def unicode_path(mimetype: str, name: str, shown_as: str) -> bytes:
+    """An OpenDocument zip with an entry called name that carries a Unicode
+    Path extra field saying shown_as: Python 3.12 and later list the entry
+    as shown_as, a reader of the raw name sees name (#372 review)."""
+    body = struct.pack("<BL", 1, zlib.crc32(name.encode())) + shown_as.encode()
+    entry = zipfile.ZipInfo(name)
+    entry.extra = struct.pack("<HH", 0x7075, len(body)) + body
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("mimetype", mimetype)
+        archive.writestr("content.xml", "<office/>")
+        archive.writestr(entry, "<macro/>")
+    return buffer.getvalue()
+
+
+def local_entry(
+    name: str,
+    payload: bytes,
+    *,
+    compressed: int | None = None,
+    size: int | None = None,
+    flags: int = 0,
+) -> bytes:
+    """A stored local header and its data, as they would sit inside another
+    entry's bytes (#372 review); compressed and size default to the
+    payload's length."""
+    length = len(payload)
+    header = struct.pack(
+        "<4s5H3L2H",
+        files.ZIP,
+        20,
+        flags,
+        0,
+        0,
+        0,
+        0,
+        length if compressed is None else compressed,
+        length if size is None else size,
+        len(name),
+        0,
+    )
+    return header + name.encode() + payload
+
+
+def hidden_in(kind: str, *entries: bytes) -> bytes:
+    """A docx or odt with these local entries inside a stored picture."""
+    if kind == "odt":
+        return opendocument(
+            files.KINDS["odt"].content_type, parts={"Pictures/a.png": b"".join(entries)}
+        )
+    return ooxml("word/", parts={"word/media/a.png": b"".join(entries)})
+
+
+class _Unseekable(io.RawIOBase):
+    """A stream zipfile cannot seek back in, so it writes every entry with a
+    data descriptor after its data, as LibreOffice and Word do."""
+
+    def __init__(self) -> None:
+        self.buffer = io.BytesIO()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:
+        return self.buffer.write(data)
+
+
+def streamed(entries: dict[str, bytes], *, zip64: bool = False) -> bytes:
+    """A deflated zip with data descriptors; with zip64, 64-bit sizes too,
+    so each descriptor takes 24 bytes."""
+    stream = _Unseekable()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in entries.items():
+            with archive.open(name, "w", force_zip64=zip64) as entry:
+                entry.write(data)
+    return stream.buffer.getvalue()
+
+
 def deflated_ooxml(folder: str) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -152,6 +272,24 @@ def odf_content(body: str) -> str:
         f"<office:document-content {ODF_NAMESPACES}><office:body>{body}"
         "</office:body></office:document-content>"
     )
+
+
+def odf_dde() -> str:
+    """An OpenDocument content.xml with a DDE connection."""
+    return odf_content(
+        "<text:dde-connection-decls><text:dde-connection-decl "
+        'office:dde-application="cmd" text:name="a"/></text:dde-connection-decls>'
+    )
+
+
+def spaces(count: int) -> str:
+    """Spaces, tabs and line ends mixed so that deflate cannot shrink them
+    much (#372 review)."""
+    chars, state = [], 1
+    for _ in range(count):
+        state = (state * 1103515245 + 12345) % 2**31
+        chars.append(" \t\r\n"[state >> 29])
+    return "".join(chars)
 
 
 def sheet(
@@ -375,6 +513,56 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             "chart.ods",
             opendocument(files.KINDS["ods"].content_type, "Object 1/content.xml"),
             files.KINDS["ods"].content_type,
+        ),
+        # Entries followed by data descriptors, as LibreOffice and Word
+        # write them, pass the local header check (#335).
+        (
+            "streamed.docx",
+            streamed({"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<doc/>"}),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "zip64.docx",
+            streamed(
+                {"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<doc/>"}, zip64=True
+            ),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "streamed.odt",
+            streamed(
+                {
+                    "mimetype": files.KINDS["odt"].content_type.encode(),
+                    "content.xml": b"<office/>",
+                }
+            ),
+            files.KINDS["odt"].content_type,
+        ),
+        # A workbook stored in a docx: its parts are read as hidden ones
+        # (#372 review) and, being ordinary, pass.
+        (
+            "stored_chart.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/embeddings/Microsoft_Excel_Worksheet.xlsx": ooxml(
+                        "xl/",
+                        parts={
+                            **sheet("SUM(A1:A3)"),
+                            "xl/_rels/workbook.xml.rels": rels(
+                                ("hyperlink", "https://example.com", EXTERNAL)
+                            ),
+                        },
+                    )
+                },
+            ),
+            files.KINDS["docx"].content_type,
+        ),
+        # A hidden part with bytes after its root element: read up to there.
+        (
+            "nested_junk.docx",
+            hidden_in("docx", local_entry("word/document.xml", word("").encode() + b"\x01junk")),
+            files.KINDS["docx"].content_type,
         ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
@@ -809,6 +997,314 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ooxml("word/", parts={"WORD/DOCUMENT.XML": b"<other/>"}),
             "not a valid .docx",
         ),
+        # A zip whose local headers do not match its central directory
+        # (#335): the macros are in a local entry the directory leaves out,
+        # or lists under another name, and a repair would find them.
+        (
+            "unlisted.docx",
+            unlisted(ooxml("word/", macros=True), "word/vbaProject.bin"),
+            "not a valid .docx",
+        ),
+        (
+            "unlisted.odt",
+            unlisted(
+                opendocument(files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"),
+                "Basic/Standard/Module1.xml",
+            ),
+            "not a valid .odt",
+        ),
+        (
+            "renamed.docx",
+            renamed(ooxml("word/", macros=True), "word/vbaProject.bin", "word/xbaProject.bin"),
+            "not a valid .docx",
+        ),
+        (
+            "renamed.odt",
+            renamed(
+                opendocument(files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"),
+                "Basic/Standard/Module1.xml",
+                "Xasic/Standard/Module1.xml",
+            ),
+            "not a valid .odt",
+        ),
+        ("padded.xlsx", padded(ooxml("xl/")), "not a valid .xlsx"),
+        # A macro module listed under another name by a Unicode Path field,
+        # which Python reads from 3.12 on and LibreOffice does not.
+        (
+            "unicode_path.odt",
+            unicode_path(
+                files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml", "Pictures/m.xml"
+            ),
+            "not a valid .odt",
+        ),
+        # A local header inside another entry's stored bytes, which a repair
+        # that scans for signatures would read as an entry (#335).
+        (
+            "nested.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                parts={
+                    "Pictures/a.png": opendocument(
+                        files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"
+                    )
+                },
+            ),
+            "macros",
+        ),
+        (
+            "nested.docx",
+            ooxml("word/", parts={"word/media/a.png": ooxml("word/", macros=True)}),
+            "macros",
+        ),
+        (
+            "nested_ole.docx",
+            ooxml(
+                "word/", parts={"word/media/a.png": ooxml("word/", parts={"x.bin": OLE_STORAGE})}
+            ),
+            "embedded objects",
+        ),
+        # Parts of a document hidden inside another entry, which the same
+        # repair would read: DDE, fields, external links (#372 review).
+        (
+            "nested_dde.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                parts={
+                    "Pictures/a.png": opendocument(
+                        files.KINDS["odt"].content_type,
+                        content=odf_content(
+                            "<text:dde-connection-decls><text:dde-connection-decl "
+                            'office:dde-application="cmd" text:name="a"/>'
+                            "</text:dde-connection-decls>"
+                        ),
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_field.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": ooxml(
+                        "word/", document=word(simple_field(" DDEAUTO c:\\windows\\cmd.exe "))
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_deflated_field.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": streamed(
+                        {"word/document.xml": word(simple_field(" DDEAUTO cmd ")).encode()}
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_rels.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": ooxml(
+                        "word/",
+                        parts={DOCUMENT_RELS: rels(("oleObject", "http://x/a.rtf", EXTERNAL))},
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_content_types.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": ooxml(
+                        "word/",
+                        content_types='<Default Extension="xlsm" '
+                        'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
+                    )
+                },
+            ),
+            "macros",
+        ),
+        (
+            "nested_external_link.xlsx",
+            ooxml(
+                "xl/",
+                parts={
+                    "xl/media/a.png": ooxml(
+                        "xl/", parts={"xl/externalLinks/externalLink1.xml": b"<externalLink/>"}
+                    )
+                },
+            ),
+            "links",
+        ),
+        # A part whose XML starts after more spaces than the first bytes
+        # read: on main since #339 for the file's own parts (#372 review).
+        (
+            "spaces.docx",
+            ooxml("word/", document=" " * 70 + word(simple_field(" DDEAUTO cmd "))),
+            "links",
+        ),
+        (
+            "spaces.odt",
+            opendocument(files.KINDS["odt"].content_type, content="\n" * 100 + odf_dde()),
+            "links",
+        ),
+        (
+            "nested_spaces.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                parts={
+                    "Pictures/a.png": opendocument(
+                        files.KINDS["odt"].content_type, content=" " * 300 + odf_dde()
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_deflated_spaces.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": streamed(
+                        {
+                            "word/document.xml": (
+                                spaces(5000) + word(simple_field(" DDEAUTO c "))
+                            ).encode()
+                        }
+                    )
+                },
+            ),
+            "links",
+        ),
+        # A hidden part that breaks before its first element is refused: a
+        # DOCTYPE (an entity could carry the DDE) or an encoding the parser
+        # does not read (#372 review).
+        (
+            "nested_doctype.odt",
+            hidden_in(
+                "odt",
+                local_entry(
+                    "content.xml",
+                    ('<!DOCTYPE d [<!ENTITY e "x">]>' + odf_dde()).encode(),
+                ),
+            ),
+            "not a valid .odt",
+        ),
+        (
+            "nested_utf32.odt",
+            hidden_in("odt", local_entry("content.xml", odf_dde().encode("utf-32"))),
+            "not a valid .odt",
+        ),
+        (
+            "nested_shift_jis.odt",
+            hidden_in(
+                "odt",
+                local_entry(
+                    "content.xml",
+                    ('<?xml version="1.0" encoding="shift_jis"?>' + odf_dde()).encode(),
+                ),
+            ),
+            "not a valid .odt",
+        ),
+        (
+            "nested_unknown_encoding.docx",
+            hidden_in(
+                "docx",
+                local_entry(
+                    "word/document.xml",
+                    ('<?xml version="1.0" encoding="foo"?>' + word("")).encode(),
+                ),
+            ),
+            "not a valid .docx",
+        ),
+        # A hidden stored part is read as far as either of its sizes says,
+        # and without a size to where it breaks: a repair may read further
+        # than the compressed size, and past bytes that look like a record.
+        (
+            "nested_short_size.odt",
+            hidden_in("odt", local_entry("content.xml", odf_dde().encode(), compressed=60)),
+            "links",
+        ),
+        (
+            "nested_zero_size.odt",
+            hidden_in("odt", local_entry("content.xml", odf_dde().encode(), compressed=0)),
+            "links",
+        ),
+        (
+            "nested_utf16_record.odt",
+            hidden_in(
+                "odt",
+                local_entry(
+                    "content.xml",
+                    # "\u4b50\u0403" is b"PK\x03\x04" in UTF-16LE.
+                    odf_dde()
+                    .replace("<office:body>", "<office:body><text:p>\u4b50\u0403</text:p>")
+                    .encode("utf-16-le"),
+                    compressed=0,
+                    size=0,
+                    flags=0x08,
+                ),
+            ),
+            "links",
+        ),
+        # A hidden .rels part is read up to where it breaks, as a reader
+        # would read it.
+        (
+            "nested_rels_tail.docx",
+            hidden_in(
+                "docx",
+                local_entry(
+                    DOCUMENT_RELS,
+                    rels(("oleObject", "http://x/a.rtf", EXTERNAL)).removesuffix(
+                        b"</Relationships>"
+                    ),
+                ),
+            ),
+            "links",
+        ),
+        (
+            "nested_rels_doctype.docx",
+            hidden_in(
+                "docx",
+                local_entry(
+                    DOCUMENT_RELS,
+                    b"<!DOCTYPE r>" + rels(("oleObject", "http://x/a.rtf", EXTERNAL)),
+                ),
+            ),
+            "not a valid .docx",
+        ),
+        # An encoding the parser does not read is a refused file, not a
+        # server error (#372 review).
+        (
+            "encoding.docx",
+            ooxml("word/", document='<?xml version="1.0" encoding="foo"?>' + word("")),
+            "not a valid .docx",
+        ),
+        (
+            "encoding_rels.docx",
+            ooxml(
+                "word/",
+                parts={
+                    DOCUMENT_RELS: b'<?xml version="1.0" encoding="shift_jis"?><Relationships/>'
+                },
+            ),
+            "not a valid .docx",
+        ),
+        # The same OLE file compressed (#372 review).
+        (
+            "nested_deflated_ole.docx",
+            ooxml("word/", parts={"word/media/a.png": streamed({"word/x.bin": OLE_STORAGE})}),
+            "embedded objects",
+        ),
         # A damaged entry is a refused file, not a server error (#338 review).
         (
             "damaged.docx",
@@ -847,6 +1343,83 @@ async def test_a_zip_with_too_many_entries_is_refused(client, auth_headers, monk
     r = await _upload(client, auth_headers, task_id, "many.docx", data)
     assert r.status_code == 422, r.text
     assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_signatures_inside_entries_are_capped(client, auth_headers, monkeypatch):
+    # Each local header signature inside an entry's bytes is read (#335),
+    # so their number is capped as the entries' is: 10 MB of them took 16 s.
+    monkeypatch.setattr(files, "ZIP_ENTRIES_MAX", 3)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={"word/media/a.png": files.ZIP * 4})
+    r = await _upload(client, auth_headers, task_id, "signatures.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+    data = ooxml("word/", parts={"word/media/a.png": files.ZIP * 3})
+    r = await _upload(client, auth_headers, task_id, "signatures.docx", data)
+    assert r.status_code == 201, r.text
+
+
+async def test_names_of_headers_inside_entries_have_a_byte_budget(
+    client, auth_headers, monkeypatch
+):
+    # Each such header can declare a 64 KB name, and 9,990 of them took up
+    # to 27 s to read (#372 review), so all their names together are capped.
+    monkeypatch.setattr(files, "HIDDEN_NAMES_MAX", 100)
+    header = struct.pack("<4s5H3L2H", files.ZIP, 20, 0, 0, 0, 0, 0, 0, 0, 60, 0)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={"word/media/a.png": (header + b"a" * 60) * 2})
+    r = await _upload(client, auth_headers, task_id, "names.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+    data = ooxml("word/", parts={"word/media/a.png": header + b"a" * 60})
+    r = await _upload(client, auth_headers, task_id, "names.docx", data)
+    assert r.status_code == 201, r.text
+
+
+async def test_compressed_bytes_inside_entries_have_a_budget(client, auth_headers, monkeypatch):
+    # A hidden deflated entry is inflated until its first 8 bytes show, and
+    # empty deflate blocks can put them far back (#372 review): the
+    # compressed bytes read for all such entries together are capped.
+    header = struct.pack("<4s5H3L2H", files.ZIP, 20, 0, 8, 0, 0, 0, 0, 0, 5, 0)
+    empty_blocks = b"\x00\x00\x00\xff\xff" * 40  # stored, not final, no bytes
+    final = b"\x01" + struct.pack("<HH", len(OLE_STORAGE), 0xFFFF ^ len(OLE_STORAGE))
+    hidden = header + b"x.bin" + empty_blocks + final + OLE_STORAGE
+    data = ooxml("word/", parts={"word/media/a.png": hidden})
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "late.docx", data)
+    assert r.status_code == 422, r.text
+    assert "embedded objects" in r.json()["error"]["message"]
+    monkeypatch.setattr(files, "HIDDEN_DEFLATED_MAX", 100)
+    r = await _upload(client, auth_headers, task_id, "late.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_hidden_parts_are_read_within_a_budget(client, auth_headers, monkeypatch):
+    # The parts hidden inside other entries are read up to HIDDEN_READ_MAX
+    # bytes for the whole file (#372 review).
+    nested = ooxml("word/", document=word("<w:r><w:t>" + "x" * 500 + "</w:t></w:r>"))
+    data = ooxml("word/", parts={"word/media/a.png": nested})
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "hidden.docx", data)
+    assert r.status_code == 201, r.text
+    monkeypatch.setattr(files, "HIDDEN_READ_MAX", 300)
+    r = await _upload(client, auth_headers, task_id, "hidden.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_own_and_hidden_xml_share_one_budget(client, auth_headers, monkeypatch):
+    # XML_MAX holds for the file's own parts and the hidden ones together,
+    # so the hidden ones do not double the worst case (#372 review).
+    own = word("<w:r><w:t>" + "x" * 300 + "</w:t></w:r>")
+    hidden = ooxml("word/", document=word("<w:r><w:t>" + "y" * 300 + "</w:t></w:r>"))
+    data = ooxml("word/", document=own, parts={"word/media/a.png": hidden})
+    monkeypatch.setattr(files, "XML_MAX", len(own) + 100)  # each alone fits
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "shared.docx", data)
+    assert r.status_code == 422, r.text
+    assert "too much text to check" in r.json()["error"]["message"]
 
 
 async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):
