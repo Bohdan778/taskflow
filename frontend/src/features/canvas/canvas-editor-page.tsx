@@ -131,6 +131,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 
@@ -346,6 +347,7 @@ import {
   type Guide,
 } from "@/features/canvas/snap"
 import { keepSame } from "@/features/canvas/stable"
+import { detailAt } from "@/features/canvas/zoom-detail"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -682,6 +684,23 @@ function isTyping(target: EventTarget | null): boolean {
  */
 let lastCopy: string | null = null
 const pasteCounts = new Map<string, number>()
+
+/**
+ * Marks the pane with how much of each item to draw at this zoom (#228,
+ * zoom-detail.ts): data-detail="far" or "farthest", none at full detail.
+ * An attribute and CSS, not props: crossing 50 % or 25 % draws none of the
+ * nodes again.
+ */
+function ZoomDetail({ pane }: { pane: RefObject<HTMLDivElement | null> }) {
+  const detail = useStore((s) => detailAt(s.transform[2]))
+  useEffect(() => {
+    const element = pane.current
+    if (!element) return
+    if (detail === "full") element.removeAttribute("data-detail")
+    else element.setAttribute("data-detail", detail)
+  }, [detail, pane])
+  return null
+}
 
 /** The alignment guides while items are dragged (#225, spec 6.2). */
 function Guides({ guides }: { guides: readonly Guide[] }) {
@@ -5118,6 +5137,7 @@ function Editor({
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+            <ZoomDetail pane={paneRef} />
             {tool === "section" && (
               <FrameDrawer
                 hint="Drag to draw a section, or click to place one. Esc to stop."

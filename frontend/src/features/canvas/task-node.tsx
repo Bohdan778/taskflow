@@ -117,7 +117,7 @@ function DoneToggle({
       className={cn(
         // 28 px to press (24 px at least, WCAG 2.5.8) in the 20 px it
         // takes beside the title.
-        "nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-full outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60",
+        "canvas-card-control nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-full outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60",
         tone
       )}
     >
@@ -165,7 +165,7 @@ export const TaskCardNode = memo(function TaskCardNode({
             <h3
               id={titleId}
               className={cn(
-                "line-clamp-3 min-w-0 flex-1 text-sm leading-snug font-semibold wrap-break-word",
+                "canvas-card-title line-clamp-3 min-w-0 flex-1 text-sm leading-snug font-semibold wrap-break-word",
                 done && "font-medium text-muted-foreground line-through"
               )}
             >
@@ -177,13 +177,13 @@ export const TaskCardNode = memo(function TaskCardNode({
               title="Open details"
               onClick={() => data.onOpen(task.id)}
               onDoubleClick={(event) => event.stopPropagation()}
-              className="nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="canvas-card-control nodrag -m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
               {...{ [taskLinkAttribute]: task.id }}
             >
               <Maximize2Icon aria-hidden="true" className="size-3.5" />
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <div className="canvas-card-meta flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className={cn("font-medium whitespace-nowrap", status.tone)}>
               {status.label}
             </span>
@@ -211,7 +211,7 @@ export const TaskCardNode = memo(function TaskCardNode({
             )}
           </div>
           {data.elsewhere && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
+            <div className="canvas-card-meta flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
               <span className="font-medium text-amber-700 dark:text-amber-400">
                 In another project
               </span>
