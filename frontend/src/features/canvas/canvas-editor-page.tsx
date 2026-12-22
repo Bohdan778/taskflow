@@ -4375,6 +4375,9 @@ function Editor({
     const element = graphElement(paneRef.current, clientId)
     if (element) {
       const stops = last ? stopsIn(element) : [element]
+      // Far out a card's buttons are hidden until the card has the focus
+      // in it (#371), and a hidden button takes none: the card first.
+      if (stops.length > 1) element.focus({ preventScroll: true })
       focusShown(stops[stops.length - 1], clientId)
       return
     }
