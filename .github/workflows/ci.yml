@@ -477,6 +477,44 @@ jobs:
           assert caddy not in ipaddress.ip_network(ipam["ip_range"]), "Caddy is inside ip_range"
           print(caddy, "outside", ipam["ip_range"])
           '
+      # On some runners something already listens on the host's port 443,
+      # and Caddy could not start (#375: all four failures by 22.12 came from
+      # runners in westus2; the logs do not show what holds the port). This
+      # step makes every run look like that: it holds 80/tcp, 443/tcp and
+      # 443/udp on the host for the rest of the job, so the stack must start
+      # without them. A port that is already taken is skipped, and who holds
+      # it is printed.
+      - name: Hold the host's ports 80 and 443, as some runners do (#375)
+        run: |
+          echo "Listening on 80 and 443 before this step:"
+          sudo ss -ltunp '( sport = :80 or sport = :443 )'
+          log=$RUNNER_TEMP/hold-ports.log
+          sudo nohup python3 -c '
+          import socket, time
+          # The sockets stay open as long as the list holds them.
+          sockets, held = [], []
+          for kind, name, port in ((socket.SOCK_STREAM, "tcp", 80), (socket.SOCK_STREAM, "tcp", 443), (socket.SOCK_DGRAM, "udp", 443)):
+              sock = socket.socket(socket.AF_INET, kind)
+              try:
+                  sock.bind(("0.0.0.0", port))
+              except OSError as error:
+                  print(f"{port}/{name} is already taken: {error}", flush=True)
+                  continue
+              if kind == socket.SOCK_STREAM:
+                  sock.listen()
+              sockets.append(sock)
+              held.append(f"{port}/{name}")
+          print("holding", " ".join(held) or "nothing new", flush=True)
+          time.sleep(6 * 3600)
+          ' > "$log" 2>&1 &
+          for i in $(seq 1 20); do
+            grep -q '^holding' "$log" && break
+            sleep 0.5
+          done
+          cat "$log"
+          grep -q '^holding' "$log"
+          echo "Listening on 80 and 443 now:"
+          sudo ss -ltunp '( sport = :80 or sport = :443 )'
       - name: Start the stack and wait for healthy services
         run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker caddy
       - name: Every service has a restart policy and a health check or none on purpose
