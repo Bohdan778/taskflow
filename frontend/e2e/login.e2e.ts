@@ -36,8 +36,9 @@ test.describe("login", () => {
     await expect(
       page.getByRole("heading", { name: "Dashboard", exact: true })
     ).toBeVisible()
-    const token = await page.evaluate(() =>
-      window.localStorage.getItem("taskflow.accessToken")
+    // A string, as the e2e code has no DOM types: it runs in the page.
+    const token = await page.evaluate<string | null>(
+      'localStorage.getItem("taskflow.accessToken")'
     )
     expect(token).not.toBeNull()
     async function me() {
