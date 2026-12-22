@@ -13,7 +13,7 @@ router depends on this service only."""
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,6 +79,11 @@ async def _rehash(session: AsyncSession, user: User, password: str) -> None:
         .values(password_hash=await hash_password(password))
         .execution_options(synchronize_session=False)
     )
+
+
+async def is_revoked(session: AsyncSession, jti: str) -> bool:
+    """Whether the token with this id was logged out on its device (#328)."""
+    return bool(await session.scalar(select(exists().where(RevokedToken.jti == jti))))
 
 
 async def logout(session: AsyncSession, claims: TokenClaims) -> None:
