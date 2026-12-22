@@ -158,8 +158,12 @@ def decode_access_token(token: str) -> TokenClaims | None:
     jti = payload["jti"]
     if not (isinstance(jti, str) and _JTI_PATTERN.fullmatch(jti)):
         return None
-    # PyJWT has checked that exp is a number in the future.
-    expires_at = datetime.fromtimestamp(payload["exp"], UTC)
+    # PyJWT has checked that exp is a number in the future; one past what a
+    # datetime holds is refused, not a 500.
+    try:
+        expires_at = datetime.fromtimestamp(payload["exp"], UTC)
+    except (OverflowError, ValueError, OSError):
+        return None
     if user_id > ID_MAX:
         return None
     return TokenClaims(user_id, version, jti, expires_at)

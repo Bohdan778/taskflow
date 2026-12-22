@@ -96,6 +96,7 @@ async def test_needs_rehash_tells_a_hash_made_with_other_parameters():
         {"jti": "A" * JTI_LENGTH + "A", "sub": "7", "ver": 0, "exp": FUTURE},
         {"jti": "A" * (JTI_LENGTH - 1) + "=", "sub": "7", "ver": 0, "exp": FUTURE},
         {"jti": 7, "sub": "7", "ver": 0, "exp": FUTURE},
+        {"jti": JTI, "sub": "7", "ver": 0, "exp": 10**20},  # past what a datetime holds
     ],
     ids=[
         "no exp",
@@ -118,6 +119,7 @@ async def test_needs_rehash_tells_a_hash_made_with_other_parameters():
         "long jti",
         "jti outside base64url",
         "int jti",
+        "exp past year 9999",
     ],
 )
 def test_invalid_tokens_decode_to_none(claims):
