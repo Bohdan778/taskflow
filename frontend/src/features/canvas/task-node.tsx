@@ -156,7 +156,7 @@ export const TaskCardNode = memo(function TaskCardNode({
             project?.color ? { backgroundColor: project.color } : undefined
           }
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+        <div className="canvas-card-body flex min-w-0 flex-1 flex-col gap-2 p-3">
           <div className="flex items-start gap-2">
             <DoneToggle
               task={task}

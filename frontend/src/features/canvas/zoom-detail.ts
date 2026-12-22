@@ -37,3 +37,16 @@ export function dotGap(detail: Detail): number {
   if (detail === "far") return 40
   return 20
 }
+
+/**
+ * Whether only the items on screen are in the page at a detail (#371).
+ * Near, React Flow leaves out what is off screen, a large part of a big
+ * canvas. Far out most of the canvas is on screen anyway, and the culling
+ * cost more than it saved: with the whole canvas on screen, a pan moved
+ * the items along its edges out of the page and back in on every frame
+ * (about 600 nodes taken off and put back in one pan of 500 items), each
+ * put back laid out and measured again. Below 25 % every item stays.
+ */
+export function onlyVisibleAt(detail: Detail): boolean {
+  return detail !== "farthest"
+}

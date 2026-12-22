@@ -45,14 +45,19 @@
 }
 
 /*
- * Less detail far out (#228, zoom-detail.ts): the editor sets data-detail
- * on the pane under 50 % ("far") and 25 % ("farthest"). Hundreds of cards
- * with words a few pixels high made each frame of a pan slow, so what
- * nobody can read there is not drawn. opacity, not display or visibility:
- * the parts keep their place (no item changes size) and stay in the page
- * for screen readers and the keyboard; pointer-events none, so a click on
- * a card far out selects it and never presses a button nobody sees. A
- * focused or selected item is drawn whole.
+ * Less detail far out (#228, #371, zoom-detail.ts): the editor sets
+ * data-detail on the pane under 50 % ("far") and 25 % ("farthest").
+ * Hundreds of cards with words a few pixels high made each frame of a pan
+ * slow, so what nobody can read there is not drawn: far, a card's status,
+ * date, project and buttons; farthest, all of its inside, so a card is its
+ * box and its project's colour, and the words of notes, shapes and line
+ * labels. visibility, not opacity (#371): a part at opacity 0 is still
+ * painted on every frame (measured: no faster than drawn whole), a hidden
+ * one is not, and it keeps its place, so no item changes size. A hidden
+ * part takes no click either: a click on a card far out selects it and
+ * never presses a button nobody sees. Screen readers still find every item
+ * by its name (React Flow's aria-label on the node), and a focused or
+ * selected item is drawn whole, its buttons back for the keyboard.
  */
 .canvas-editor[data-detail] .react-flow__node-task article,
 .canvas-editor[data-detail] .canvas-note {
@@ -61,24 +66,22 @@
 }
 .canvas-editor[data-detail] .canvas-card-meta,
 .canvas-editor[data-detail] .canvas-card-control,
-.canvas-editor[data-detail="farthest"] .canvas-card-title,
+.canvas-editor[data-detail="farthest"] .canvas-card-body,
 .canvas-editor[data-detail="farthest"] .canvas-note > *,
 .canvas-editor[data-detail="farthest"] .canvas-shape-text,
 .canvas-editor[data-detail="farthest"] .canvas-connector-label {
-  opacity: 0;
-  pointer-events: none;
+  visibility: hidden;
 }
 .canvas-editor[data-detail]
   .react-flow__node:is(:focus-within, .selected)
   :is(
     .canvas-card-meta,
     .canvas-card-control,
-    .canvas-card-title,
+    .canvas-card-body,
     .canvas-note > *,
     .canvas-shape-text
   ) {
-  opacity: 1;
-  pointer-events: auto;
+  visibility: visible;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -137,13 +140,15 @@
   height: 10px;
   border: 2px solid var(--ring);
   background: var(--card);
-  opacity: 0;
+  /* Not opacity 0: hidden, the handles of hundreds of items are not
+     painted on every frame of a pan (#371). */
+  visibility: hidden;
   pointer-events: none !important;
 }
 
 .canvas-editor .react-flow__node.selected .canvas-handle,
 .canvas-editor.canvas-connecting .canvas-handle {
-  opacity: 1;
+  visibility: visible;
   pointer-events: all !important;
 }
 

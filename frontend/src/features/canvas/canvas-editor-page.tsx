@@ -347,7 +347,7 @@ import {
   type Guide,
 } from "@/features/canvas/snap"
 import { keepSame } from "@/features/canvas/stable"
-import { detailAt, dotGap } from "@/features/canvas/zoom-detail"
+import { detailAt, dotGap, onlyVisibleAt } from "@/features/canvas/zoom-detail"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -1973,6 +1973,8 @@ function Editor({
 }) {
   const page = canvasPage(canvasId)
   const flow = useReactFlow<CanvasNode>()
+  // Only the items on screen go in the page, except far out (#371).
+  const onlyVisible = useStore((s) => onlyVisibleAt(detailAt(s.transform[2])))
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()
@@ -5149,7 +5151,7 @@ function Editor({
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-            onlyRenderVisibleElements
+            onlyRenderVisibleElements={onlyVisible}
             colorMode={theme}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
