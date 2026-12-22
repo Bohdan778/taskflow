@@ -133,6 +133,10 @@ def verify_resend_per_user() -> Rule:
     )
 
 
+def verify_resend_per_user_per_day() -> Rule:
+    return Rule("verify-resend-user-day", settings.RATE_LIMIT_VERIFY_RESEND_PER_USER_PER_DAY, 86400)
+
+
 def password_reset_per_email() -> Rule:
     """Forgot password (#208), per email asked for, registered or not."""
     return Rule(

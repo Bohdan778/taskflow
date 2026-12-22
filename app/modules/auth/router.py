@@ -212,10 +212,13 @@ async def verify_email(data: EmailVerification, session: AsyncSession = Depends(
 async def resend_verification(
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ):
-    """Send the confirmation email again (#208), limited per user. Nothing is
-    sent for an address confirmed already."""
+    """Send the confirmation email again (#208), limited per user per hour
+    and per day. Nothing is sent for an address confirmed already."""
     _require_mail()
-    await rate_limit.hit((rate_limit.verify_resend_per_user(), str(user.id)))
+    await rate_limit.hit(
+        (rate_limit.verify_resend_per_user(), str(user.id)),
+        (rate_limit.verify_resend_per_user_per_day(), str(user.id)),
+    )
     await auth_service.resend_verification(session, user)
     await session.commit()
 

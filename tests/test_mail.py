@@ -204,6 +204,26 @@ async def test_send_again_is_limited_per_user(client, mail_server, monkeypatch):
     assert codes == [202, 202, 429]
 
 
+async def test_send_again_is_limited_per_day_too(
+    client, mail_server, monkeypatch, rate_limit_redis
+):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_VERIFY_RESEND_PER_USER", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_VERIFY_RESEND_PER_USER_PER_DAY", 3)
+    user = await _register(client)
+
+    async def resend() -> int:
+        return (
+            await client.post(f"{API}/auth/verify-email/resend", headers=user["headers"])
+        ).status_code
+
+    assert [await resend(), await resend()] == [202, 202]
+    # The hour is over: its count starts again, the day's goes on.
+    for key in await rate_limit_redis.keys(f"{rate_limit.KEY_PREFIX}verify-resend-user:*"):
+        await rate_limit_redis.delete(key)
+    assert [await resend(), await resend()] == [202, 429]
+
+
 async def test_send_again_needs_a_login(client, mail_server):
     assert (await client.post(f"{API}/auth/verify-email/resend")).status_code == 401
 

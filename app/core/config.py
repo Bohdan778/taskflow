@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     # Forgot password per email and per client address. Every request counts,
     # sent or not, so the limit does not tell whether an account exists.
     RATE_LIMIT_VERIFY_RESEND_PER_USER: int = Field(default=3, gt=0)
+    # And per day: whoever registered a stranger's address cannot mail them
+    # every hour, for good.
+    RATE_LIMIT_VERIFY_RESEND_PER_USER_PER_DAY: int = Field(default=10, gt=0)
     RATE_LIMIT_PASSWORD_RESET_PER_EMAIL: int = Field(default=3, gt=0)
     RATE_LIMIT_PASSWORD_RESET_PER_IP: int = Field(default=20, gt=0)
     RATE_LIMIT_MAIL_WINDOW_MINUTES: int = Field(default=60, gt=0)
