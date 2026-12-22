@@ -144,6 +144,44 @@ def unicode_path(mimetype: str, name: str, shown_as: str) -> bytes:
     return buffer.getvalue()
 
 
+def local_entry(
+    name: str,
+    payload: bytes,
+    *,
+    compressed: int | None = None,
+    size: int | None = None,
+    flags: int = 0,
+) -> bytes:
+    """A stored local header and its data, as they would sit inside another
+    entry's bytes (#372 review); compressed and size default to the
+    payload's length."""
+    length = len(payload)
+    header = struct.pack(
+        "<4s5H3L2H",
+        files.ZIP,
+        20,
+        flags,
+        0,
+        0,
+        0,
+        0,
+        length if compressed is None else compressed,
+        length if size is None else size,
+        len(name),
+        0,
+    )
+    return header + name.encode() + payload
+
+
+def hidden_in(kind: str, *entries: bytes) -> bytes:
+    """A docx or odt with these local entries inside a stored picture."""
+    if kind == "odt":
+        return opendocument(
+            files.KINDS["odt"].content_type, parts={"Pictures/a.png": b"".join(entries)}
+        )
+    return ooxml("word/", parts={"word/media/a.png": b"".join(entries)})
+
+
 class _Unseekable(io.RawIOBase):
     """A stream zipfile cannot seek back in, so it writes every entry with a
     data descriptor after its data, as LibreOffice and Word do."""
@@ -518,6 +556,12 @@ async def test_upload_list_download_and_delete(client, auth_headers):
                     )
                 },
             ),
+            files.KINDS["docx"].content_type,
+        ),
+        # A hidden part with bytes after its root element: read up to there.
+        (
+            "nested_junk.docx",
+            hidden_in("docx", local_entry("word/document.xml", word("").encode() + b"\x01junk")),
             files.KINDS["docx"].content_type,
         ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
@@ -1140,6 +1184,73 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
                 },
             ),
             "links",
+        ),
+        # A hidden part that breaks before its first element is refused: a
+        # DOCTYPE (an entity could carry the DDE) or an encoding the parser
+        # does not read (#372 review).
+        (
+            "nested_doctype.odt",
+            hidden_in(
+                "odt",
+                local_entry(
+                    "content.xml",
+                    ('<!DOCTYPE d [<!ENTITY e "x">]>' + odf_dde()).encode(),
+                ),
+            ),
+            "not a valid .odt",
+        ),
+        (
+            "nested_utf32.odt",
+            hidden_in("odt", local_entry("content.xml", odf_dde().encode("utf-32"))),
+            "not a valid .odt",
+        ),
+        (
+            "nested_shift_jis.odt",
+            hidden_in(
+                "odt",
+                local_entry(
+                    "content.xml",
+                    ('<?xml version="1.0" encoding="shift_jis"?>' + odf_dde()).encode(),
+                ),
+            ),
+            "not a valid .odt",
+        ),
+        (
+            "nested_unknown_encoding.docx",
+            hidden_in(
+                "docx",
+                local_entry(
+                    "word/document.xml",
+                    ('<?xml version="1.0" encoding="foo"?>' + word("")).encode(),
+                ),
+            ),
+            "not a valid .docx",
+        ),
+        # A hidden .rels part is read up to where it breaks, as a reader
+        # would read it.
+        (
+            "nested_rels_tail.docx",
+            hidden_in(
+                "docx",
+                local_entry(
+                    DOCUMENT_RELS,
+                    rels(("oleObject", "http://x/a.rtf", EXTERNAL)).removesuffix(
+                        b"</Relationships>"
+                    ),
+                ),
+            ),
+            "links",
+        ),
+        (
+            "nested_rels_doctype.docx",
+            hidden_in(
+                "docx",
+                local_entry(
+                    DOCUMENT_RELS,
+                    b"<!DOCTYPE r>" + rels(("oleObject", "http://x/a.rtf", EXTERNAL)),
+                ),
+            ),
+            "not a valid .docx",
         ),
         # The same OLE file compressed (#372 review).
         (

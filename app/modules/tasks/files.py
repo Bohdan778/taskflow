@@ -936,13 +936,23 @@ def _read_hidden(chunks: Iterable[bytes], budget: _HiddenBudget) -> bytes:
     return b"".join(parts)
 
 
-def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBudget) -> None:
-    """Parse a hidden part with handlers, as _scan_xml parses an entry. A
-    part that is not well-formed is read up to where it breaks, since a
-    reader would stop there too; a field left open there is checked."""
+def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBudget) -> bool:
+    """Parse a hidden part with handlers, as _scan_xml parses an entry.
+    False if it breaks before its first element: a DOCTYPE (an entity could
+    carry what the handlers look for) or an encoding the parser cannot read,
+    which another reader might. Once an element has started, a part that is
+    not well-formed is read up to where it breaks, as a reader would read
+    it, and a field left open there is checked."""
+    started = False
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal started
+        started = True
+        handlers.start(name, attributes)
+
     parser = expat.ParserCreate(namespace_separator=" ")
     parser.buffer_text = True
-    parser.StartElementHandler = handlers.start
+    parser.StartElementHandler = start
     parser.EndElementHandler = handlers.end
     parser.CharacterDataHandler = handlers.text
     parser.StartDoctypeDeclHandler = _no_doctype
@@ -953,9 +963,27 @@ def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBud
                 raise InvalidFile(_TOO_MUCH_XML)
             parser.Parse(chunk, False)
         parser.Parse(b"", True)
-    except expat.ExpatError:
-        pass
+    except InvalidFile:  # a ValueError, raised by a handler
+        raise
+    # A declared encoding that pyexpat does not read raises ValueError or
+    # LookupError, not ExpatError.
+    except (expat.ExpatError, ValueError, LookupError):
+        if not started:
+            return False
     handlers.finish()
+    return True
+
+
+class _RelsScan(_XmlScan):
+    """A .rels part read as a stream: each relationship is checked as it
+    comes, so one before a break in the part still counts."""
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        if name.rpartition(" ")[2] == "Relationship":
+            kind = attributes.get("Type", "").rstrip("/").rsplit("/", 1)[-1].lower()
+            refusal = _relationships_refusal([(kind, attributes.get("TargetMode", "").lower())])
+            if refusal:
+                raise InvalidFile(refusal)
 
 
 def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool) -> bool:
@@ -987,14 +1015,10 @@ def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool
             contents = itertools.chain(head, chunks)
             if is_types:
                 refusal = _content_types_refusal(_read_hidden(contents, budget).lower())
-            elif is_rels:
-                relationships = _relationships(_read_hidden(contents, budget))
-                refusal = _relationships_refusal(relationships) if relationships else ""
-            else:
-                _scan_hidden(contents, scan(), budget)
-                refusal = ""
-            if refusal:
-                raise InvalidFile(refusal)
+                if refusal:
+                    raise InvalidFile(refusal)
+            elif not _scan_hidden(contents, _RelsScan() if is_rels else scan(), budget):
+                return False
     except _OverBudget:
         return False
     return True
