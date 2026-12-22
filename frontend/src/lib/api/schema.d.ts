@@ -467,7 +467,8 @@ export interface paths {
         /**
          * Get Events
          * @description The user's events by start time; start / end keep only those that
-         *     intersect [start, end).
+         *     intersect [start, end). One page: at most `limit` (500 without it); the
+         *     number of events matching start / end is in X-Total-Count.
          */
         get: operations["get_events_api_v1_schedule_get"];
         put?: never;
@@ -3520,6 +3521,8 @@ export interface operations {
             query?: {
                 start?: string | null;
                 end?: string | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -3530,6 +3533,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Events matching start / end, ignoring limit/offset */
+                    "X-Total-Count"?: number;
                     [name: string]: unknown;
                 };
                 content: {

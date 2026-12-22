@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.database import INT_MAX
 from app.core.limits import Description
 from app.modules.users.schemas import LocalTime
 from app.schemas.common import BodyId, NotSent, UtcDatetime
@@ -62,13 +63,20 @@ class ScheduleEventUpdate(BaseModel):
         return v
 
 
+# The most events GET /schedule returns at once, and its page without a limit.
+EVENTS_PAGE_MAX = 500
+
+
 class EventListQuery(BaseModel):
     """Query of GET /schedule: only events that intersect [start, end), when
     given (an event that only touches the range is not in it). Either bound
-    may be left out."""
+    may be left out. One page of at most `limit` events (#329): X-Total-Count
+    says how many match, offset reaches the rest."""
 
     start: UtcDatetime | None = None
     end: UtcDatetime | None = None
+    limit: int = Field(default=EVENTS_PAGE_MAX, ge=1, le=EVENTS_PAGE_MAX)
+    offset: int = Field(default=0, ge=0, le=INT_MAX)  # beyond it pages are empty
 
     @model_validator(mode="after")
     def end_after_start(self):

@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
@@ -61,17 +61,45 @@ async def create_event(
     return event
 
 
-@router.get("", response_model=list[ScheduleEventRead])
+@router.get(
+    "",
+    response_model=list[ScheduleEventRead],
+    responses={
+        200: {
+            "headers": {
+                "X-Total-Count": {
+                    "description": "Events matching start / end, ignoring limit/offset",
+                    "schema": {"type": "integer"},
+                }
+            }
+        }
+    },
+)
 async def get_events(
     params: Annotated[EventListQuery, Query()],
+    response: Response,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """The user's events by start time; start / end keep only those that
-    intersect [start, end)."""
-    return await schedule_service.list_user_events(
-        session, current_user.id, params.start, params.end
+    intersect [start, end). One page: at most `limit` (500 without it); the
+    number of events matching start / end is in X-Total-Count."""
+    events = await schedule_service.list_user_events(
+        session,
+        current_user.id,
+        params.start,
+        params.end,
+        limit=params.limit,
+        offset=params.offset,
     )
+    if params.offset == 0 and len(events) < params.limit:
+        total = len(events)
+    else:
+        total = await schedule_service.count_user_events(
+            session, current_user.id, params.start, params.end
+        )
+    response.headers["X-Total-Count"] = str(total)
+    return events
 
 
 # Before /{event_id}: that route would take "free-slots" as an id (422).

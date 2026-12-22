@@ -125,12 +125,18 @@ async def list_user_events(
     *,
     starts_from: datetime | None = None,
     limit: int | None = None,
+    offset: int = 0,
 ) -> list[ScheduleEvent]:
     """The user's events by start_time; with start / end, only those that
     intersect [start, end) (half-open, like the events themselves). With
     starts_from, only those that start then or later: one already running at
-    that moment is left out. At most limit of them, the earliest."""
-    query = _events_query(user_id, start, end, starts_from).order_by(ScheduleEvent.start_time)
+    that moment is left out. At most limit of them, the earliest after the
+    first offset."""
+    query = (
+        _events_query(user_id, start, end, starts_from)
+        .order_by(ScheduleEvent.start_time, ScheduleEvent.id)
+        .offset(offset)
+    )
     if limit is not None:
         query = query.limit(limit)
     return list(await session.scalars(query))
