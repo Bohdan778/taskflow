@@ -886,7 +886,7 @@ async function view(page: Page) {
   const style =
     (await page.locator(".react-flow__viewport").getAttribute("style")) ?? ""
   const found = style.match(
-    /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\((-?[\d.]+)\)/
+    /translate\((-?[\d.]+(?:e[-+]?\d+)?)px,\s*(-?[\d.]+(?:e[-+]?\d+)?)px\)\s*scale\((-?[\d.]+(?:e[-+]?\d+)?)\)/
   )
   expect(found, `viewport transform in "${style}"`).not.toBeNull()
   const [, x, y, zoom] = found!.map(Number)
