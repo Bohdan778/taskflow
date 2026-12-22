@@ -33,6 +33,31 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                // The password strength meter's dictionaries (#207), about
+                // 2 MB, which each language package bundles into one chunk:
+                // a chunk per dictionary keeps every one under the 500 kB
+                // that check:chunks allows. They load in parallel, only
+                // where a new password is typed.
+                debugName: "zxcvbn-dictionaries",
+                name: (id) => {
+                  const match =
+                    /@zxcvbn-ts[\\/](language-\w+)[\\/]dist[\\/](\w+)\.json/.exec(
+                      id
+                    )
+                  return match ? `zxcvbn-${match[1]}-${match[2]}` : null
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         "@": resolve(import.meta.dirname, "./src"),

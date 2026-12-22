@@ -158,6 +158,9 @@ jobs:
       # canvas performance check log in more often than the 30 a quarter
       # hour one address may (#236).
       RATE_LIMIT_LOGIN_PER_IP: "500"
+      # Everything stays on this runner: new passwords are not looked up in
+      # Pwned Passwords (#207).
+      PWNED_PASSWORDS_ENABLED: "false"
       # The API's log reaches its file line by line, so the "API log" step
       # shows it to the end even when a step before it failed.
       PYTHONUNBUFFERED: "1"
@@ -613,6 +616,11 @@ jobs:
           if grep -q '^server:' h.txt; then echo "Server header present"; exit 1; fi
           curl --fail --silent --show-error "$site/theme-init.js" | grep -q 'classList.add(theme)'
           curl --fail --silent --show-error "$site/health" | jq -e '.status == "ok"'
+      # The new password is looked up in Pwned Passwords (#207) as in
+      # production, on purpose: this is the one job that shows the image can
+      # reach the service over TLS. Only the first 5 characters of the
+      # password's SHA-1 leave, and a failure only logs a warning (the check
+      # fails open), so the job cannot fail on it.
       - name: Register, log in and create a task through Caddy
         run: |
           curl() { command curl --config "$CADDY_CURLRC" "$@"; }

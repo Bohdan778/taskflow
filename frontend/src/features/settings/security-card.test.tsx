@@ -291,6 +291,72 @@ describe("Password and sessions card", () => {
     ).toBeVisible()
   })
 
+  it("shows the rules and the strength of the new password (#207)", async () => {
+    stubSecurity()
+    const region = await renderSecurity()
+    const next = within(region).getByLabelText("New password")
+
+    await userEvent.type(next, "violet tram ladder 42")
+
+    // ann@example.com is the user's email: a password must not hold it.
+    await waitFor(() =>
+      expect(next).toHaveAccessibleDescription(
+        "8 to 128 characters, done Not a common password, done" +
+          " Does not contain your email, done"
+      )
+    )
+    expect(
+      await within(region).findByText(/^Strength:/, {}, { timeout: 10_000 })
+    ).toHaveTextContent("Strength: Strong.")
+  }, 20_000)
+
+  it("refuses a new password holding the email before sending it", async () => {
+    const { sent } = stubSecurity()
+    const region = await renderSecurity()
+    // The user's email arrives with the page.
+    await waitFor(() =>
+      expect(
+        within(region).getByText("Does not contain your email")
+      ).toBeInTheDocument()
+    )
+
+    await fillPasswords(region, "old-password", "my-ann@example.com-2")
+
+    expect(
+      within(region).getByText("The password must not contain your email.")
+    ).toBeVisible()
+    expect(sent).toHaveLength(0)
+  })
+
+  it("shows a common or leaked new password the server refuses by the field", async () => {
+    stubSecurity({
+      [CHANGE]: () =>
+        json(422, {
+          error: {
+            code: "weak_password",
+            message: "The password is not allowed",
+            details: [
+              {
+                loc: ["body", "new_password"],
+                msg: "This password is too common. Choose one that is harder to guess.",
+                type: "password_common",
+              },
+            ],
+          },
+        }),
+    })
+    const region = await renderSecurity()
+
+    await fillPasswords(region, "old-password", "qwertyuiop")
+
+    expect(
+      await within(region).findByText(
+        "This password is too common. Choose one that is harder to guess."
+      )
+    ).toBeVisible()
+    expect(within(region).getByLabelText("New password")).toHaveFocus()
+  })
+
   it("logs out of every device, this one too, after asking", async () => {
     const { fetchMock } = stubSecurity()
     const region = await renderSecurity()

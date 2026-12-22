@@ -98,7 +98,7 @@ async def test_other_requests_are_served_while_a_registration_hashes_the_passwor
     register = asyncio.create_task(
         client.post(
             "/api/v1/auth/register",
-            json={"email": "new@example.com", "password": "password123"},
+            json={"email": "new@example.com", "password": "tram-violet-36"},
         )
     )
 
@@ -128,12 +128,12 @@ async def test_no_more_hashes_at_once_than_the_limit(monkeypatch):
                 running -= 1
             return inner.verify(password_hash, password)
 
-    password_hash = await security.hash_password("password123")
+    password_hash = await security.hash_password("tram-violet-36")
     monkeypatch.setattr(security, "ph", Counting())
 
     results = await asyncio.gather(
         *(
-            security.verify_password(password_hash, "password123")
+            security.verify_password(password_hash, "tram-violet-36")
             for _ in range(security.HASH_WORKERS + 4)
         )
     )
@@ -192,8 +192,8 @@ async def test_hashing_functions_run_outside_the_event_loop_thread(monkeypatch):
 
     monkeypatch.setattr(security, "ph", Recording())
 
-    password_hash = await security.hash_password("password123")
-    assert await security.verify_password(password_hash, "password123")
+    password_hash = await security.hash_password("tram-violet-36")
+    assert await security.verify_password(password_hash, "tram-violet-36")
     assert not await security.verify_password(password_hash, "password124")
 
     assert len(threads) == 3

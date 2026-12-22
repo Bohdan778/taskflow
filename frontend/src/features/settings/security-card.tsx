@@ -21,7 +21,6 @@ import {
 } from "@/components/ui/card"
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -29,12 +28,14 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { FormErrorAlert } from "@/features/auth/form-parts"
+import { NewPasswordHelp } from "@/features/auth/new-password-help"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
+import { useCurrentUser } from "@/features/auth/session"
 import {
   formErrorFrom,
-  PASSWORD_MIN_LENGTH,
   validateNewPassword,
+  validateRepeat,
 } from "@/features/auth/validation"
 import {
   useChangePassword,
@@ -101,15 +102,17 @@ function ChangePasswordForm({
   onSubmit: () => void
   onChanged: () => void
 }) {
+  // The same rules as at registration (#207): not one holding the email.
+  const email = useCurrentUser().data?.email ?? ""
   const form = useAuthForm(
     {
       current_password: (value: string) =>
         value ? null : "Enter your current password.",
-      new_password: validateNewPassword,
-      confirm_password: (value: string, values: Record<string, string>) => {
-        if (!value) return "Repeat the new password."
-        return value === values.new_password ? null : "The passwords differ."
-      },
+      new_password: (value: string) => validateNewPassword(value, email),
+      confirm_password: validateRepeat(
+        "new_password",
+        "Repeat the new password."
+      ),
     },
     {},
     { rechecks: { new_password: ["confirm_password"] } }
@@ -176,17 +179,18 @@ function ChangePasswordForm({
           <FieldLabel htmlFor="new_password">New password</FieldLabel>
           <PasswordInput
             autoComplete="new-password"
-            {...form.field("new_password", { hintId: "new_password-hint" })}
+            {...form.field("new_password", { hintId: "new_password-rules" })}
           />
-          {form.errors.new_password ? (
+          {form.errors.new_password && (
             <FieldError id="new_password-error">
               {form.errors.new_password}
             </FieldError>
-          ) : (
-            <FieldDescription id="new_password-hint">
-              At least {PASSWORD_MIN_LENGTH} characters.
-            </FieldDescription>
           )}
+          <NewPasswordHelp
+            password={form.values.new_password}
+            email={email}
+            rulesId="new_password-rules"
+          />
         </Field>
         <Field data-invalid={!!form.errors.confirm_password || undefined}>
           <FieldLabel htmlFor="confirm_password">
