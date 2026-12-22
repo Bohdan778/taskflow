@@ -377,6 +377,7 @@ test("scenarios 1 to 10 of the spec on one canvas", async ({
 
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) {
-    await logShot(page, `${testInfo.project.name}/failed`)
+    // A screenshot that fails too must not hide the test's own error.
+    await logShot(page, `${testInfo.project.name}/failed`).catch(() => {})
   }
 })
