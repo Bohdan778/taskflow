@@ -39,10 +39,14 @@ export interface paths {
          *     addresses (higher, against guessing spread over addresses) and per
          *     address (#236). All count before the password is checked, so parallel
          *     guesses cannot slip past a limit, and a successful login starts the
-         *     email's counts again. A stranger's wrong passwords from elsewhere stop
-         *     them, not the owner, until the higher limit. Once a limit is reached even
-         *     the right password waits, and an unknown email is counted the same way,
-         *     so the 429 does not tell whether it is registered.
+         *     count of the email at this address again. A stranger's wrong passwords
+         *     from elsewhere stop them, not the owner: the limit of all addresses does
+         *     not apply from an address this email logged in from within
+         *     RATE_LIMIT_LOGIN_KNOWN_DAYS (#328), so the owner's logins need not start
+         *     that count again, and strangers' guesses keep counting through the
+         *     window. Once a limit is reached even the right password waits, and an
+         *     unknown email is counted the same way, so the 429 does not tell whether
+         *     it is registered.
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -95,6 +99,28 @@ export interface paths {
          *     count again.
          */
         post: operations["change_password_api_v1_auth_change_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout
+         * @description End this session only (#328): the token that calls this stops
+         *     working, while the user's other devices, Telegram and Google Calendar
+         *     stay. Log out everywhere is POST /auth/logout-all.
+         */
+        post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2688,6 +2714,24 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

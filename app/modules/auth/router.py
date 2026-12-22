@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import rate_limit
 from app.core.config import settings
 from app.core.database import get_session
-from app.core.dependencies import get_current_user
+from app.core.dependencies import CurrentSession, get_current_session, get_current_user
 from app.core.errors import ApiError
 from app.modules.auth import service as auth_service
 from app.modules.auth.schemas import (
@@ -46,23 +46,32 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
     addresses (higher, against guessing spread over addresses) and per
     address (#236). All count before the password is checked, so parallel
     guesses cannot slip past a limit, and a successful login starts the
-    email's counts again. A stranger's wrong passwords from elsewhere stop
-    them, not the owner, until the higher limit. Once a limit is reached even
-    the right password waits, and an unknown email is counted the same way,
-    so the 429 does not tell whether it is registered."""
+    count of the email at this address again. A stranger's wrong passwords
+    from elsewhere stop them, not the owner: the limit of all addresses does
+    not apply from an address this email logged in from within
+    RATE_LIMIT_LOGIN_KNOWN_DAYS (#328), so the owner's logins need not start
+    that count again, and strangers' guesses keep counting through the
+    window. Once a limit is reached even the right password waits, and an
+    unknown email is counted the same way, so the 429 does not tell whether
+    it is registered."""
     ip = rate_limit.client_ip(request)
     pair = f"{data.email} {ip}"
     await rate_limit.hit(
         (rate_limit.login_per_ip(), ip),
         (rate_limit.login_per_email_and_ip(), pair),
         (rate_limit.login_per_email(), data.email),
+        # The owner at an address they logged in from before is not held by
+        # the limit of all addresses, which strangers can fill (#328).
+        waive={rate_limit.login_per_email(): (rate_limit.login_known_pair(), pair)},
     )
     try:
         access_token = await auth_service.login(session, data.email, data.password)
     except auth_service.InvalidCredentials as e:
         raise HTTPException(status_code=401, detail="Invalid email or password") from e
+    await session.commit()  # a hash made again with the current parameters (#328)
     await rate_limit.clear(
-        (rate_limit.login_per_email_and_ip(), pair), (rate_limit.login_per_email(), data.email)
+        (rate_limit.login_per_email_and_ip(), pair),
+        remember=(rate_limit.login_known_pair(), pair),
     )
     return Token(access_token=access_token)
 
@@ -137,6 +146,18 @@ async def change_password(
     await rate_limit.clear(limit)
     await auth_service.give_up_google(session, user.id, google)
     return Token(access_token=access_token)
+
+
+@router.post("/logout", status_code=204, response_class=Response)
+async def logout(
+    current: CurrentSession = Depends(get_current_session),
+    session: AsyncSession = Depends(get_session),
+):
+    """End this session only (#328): the token that calls this stops
+    working, while the user's other devices, Telegram and Google Calendar
+    stay. Log out everywhere is POST /auth/logout-all."""
+    await auth_service.logout(session, current.claims)
+    await session.commit()
 
 
 @router.post("/logout-all", status_code=204, response_class=Response)

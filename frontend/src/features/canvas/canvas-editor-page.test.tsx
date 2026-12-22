@@ -70,7 +70,10 @@ describe("canvas editor", () => {
     const auth = await card("API authentication")
     expect(within(auth).getByText("In progress")).toBeInTheDocument()
     expect(await within(auth).findByText("Backend")).toBeInTheDocument()
-    expect(within(auth).getByText(/P1/)).toBeInTheDocument()
+    // In the card's own line (its summary for screen readers far out,
+    // #371, says it too; jsdom shows both).
+    const meta = auth.querySelector<HTMLElement>(".canvas-card-meta")!
+    expect(within(meta).getByText(/P1/)).toBeInTheDocument()
     const tokens = await card("Refresh tokens")
     expect(
       within(tokens).getByRole("button", { name: "Done: Refresh tokens" })

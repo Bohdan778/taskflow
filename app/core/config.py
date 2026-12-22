@@ -12,10 +12,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 CORS_ORIGINS_DEFAULT = "http://localhost:5173"
 GOOGLE_REDIRECT_PATH = "/settings/google-calendar/callback"
 GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173" + GOOGLE_REDIRECT_PATH
-# ENV=prod (#231): SECRET_KEY at least this long (secrets.token_urlsafe(48),
-# as in .env.example, gives 64), and none of the placeholders in this
-# repository (.env.example, docker-compose.yml, CI, tests) contain these.
-PROD_SECRET_KEY_MIN_LENGTH = 32
+# ENV=prod (#231): SECRET_KEY at least this long, the length of
+# secrets.token_urlsafe(32), 32 random bytes (#328; token_urlsafe(48), as in
+# .env.example, gives 64), and none of the placeholders in this repository
+# (.env.example, docker-compose.yml, CI, tests) contain these.
+PROD_SECRET_KEY_MIN_LENGTH = 43
 SECRET_KEY_PLACEHOLDER_MARKERS = ("change-me", "not-for-production")
 # A host name, optionally with a port: taskflow.example.com, 1.2.3.4.sslip.io:8443
 _DOMAIN_PATTERN = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
@@ -65,7 +66,6 @@ class Settings(BaseSettings):
     # with; any other value fails at start, not at the first login.
     ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
-    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=14, gt=0)
     # Comma-separated list in .env: CORS_ORIGINS=http://localhost:5173,http://localhost:3000
     # Unset: https://DOMAIN, or http://localhost:5173 without DOMAIN.
     CORS_ORIGINS: str = ""
@@ -100,15 +100,18 @@ class Settings(BaseSettings):
     # Over a limit the API answers 429 with Retry-After. If Redis is down the
     # limits are skipped, so an outage does not lock everyone out.
     RATE_LIMIT_ENABLED: bool = True
-    # Login, per window. Attempts that did not end in a login (a success
-    # starts these counts again): per email from one address, and per email
+    # Login, per window. Attempts that did not end in a login, per email from
+    # one address (a success there starts the count again), and per email
     # from all addresses together, against guessing spread over addresses.
-    # A stranger's wrong passwords from elsewhere do not lock the owner out
-    # until the second, higher limit. Then all attempts from one address.
+    # A stranger's wrong passwords from elsewhere do not lock the owner out:
+    # the second limit does not apply from an address the email logged in
+    # from within RATE_LIMIT_LOGIN_KNOWN_DAYS (#328). Then all attempts from
+    # one address.
     RATE_LIMIT_LOGIN_PER_EMAIL_AND_IP: int = Field(default=5, gt=0)
     RATE_LIMIT_LOGIN_PER_EMAIL: int = Field(default=50, gt=0)
     RATE_LIMIT_LOGIN_PER_IP: int = Field(default=30, gt=0)
     RATE_LIMIT_LOGIN_WINDOW_MINUTES: int = Field(default=15, gt=0)
+    RATE_LIMIT_LOGIN_KNOWN_DAYS: int = Field(default=30, gt=0)
     # Registration attempts from one address.
     RATE_LIMIT_REGISTER_PER_IP: int = Field(default=10, gt=0)
     RATE_LIMIT_REGISTER_WINDOW_MINUTES: int = Field(default=60, gt=0)

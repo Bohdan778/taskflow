@@ -437,12 +437,13 @@ def _token(claims, key=None, algorithm=None):
 
 
 FOREIGN_KEY = "another-secret-key-of-32-bytes-or-more"
+JTI = "A" * 22  # the shape of a token id (#328)
 
 
 def _bad_auth_headers(user_id):
     future = datetime.now(UTC) + timedelta(minutes=5)
     past = datetime.now(UTC) - timedelta(seconds=1)
-    valid = {"sub": str(user_id), "ver": 0, "exp": future}
+    valid = {"sub": str(user_id), "ver": 0, "jti": JTI, "exp": future}
 
     def bearer(token):
         return {"Authorization": f"Bearer {token}"}
@@ -455,10 +456,13 @@ def _bad_auth_headers(user_id):
         "foreign signature": bearer(_token(valid, key=FOREIGN_KEY)),
         "alg none": bearer(jwt.encode(valid, None, algorithm="none")),
         "no sub": bearer(_token({"exp": future})),
-        "no exp": bearer(_token({"sub": str(user_id), "ver": 0})),
+        "no exp": bearer(_token({"sub": str(user_id), "ver": 0, "jti": JTI})),
         # A token without the user's token version (#237): one from before
         # versions existed, or made by hand to outlive a logout everywhere.
-        "no ver": bearer(_token({"sub": str(user_id), "exp": future})),
+        "no ver": bearer(_token({"sub": str(user_id), "jti": JTI, "exp": future})),
+        # A token without its own id (#328): one from before tokens had ids,
+        # or made by hand to outlive the logout of its device.
+        "no jti": bearer(_token({"sub": str(user_id), "ver": 0, "exp": future})),
         # Another version than the user's: a token from before a logout
         # everywhere or a password change has an older one (#237).
         "other ver": bearer(_token({**valid, "ver": 1})),
@@ -493,9 +497,8 @@ async def test_valid_self_made_token_is_accepted(client, user):
     """Control for the cases above: a correctly signed, unexpired token for an
     existing user works, so the 401s come from the defect in each token."""
     future = datetime.now(UTC) + timedelta(minutes=5)
-    headers = {
-        "Authorization": f"Bearer {_token({'sub': str(user['id']), 'ver': 0, 'exp': future})}"
-    }
+    token = _token({"sub": str(user["id"]), "ver": 0, "jti": JTI, "exp": future})
+    headers = {"Authorization": f"Bearer {token}"}
     r = await client.get(f"{API}/users/me", headers=headers)
     assert r.status_code == 200
     assert r.json()["id"] == user["id"]

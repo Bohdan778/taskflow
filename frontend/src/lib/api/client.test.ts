@@ -139,6 +139,25 @@ describe("createApiClient with auth", () => {
     expect(auth.onUnauthorized).not.toHaveBeenCalled()
   })
 
+  it("keeps a token the request names itself and does not report its 401", async () => {
+    // A logout sends the token it ends (#328), whatever the session holds now.
+    const seen: Request[] = []
+    const auth = session("newer")
+    const api = createApiClient(
+      "http://api.test",
+      recordingFetch(401, seen),
+      auth
+    )
+
+    await expect(
+      api.POST("/api/v1/auth/logout", {
+        headers: { Authorization: "Bearer older" },
+      })
+    ).rejects.toMatchObject({ status: 401 })
+    expect(seen[0]?.headers.get("Authorization")).toBe("Bearer older")
+    expect(auth.onUnauthorized).not.toHaveBeenCalled()
+  })
+
   it("does not report a 403", async () => {
     const auth = session("abc")
     const api = createApiClient("http://api.test", recordingFetch(403), auth)

@@ -36,12 +36,14 @@ export type ClientAuth = {
 /**
  * Adds the bearer token to every request and reports a 401 on a request that
  * carried one. A 401 without a token (a wrong password on the login form) is
- * left to the caller.
+ * left to the caller. A request that names its own token (a logout, #328)
+ * keeps it and is not reported: the session's token may be another by then.
  */
 function authMiddleware(auth: ClientAuth): Middleware {
   const sent = new WeakMap<Request, string>()
   return {
     onRequest({ request }) {
+      if (request.headers.has("Authorization")) return undefined
       const token = auth.getToken()
       if (token === null) return undefined
       request.headers.set("Authorization", `Bearer ${token}`)

@@ -33,10 +33,11 @@ import { api, logShot } from "./helpers.ts"
  * in either view, or, at 100 %, a gesture under 30 fps or with more than a
  * quarter of its frames over 33 ms (the fps alone would count the idle
  * frames between two input events). The whole canvas on screen is
- * measured and shown, not held to it: on the runner's software rendering
- * it varies from run to run between 14 and 27 fps at 4x (issue #371). 2000
- * items, the limit, are measured and shown too. It runs on its own (E2E_PERF=1, the "perf" project in
- * playwright.config.ts): its own user, 1200 tasks of its own.
+ * measured and shown, not held to it: after #371 it pans at 28 to 44 fps
+ * at 4x on the runner's software rendering, and its share of frames over
+ * 33 ms varies from run to run between 8 and 30 %. 2000 items, the limit,
+ * are measured and shown too. It runs on its own (E2E_PERF=1, the "perf"
+ * project in playwright.config.ts): its own user, 1200 tasks of its own.
  */
 
 const OUT = resolve(SCREENSHOT_DIR, "perf")
@@ -53,7 +54,14 @@ const TARGET = {
 
 /** The whole canvas (Fit to screen), or 100 % at its top left. */
 type View = "fit" | "100%"
-type Frames = { fps: number; p95: number; over33: number; frames: number }
+type Frames = {
+  fps: number
+  p95: number
+  over33: number
+  frames: number
+  /** The longest frame, ms: a single stall the fps and p95 would hide. */
+  max: number
+}
 type Run = {
   items: number
   cpu: number
@@ -204,6 +212,7 @@ async function frames(page: Page, action: () => Promise<void>) {
     p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] ?? 0),
     over33: gaps.filter((g) => g > 33.4).length,
     frames: gaps.length,
+    max: Math.round(sorted.at(-1) ?? 0),
   }
 }
 
@@ -411,11 +420,12 @@ test("500 items meet the spec's target at 4x CPU", () => {
 test.afterAll(() => {
   if (runs.length === 0) return
   writeFileSync(resolve(OUT, "results.json"), JSON.stringify(runs, null, 2))
-  const cell = (f?: Frames) => (f ? `${f.fps} / ${f.p95} / ${f.over33}` : "")
+  const cell = (f?: Frames) =>
+    f ? `${f.fps} / ${f.p95} / ${f.over33} / ${f.max}` : ""
   const summary = [
     "## Canvas performance (#228)",
     "",
-    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms.",
+    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms / longest frame ms.",
     "",
     "| items | CPU | view | open ms | nodes at open / after 1 s | pan | zoom | drag card |",
     "|---|---|---|---|---|---|---|---|",

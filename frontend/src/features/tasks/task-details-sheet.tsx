@@ -246,6 +246,11 @@ function focusAfterClose(
   const link = document.querySelector<HTMLElement>(
     `[${taskLinkAttribute}="${id}"]`
   )
+  // A card far out on the canvas hides its buttons until it has the focus
+  // in it (#371): the card itself takes the focus then, drawn whole.
+  if (link && link.checkVisibility?.({ visibilityProperty: true }) === false) {
+    return link.closest<HTMLElement>("[tabindex]:not([tabindex='-1'])") ?? link
+  }
   if (link) return link
   // Base UI returns focus in a microtask too, once the popup is gone.
   queueMicrotask(() => {

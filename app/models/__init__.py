@@ -2,6 +2,7 @@
 with it Alembic) sees all tables. Models of modules already moved to
 app/modules/<name>/models.py are imported from there."""
 
+from app.modules.auth.models import RevokedToken
 from app.modules.canvases.models import Canvas, CanvasConnector, CanvasItem, CanvasItemKind
 from app.modules.habits.models import Habit, HabitLog
 from app.modules.integrations.models import CalendarSyncJob, Integration, IntegrationStatus
@@ -27,6 +28,7 @@ __all__ = [
     "NotificationStatus",
     "Project",
     "ProjectStatus",
+    "RevokedToken",
     "ScheduleEvent",
     "Task",
     "TaskAttachment",
