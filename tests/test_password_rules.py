@@ -170,6 +170,25 @@ async def test_a_count_that_is_no_number_is_no_leak(client, pwned):
     assert (await _register(client, GOOD)).status_code == 201
 
 
+async def test_the_lookup_works_where_sha1_is_barred_for_security(client, pwned, monkeypatch):
+    """On a FIPS host hashlib refuses SHA-1 unless it is not for security,
+    as here: the hash is only the key of the lookup."""
+    from app.modules.auth import passwords
+
+    real = hashlib.sha1
+
+    def fips_sha1(data=b"", *, usedforsecurity=True):
+        if usedforsecurity:
+            raise ValueError("[digital envelope routines] unsupported")
+        return real(data, usedforsecurity=False)
+
+    monkeypatch.setattr(passwords.hashlib, "sha1", fips_sha1)
+    pwned.leak("sunflower-river-7")
+
+    r = await _register(client, "sunflower-river-7")
+    assert _field_error(r, "password")[1] == "password_breached"
+
+
 async def test_registration_goes_on_when_the_leak_service_is_slow(client, pwned, monkeypatch):
     from app.core.config import settings
 

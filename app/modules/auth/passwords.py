@@ -77,7 +77,8 @@ async def is_leaked(password: str) -> bool:
     off or the service fails: then the password is not held up."""
     if not settings.PWNED_PASSWORDS_ENABLED:
         return False
-    digest = hashlib.sha1(password.encode()).hexdigest().upper()
+    # Only the key of the lookup, not a use for security: a FIPS host allows it.
+    digest = hashlib.sha1(password.encode(), usedforsecurity=False).hexdigest().upper()
     prefix, suffix = digest[:5], digest[5:]
     timeout = aiohttp.ClientTimeout(total=settings.PWNED_PASSWORDS_TIMEOUT_SECONDS)
     try:

@@ -12,7 +12,7 @@ from aiohttp import web
 
 
 def sha1(password: str) -> str:
-    return hashlib.sha1(password.encode()).hexdigest().upper()
+    return hashlib.sha1(password.encode(), usedforsecurity=False).hexdigest().upper()
 
 
 @dataclass
