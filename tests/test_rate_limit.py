@@ -155,13 +155,13 @@ async def test_guessing_one_email_from_many_addresses_is_stopped(client, user, l
         assert (await _fail(guesser)).status_code == 429
 
 
-async def _guess_from_many_addresses(times: int = ACCOUNT_FAILURES) -> None:
-    """Wrong passwords for user@ from addresses of strangers, two from each,
-    under the limit per address: together they fill the email's limit."""
-    for i in range(times // 2):
+async def _guess_from_many_addresses(times: int = ACCOUNT_FAILURES - 1) -> None:
+    """Wrong passwords for user@ from addresses of strangers, one from each,
+    under the limit per address: together they fill the email's limit, with
+    the owner's one login before them (every attempt counts there)."""
+    for i in range(times):
         async with _from(f"203.0.113.{i + 1}") as guesser:
-            for _ in range(2):
-                assert (await _fail(guesser)).status_code == 401
+            assert (await _fail(guesser)).status_code == 401
 
 
 async def _log_in(client, user) -> httpx.Response:
@@ -181,6 +181,20 @@ async def test_strangers_guessing_from_many_addresses_do_not_lock_the_owner_out(
 
     r = await _log_in(client, user)
     assert r.status_code == 200, r.text
+
+
+async def test_the_owners_login_does_not_reset_strangers_guesses(client, user, limits):
+    """The waiver lets the owner in, so their login need not start the count
+    of all addresses again: strangers' guesses keep counting to the end of
+    the window, not just to the owner's next login (review of #328)."""
+    assert (await _log_in(client, user)).status_code == 200
+    await _guess_from_many_addresses(ACCOUNT_FAILURES - 3)
+    assert (await _log_in(client, user)).status_code == 200  # counts one
+
+    async with _from("198.51.100.1") as guesser:
+        codes = [(await _fail(guesser)).status_code for _ in range(2)]
+
+    assert codes == [401, 429]
 
 
 async def test_at_a_new_address_the_owner_waits_with_everyone(client, user, limits):

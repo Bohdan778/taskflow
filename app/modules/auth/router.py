@@ -39,10 +39,12 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
     addresses (higher, against guessing spread over addresses) and per
     address (#236). All count before the password is checked, so parallel
     guesses cannot slip past a limit, and a successful login starts the
-    email's counts again. A stranger's wrong passwords from elsewhere stop
-    them, not the owner: the limit of all addresses does not apply from an
-    address this email logged in from within RATE_LIMIT_LOGIN_KNOWN_DAYS
-    (#328). Once a limit is reached even the right password waits, and an
+    count of the email at this address again. A stranger's wrong passwords
+    from elsewhere stop them, not the owner: the limit of all addresses does
+    not apply from an address this email logged in from within
+    RATE_LIMIT_LOGIN_KNOWN_DAYS (#328), so the owner's logins need not start
+    that count again, and strangers' guesses keep counting through the
+    window. Once a limit is reached even the right password waits, and an
     unknown email is counted the same way, so the 429 does not tell whether
     it is registered."""
     ip = rate_limit.client_ip(request)
@@ -62,7 +64,6 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
     await session.commit()  # a hash made again with the current parameters (#328)
     await rate_limit.clear(
         (rate_limit.login_per_email_and_ip(), pair),
-        (rate_limit.login_per_email(), data.email),
         remember=(rate_limit.login_known_pair(), pair),
     )
     return Token(access_token=access_token)

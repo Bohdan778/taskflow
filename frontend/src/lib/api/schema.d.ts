@@ -39,10 +39,12 @@ export interface paths {
          *     addresses (higher, against guessing spread over addresses) and per
          *     address (#236). All count before the password is checked, so parallel
          *     guesses cannot slip past a limit, and a successful login starts the
-         *     email's counts again. A stranger's wrong passwords from elsewhere stop
-         *     them, not the owner: the limit of all addresses does not apply from an
-         *     address this email logged in from within RATE_LIMIT_LOGIN_KNOWN_DAYS
-         *     (#328). Once a limit is reached even the right password waits, and an
+         *     count of the email at this address again. A stranger's wrong passwords
+         *     from elsewhere stop them, not the owner: the limit of all addresses does
+         *     not apply from an address this email logged in from within
+         *     RATE_LIMIT_LOGIN_KNOWN_DAYS (#328), so the owner's logins need not start
+         *     that count again, and strangers' guesses keep counting through the
+         *     window. Once a limit is reached even the right password waits, and an
          *     unknown email is counted the same way, so the 429 does not tell whether
          *     it is registered.
          */

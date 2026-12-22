@@ -97,8 +97,8 @@ class Settings(BaseSettings):
     # Over a limit the API answers 429 with Retry-After. If Redis is down the
     # limits are skipped, so an outage does not lock everyone out.
     RATE_LIMIT_ENABLED: bool = True
-    # Login, per window. Attempts that did not end in a login (a success
-    # starts these counts again): per email from one address, and per email
+    # Login, per window. Attempts that did not end in a login, per email from
+    # one address (a success there starts the count again), and per email
     # from all addresses together, against guessing spread over addresses.
     # A stranger's wrong passwords from elsewhere do not lock the owner out:
     # the second limit does not apply from an address the email logged in
