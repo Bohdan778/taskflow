@@ -1000,6 +1000,23 @@ async def test_signatures_inside_entries_are_capped(client, auth_headers, monkey
     assert r.status_code == 201, r.text
 
 
+async def test_names_of_headers_inside_entries_have_a_byte_budget(
+    client, auth_headers, monkeypatch
+):
+    # Each such header can declare a 64 KB name, and 9,990 of them took up
+    # to 27 s to read (#372 review), so all their names together are capped.
+    monkeypatch.setattr(files, "HIDDEN_NAMES_MAX", 100)
+    header = struct.pack("<4s5H3L2H", files.ZIP, 20, 0, 0, 0, 0, 0, 0, 0, 60, 0)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={"word/media/a.png": (header + b"a" * 60) * 2})
+    r = await _upload(client, auth_headers, task_id, "names.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+    data = ooxml("word/", parts={"word/media/a.png": header + b"a" * 60})
+    r = await _upload(client, auth_headers, task_id, "names.docx", data)
+    assert r.status_code == 201, r.text
+
+
 async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):
     # Every .rels part is parsed, so all of them together are capped.
     part = rels(("hyperlink", "https://example.com", EXTERNAL))

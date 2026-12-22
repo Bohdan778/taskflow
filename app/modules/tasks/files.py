@@ -52,6 +52,9 @@ MIMETYPE_MAX = 100
 CONTENT_TYPES_MAX = 1024 * 1024  # [Content_Types].xml is a few KB at most
 RELS_MAX = 1024 * 1024  # bytes, all .rels parts together; each is a few KB
 ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
+# Bytes of names read from local headers inside other entries (#335): a
+# workbook stored in a docx has a few KB of them.
+HIDDEN_NAMES_MAX = 1024 * 1024
 # Bytes of XML read from one file to find fields and DDE links: far more
 # than the text of any document that fits in MAX_SIZE, and a zip bomb of
 # XML parts stops here.
@@ -163,29 +166,40 @@ def _local_headers_match(archive: zipfile.ZipFile, data: bytes) -> bool:
     return at == archive.start_dir
 
 
-def _check_hidden_headers(data: bytes, own: set[int]) -> None:
-    """Raise InvalidFile if a local header signature that is not one of the
-    zip's own entries, so inside some entry's stored bytes, starts an entry
-    named like a macro project or module or holding an OLE compound file
-    (#335). LibreOffice's repair of a zip it finds damaged scans the bytes
-    for these signatures and takes each one as an entry. Other such headers
-    pass: a workbook stored inside a docx has them, and their contents are
-    not ones the checks below would refuse. own: the entries' offsets."""
+# A name that _ooxml or _has_odf_macros would refuse: a VBA project, or an
+# entry inside a Basic/ or Scripts/ folder.
+_HIDDEN_MACRO_NAME = re.compile(
+    rb"(?:^|[/\\])(?:basic|scripts)[/\\]|vbaproject\.bin\Z", re.IGNORECASE
+)
+
+
+def _hidden_headers_pass(data: bytes, own: set[int]) -> bool:
+    """Whether the local header signatures that are not the zip's own
+    entries, so inside some entry's bytes, pass (#335). Raises InvalidFile
+    for one that starts an entry named like a macro project or module, or
+    holding an OLE compound file: LibreOffice's repair of a zip it finds
+    damaged scans the bytes for these signatures and takes each one as an
+    entry. Other such headers pass: a workbook stored inside a docx has
+    them, and their contents are not ones the checks below would refuse.
+    False if their names come to more than HIDDEN_NAMES_MAX bytes, which
+    would take long to read. own: the entries' offsets."""
+    budget = HIDDEN_NAMES_MAX
     at = data.find(ZIP)
     while at != -1:
         header = data[at : at + _LOCAL_HEADER.size]
         if at not in own and len(header) == _LOCAL_HEADER.size:
             *_, method, _, _, _, _, _, name_length, extra_length = _LOCAL_HEADER.unpack(header)
+            budget -= name_length
+            if budget < 0:
+                return False
             name_start = at + _LOCAL_HEADER.size
-            name = data[name_start : name_start + name_length].decode("cp437")
-            if name.replace("\\", "/").lower().endswith("vbaproject.bin") or _has_odf_macros(
-                [name]
-            ):
+            if _HIDDEN_MACRO_NAME.search(data[name_start : name_start + name_length]):
                 raise InvalidFile(_MACROS)
             data_start = name_start + name_length + extra_length
             if method == zipfile.ZIP_STORED and data.startswith(OLE2, data_start):
                 raise InvalidFile(_EMBEDDED)
         at = data.find(ZIP, at + 1)
+    return True
 
 
 def _zip_names(data: bytes) -> list[str] | None:
@@ -210,7 +224,8 @@ def _zip_names(data: bytes) -> list[str] | None:
         return None
     # InvalidFile is a ValueError: raised inside the try, it would be taken
     # for a broken zip.
-    _check_hidden_headers(data, own)
+    if not _hidden_headers_pass(data, own):
+        return None
     if len({name.replace("\\", "/").lower() for name in names}) < len(names):
         return None
     return names
