@@ -425,14 +425,16 @@ jobs:
   # listen on no host port, the database runs in UTC, and through Caddy
   # (#235) a user registers, logs in and creates a task. Caddy signs its
   # certificate with its own local CA (CADDY_CERT_ISSUER=internal) and curl
-  # reaches DOMAIN at 127.0.0.1 (--resolve). The bot gets a placeholder
+  # reaches DOMAIN at 127.0.0.1 (--connect-to). In CI Caddy is published on
+  # the host's ports 8081 and 8443, not 80 and 443 (#375,
+  # .github/ci/prod-compose-ports.yml). The bot gets a placeholder
   # token, so it is not started (it would exit and restart); its settings
   # are checked in the rendered config.
   prod-compose:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      COMPOSE_FILE: docker-compose.yml:docker-compose.prod.yml
+      COMPOSE_FILE: docker-compose.yml:docker-compose.prod.yml:.github/ci/prod-compose-ports.yml
     steps:
       - uses: actions/checkout@v7
       # The same ECR Public mirror as in worker-compose (#317).
@@ -453,6 +455,23 @@ jobs:
             echo "TELEGRAM_BOT_TOKEN=123456:ci-placeholder-not-a-real-token"
             echo "TELEGRAM_BOT_USERNAME=taskflow_ci_bot"
           } > .env
+      # Production keeps 80, 443 and 443/udp on every address; the CI file
+      # moves only these ports, to 127.0.0.1:8081 and 8443 (#375).
+      - name: Caddy publishes 80 and 443 in production, 8081 and 8443 in CI
+        run: |
+          ports='.services.caddy.ports | map("\(.host_ip // "*"):\(.published)->\(.target)/\(.protocol)") | sort | join(" ")'
+          prod=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json | jq -r "$ports")
+          ci=$(docker compose config --format json | jq -r "$ports")
+          echo "production: $prod"
+          echo "CI: $ci"
+          [ "$prod" = "*:443->443/tcp *:443->443/udp *:80->80/tcp" ]
+          [ "$ci" = "127.0.0.1:8081->80/tcp 127.0.0.1:8443->443/tcp 127.0.0.1:8443->443/udp" ]
+          # The CI file changes nothing else. Files, not <(...): bash -e
+          # would not stop on a command that fails inside <(...).
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json |
+            jq -S 'del(.services.caddy.ports)' > "$RUNNER_TEMP/prod-config.json"
+          docker compose config --format json | jq -S 'del(.services.caddy.ports)' > "$RUNNER_TEMP/ci-config.json"
+          diff "$RUNNER_TEMP/prod-config.json" "$RUNNER_TEMP/ci-config.json"
       - name: The bot starts with the rest, once, and restarts
         run: |
           docker compose config --format json | jq -e '.services.bot | (.profiles // []) == [] and .restart == "unless-stopped" and .healthcheck.disable == true'
@@ -477,6 +496,49 @@ jobs:
           assert caddy not in ipaddress.ip_network(ipam["ip_range"]), "Caddy is inside ip_range"
           print(caddy, "outside", ipam["ip_range"])
           '
+      # On some runners something already listens on the host's port 443,
+      # and Caddy could not start (#375: all four failures by 22.12 came from
+      # runners in westus2; the logs do not show what holds the port). This
+      # step makes every run look like that: it holds 80/tcp, 443/tcp and
+      # 443/udp on the host for the rest of the job, so the stack must start
+      # without them (Caddy uses 8081 and 8443 in CI). A port that is
+      # already taken is skipped, and who holds it is printed.
+      - name: Hold the host's ports 80 and 443, as some runners do (#375)
+        run: |
+          # Caddy's CI ports too: if they are ever taken, the log says by whom.
+          ports='( sport = :80 or sport = :443 or sport = :8081 or sport = :8443 )'
+          echo "Listening on 80, 443, 8081 and 8443 before this step:"
+          sudo ss -ltunp "$ports"
+          log=$RUNNER_TEMP/hold-ports.log
+          sudo nohup python3 -c '
+          import os, socket, sys, time
+          # Its PID for the last step, which stops it.
+          with open(sys.argv[1], "w") as pid_file:
+              print(os.getpid(), file=pid_file)
+          # The sockets stay open as long as the list holds them.
+          sockets, held = [], []
+          for kind, name, port in ((socket.SOCK_STREAM, "tcp", 80), (socket.SOCK_STREAM, "tcp", 443), (socket.SOCK_DGRAM, "udp", 443)):
+              sock = socket.socket(socket.AF_INET, kind)
+              try:
+                  sock.bind(("0.0.0.0", port))
+              except OSError as error:
+                  print(f"{port}/{name} is already taken: {error}", flush=True)
+                  continue
+              if kind == socket.SOCK_STREAM:
+                  sock.listen()
+              sockets.append(sock)
+              held.append(f"{port}/{name}")
+          print("holding", " ".join(held) or "nothing new", flush=True)
+          time.sleep(6 * 3600)
+          ' "$RUNNER_TEMP/hold-ports.pid" > "$log" 2>&1 &
+          for i in $(seq 1 20); do
+            grep -q '^holding' "$log" && break
+            sleep 0.5
+          done
+          cat "$log"
+          grep -q '^holding' "$log"
+          echo "Listening now:"
+          sudo ss -ltunp "$ports"
       - name: Start the stack and wait for healthy services
         run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker caddy
       - name: Every service has a restart policy and a health check or none on purpose
@@ -516,13 +578,15 @@ jobs:
         run: |
           docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/caddy-root.crt"
           # The steps through Caddy read this curl config: it sends
-          # taskflow.example.com to this machine and checks Caddy's
-          # certificate against that CA. Passed with --config in those steps
-          # only, not as a global .curlrc, so no other curl loses the system
-          # CA bundle.
+          # taskflow.example.com to Caddy's CI ports on this machine (#375)
+          # and checks Caddy's certificate against that CA. --connect-to
+          # changes only where curl connects: the URL, the Host header and
+          # the name in TLS stay taskflow.example.com, as in production.
+          # Passed with --config in those steps only, not as a global
+          # .curlrc, so no other curl loses the system CA bundle.
           {
-            echo "--resolve taskflow.example.com:80:127.0.0.1"
-            echo "--resolve taskflow.example.com:443:127.0.0.1"
+            echo "--connect-to taskflow.example.com:80:127.0.0.1:8081"
+            echo "--connect-to taskflow.example.com:443:127.0.0.1:8443"
             echo "--cacert $RUNNER_TEMP/caddy-root.crt"
           } > "$RUNNER_TEMP/caddy.curlrc"
           echo "CADDY_CURLRC=$RUNNER_TEMP/caddy.curlrc" >> "$GITHUB_ENV"
@@ -667,3 +731,9 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
+      # The ports' holder runs as root: on a self-hosted runner the orphan
+      # cleanup might miss it (#375).
+      - name: Stop holding the host's ports 80 and 443
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/hold-ports.pid" ]; then sudo kill "$(cat "$RUNNER_TEMP/hold-ports.pid")" || true; fi
