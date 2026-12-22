@@ -1,5 +1,6 @@
-"""Registration, login, password changes, logging out on one device and
-logging out everywhere. Nothing here commits: the caller commits.
+"""Registration, login (by password, or from the Telegram Mini App),
+password changes, logging out on one device and logging out everywhere.
+Nothing here commits: the caller commits.
 
 Ending every session (a password change, logging out everywhere) also takes
 away what a stolen token could have set up beforehand (#313): the linked
@@ -18,6 +19,7 @@ from sqlalchemy import delete, exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import (
     TokenClaims,
     create_access_token,
@@ -35,6 +37,7 @@ from app.modules.users import service as user_service
 from app.modules.users.models import User
 
 EmailTaken = user_service.EmailTaken
+InvalidInitData = telegram_service.InvalidInitData
 WeakPassword = passwords.WeakPassword
 
 logger = logging.getLogger(__name__)
@@ -42,6 +45,10 @@ logger = logging.getLogger(__name__)
 
 class InvalidCredentials(ValueError):
     """No user with this email, or a wrong password (deliberately the same)."""
+
+
+class TelegramNotLinked(ValueError):
+    """Signed initData, of a Telegram account no user has linked."""
 
 
 class WrongPassword(ValueError):
@@ -71,6 +78,23 @@ async def login(session: AsyncSession, email: str, password: str) -> str:
         raise InvalidCredentials
     if needs_rehash(user.password_hash):
         await _rehash(session, user, password)
+    return create_access_token(user.id, user.token_version)
+
+
+async def telegram_login(session: AsyncSession, init_data: str) -> str:
+    """An access token for the user whose Telegram opened the Mini App
+    (#204). Raises InvalidInitData, or TelegramNotLinked when that Telegram
+    is linked to no one: logging out everywhere unlinks it (#313), so a
+    session ended that way does not come back from Telegram. Needs the bot
+    token configured."""
+    assert settings.TELEGRAM_BOT_TOKEN is not None
+    telegram_user_id = telegram_service.checked_telegram_user_id(
+        init_data, bot_token=settings.TELEGRAM_BOT_TOKEN, now=datetime.now(UTC)
+    )
+    user_id = await telegram_service.linked_user_id(session, telegram_user_id)
+    user = await session.get(User, user_id) if user_id is not None else None
+    if user is None:
+        raise TelegramNotLinked
     return create_access_token(user.id, user.token_version)
 
 

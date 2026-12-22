@@ -26,6 +26,13 @@ class UserLogin(BaseModel):
     password: GivenPassword
 
 
+class TelegramLogin(BaseModel):
+    """The Mini App's Telegram.WebApp.initData, as Telegram gave it (#204);
+    capped against huge bodies, well above what Telegram sends."""
+
+    init_data: str = Field(min_length=1, max_length=4096)
+
+
 class PasswordChange(BaseModel):
     current_password: GivenPassword
     new_password: NewPassword

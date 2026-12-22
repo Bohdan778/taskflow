@@ -56,6 +56,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Telegram Login
+         * @description Sign in from the Telegram Mini App (#204) with its initData, which
+         *     Telegram signs with the bot's token, made at most
+         *     TELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to
+         *     that Telegram in Settings. Every attempt counts against the client
+         *     address's login limit, the password login's too (#236).
+         */
+        post: operations["telegram_login_api_v1_auth_telegram_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -2215,6 +2239,15 @@ export interface components {
             /** Expires In */
             expires_in: number;
         };
+        /**
+         * TelegramLogin
+         * @description The Mini App's Telegram.WebApp.initData, as Telegram gave it (#204);
+         *     capped against huge bodies, well above what Telegram sends.
+         */
+        TelegramLogin: {
+            /** Init Data */
+            init_data: string;
+        };
         /** TelegramStatus */
         TelegramStatus: {
             /** Available */
@@ -2574,6 +2607,68 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    telegram_login_api_v1_auth_telegram_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            /** @description initData is not Telegram's or too old (code invalid_init_data) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This Telegram is linked to no account (code telegram_not_linked) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no Telegram bot configured */
+            503: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

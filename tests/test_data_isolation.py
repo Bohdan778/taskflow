@@ -401,7 +401,8 @@ async def test_stats_overview_counts_only_own_data(
 
 # --- Tokens ---------------------------------------------------------------
 
-PUBLIC_PATHS = {f"{API}/auth/register", f"{API}/auth/login"}
+# Sign-ins take no token: the Mini App's (#204) proves who it is by initData.
+PUBLIC_PATHS = {f"{API}/auth/register", f"{API}/auth/login", f"{API}/auth/telegram"}
 
 
 def _protected_routes():
