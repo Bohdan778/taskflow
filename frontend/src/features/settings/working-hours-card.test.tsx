@@ -248,12 +248,15 @@ describe("Working hours card", () => {
     stubHours()
     const region = await renderHours()
 
+    // Every day keeps its check's room, so pressing one never moves the
+    // others (#377 review): an off day's check is only hidden.
     const check = (name: string) =>
       day(region, name).querySelector("svg[aria-hidden='true']")
-    expect(check("Monday")).not.toBeNull()
-    expect(check("Sunday")).toBeNull()
+    for (const name of WEEK) expect(check(name)).not.toBeNull()
+    expect(check("Monday")).not.toHaveClass("invisible")
+    expect(check("Sunday")).toHaveClass("invisible")
     await user.click(day(region, "Sunday"))
-    expect(check("Sunday")).not.toBeNull()
+    expect(check("Sunday")).not.toHaveClass("invisible")
     // The check is not read out: aria-pressed already says it.
     expect(day(region, "Sunday")).toHaveAccessibleName("Sunday")
   })

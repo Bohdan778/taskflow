@@ -30,6 +30,7 @@ import {
 } from "@/features/settings/defaults"
 import { useUpdateSettings } from "@/features/settings/settings-api"
 import { ApiError, bodyFieldError, describeError } from "@/lib/api/errors"
+import { cn } from "@/lib/utils"
 
 type Hours = Pick<UserSettings, "work_day_start" | "work_day_end" | "work_days">
 type Time = "work_day_start" | "work_day_end"
@@ -361,10 +362,14 @@ function DaysField({
             value={String(i + 1)}
             aria-label={name}
           >
-            {/* A second cue besides the shade, which is faint in the dark theme. */}
-            {days.includes(i + 1) && (
-              <CheckIcon data-icon="inline-start" aria-hidden="true" />
-            )}
+            {/* A second cue besides the shade, which is faint in the dark
+                theme. Always there and only hidden when off: pressing a day
+                must not change its width and move the days after it. */}
+            <CheckIcon
+              data-icon="inline-start"
+              aria-hidden="true"
+              className={cn(!days.includes(i + 1) && "invisible")}
+            />
             {name.slice(0, 3)}
           </ToggleGroupItem>
         ))}
