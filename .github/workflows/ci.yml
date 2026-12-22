@@ -152,6 +152,13 @@ jobs:
       CORS_ORIGINS: http://127.0.0.1:4173
       E2E_BASE_URL: http://127.0.0.1:4173
       E2E_API_URL: http://127.0.0.1:8000
+      # Every login of the run comes from 127.0.0.1: the scenarios and the
+      # canvas performance check log in more often than the 30 a quarter
+      # hour one address may (#236).
+      RATE_LIMIT_LOGIN_PER_IP: "500"
+      # The API's log reaches its file line by line, so the "API log" step
+      # shows it to the end even when a step before it failed.
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

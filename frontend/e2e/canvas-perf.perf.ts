@@ -65,6 +65,8 @@ test.describe.configure({ mode: "serial", timeout: 10 * 60_000 })
 let user: { email: string; password: string }
 const canvases: Record<number, Seeded> = {}
 const runs: Run[] = []
+/** The page in use, for a screenshot in the log when a test fails. */
+let current: Page | undefined
 
 test.beforeAll(async ({ browser }) => {
   user = {
@@ -93,6 +95,7 @@ test.beforeAll(async ({ browser }) => {
   // email from one address in 15 minutes (#236).
   const context = await browser.newContext()
   const page = await context.newPage()
+  current = page
   await page.goto("/")
   await context.storageState({ path: STATE })
   await context.close()
@@ -108,6 +111,7 @@ async function newPage(browser: Browser, cpu: number, colorScheme = "light") {
     storageState: STATE,
   })
   const page = await context.newPage()
+  current = page
   await page.goto("/")
   if (cpu > 1) {
     const cdp = await context.newCDPSession(page)
@@ -322,6 +326,15 @@ test("screenshots of both canvases in both themes", async ({ browser }) => {
       }
     }
     await page.context().close()
+  }
+})
+
+// Playwright reads the fixtures from the first argument's pattern; none
+// is needed here.
+// eslint-disable-next-line no-empty-pattern
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus && current) {
+    await logShot(current, `perf/failed-${testInfo.title}`).catch(() => {})
   }
 })
 
