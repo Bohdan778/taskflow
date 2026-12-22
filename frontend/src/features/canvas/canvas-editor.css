@@ -59,18 +59,6 @@
   box-shadow: none;
   transition: none;
 }
-/* Farthest, a card or a note is a plain box: no rounded corners or border
- * line to smooth (the border stays, transparent, so no size changes), and
- * the lines and strokes are drawn without smoothing. */
-.canvas-editor[data-detail="farthest"] .react-flow__node-task article,
-.canvas-editor[data-detail="farthest"] .canvas-note {
-  border-radius: 0;
-  border-color: transparent;
-}
-.canvas-editor[data-detail="farthest"]
-  :is(.canvas-drawing-line, .canvas-connector-path) {
-  shape-rendering: optimizeSpeed;
-}
 .canvas-editor[data-detail] .canvas-card-meta,
 .canvas-editor[data-detail] .canvas-card-control,
 .canvas-editor[data-detail="farthest"] .canvas-card-title,
