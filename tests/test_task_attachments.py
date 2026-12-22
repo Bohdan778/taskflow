@@ -10,9 +10,11 @@ import zlib
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import settings
 from app.modules.tasks import files
+from app.modules.tasks import service as task_service
 from app.modules.tasks.service import ATTACHMENTS_LOCK
 from tests.locks import run_after_commit_of
 
@@ -1589,3 +1591,59 @@ async def test_needs_a_login(client, auth_headers):
     task_id = await _task(client, auth_headers)
     r = await client.get(_url(task_id))
     assert r.status_code == 401
+
+
+# --- downloads in chunks (#329) ------------------------------------------------
+
+
+async def test_a_file_bigger_than_a_chunk_downloads_whole(client, auth_headers, monkeypatch):
+    """The download is read DOWNLOAD_CHUNK at a time: the bytes still come
+    out whole and in order, with the file's Content-Length."""
+    monkeypatch.setattr(task_service, "DOWNLOAD_CHUNK", 1000)
+    data = b"".join(f"line {i}\n".encode() for i in range(700))  # 5 chunks, the last short
+    task_id = await _task(client, auth_headers)
+    created = (await _upload(client, auth_headers, task_id, "notes.txt", data)).json()
+
+    r = await client.get(f"{_url(task_id)}/{created['id']}/download", headers=auth_headers)
+
+    assert r.status_code == 200
+    assert r.content == data
+    assert r.headers["content-length"] == str(len(data))
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_a_chunk_ends_its_transaction(client, auth_headers, db_engine, monkeypatch):
+    """No transaction stays open while a chunk is handed on: the session is
+    rolled back after each read, so a slow client holds no connection."""
+    monkeypatch.setattr(task_service, "DOWNLOAD_CHUNK", 10)
+    task_id = await _task(client, auth_headers)
+    created = (await _upload(client, auth_headers, task_id, "a.pdf", PDF)).json()
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async with sessions() as session:
+        chunks = []
+        async for chunk in task_service.attachment_chunks(session, created["id"], len(PDF)):
+            assert not session.in_transaction()
+            chunks.append(chunk)
+
+    assert b"".join(chunks) == PDF
+    assert len(chunks) == -(-len(PDF) // 10)
+
+
+async def test_a_file_deleted_during_its_download_ends_it(
+    client, auth_headers, db_engine, monkeypatch
+):
+    monkeypatch.setattr(task_service, "DOWNLOAD_CHUNK", 10)
+    task_id = await _task(client, auth_headers)
+    created = (await _upload(client, auth_headers, task_id, "a.pdf", PDF)).json()
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async with sessions() as session:
+        chunks = task_service.attachment_chunks(session, created["id"], len(PDF))
+        first = await anext(chunks)
+        r = await client.delete(f"{_url(task_id)}/{created['id']}", headers=auth_headers)
+        assert r.status_code == 204
+        rest = [chunk async for chunk in chunks]
+
+    assert first == PDF[:10]
+    assert rest == []

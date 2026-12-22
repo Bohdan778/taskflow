@@ -392,7 +392,8 @@ export interface paths {
          * Download Attachment
          * @description The file's bytes, always as a download (Content-Disposition:
          *     attachment), never shown in the API's own origin: nosniff and a
-         *     sandboxing Content-Security-Policy as well.
+         *     sandboxing Content-Security-Policy as well. Sent as it is read from the
+         *     database, a chunk at a time (#329), with its Content-Length.
          */
         get: operations["download_attachment_api_v1_tasks__task_id__attachments__attachment_id__download_get"];
         put?: never;

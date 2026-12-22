@@ -1438,7 +1438,7 @@
           "tasks"
         ],
         "summary": "Download Attachment",
-        "description": "The file's bytes, always as a download (Content-Disposition:\nattachment), never shown in the API's own origin: nosniff and a\nsandboxing Content-Security-Policy as well.",
+        "description": "The file's bytes, always as a download (Content-Disposition:\nattachment), never shown in the API's own origin: nosniff and a\nsandboxing Content-Security-Policy as well. Sent as it is read from the\ndatabase, a chunk at a time (#329), with its Content-Length.",
         "operationId": "download_attachment_api_v1_tasks__task_id__attachments__attachment_id__download_get",
         "security": [
           {

@@ -2,6 +2,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
@@ -293,24 +294,32 @@ async def download_attachment(
 ):
     """The file's bytes, always as a download (Content-Disposition:
     attachment), never shown in the API's own origin: nosniff and a
-    sandboxing Content-Security-Policy as well."""
+    sandboxing Content-Security-Policy as well. Sent as it is read from the
+    database, a chunk at a time (#329), with its Content-Length."""
     try:
         attachment = await task_service.get_attachment(
-            session, current_user.id, task_id, attachment_id, content=True
+            session, current_user.id, task_id, attachment_id
         )
     except task_service.TaskNotFound as e:
         raise _TASK_NOT_FOUND from e
     except task_service.AttachmentNotFound as e:
         raise _ATTACHMENT_NOT_FOUND from e
-    return Response(
-        content=attachment.content,
-        media_type=attachment.content_type,
-        headers={
-            "Content-Disposition": _content_disposition(attachment.filename),
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Cache-Control": "private, no-store",
-        },
+    headers = {
+        "Content-Length": str(attachment.size),
+        "Content-Disposition": _content_disposition(attachment.filename),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, no-store",
+    }
+    media_type, attachment_id, size = attachment.content_type, attachment.id, attachment.size
+    # The checks are done: end their transaction, so the connection goes back
+    # to the pool before the first chunk is read. It expires the attachment,
+    # so everything needed of it is read above.
+    await session.rollback()
+    return StreamingResponse(
+        task_service.attachment_chunks(session, attachment_id, size),
+        media_type=media_type,
+        headers=headers,
     )
 
 

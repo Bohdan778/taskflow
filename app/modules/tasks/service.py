@@ -10,13 +10,13 @@ only the card it goes under, so a stale client view cannot produce a
 collision."""
 
 import asyncio
-from collections.abc import Collection, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import QueryableAttribute, undefer
+from sqlalchemy.orm import QueryableAttribute
 
 from app.core.config import settings
 from app.modules.projects import service as project_service
@@ -587,20 +587,46 @@ async def add_attachment(
 
 
 async def get_attachment(
-    session: AsyncSession, user_id: int, task_id: int, attachment_id: int, *, content: bool = False
+    session: AsyncSession, user_id: int, task_id: int, attachment_id: int
 ) -> TaskAttachment:
-    """One attachment of the user's task; with content, its bytes too.
-    Raises TaskNotFound, AttachmentNotFound."""
+    """One attachment of the user's task, without its bytes (read them with
+    attachment_chunks). Raises TaskNotFound, AttachmentNotFound."""
     await _user_task(session, user_id, task_id)
-    query = select(TaskAttachment).where(
-        TaskAttachment.id == attachment_id, TaskAttachment.task_id == task_id
+    attachment = await session.scalar(
+        select(TaskAttachment).where(
+            TaskAttachment.id == attachment_id, TaskAttachment.task_id == task_id
+        )
     )
-    if content:
-        query = query.options(undefer(TaskAttachment.content))
-    attachment = await session.scalar(query)
     if attachment is None:
         raise AttachmentNotFound(attachment_id)
     return attachment
+
+
+# Bytes of a file read from the database at once by a download (#329).
+DOWNLOAD_CHUNK = 1024 * 1024
+
+
+async def attachment_chunks(
+    session: AsyncSession, attachment_id: int, size: int
+) -> AsyncIterator[bytes]:
+    """The file's bytes, DOWNLOAD_CHUNK at a time (#329): a download holds one
+    chunk in memory, not the whole file, and no database connection while
+    the client reads a chunk: each read ends its transaction before the
+    chunk is handed on. A file deleted meanwhile ends early (its download
+    comes out shorter than its Content-Length, and the client sees it as
+    broken); attachments never change, so the chunks always belong to one
+    file. Every read rolls the session back, which expires the objects it
+    holds: read what is needed of them first."""
+    for offset in range(0, size, DOWNLOAD_CHUNK):
+        chunk = await session.scalar(
+            select(func.substring(TaskAttachment.content, offset + 1, DOWNLOAD_CHUNK)).where(
+                TaskAttachment.id == attachment_id
+            )
+        )
+        await session.rollback()  # nothing was written: give the connection back
+        if not chunk:
+            return
+        yield bytes(chunk)
 
 
 async def delete_attachment(
