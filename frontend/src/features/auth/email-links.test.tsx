@@ -40,6 +40,15 @@ describe("Forgot password", () => {
     expect(screen.getByLabelText("Email")).toHaveValue("ann@example.com")
   })
 
+  it("comes after the password in the tab order", async () => {
+    stubApi({ "GET /api/v1/auth/mail-status": mailOn })
+    renderApp("/login")
+    await screen.findByRole("link", { name: "Forgot password?" })
+    await userEvent.click(screen.getByLabelText("Email"))
+    await userEvent.tab()
+    expect(screen.getByLabelText("Password")).toHaveFocus()
+  })
+
   it("is not offered when the server sends no emails", async () => {
     stubApi({ "GET /api/v1/auth/mail-status": mailOff })
     renderApp("/login")

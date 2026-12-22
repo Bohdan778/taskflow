@@ -140,29 +140,26 @@ export function LoginPage() {
             <FieldError id="email-error">{form.errors.email}</FieldError>
           </Field>
           <Field data-invalid={!!form.errors.password || undefined}>
-            <div className="flex items-baseline justify-between gap-2">
-              <FieldLabel htmlFor="password">Password</FieldLabel>
-              {mailEnabled && (
-                <Link
-                  to="/forgot-password"
-                  state={
-                    form.values.email.trim()
-                      ? ({
-                          email: form.values.email.trim(),
-                        } satisfies LoginState)
-                      : undefined
-                  }
-                  className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                >
-                  Forgot password?
-                </Link>
-              )}
-            </div>
+            <FieldLabel htmlFor="password">Password</FieldLabel>
             <PasswordInput
               autoComplete="current-password"
               {...form.field("password")}
             />
             <FieldError id="password-error">{form.errors.password}</FieldError>
+            {/* After the field, so Tab goes from email to password (#208). */}
+            {mailEnabled && (
+              <Link
+                to="/forgot-password"
+                state={
+                  form.values.email.trim()
+                    ? ({ email: form.values.email.trim() } satisfies LoginState)
+                    : undefined
+                }
+                className="self-end text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              >
+                Forgot password?
+              </Link>
+            )}
           </Field>
           <SubmitButton
             pending={login.isPending}
