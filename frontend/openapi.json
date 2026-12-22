@@ -109,6 +109,67 @@
         }
       }
     },
+    "/api/v1/auth/telegram": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Telegram Login",
+        "description": "Sign in from the Telegram Mini App (#204) with its initData, which\nTelegram signs with the bot's token, made at most\nTELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to\nthat Telegram in Settings. Every attempt counts against the client\naddress's login limit, the password login's too (#236).",
+        "operationId": "telegram_login_api_v1_auth_telegram_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "initData is not Telegram's or too old (code invalid_init_data)"
+          },
+          "403": {
+            "description": "This Telegram is linked to no account (code telegram_not_linked)"
+          },
+          "503": {
+            "description": "This server has no Telegram bot configured"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/change-password": {
       "post": {
         "tags": [
@@ -6495,6 +6556,22 @@
           "expires_in"
         ],
         "title": "TelegramLink"
+      },
+      "TelegramLogin": {
+        "properties": {
+          "init_data": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Init Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "init_data"
+        ],
+        "title": "TelegramLogin",
+        "description": "The Mini App's Telegram.WebApp.initData, as Telegram gave it (#204);\ncapped against huge bodies, well above what Telegram sends."
       },
       "TelegramStatus": {
         "properties": {

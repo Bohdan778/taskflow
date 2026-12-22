@@ -113,3 +113,104 @@ def test_max_age_setting_bounds():
     for minutes in (0, 1441):
         with pytest.raises(ValidationError, match="TELEGRAM_INIT_DATA_MAX_AGE_MINUTES"):
             Settings(_env_file=None, TELEGRAM_INIT_DATA_MAX_AGE_MINUTES=minutes)
+
+
+# The API: POST /api/v1/auth/telegram.
+
+URL = "/api/v1/auth/telegram"
+
+
+@pytest.fixture
+def bot_configured(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", BOT_TOKEN)
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+
+
+async def _link(db_engine, user_id: int, telegram_user_id: int = 777) -> None:
+    from sqlalchemy import text
+
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO telegram_accounts (user_id, telegram_user_id, chat_id) "
+                "VALUES (:user_id, :tg, :tg)"
+            ),
+            {"user_id": user_id, "tg": telegram_user_id},
+        )
+
+
+def _fresh(telegram_user_id: int = 777, bot_token: str = BOT_TOKEN) -> str:
+    return sign(bot_token, fields(user_id=telegram_user_id, at=datetime.now(UTC)))
+
+
+async def test_linked_user_signs_in(client, db_engine, user, bot_configured):
+    await _link(db_engine, user["id"])
+
+    r = await client.post(URL, json={"init_data": _fresh()})
+
+    assert r.status_code == 200, r.text
+    token = r.json()["access_token"]
+    assert r.json()["token_type"] == "bearer"
+    me = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == user["email"]
+
+
+async def test_forged_signature_gets_401(client, db_engine, user, bot_configured):
+    await _link(db_engine, user["id"])
+
+    r = await client.post(URL, json={"init_data": _fresh(bot_token="999:other-token")})
+
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "invalid_init_data"
+    assert "access_token" not in r.text
+
+
+async def test_not_linked_gets_403(client, db_engine, user, bot_configured):
+    await _link(db_engine, user["id"], telegram_user_id=777)
+
+    r = await client.post(URL, json={"init_data": _fresh(telegram_user_id=555)})
+
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "telegram_not_linked"
+
+
+async def test_unlinked_after_logout_all_gets_403(client, db_engine, user, bot_configured):
+    await _link(db_engine, user["id"])
+    out = await client.post("/api/v1/auth/logout-all", headers=user["headers"])
+    assert out.status_code == 204
+
+    r = await client.post(URL, json={"init_data": _fresh()})
+
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "telegram_not_linked"
+
+
+async def test_bot_not_configured_gets_503(client, db_engine, user):
+    await _link(db_engine, user["id"])
+
+    r = await client.post(URL, json={"init_data": _fresh()})
+
+    assert r.status_code == 503
+
+
+async def test_huge_init_data_gets_422(client, bot_configured):
+    r = await client.post(URL, json={"init_data": "a" * 4097})
+
+    assert r.status_code == 422
+
+
+async def test_telegram_login_is_rate_limited(client, db_engine, user, bot_configured, monkeypatch):
+    from app.core.config import settings
+
+    await _link(db_engine, user["id"])
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_IP", 1)
+
+    first = await client.post(URL, json={"init_data": "garbage"})
+    second = await client.post(URL, json={"init_data": _fresh()})
+
+    assert first.status_code == 401
+    assert second.status_code == 429
