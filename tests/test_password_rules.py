@@ -189,6 +189,32 @@ async def test_the_lookup_works_where_sha1_is_barred_for_security(client, pwned,
     assert _field_error(r, "password")[1] == "password_breached"
 
 
+async def test_a_failed_lookup_logs_neither_the_password_nor_its_hash(client, pwned, caplog):
+    pwned.broken = 503
+    digest = hashlib.sha1(GOOD.encode()).hexdigest()
+
+    with caplog.at_level("DEBUG"):
+        assert (await _register(client, GOOD)).status_code == 201
+
+    # The API's own lines; the stand-in's access log shows the prefix it was
+    # asked for, which is all that leaves the server anyway.
+    logged = " ".join(r.getMessage().lower() for r in caplog.records if r.name.startswith("app."))
+    assert "pwned passwords did not answer" in logged
+    assert GOOD not in logged
+    assert digest[:5] not in logged and digest[5:] not in logged
+
+
+async def test_a_password_beyond_ascii_is_looked_up_by_its_utf8(client, pwned):
+    phrase = "пароль їжак ґанок 7"
+    pwned.leak(phrase)
+
+    r = await _register(client, phrase)
+
+    assert _field_error(r, "password")[1] == "password_breached"
+    digest = hashlib.sha1(phrase.encode("utf-8")).hexdigest().upper()
+    assert pwned.asked == [(digest[:5], True)]
+
+
 async def test_registration_goes_on_when_the_leak_service_is_slow(client, pwned, monkeypatch):
     from app.core.config import settings
 
