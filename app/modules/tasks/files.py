@@ -29,7 +29,11 @@ bytes (a "picture" that is really a zip) that names a macro project or
 module, or holds an OLE file, is refused too. Other headers hidden that way
 (a workbook stored in a docx has them) start parts that are checked as the
 file's own are: their XML for DDE, fields and links, and for OOXML their
-.rels parts, [Content_Types].xml and names. An entry named by a Unicode
+.rels parts, [Content_Types].xml and names. Such a part is read up to
+where its XML breaks, as a reader would read it; one that breaks before
+its first element (a DOCTYPE, an encoding the parser cannot read) is
+refused. An XML part, own or hidden, may start with any number of spaces
+before its first element. An entry named by a Unicode
 Path extra field, which Python 3.12 lists under that name and LibreOffice
 does not, is refused.
 
