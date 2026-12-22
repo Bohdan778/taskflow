@@ -113,6 +113,8 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
   const [justSaved, setJustSaved] = useState(false)
   const update = useUpdateSettings()
   const inputs = useRef<Partial<Record<Key, HTMLElement | null>>>({})
+  /** Fields edited since the last Save: the answer to it is not about them. */
+  const editedSinceSave = useRef(new Set<Key>())
 
   const typed = (key: Time) => draft[key] ?? shownTime(saved[key])
   const days = draft.work_days ?? saved.work_days
@@ -144,6 +146,9 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
   }
 
   const edit = (patch: Draft) => {
+    for (const key of Object.keys(patch) as Key[]) {
+      editedSinceSave.current.add(key)
+    }
     setDraft((current) => ({ ...current, ...patch }))
     setJustSaved(false)
     setErrors((current) => {
@@ -173,14 +178,15 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
       return
     }
     const sent = changes()
-    const submitted = draft
+    const edited = new Set<Key>()
+    editedSinceSave.current = edited
     update.mutate(sent, {
       onSuccess: () => {
         // Edits made while this was saving stay, to be saved next.
         setDraft((current) => {
           const next = { ...current }
           for (const key of Object.keys(next) as Key[]) {
-            if (next[key] === submitted[key]) delete next[key]
+            if (!edited.has(key)) delete next[key]
           }
           return next
         })
@@ -188,7 +194,11 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
         setJustSaved(true)
       },
       onError: (error) => {
+        // A refusal of a value the form no longer has is not shown (#379).
+        // Either time may be what the order refusal was about.
         const found = serverErrors(error, sent)
+        for (const key of KEYS) if (edited.has(key)) delete found[key]
+        if (TIMES.some((key) => edited.has(key))) delete found.work_day_end
         setErrors(found)
         focusFirst(found)
       },
@@ -248,7 +258,8 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
           Save
         </Button>
         <p role="status" className="text-sm text-muted-foreground">
-          {justSaved && "Working hours saved"}
+          {/* Not while the form holds an edit made during the save (#379). */}
+          {justSaved && !dirty && "Working hours saved"}
         </p>
       </div>
     </form>

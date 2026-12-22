@@ -14,8 +14,14 @@ import {
 
 type Telegram = { available: boolean; linked: boolean }
 
-/** The settings API over settings it keeps, as the server would. */
-function stubHours(options: { telegram?: Telegram; patch?: Handler } = {}) {
+/**
+ * The settings API over settings it keeps, as the server would. With a
+ * gate, a PATCH answers only once the gate opens, so a test can edit the
+ * form while a save is still on its way.
+ */
+function stubHours(
+  options: { telegram?: Telegram; patch?: Handler; gate?: Promise<void> } = {}
+) {
   const telegram = options.telegram ?? { available: true, linked: true }
   let saved = { ...kyivSettings }
   const patched: Record<string, unknown>[] = []
@@ -31,6 +37,7 @@ function stubHours(options: { telegram?: Telegram; patch?: Handler } = {}) {
     "PATCH /api/v1/users/me/settings": async (request) => {
       const body = (await request.json()) as Record<string, unknown>
       patched.push(body)
+      await options.gate
       if (options.patch) return options.patch(request)
       saved = { ...saved, ...body }
       return json(200, saved)
@@ -64,6 +71,13 @@ async function setTime(
 ) {
   await user.clear(input)
   await user.type(input, value)
+}
+
+/** A gate for stubHours and the function that opens it. */
+function gate() {
+  let open = () => {}
+  const closed = new Promise<void>((resolve) => (open = resolve))
+  return { closed, open }
 }
 
 const WEEK = [
@@ -234,6 +248,85 @@ describe("Working hours card", () => {
       )
     )
     expect(end(region)).toHaveAttribute("aria-invalid", "true")
+    // Focus goes where the refusal is said, as with the form's own check.
+    expect(end(region)).toHaveFocus()
+  })
+
+  it("shows a failed save that is not a refusal above Save", async () => {
+    const user = userEvent.setup()
+    stubHours({
+      patch: () => apiError(500, "internal_error", "Something broke here."),
+    })
+    const region = await renderHours()
+
+    await setTime(user, end(region), "17:00")
+    await user.click(saveButton(region))
+
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "Something broke here."
+    )
+    // No field is to blame, so none is marked.
+    expect(start(region)).not.toHaveAttribute("aria-invalid")
+    expect(end(region)).not.toHaveAttribute("aria-invalid")
+    expect(days(region)).not.toHaveAttribute("aria-invalid")
+    expect(within(region).queryByText("Working hours saved")).toBeNull()
+  })
+
+  it("keeps an edit made while saving, to be saved next", async () => {
+    const user = userEvent.setup()
+    const answer = gate()
+    const { patched } = stubHours({ gate: answer.closed })
+    const region = await renderHours()
+
+    await setTime(user, end(region), "17:30")
+    await user.click(saveButton(region))
+    await waitFor(() => expect(patched).toHaveLength(1))
+    await setTime(user, end(region), "17:45")
+    answer.open()
+
+    // The save is over: Save is open again, for the edit not yet saved.
+    await waitFor(() =>
+      expect(saveButton(region)).not.toHaveAttribute("aria-disabled", "true")
+    )
+    expect(end(region)).toHaveValue("17:45")
+    // 17:30 was saved, but what the form shows was not: no "saved" (#379).
+    expect(within(region).queryByText("Working hours saved")).toBeNull()
+
+    await user.click(saveButton(region))
+    await waitFor(() => expect(patched).toHaveLength(2))
+    expect(patched[1]).toEqual({ work_day_end: "17:45" })
+    expect(await within(region).findByText("Working hours saved")).toBeVisible()
+  })
+
+  it("leaves a refusal off a field changed while saving", async () => {
+    const user = userEvent.setup()
+    const answer = gate()
+    stubHours({
+      gate: answer.closed,
+      patch: () =>
+        json(422, {
+          error: {
+            code: "validation_error",
+            message: "Request validation failed",
+            details: [{ loc: ["body", "work_days"], msg: "Not these days" }],
+          },
+        }),
+    })
+    const region = await renderHours()
+
+    await user.click(day(region, "Sunday"))
+    await user.click(saveButton(region))
+    await user.click(day(region, "Saturday"))
+    answer.open()
+
+    // The refusal was of days the form no longer has (#379).
+    await waitFor(() =>
+      expect(saveButton(region)).not.toHaveAttribute("aria-disabled", "true")
+    )
+    expect(days(region)).not.toHaveAttribute("aria-invalid")
+    expect(days(region)).toHaveAccessibleDescription(
+      "Default: Monday to Friday."
+    )
   })
 
   it("works without Telegram", async () => {
