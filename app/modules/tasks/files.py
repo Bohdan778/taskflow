@@ -469,11 +469,12 @@ def _no_doctype(*_: object) -> None:
 _XML_ERRORS: tuple[type[Exception], ...] = (expat.ExpatError, LookupError, *_ZIP_ERRORS)
 
 
-def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bool:
-    """Parse each named entry with a fresh scan(), reading it in chunks.
-    False if an entry is not well-formed XML, has a DOCTYPE or cannot be
-    read. Raises InvalidFile if all of them come to more than XML_MAX
-    bytes, with a message that says so."""
+def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> int | None:
+    """Parse each named entry with a fresh scan(), reading it in chunks, and
+    give what is left of XML_MAX for the parts hidden inside other entries
+    (#372 review). None if an entry is not well-formed XML, has a DOCTYPE or
+    cannot be read. Raises InvalidFile if all of them come to more than
+    XML_MAX bytes, with a message that says so."""
     budget = XML_MAX
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -496,8 +497,8 @@ def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bo
     except InvalidFile:  # a ValueError, raised by a handler: not a broken zip
         raise
     except _XML_ERRORS:
-        return False
-    return True
+        return None
+    return budget
 
 
 # Word's namespace, transitional and strict: Word opens both.
@@ -836,9 +837,9 @@ class _OverBudget(Exception):
 
 
 class _HiddenBudget:
-    def __init__(self) -> None:
+    def __init__(self, xml: int) -> None:
         self.read = HIDDEN_READ_MAX
-        self.xml = XML_MAX
+        self.xml = xml  # what the file's own parts left of XML_MAX
 
     def take(self, size: int) -> None:
         self.read -= size
@@ -991,7 +992,9 @@ class _RelsScan(_XmlScan):
                 raise InvalidFile(refusal)
 
 
-def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool) -> bool:
+def _hidden_parts_pass(
+    data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool, xml_budget: int
+) -> bool:
     """Whether the document parts hidden inside other entries pass the
     checks the file's own parts pass (#372 review): LibreOffice's repair of
     a zip it finds damaged reads every local header it finds, so a "picture"
@@ -1003,7 +1006,7 @@ def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool
     entries = _hidden_entries(data)
     if entries is None:
         return False
-    budget = _HiddenBudget()
+    budget = _HiddenBudget(xml_budget)
     try:
         for entry in entries:
             if ooxml:
@@ -1065,9 +1068,10 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
         if ole:
             raise InvalidFile(_EMBEDDED)
         parts = _xml_parts(data, names)
-        if parts is None or not _scan_xml(data, parts, _OfficeScan):
+        xml_left = None if parts is None else _scan_xml(data, parts, _OfficeScan)
+        if xml_left is None:
             return False
-        if not _hidden_parts_pass(data, _OfficeScan, ooxml=True):
+        if not _hidden_parts_pass(data, _OfficeScan, ooxml=True, xml_budget=xml_left):
             return False
         return any(name.startswith(folder) for name in names)
 
@@ -1108,9 +1112,10 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
         if ole:
             raise InvalidFile(_EMBEDDED)
         parts = _xml_parts(data, names)
-        if parts is None or not _scan_xml(data, parts, _OdfLinks):
+        xml_left = None if parts is None else _scan_xml(data, parts, _OdfLinks)
+        if xml_left is None:
             return False
-        if not _hidden_parts_pass(data, _OdfLinks, ooxml=False):
+        if not _hidden_parts_pass(data, _OdfLinks, ooxml=False, xml_budget=xml_left):
             return False
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:

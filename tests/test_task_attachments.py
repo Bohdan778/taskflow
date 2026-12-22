@@ -1409,6 +1409,19 @@ async def test_hidden_parts_are_read_within_a_budget(client, auth_headers, monke
     assert "not a valid .docx" in r.json()["error"]["message"]
 
 
+async def test_own_and_hidden_xml_share_one_budget(client, auth_headers, monkeypatch):
+    # XML_MAX holds for the file's own parts and the hidden ones together,
+    # so the hidden ones do not double the worst case (#372 review).
+    own = word("<w:r><w:t>" + "x" * 300 + "</w:t></w:r>")
+    hidden = ooxml("word/", document=word("<w:r><w:t>" + "y" * 300 + "</w:t></w:r>"))
+    data = ooxml("word/", document=own, parts={"word/media/a.png": hidden})
+    monkeypatch.setattr(files, "XML_MAX", len(own) + 100)  # each alone fits
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "shared.docx", data)
+    assert r.status_code == 422, r.text
+    assert "too much text to check" in r.json()["error"]["message"]
+
+
 async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):
     # Every .rels part is parsed, so all of them together are capped.
     part = rels(("hyperlink", "https://example.com", EXTERNAL))
