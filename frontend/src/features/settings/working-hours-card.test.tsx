@@ -180,6 +180,12 @@ describe("Working hours card", () => {
     expect(days(region)).toHaveAccessibleDescription(
       "Choose at least one working day. Default: Monday to Friday."
     )
+    // Focus lands on a day, not the group: the day itself says why (#377
+    // review), as a group's description is not always read on entering it.
+    expect(day(region, "Monday")).toHaveFocus()
+    expect(day(region, "Monday")).toHaveAccessibleDescription(
+      "Choose at least one working day."
+    )
     expect(patched).toEqual([])
   })
 

@@ -350,6 +350,7 @@ function DaysField({
         className="flex-wrap"
         aria-labelledby={labelId}
         aria-describedby={describedBy}
+        aria-invalid={error ? true : undefined}
         value={days.map(String)}
         onValueChange={(value: string[]) =>
           onChange(value.map(Number).sort((a, b) => a - b))
@@ -361,6 +362,9 @@ function DaysField({
             ref={i === 0 ? firstRef : undefined}
             value={String(i + 1)}
             aria-label={name}
+            // Each day says the error too: focus lands on a day, and a
+            // group's description is not always read when entering it.
+            aria-describedby={error ? errorId : undefined}
           >
             {/* A second cue besides the shade, which is faint in the dark
                 theme. Always there and only hidden when off: pressing a day
