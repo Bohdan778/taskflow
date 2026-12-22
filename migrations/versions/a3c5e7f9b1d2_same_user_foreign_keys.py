@@ -1,4 +1,5 @@
-"""tasks.project_id and schedule_events.task_id point to rows of the same user
+"""tasks.project_id and schedule_events.task_id point to rows of the same user;
+task_attachments.content stored uncompressed
 
 For #329 (defense in depth): the services already refuse a task in another
 user's project and an event linked to another user's task
@@ -11,6 +12,12 @@ with a column list, PostgreSQL 15+).
 A link to another user's row cannot be made through the API; if one exists
 anyway (written by hand), it is cleared first, as the API would never have
 kept it, and the count is printed.
+
+Downloads read a file a chunk at a time with substring() (#329). On a
+compressed value each chunk decompresses everything before it; with
+STORAGE EXTERNAL (out of line, not compressed) a chunk reads only its own
+TOAST pieces. It applies to files written from now on; most attached
+formats (PDF, PNG, docx) are compressed already.
 
 Revision ID: a3c5e7f9b1d2
 Revises: c2e4a6b8d0f1
@@ -71,9 +78,11 @@ def upgrade() -> None:
         ["id", "user_id"],
         ondelete="SET NULL (task_id)",
     )
+    op.execute("ALTER TABLE task_attachments ALTER COLUMN content SET STORAGE EXTERNAL")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE task_attachments ALTER COLUMN content SET STORAGE EXTENDED")
     op.drop_constraint("fk_schedule_events_task_same_user", "schedule_events", type_="foreignkey")
     op.create_foreign_key(
         "schedule_events_task_id_fkey",

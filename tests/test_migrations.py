@@ -1154,3 +1154,20 @@ def test_same_user_keys_migration_downgrade(scratch_db):
         "tasks_user_id_fkey",
     ]
     assert alembic("upgrade", "head").returncode == 0
+
+
+def _content_storage() -> str:
+    [row] = run_sql(
+        "SELECT attstorage FROM pg_attribute "
+        "WHERE attrelid = 'task_attachments'::regclass AND attname = 'content'"
+    )
+    return row["attstorage"].decode() if isinstance(row["attstorage"], bytes) else row["attstorage"]
+
+
+def test_attachment_content_is_stored_uncompressed(scratch_db):
+    """substring() of a download chunk reads only its own pieces (#329)."""
+    assert alembic("upgrade", "head").returncode == 0
+    assert _content_storage() == "e"  # EXTERNAL
+
+    assert alembic("downgrade", BEFORE_SAME_USER_KEYS).returncode == 0
+    assert _content_storage() == "x"  # EXTENDED, PostgreSQL's default for bytea
