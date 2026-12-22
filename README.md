@@ -19,7 +19,7 @@
 ### 1. Що потрібно встановити
 
 - **Python 3.11+**
-- **PostgreSQL** (розроблялось на 16–19): https://www.postgresql.org/download/
+- **PostgreSQL** 15 або новіший (розроблялось на 16–19; міграція #329 використовує `ON DELETE SET NULL (колонка)` з PostgreSQL 15): https://www.postgresql.org/download/
 - **Git**
 
 Під час встановлення PostgreSQL запам'ятай пароль користувача `postgres`.
