@@ -25,7 +25,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, and_, case, cast, func, or_, select, update
+from sqlalchemy import ColumnElement, DateTime, and_, case, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +48,7 @@ SENDING_TIMEOUT = timedelta(minutes=5)
 DISPATCH_BATCH = 100
 _ERROR_MAX = 1000
 _EXPIRED = "expired: its time passed before it could be sent"
+_INTERRUPTED = "interrupted while sending: whether it went out is unknown, not resent"
 # Telegram's flood control names the chat: a user's identifier (#359).
 _CHAT_ID = re.compile(r"\bchat -?\d+")
 
@@ -64,6 +65,17 @@ class DeliveryOutcome(enum.StrEnum):
 def retry_delay(attempts: int) -> timedelta:
     """The wait before the next attempt after `attempts` failed ones."""
     return RETRY_BASE * 2 ** (attempts - 1)
+
+
+def _failed_with(reason: str) -> ColumnElement[str]:
+    """last_error for a row the service fails itself (expired, interrupted):
+    `reason`, then the earlier attempt's error if there was one, cut to
+    _ERROR_MAX (#359, #364). A reminder that expired or was interrupted
+    after Telegram was down reads differently from one that failed once."""
+    return case(
+        (Notification.last_error.is_(None), reason),
+        else_=func.left(reason + "; last error: " + Notification.last_error, _ERROR_MAX),
+    )
 
 
 def _check_expires_at(value: Any) -> None:
@@ -160,7 +172,7 @@ async def fail_interrupted(session: AsyncSession) -> int:
         .values(
             status=NotificationStatus.FAILED,
             updated_at=func.now(),
-            last_error="interrupted while sending: whether it went out is unknown, not resent",
+            last_error=_failed_with(_INTERRUPTED),
         )
         .execution_options(synchronize_session=False)
     )
@@ -182,13 +194,7 @@ async def deliver(session: AsyncSession, notification_id: int, send: Send) -> De
         .values(
             status=NotificationStatus.FAILED,
             updated_at=func.now(),
-            # Keep why an earlier attempt failed (#359): a reminder that
-            # missed its time because Telegram was down reads differently
-            # from one nobody got to.
-            last_error=case(
-                (Notification.last_error.is_(None), _EXPIRED),
-                else_=func.left(_EXPIRED + "; last error: " + Notification.last_error, _ERROR_MAX),
-            ),
+            last_error=_failed_with(_EXPIRED),
         )
         .returning(Notification.id)
         .execution_options(synchronize_session=False)
