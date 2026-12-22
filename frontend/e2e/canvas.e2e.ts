@@ -1051,3 +1051,40 @@ test("the wheel and the middle button move the view under every tool", async ({
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   await snap(page, testInfo, "canvas-view-under-tools")
 })
+
+test("a canvas opened empty keeps its view when the first item is drawn", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E first item", testInfo) },
+    token: auth,
+  })
+  await page.goto(`/canvas/${canvas.id}`)
+  const pane = await paneBox(page)
+  const at = { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 + 80 }
+  await page.mouse.move(at.x, at.y)
+  // Moved away from where it opened, then a stroke with the pen.
+  const opened = await view(page)
+  await page.mouse.wheel(0, 200)
+  await expect.poll(async () => (await view(page)).y).not.toBe(opened.y)
+  // The pan has settled (React Flow ends it 150 ms after the last turn).
+  await page.waitForTimeout(300)
+  const moved = await view(page)
+  await page
+    .getByRole("toolbar", { name: "Tools" })
+    .getByRole("button", { name: "Pen", exact: true })
+    .click()
+  await expect(page.getByTestId("pen-layer")).toBeVisible()
+  await page.mouse.move(at.x - 100, at.y)
+  await page.mouse.down()
+  for (let step = 1; step <= 10; step++) {
+    await page.mouse.move(at.x - 100 + step * 20, at.y + (step % 2) * 12)
+  }
+  await page.mouse.up()
+  await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(1)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  // A fit would come once the new item is measured: give it a moment.
+  await page.waitForTimeout(500)
+  expect(await view(page)).toEqual(moved)
+})
