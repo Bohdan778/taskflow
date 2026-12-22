@@ -347,7 +347,7 @@ import {
   type Guide,
 } from "@/features/canvas/snap"
 import { keepSame } from "@/features/canvas/stable"
-import { detailAt } from "@/features/canvas/zoom-detail"
+import { detailAt, dotGap } from "@/features/canvas/zoom-detail"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -686,8 +686,9 @@ let lastCopy: string | null = null
 const pasteCounts = new Map<string, number>()
 
 /**
- * Marks the pane with how much of each item to draw at this zoom (#228,
- * zoom-detail.ts): data-detail="far" or "farthest", none at full detail.
+ * The background's dots, and the pane marked with how much of each item to
+ * draw at this zoom (#228, zoom-detail.ts): data-detail="far" or
+ * "farthest", none at full detail.
  * An attribute and CSS, not props: crossing 50 % or 25 % draws none of the
  * nodes again.
  */
@@ -699,7 +700,15 @@ function ZoomDetail({ pane }: { pane: RefObject<HTMLDivElement | null> }) {
     if (detail === "full") element.removeAttribute("data-detail")
     else element.setAttribute("data-detail", detail)
   }, [detail, pane])
-  return null
+  // The dots spread out far out (dotGap), redrawn only when the detail
+  // changes, not on every frame of a zoom.
+  return (
+    <Background
+      variant={BackgroundVariant.Dots}
+      gap={dotGap(detail)}
+      size={1.5}
+    />
+  )
 }
 
 /** The alignment guides while items are dragged (#225, spec 6.2). */
@@ -5136,7 +5145,6 @@ function Editor({
             aria-label="Items on the canvas"
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             <ZoomDetail pane={paneRef} />
             {tool === "section" && (
               <FrameDrawer

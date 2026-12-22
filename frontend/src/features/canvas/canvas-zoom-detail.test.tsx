@@ -8,7 +8,7 @@ import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { detailAt } from "@/features/canvas/zoom-detail"
+import { detailAt, dotGap } from "@/features/canvas/zoom-detail"
 import { tokenStore } from "@/lib/auth/token-store"
 import { canvasItem, renderCanvasEditor, stubCanvasEditor } from "@/test/canvas"
 import { stubReactFlowGeometry } from "@/test/react-flow"
@@ -50,6 +50,16 @@ describe("detailAt", () => {
     expect(detailAt(0.25)).toBe("far")
     expect(detailAt(0.24)).toBe("farthest")
     expect(detailAt(0.1)).toBe("farthest")
+  })
+})
+
+describe("dotGap", () => {
+  it("spreads the dots far out, so they stay some pixels apart on screen", () => {
+    expect(dotGap("full")).toBe(20)
+    expect(dotGap("far")).toBe(40)
+    expect(dotGap("farthest")).toBe(120)
+    // On screen: at 10 % the dots lie 12 px apart, not 2.
+    expect(dotGap(detailAt(0.1)) * 0.1).toBeGreaterThanOrEqual(10)
   })
 })
 

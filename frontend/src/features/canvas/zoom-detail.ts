@@ -24,3 +24,16 @@ export function detailAt(zoom: number): Detail {
   if (zoom < FAR_ZOOM) return "far"
   return "full"
 }
+
+/**
+ * The gap between the background's dots, in canvas pixels, at a detail
+ * (#228). React Flow scales the dots with the zoom: 20 apart at 10 % put a
+ * dot every 2 screen pixels, tens of thousands painted on every frame of a
+ * pan, a grey haze more than a grid. Far out they are spread so that they
+ * stay 10 to 20 screen pixels apart.
+ */
+export function dotGap(detail: Detail): number {
+  if (detail === "farthest") return 120
+  if (detail === "far") return 40
+  return 20
+}
