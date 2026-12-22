@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest"
 import {
   fieldErrorsFrom,
   formErrorFrom,
+  holdsEmail,
   validateEmail,
   validateLoginPassword,
   validateNewPassword,
+  validateRepeat,
 } from "@/features/auth/validation"
 import { ApiError, NetworkError } from "@/lib/api/errors"
 
@@ -51,6 +53,48 @@ describe("validateNewPassword", () => {
 
   it.each(["12345678", "x".repeat(128), "        "])("accepts %j", (value) => {
     expect(validateNewPassword(value)).toBeNull()
+  })
+})
+
+describe("holdsEmail (#207, as holds_email on the server)", () => {
+  it.each([
+    ["annabelle@example.com", "annabelle@example.com"],
+    ["x-ANNABELLE@Example.com-1", "annabelle@example.com"],
+    ["annabelle2024!", "annabelle@example.com"],
+    ["annabelle-77", "annabelle+todo@example.com"],
+  ])("finds the email in %j", (password, email) => {
+    expect(holdsEmail(password, email)).toBe(true)
+  })
+
+  it.each([
+    ["jovial meadow walk", "jo@example.com"],
+    ["violet tram ladder", "annabelle@example.com"],
+    ["anything at all", ""],
+  ])("lets %j through", (password, email) => {
+    expect(holdsEmail(password, email)).toBe(false)
+  })
+
+  it("is a rule of a new password once the email is known", () => {
+    expect(validateNewPassword("annabelle2024!", "annabelle@example.com")).toBe(
+      "The password must not contain your email."
+    )
+    expect(validateNewPassword("annabelle2024!")).toBeNull()
+  })
+
+  it("accepts a passphrase of 128 characters with no digits or capitals", () => {
+    expect(validateNewPassword("a".repeat(120) + " b c d e")).toBeNull()
+  })
+})
+
+describe("validateRepeat", () => {
+  const repeat = validateRepeat("password", "Repeat the password.")
+
+  it("asks for the repeat, then for a match", () => {
+    expect(repeat("", { password: "long-enough" })).toBe("Repeat the password.")
+    expect(repeat("long-enougj", { password: "long-enough" })).toBe(
+      "The passwords differ."
+    )
+    expect(repeat("long-enough", { password: "long-enough" })).toBeNull()
   })
 })
 

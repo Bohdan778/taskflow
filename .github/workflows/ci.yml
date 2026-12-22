@@ -158,6 +158,9 @@ jobs:
       # canvas performance check log in more often than the 30 a quarter
       # hour one address may (#236).
       RATE_LIMIT_LOGIN_PER_IP: "500"
+      # Everything stays on this runner: new passwords are not looked up in
+      # Pwned Passwords (#207).
+      PWNED_PASSWORDS_ENABLED: "false"
       # The API's log reaches its file line by line, so the "API log" step
       # shows it to the end even when a step before it failed.
       PYTHONUNBUFFERED: "1"

@@ -1,8 +1,12 @@
 import { ApiError, NetworkError } from "@/lib/api/errors"
 
-// Same limits as UserCreate in app/schemas/user.py.
+// Same limits as NewPassword in app/modules/auth/schemas.py.
 export const PASSWORD_MIN_LENGTH = 8
 export const PASSWORD_MAX_LENGTH = 128
+// A shorter name before the "@" is in too many words to refuse, as on the
+// server (EMAIL_NAME_MIN in app/modules/auth/passwords.py).
+const EMAIL_NAME_MIN = 4
+export const CONTAINS_EMAIL = "The password must not contain your email."
 
 /**
  * A quick shape check (something@domain.tld) so typos are caught before a
@@ -21,7 +25,11 @@ export function validateLoginPassword(value: string): string | null {
   return value ? null : "Enter your password."
 }
 
-export function validateNewPassword(value: string): string | null {
+/**
+ * The rules of a new password the browser can check (#207). Whether it is
+ * common or has leaked is the server's call, with its own lists.
+ */
+export function validateNewPassword(value: string, email = ""): string | null {
   if (!value) return "Enter a password."
   if (value.length < PASSWORD_MIN_LENGTH) {
     return `Use at least ${PASSWORD_MIN_LENGTH} characters.`
@@ -29,7 +37,30 @@ export function validateNewPassword(value: string): string | null {
   if (value.length > PASSWORD_MAX_LENGTH) {
     return `Use at most ${PASSWORD_MAX_LENGTH} characters.`
   }
+  if (holdsEmail(value, email)) return CONTAINS_EMAIL
   return null
+}
+
+/**
+ * Whether the password holds the email, or the name before its "@" (the
+ * part before a "+" tag, of 4 letters or more), in any case: the same rule
+ * as the server's holds_email.
+ */
+export function holdsEmail(password: string, email: string): boolean {
+  const address = email.trim().toLowerCase()
+  if (!address) return false
+  const lower = password.toLowerCase()
+  if (lower.includes(address)) return true
+  const name = address.split("@")[0]!.split("+")[0]!
+  return name.length >= EMAIL_NAME_MIN && lower.includes(name)
+}
+
+/** A repeat of the field `of`, checked before the form is sent. */
+export function validateRepeat(of: string, empty: string) {
+  return (value: string, values: Record<string, string>): string | null => {
+    if (!value) return empty
+    return value === values[of] ? null : "The passwords differ."
+  }
 }
 
 export type AuthField = "email" | "password"

@@ -29,15 +29,29 @@ function email() {
 function password() {
   return screen.getByLabelText("Password")
 }
+function repeat() {
+  return screen.getByLabelText("Repeat password")
+}
 function submit() {
   return screen.getByRole("button", { name: "Create account" })
 }
 
-async function fillAndSubmit(emailValue: string, passwordValue: string) {
+async function fillAndSubmit(
+  emailValue: string,
+  passwordValue: string,
+  repeatValue = passwordValue
+) {
   const user = userEvent.setup()
   await user.type(email(), emailValue)
   await user.type(password(), passwordValue)
+  if (repeatValue) await user.type(repeat(), repeatValue)
   await user.click(submit())
+}
+
+/** The meter's words and tip, once the estimator has loaded. */
+async function strengthText() {
+  const level = await screen.findByText(/^Strength:/, {}, { timeout: 10_000 })
+  return level.closest("[aria-live]")!.textContent
 }
 
 function requestsTo(
@@ -50,14 +64,152 @@ function requestsTo(
 }
 
 describe("RegisterPage", () => {
-  it("states the password rule up front", async () => {
+  it("states the password rules up front", async () => {
     renderApp("/register")
 
+    expect(await screen.findByText("8 to 128 characters")).toBeInTheDocument()
+    // Read out with the field, before anything goes wrong; no rule about
+    // capitals, digits or symbols (#207).
+    expect(password()).toHaveAccessibleDescription(
+      "8 to 128 characters, not yet Not a common password, not yet"
+    )
+  })
+
+  it("marks each rule once it is met", async () => {
+    renderApp("/register")
+    await screen.findByRole("heading", { level: 1, name: "Register" })
+
+    await userEvent.type(email(), "annabelle@example.com")
+    await userEvent.type(password(), "violet tram ladder 42")
+
+    await waitFor(() =>
+      expect(password()).toHaveAccessibleDescription(
+        "8 to 128 characters, done Not a common password, done" +
+          " Does not contain your email, done"
+      )
+    )
+  })
+
+  it("shows how strong the password is as it is typed, in words", async () => {
+    renderApp("/register")
+    await screen.findByRole("heading", { level: 1, name: "Register" })
+
+    await userEvent.type(password(), "password")
+    expect(await strengthText()).toMatch(/^Strength: Very weak\./)
+    // The meter is a live region: the change is announced.
     expect(
-      await screen.findByText("At least 8 characters.")
+      screen.getByText(/^Strength:/).closest("[aria-live]")
+    ).toHaveAttribute("aria-live", "polite")
+
+    await userEvent.clear(password())
+    await userEvent.type(password(), "violet tram ladder 42")
+    await waitFor(() =>
+      expect(screen.getByText(/^Strength:/).textContent).toBe(
+        "Strength: Strong."
+      )
+    )
+  }, 20_000)
+
+  it("gives a tip for a weak password", async () => {
+    renderApp("/register")
+    await screen.findByRole("heading", { level: 1, name: "Register" })
+
+    await userEvent.type(password(), "12345678")
+
+    expect(await strengthText()).toMatch(/heavily used password/)
+    expect(
+      screen.getByText("Not a common password", { exact: false })
+    ).toHaveTextContent("Not a common password, not yet")
+  }, 20_000)
+
+  it("refuses a password holding the email before sending anything", async () => {
+    const fetchMock = stubRegister(created)
+    renderApp("/register")
+
+    await fillAndSubmit("annabelle@example.com", "annabelle-2024!")
+
+    expect(
+      screen.getByText("The password must not contain your email.")
     ).toBeInTheDocument()
-    // Read out with the field, before anything goes wrong.
-    expect(password()).toHaveAccessibleDescription("At least 8 characters.")
+    expect(password()).toHaveFocus()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("does not send passwords that differ, and says so by the repeat", async () => {
+    const fetchMock = stubRegister(created)
+    renderApp("/register")
+
+    await fillAndSubmit("ann@example.com", "long-enough", "long-enougj")
+
+    expect(screen.getByText("The passwords differ.")).toBeInTheDocument()
+    expect(repeat()).toHaveAttribute("aria-invalid", "true")
+    expect(repeat()).toHaveAccessibleDescription("The passwords differ.")
+    expect(repeat()).toHaveFocus()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("asks for the repeat when it is empty", async () => {
+    const fetchMock = stubRegister(created)
+    renderApp("/register")
+
+    await fillAndSubmit("ann@example.com", "long-enough", "")
+
+    expect(screen.getByText("Repeat the password.")).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("clears the repeat's error once the passwords match", async () => {
+    stubRegister(created)
+    renderApp("/register")
+    await fillAndSubmit("ann@example.com", "long-enough", "long-enougj")
+
+    await userEvent.type(repeat(), "{Backspace}h")
+
+    expect(screen.queryByText("The passwords differ.")).toBeNull()
+  })
+
+  it("shows a common or leaked password the server refuses by the field", async () => {
+    stubRegister(() =>
+      json(422, {
+        error: {
+          code: "weak_password",
+          message: "The password is not allowed",
+          details: [
+            {
+              loc: ["body", "password"],
+              msg: "This password has appeared in a data breach. Choose a different one.",
+              type: "password_breached",
+            },
+          ],
+        },
+      })
+    )
+    renderApp("/register")
+
+    await fillAndSubmit("ann@example.com", "sunflower-river-7")
+
+    expect(
+      await screen.findByText(
+        "This password has appeared in a data breach. Choose a different one."
+      )
+    ).toBeInTheDocument()
+    expect(password()).toHaveAttribute("aria-invalid", "true")
+    expect(password()).toHaveFocus()
+  })
+
+  it("takes a long passphrase", async () => {
+    const fetchMock = stubRegister(created)
+    renderApp("/register")
+    const phrase = "the quick brown fox naps under a warm lamp by the sea"
+
+    await fillAndSubmit("ann@example.com", phrase)
+
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+    const [register] = requestsTo(fetchMock, "/api/v1/auth/register")
+    expect(await register!.json()).toEqual({
+      email: "ann@example.com",
+      password: phrase,
+    })
   })
 
   it("describes the password field by its error once there is one", async () => {
@@ -226,6 +378,7 @@ describe("RegisterPage", () => {
     await screen.findByRole("heading", { level: 1, name: "Register" })
     expect(email()).toHaveAttribute("autocomplete", "email")
     expect(password()).toHaveAttribute("autocomplete", "new-password")
+    expect(repeat()).toHaveAttribute("autocomplete", "new-password")
   })
 
   it("links to login and keeps the page to return to", async () => {
