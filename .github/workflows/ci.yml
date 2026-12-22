@@ -502,8 +502,10 @@ jobs:
       # already taken is skipped, and who holds it is printed.
       - name: Hold the host's ports 80 and 443, as some runners do (#375)
         run: |
-          echo "Listening on 80 and 443 before this step:"
-          sudo ss -ltunp '( sport = :80 or sport = :443 )'
+          # Caddy's CI ports too: if they are ever taken, the log says by whom.
+          ports='( sport = :80 or sport = :443 or sport = :8081 or sport = :8443 )'
+          echo "Listening on 80, 443, 8081 and 8443 before this step:"
+          sudo ss -ltunp "$ports"
           log=$RUNNER_TEMP/hold-ports.log
           sudo nohup python3 -c '
           import socket, time
@@ -529,8 +531,8 @@ jobs:
           done
           cat "$log"
           grep -q '^holding' "$log"
-          echo "Listening on 80 and 443 now:"
-          sudo ss -ltunp '( sport = :80 or sport = :443 )'
+          echo "Listening now:"
+          sudo ss -ltunp "$ports"
       - name: Start the stack and wait for healthy services
         run: docker compose up --detach --build --wait --wait-timeout 300 api frontend worker caddy
       - name: Every service has a restart policy and a health check or none on purpose
