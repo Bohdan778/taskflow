@@ -149,8 +149,7 @@ function ProjectsTab({
  * with a search and filters by project and status. A task goes onto the
  * canvas by dragging it there, or by its "Add to canvas" button: no action
  * needs dragging only (spec 6.10).
- */
-/**
+ *
  * Memoised (#228): the editor draws again on every pointer move of a drag,
  * and the panel's rows (every task not on the canvas) need not.
  */
