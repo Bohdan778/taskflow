@@ -24,7 +24,9 @@ import { useEffect, type RefObject } from "react"
  * Relies on React Flow's DOM (checked with @xyflow/react 12.12): the pane
  * is `.react-flow__pane`, inside `.react-flow__renderer`, where d3-zoom
  * listens; the layers are the renderer's siblings, so what is passed on
- * never comes back through them.
+ * never comes back through them. The events are sent to the pane itself,
+ * so React Flow's `nowheel` and `nopan` classes are not looked for under
+ * the pointer: nothing with them may lie over a tool's layer.
  */
 export function passViewGestures(layer: HTMLElement): () => void {
   const pane = () =>
