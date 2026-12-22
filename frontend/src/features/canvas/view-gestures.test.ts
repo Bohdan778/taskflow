@@ -76,6 +76,33 @@ describe("passViewGestures", () => {
     expect(event.defaultPrevented).toBe(true)
   })
 
+  it("keeps the wheel from a left press on the layer to its release, whatever the wheel says of the buttons", () => {
+    // Some browsers (and Playwright's Chromium) send the wheel with
+    // buttons 0 while the left button is down.
+    layer.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1 })
+    )
+    const during = wheel({ deltaY: 40, buttons: 0 })
+    layer.dispatchEvent(during)
+    layer.dispatchEvent(press({ button: 1, buttons: 4 }))
+    expect(got).toHaveLength(0)
+    expect(during.defaultPrevented).toBe(true)
+
+    // Released outside the layer (no pointer capture): the window hears it.
+    window.dispatchEvent(new PointerEvent("pointerup", { button: 0 }))
+    layer.dispatchEvent(wheel({ deltaY: 40 }))
+    expect(got).toHaveLength(1)
+  })
+
+  it("ends the press on a cancelled pointer too", () => {
+    layer.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1 })
+    )
+    layer.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }))
+    layer.dispatchEvent(wheel({ deltaY: 40 }))
+    expect(got).toHaveLength(1)
+  })
+
   it("passes the middle button's press on to the pane, which pans", () => {
     const event = press({ button: 1, buttons: 4, clientX: 50, clientY: 60 })
     layer.dispatchEvent(event)

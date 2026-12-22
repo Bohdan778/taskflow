@@ -9,10 +9,13 @@ import { useEffect, type RefObject } from "react"
  * (a trackpad's pinch) and pans with the middle button as with the Select
  * tool; the left button stays the tool's.
  *
- * While the left button is down (a stroke or a frame being drawn) the wheel
- * and the middle button move nothing: a layer keeps its points in screen
- * pixels until the press ends, so a view moved under them would put what is
- * drawn somewhere else.
+ * While the left button is down on the layer (a stroke or a frame being
+ * drawn) the wheel and the middle button move nothing: a layer keeps its
+ * points in screen pixels until the press ends, so a view moved under them
+ * would put what is drawn somewhere else. The press is followed from the
+ * layer's own pointerdown to the release, not read from the wheel's
+ * `buttons` alone: some browsers (and Playwright's Chromium) send the wheel
+ * with buttons 0 while the button is down.
  *
  * The listeners are the DOM's own, not React's: React's wheel listener is
  * passive, and without preventDefault Ctrl + wheel would zoom the page.
@@ -22,8 +25,18 @@ export function passViewGestures(layer: HTMLElement): () => void {
   const pane = () =>
     layer.closest(".react-flow")?.querySelector(".react-flow__pane") ?? null
 
+  // The left button went down on the layer and has not come up yet.
+  let pressed = false
+  const onPress = (event: PointerEvent) => {
+    if (event.button === 0) pressed = true
+  }
+  const onRelease = () => {
+    pressed = false
+  }
+  const drawing = (event: MouseEvent) => pressed || (event.buttons & 1) !== 0
+
   const onWheel = (event: WheelEvent) => {
-    if (event.buttons & 1) {
+    if (drawing(event)) {
       event.preventDefault()
       return
     }
@@ -45,7 +58,7 @@ export function passViewGestures(layer: HTMLElement): () => void {
   // Only the middle button: the canvas pans with it (panOnDrag={[1]}); the
   // right one keeps the page's own menu.
   const onMouseDown = (event: MouseEvent) => {
-    if (event.button !== 1 || event.buttons & 1) return
+    if (event.button !== 1 || drawing(event)) return
     const target = pane()
     if (!target) return
     event.preventDefault()
@@ -53,9 +66,23 @@ export function passViewGestures(layer: HTMLElement): () => void {
     target.dispatchEvent(new MouseEvent("mousedown", mouseInit(event)))
   }
 
+  // Capture: the choices over the hint stop the press from bubbling, but
+  // a press there is a left press too.
+  layer.addEventListener("pointerdown", onPress, true)
+  layer.addEventListener("pointercancel", onRelease)
+  layer.addEventListener("lostpointercapture", onRelease)
+  // A press without pointer capture (Connector on empty space) may end
+  // outside the layer.
+  window.addEventListener("pointerup", onRelease)
+  window.addEventListener("pointercancel", onRelease)
   layer.addEventListener("wheel", onWheel, { passive: false })
   layer.addEventListener("mousedown", onMouseDown)
   return () => {
+    layer.removeEventListener("pointerdown", onPress, true)
+    layer.removeEventListener("pointercancel", onRelease)
+    layer.removeEventListener("lostpointercapture", onRelease)
+    window.removeEventListener("pointerup", onRelease)
+    window.removeEventListener("pointercancel", onRelease)
     layer.removeEventListener("wheel", onWheel)
     layer.removeEventListener("mousedown", onMouseDown)
   }
