@@ -31,7 +31,7 @@ type Props = {
  */
 export function NewPasswordHelp({ password, email = "", rulesId }: Props) {
   const typed = useDeferredValue(password)
-  const strength = useStrength(typed, email)
+  const { strength, failed } = useStrength(typed, email)
 
   const lengthOk =
     typed.length >= PASSWORD_MIN_LENGTH && typed.length <= PASSWORD_MAX_LENGTH
@@ -40,12 +40,15 @@ export function NewPasswordHelp({ password, email = "", rulesId }: Props) {
       label: `${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters`,
       met: lengthOk,
     },
-    {
+  ]
+  // Without the estimator the browser cannot tell: the server still checks.
+  if (!failed) {
+    rules.push({
       label: "Not a common password",
       // Unknown until the estimator has loaded and something is typed.
       met: typed && strength ? !strength.common : null,
-    },
-  ]
+    })
+  }
   if (email.trim()) {
     rules.push({
       label: "Does not contain your email",
@@ -90,29 +93,34 @@ export function NewPasswordHelp({ password, email = "", rulesId }: Props) {
 }
 
 /** The estimate of `password`, once the estimator has loaded (the first
- * time something is typed); null before, or if it could not load. */
-function useStrength(password: string, email: string): Strength | null {
+ * time something is typed); null before. `failed`: it could not load. */
+function useStrength(
+  password: string,
+  email: string
+): { strength: Strength | null; failed: boolean } {
   const [estimate, setEstimate] = useState<Estimate | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    if (!password || estimate) return
+    if (!password || estimate || failed) return
     let live = true
     loadStrength().then(
       (loaded) => live && setEstimate(() => loaded),
       // The meter is a guide: without it the rules and the server still hold.
-      () => {}
+      () => live && setFailed(true)
     )
     return () => {
       live = false
     }
-  }, [password, estimate])
+  }, [password, estimate, failed])
 
-  return useMemo(() => {
+  const strength = useMemo(() => {
     if (!estimate || !password) return null
     const address = email.trim().toLowerCase()
     const inputs = address ? [address, address.split("@")[0]!] : []
     return estimate(password, inputs)
   }, [estimate, password, email])
+  return { strength, failed }
 }
 
 const SEGMENTS = 4
