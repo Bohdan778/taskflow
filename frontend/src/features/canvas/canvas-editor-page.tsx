@@ -355,6 +355,7 @@ import {
   readViewport,
   storeViewport,
 } from "@/features/canvas/viewport"
+import { useViewGestures } from "@/features/canvas/view-gestures"
 import {
   useBoardTasks,
   useChangeTaskProject,
@@ -1084,6 +1085,7 @@ function FrameDrawer({
   const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
   const [shift, setShift] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const local = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect()
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -1095,6 +1097,7 @@ function FrameDrawer({
   return (
     <div
       ref={box}
+      data-tool-layer
       // Inside React Flow, above the nodes (4) and under its panels (5): the
       // tool bar, zoom buttons and selection bar stay usable.
       className="absolute inset-0 z-[4] cursor-crosshair touch-none"
@@ -1264,8 +1267,12 @@ function Placer({
   hint: string
   onPlace(point: { x: number; y: number }): void
 }) {
+  const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   return (
     <div
+      ref={box}
+      data-tool-layer
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
       className="absolute inset-0 z-[4] cursor-crosshair touch-none"
       onPointerDown={(event) => {
@@ -1329,6 +1336,7 @@ function PenLayer({
 }) {
   const zoom = useStore((state) => state.transform[2])
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const points = useRef<{ x: number; y: number }[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const show = (straight: boolean) => {
@@ -1347,6 +1355,7 @@ function PenLayer({
   return (
     <div
       ref={box}
+      data-tool-layer
       data-testid="pen-layer"
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
       className="absolute inset-0 z-[4] cursor-crosshair touch-none"
@@ -1462,6 +1471,7 @@ function EraserLayer({
   onCancel(): void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const last = useRef<{ x: number; y: number } | null>(null)
   const [ring, setRing] = useState<{ x: number; y: number } | null>(null)
   // The tool put away mid-press (Esc, another tool): what it touched stays.
@@ -1473,6 +1483,7 @@ function EraserLayer({
   return (
     <div
       ref={box}
+      data-tool-layer
       data-testid="eraser-layer"
       className="absolute inset-0 z-[4] cursor-none touch-none"
       onPointerDown={(event) => {
@@ -1537,6 +1548,7 @@ function ConnectorDrawer({
   } | null>(null)
   const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const local = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect()
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -1544,6 +1556,7 @@ function ConnectorDrawer({
   return (
     <div
       ref={box}
+      data-tool-layer
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
       className="absolute inset-0 z-[4] cursor-crosshair touch-none"
       onPointerDown={(event) => {
