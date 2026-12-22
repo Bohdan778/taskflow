@@ -5069,16 +5069,9 @@ function Editor({
             nodesDraggable={!viewOnly}
             nodesConnectable={!viewOnly}
             elementsSelectable={!viewOnly}
-            // While the view moves, the items are one layer the browser
-            // only shifts and scales, not painted again on every frame
-            // (#228): a pan over 500 items went from 16 to … fps at 4x CPU.
-            // At the end the layer goes, and the items are painted sharp at
-            // the new zoom.
-            onMoveStart={() => paneRef.current?.setAttribute("data-moving", "")}
-            onMoveEnd={(_, viewport: Viewport) => {
-              paneRef.current?.removeAttribute("data-moving")
+            onMoveEnd={(_, viewport: Viewport) =>
               storeViewport(canvasId, viewport)
-            }}
+            }
             defaultViewport={initialViewport ?? undefined}
             fitView={initialViewport === null && items.length > 0}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
