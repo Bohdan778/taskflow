@@ -20,6 +20,8 @@ class FakePwned:
     leaked: dict[str, int] = field(default_factory=dict)  # password -> times seen
     # Answer every request with this status instead.
     broken: int | None = None
+    # Answer every request with these bytes instead (a broken body).
+    raw: bytes | None = None
     # Wait this long before answering, in seconds.
     delay: float = 0
     # Every prefix asked for, and whether padding was asked for.
@@ -41,6 +43,8 @@ class FakePwned:
             await asyncio.sleep(self.delay)
         if self.broken is not None:
             return web.Response(status=self.broken, text="<html>down</html>")
+        if self.raw is not None:
+            return web.Response(body=self.raw, content_type="text/plain", charset="utf-8")
         lines = [
             f"{digest[5:]}:{count}"
             for password, count in self.leaked.items()

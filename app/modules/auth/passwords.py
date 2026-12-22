@@ -90,16 +90,26 @@ async def is_leaked(password: str) -> bool:
         ):
             response.raise_for_status()
             body = await response.text()
-    except (aiohttp.ClientError, TimeoutError) as e:
-        # Neither the password nor its hash goes into the log.
+        return _count_in(body, suffix) > 0
+    except Exception as e:
+        # Whatever went wrong (no answer, an error, a body that is not what
+        # the API sends), registration goes on. Neither the password nor its
+        # hash goes into the log.
         logger.warning("Pwned Passwords did not answer, password not checked: %s", type(e).__name__)
         return False
+
+
+def _count_in(body: str, suffix: str) -> int:
+    """How often the range answer has seen `suffix`; 0 for a padding entry
+    or none. Raises ValueError on a count that is no plain number."""
     for line in body.splitlines():
         found, _, count = line.strip().partition(":")
         if found.upper() == suffix:
-            # Padding entries come with a count of 0.
-            return count.strip().isdigit() and int(count) > 0
-    return False
+            count = count.strip()
+            if not (count.isascii() and count.isdigit()):
+                raise ValueError("not a count")
+            return int(count)
+    return 0
 
 
 async def check_new(password: str, email: str) -> None:

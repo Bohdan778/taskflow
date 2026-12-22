@@ -155,6 +155,21 @@ async def test_registration_goes_on_when_the_leak_service_fails(client, pwned, s
     assert (await _register(client, GOOD)).status_code == 201
 
 
+async def test_registration_goes_on_when_the_leak_service_answers_garbage(client, pwned):
+    """Not text in UTF-8: no 500, the password is not held up."""
+    pwned.raw = b"\xff\xfe\x00broken"
+
+    assert (await _register(client, GOOD)).status_code == 201
+
+
+async def test_a_count_that_is_no_number_is_no_leak(client, pwned):
+    """ "²" passes str.isdigit() but int() refuses it."""
+    suffix = hashlib.sha1(GOOD.encode()).hexdigest().upper()[5:]
+    pwned.raw = f"{suffix}:\u00b2".encode()
+
+    assert (await _register(client, GOOD)).status_code == 201
+
+
 async def test_registration_goes_on_when_the_leak_service_is_slow(client, pwned, monkeypatch):
     from app.core.config import settings
 
