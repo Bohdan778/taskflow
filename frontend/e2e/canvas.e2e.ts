@@ -1005,49 +1005,7 @@ test("the wheel and the middle button move the view under every tool", async ({
   await expect.poll(async () => (await wheels()).layer).toBe(1)
   expect((await wheels()).pane, "a wheel passed on mid-stroke").toBe(0)
   expect.soft(await view(page), "view after the wheel").toEqual(drawing)
-  // DIAG #356: who moves the view after the release
-  const logs: string[] = []
-  page.on("console", (m) => logs.push(m.text()))
-  await page.evaluate(() => {
-    const g = globalThis as unknown as Record<string, any>
-    let proto = Object.getPrototypeOf(
-      g.document.querySelector(".react-flow__viewport").style
-    )
-    while (proto && !Object.getOwnPropertyDescriptor(proto, "transform"))
-      proto = Object.getPrototypeOf(proto)
-    g.console.log("DIAG proto " + (proto ? proto.constructor.name : "none"))
-    const d = Object.getOwnPropertyDescriptor(proto, "transform")!
-    const focus = g.HTMLElement.prototype.focus
-    g.HTMLElement.prototype.focus = function (...a: unknown[]) {
-      g.console.log(
-        "DIAG focus() " + this.className + " " + new g.Error().stack
-      )
-      return focus.apply(this, a)
-    }
-    Object.defineProperty(proto, "transform", {
-      configurable: true,
-      get: d.get,
-      set(v: string) {
-        if (String(v).includes("translate"))
-          g.console.log("DIAG transform " + v + " " + new g.Error().stack)
-        d.set!.call(this, v)
-      },
-    })
-    g.document.addEventListener(
-      "focusin",
-      (e: any) =>
-        g.console.log(
-          "DIAG focusin " +
-            e.target.className +
-            " fv=" +
-            e.target.matches(":focus-visible")
-        ),
-      true
-    )
-  })
   await page.mouse.up()
-  await page.waitForTimeout(500)
-  for (const l of logs) console.log(l.slice(0, 1500))
   await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(1)
   expect(await view(page), "view after the release").toEqual(drawing)
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
