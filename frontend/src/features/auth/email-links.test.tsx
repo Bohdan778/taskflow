@@ -124,6 +124,18 @@ describe("Set a new password", () => {
     })
   })
 
+  it("drops the token from the address at once", async () => {
+    stubApi({})
+    const { router } = renderApp("/reset-password#token=abc123")
+    await screen.findByRole("heading", { name: "Set a new password" })
+    await waitFor(() => expect(router.state.location.hash).toBe(""))
+    expect(router.state.location.pathname).toBe("/reset-password")
+    // The form still has it.
+    expect(
+      screen.queryByText(/This link is invalid or has expired/)
+    ).not.toBeInTheDocument()
+  })
+
   it("shows the server's refusal of the new password beside the field", async () => {
     stubApi({
       "POST /api/v1/auth/reset-password": () =>

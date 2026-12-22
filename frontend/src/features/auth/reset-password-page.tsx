@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query"
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Link, useLocation, useNavigate } from "react-router"
 
 import {
@@ -36,8 +36,13 @@ const LINK_INVALID =
 export function ResetPasswordPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  // Read once: the hash is dropped from the address below.
+  // Read once, then dropped from the address: the link works for a while,
+  // and the history entry must not keep it.
   const [token] = useState(() => tokenFromHash(location.hash))
+  const { pathname, search, hash } = location
+  useEffect(() => {
+    if (hash) void navigate({ pathname, search }, { replace: true })
+  }, [hash, pathname, search, navigate])
   const form = useAuthForm(
     {
       new_password: (value) => validateNewPassword(value),
