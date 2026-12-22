@@ -205,11 +205,11 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
     })
   }
 
-  const serverFields = serverErrors(update.error, {})
+  // A failed save no field says: not a refusal, or one of fields edited
+  // since (#381 review), so the form says it was not saved. An edit resets
+  // the failure, so this goes as soon as the form is changed.
   const formError =
-    update.isError &&
-    Object.keys(serverFields).length === 0 &&
-    Object.keys(errors).length === 0
+    update.isError && Object.keys(errors).length === 0
       ? describeError(update.error)
       : null
 

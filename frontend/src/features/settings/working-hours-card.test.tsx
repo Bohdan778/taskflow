@@ -327,6 +327,10 @@ describe("Working hours card", () => {
     expect(days(region)).toHaveAccessibleDescription(
       "Default: Monday to Friday."
     )
+    // Still, nothing was saved: the form says so (#381 review).
+    expect(within(region).getByRole("alert")).toHaveTextContent(
+      "Request validation failed"
+    )
   })
 
   it("works without Telegram", async () => {
