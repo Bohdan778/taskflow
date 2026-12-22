@@ -11,7 +11,7 @@
           "auth"
         ],
         "summary": "Register",
-        "description": "Every attempt counts against the client address's limit (#236).",
+        "description": "Every attempt counts against the client address's limit (#236). A\ncommon or leaked password, or one holding the email, is refused (#207).",
         "operationId": "register_api_v1_auth_register_post",
         "requestBody": {
           "content": {
@@ -34,22 +34,22 @@
               }
             }
           },
+          "422": {
+            "description": "Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -115,7 +115,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "Set a new password, given the current one, and end every session of\nthe user, on every device (#237); Telegram and Google Calendar are\ndisconnected too (#313). The answer is a new token for this\ndevice. A wrong current password is a 400, not a 401: the token itself\nis fine. Attempts are limited per user from all devices and addresses\n(#236), counted before the password is checked, and a success starts the\ncount again.",
+        "description": "Set a new password, given the current one, and end every session of\nthe user, on every device (#237); Telegram and Google Calendar are\ndisconnected too (#313). The answer is a new token for this\ndevice. A wrong current password is a 400, not a 401: the token itself\nis fine. Attempts are limited per user from all devices and addresses\n(#236), counted before the password is checked, and a success starts the\ncount again. The new password follows the rules of registration (#207),\njudged once the current password is right; a refused one starts the count\nagain too, as the current password was right.",
         "operationId": "change_password_api_v1_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -141,22 +141,22 @@
           "400": {
             "description": "The current password is wrong (error code wrong_password)"
           },
+          "422": {
+            "description": "Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
             "headers": {
               "Retry-After": {
                 "schema": {
                   "type": "integer"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

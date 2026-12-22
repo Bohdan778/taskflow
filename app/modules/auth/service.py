@@ -7,8 +7,9 @@ Telegram, a Telegram link not yet finished, and the connected Google
 Calendar, whose sync would send the user's schedule to whoever connected it.
 After committing, the caller gives up the Google access (give_up_google).
 
-EmailTaken is the users module's exception, re-exported so that the auth
-router depends on this service only."""
+EmailTaken is the users module's exception and WeakPassword that of the
+password rules (#207), re-exported so that the auth router depends on this
+service only."""
 
 import logging
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from app.core.security import (
     verify_password,
     verify_password_of_nobody,
 )
+from app.modules.auth import passwords
 from app.modules.auth.models import RevokedToken
 from app.modules.integrations import service as integrations_service
 from app.modules.integrations.service import GoogleAccess
@@ -33,6 +35,7 @@ from app.modules.users import service as user_service
 from app.modules.users.models import User
 
 EmailTaken = user_service.EmailTaken
+WeakPassword = passwords.WeakPassword
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +55,8 @@ SessionEnded = user_service.SessionEnded
 
 async def register(session: AsyncSession, email: str, password: str) -> User:
     """Add a user with a hashed password and default settings.
-    Raises EmailTaken."""
+    Raises WeakPassword (#207), or EmailTaken."""
+    await passwords.check_new(password, email)
     return await user_service.register_user(session, email, await hash_password(password))
 
 
@@ -113,9 +117,11 @@ async def change_password(
     tokens stop working, on this device too, and Telegram and Google
     Calendar are disconnected (#313). Returns a token for this device to go
     on with, and the Google access to give up after committing. Raises
-    WrongPassword, or SessionEnded."""
+    WrongPassword, WeakPassword (#207: the same rules as at registration,
+    judged only once the current password is right), or SessionEnded."""
     if not await verify_password(user.password_hash, current):
         raise WrongPassword
+    await passwords.check_new(new, user.email)
     version = await _new_token_version(session, user, password_hash=await hash_password(new))
     return create_access_token(user.id, version), await _disconnect(session, user.id)
 

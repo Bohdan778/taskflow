@@ -9,7 +9,7 @@ from sqlalchemy import text
 from tests.locks import run_after_commit_of
 
 URL = "/api/v1/auth/register"
-PASSWORD = "password123"
+PASSWORD = "tram-violet-36"
 
 
 async def _user_count(db_engine) -> int:

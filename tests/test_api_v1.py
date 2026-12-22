@@ -41,7 +41,7 @@ async def test_users_me_requires_auth(client):
 
 async def test_http_error_uses_unified_format(client, user):
     r = await client.post(
-        "/api/v1/auth/register", json={"email": user["email"], "password": "password123"}
+        "/api/v1/auth/register", json={"email": user["email"], "password": "tram-violet-36"}
     )
     assert r.status_code == 409
     assert r.json() == {

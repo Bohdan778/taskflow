@@ -15,7 +15,8 @@ export interface paths {
         put?: never;
         /**
          * Register
-         * @description Every attempt counts against the client address's limit (#236).
+         * @description Every attempt counts against the client address's limit (#236). A
+         *     common or leaked password, or one holding the email, is refused (#207).
          */
         post: operations["register_api_v1_auth_register_post"];
         delete?: never;
@@ -72,7 +73,9 @@ export interface paths {
          *     device. A wrong current password is a 400, not a 401: the token itself
          *     is fine. Attempts are limited per user from all devices and addresses
          *     (#236), counted before the password is checked, and a success starts the
-         *     count again.
+         *     count again. The new password follows the rules of registration (#207),
+         *     judged once the current password is right; a refused one starts the count
+         *     again too, as the current password was right.
          */
         post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
@@ -2517,7 +2520,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2606,7 +2609,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -4,7 +4,6 @@ import { Link, useLocation, useNavigate } from "react-router"
 
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -14,14 +13,15 @@ import { AuthCard } from "@/features/auth/auth-card"
 import { FormErrorAlert, SubmitButton } from "@/features/auth/form-parts"
 import { safeFrom } from "@/features/auth/guest-only"
 import type { LoginState } from "@/features/auth/login-page"
+import { NewPasswordHelp } from "@/features/auth/new-password-help"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
 import {
   fieldErrorsFrom,
   formErrorFrom,
-  PASSWORD_MIN_LENGTH,
   validateEmail,
   validateNewPassword,
+  validateRepeat,
 } from "@/features/auth/validation"
 import { api, ApiError, type components } from "@/lib/api"
 import { tokenStore } from "@/lib/auth/token-store"
@@ -49,10 +49,20 @@ export function RegisterPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const from = safeFrom(location.state)
-  const form = useAuthForm({
-    email: validateEmail,
-    password: validateNewPassword,
-  })
+  const form = useAuthForm(
+    {
+      email: validateEmail,
+      password: (value, values) => validateNewPassword(value, values.email),
+      confirm_password: validateRepeat("password", "Repeat the password."),
+    },
+    {},
+    {
+      rechecks: {
+        email: ["password"],
+        password: ["confirm_password"],
+      },
+    }
+  )
   const [formError, setFormError] = useState<string | null>(null)
 
   const register = useMutation({
@@ -144,16 +154,29 @@ export function RegisterPage() {
             <FieldLabel htmlFor="password">Password</FieldLabel>
             <PasswordInput
               autoComplete="new-password"
-              {...form.field("password", { hintId: "password-hint" })}
+              {...form.field("password", { hintId: "password-rules" })}
             />
-            {form.errors.password ? (
+            {form.errors.password && (
               <FieldError id="password-error">
                 {form.errors.password}
               </FieldError>
-            ) : (
-              <FieldDescription id="password-hint">
-                At least {PASSWORD_MIN_LENGTH} characters.
-              </FieldDescription>
+            )}
+            <NewPasswordHelp
+              password={form.values.password}
+              email={form.values.email}
+              rulesId="password-rules"
+            />
+          </Field>
+          <Field data-invalid={!!form.errors.confirm_password || undefined}>
+            <FieldLabel htmlFor="confirm_password">Repeat password</FieldLabel>
+            <PasswordInput
+              autoComplete="new-password"
+              {...form.field("confirm_password")}
+            />
+            {form.errors.confirm_password && (
+              <FieldError id="confirm_password-error">
+                {form.errors.confirm_password}
+              </FieldError>
             )}
           </Field>
           <SubmitButton

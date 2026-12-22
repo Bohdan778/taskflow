@@ -26,7 +26,7 @@ async def test_registration_creates_settings_with_utc(client, db_engine, user):
 
 async def test_duplicate_email_still_409(client, db_engine, user):
     r = await client.post(
-        "/api/v1/auth/register", json={"email": user["email"], "password": "password123"}
+        "/api/v1/auth/register", json={"email": user["email"], "password": "tram-violet-36"}
     )
     assert r.status_code == 409, r.text
     assert len(await _sql(db_engine, "SELECT user_id FROM user_settings")) == 1
