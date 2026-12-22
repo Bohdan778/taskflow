@@ -980,8 +980,15 @@ test("the wheel and the middle button move the view under every tool", async ({
       tools.getByRole("button", { name, exact: true })
     ).toHaveAttribute("aria-pressed", "true")
   }
-  // Only the rectangle: nothing drawn or placed.
-  await expect(page.locator(".react-flow__node")).toHaveCount(1)
+  // Nothing drawn or placed: no Quick Create field or text being written,
+  // and the canvas holds only the rectangle (what is panned out of view is
+  // not drawn, so the server says).
+  await expect(page.locator(".react-flow .nowheel")).toHaveCount(0)
+  const kept = await api<{ items: { kind: string }[] }>(
+    `/canvases/${canvas.id}`,
+    { token: auth }
+  )
+  expect(kept.items.map((i) => i.kind)).toEqual(["shape"])
 
   // While the pen's stroke is being drawn the wheel moves nothing, so the
   // stroke ends up where it was drawn.
