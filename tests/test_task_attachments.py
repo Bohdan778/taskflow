@@ -1282,6 +1282,23 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ),
             "not a valid .docx",
         ),
+        # An encoding the parser does not read is a refused file, not a
+        # server error (#372 review).
+        (
+            "encoding.docx",
+            ooxml("word/", document='<?xml version="1.0" encoding="foo"?>' + word("")),
+            "not a valid .docx",
+        ),
+        (
+            "encoding_rels.docx",
+            ooxml(
+                "word/",
+                parts={
+                    DOCUMENT_RELS: b'<?xml version="1.0" encoding="shift_jis"?><Relationships/>'
+                },
+            ),
+            "not a valid .docx",
+        ),
         # The same OLE file compressed (#372 review).
         (
             "nested_deflated_ole.docx",

@@ -373,7 +373,9 @@ def _relationships(part: bytes) -> list[tuple[str, str]] | None:
         return None
     try:
         root = ElementTree.fromstring(part)
-    except ElementTree.ParseError:
+    # A declared encoding the parser does not read raises ValueError or
+    # LookupError (#372 review).
+    except (ElementTree.ParseError, ValueError, LookupError):
         return None
     found = []
     for element in root.iter():
@@ -463,7 +465,8 @@ def _no_doctype(*_: object) -> None:
     raise expat.ExpatError("DOCTYPE")
 
 
-_XML_ERRORS: tuple[type[Exception], ...] = (expat.ExpatError, *_ZIP_ERRORS)
+# LookupError: a declared encoding pyexpat does not know (#372 review).
+_XML_ERRORS: tuple[type[Exception], ...] = (expat.ExpatError, LookupError, *_ZIP_ERRORS)
 
 
 def _scan_xml(data: bytes, names: list[str], scan: Callable[[], _XmlScan]) -> bool:
