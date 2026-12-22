@@ -122,11 +122,25 @@ _UTF8_NAME = 0x800  # flag: the name is UTF-8, not code page 437
 # bytes to hide another local header (30 at least) in.
 _DESCRIPTOR_SIZES = frozenset({12, 16, 20, 24})
 _UNKNOWN_SIZE = 0xFFFFFFFF  # the real size is in the zip64 extra field
+# An extra field that gives an entry another name. Python reads it from
+# 3.12 on and lists the entry under it; LibreOffice reads the raw name.
+_UNICODE_PATH = 0x7075
+
+
+def _has_unicode_path(extra: bytes) -> bool:
+    at = 0
+    while at + 4 <= len(extra):
+        tag, size = struct.unpack_from("<2H", extra, at)
+        if tag == _UNICODE_PATH:
+            return True
+        at += 4 + size
+    return False
 
 
 def _local_headers_match(archive: zipfile.ZipFile, data: bytes) -> bool:
     """Whether the local headers say what the central directory says
-    (#335): every entry's local header starts where the directory says,
+    (#335): no entry is named by a Unicode Path field, every entry's
+    local header starts where the directory says,
     with the same name, method and data descriptor flag, and the entries
     follow one another from the start of the file to the directory with
     nothing between them. No local header can then hide outside the
@@ -136,6 +150,9 @@ def _local_headers_match(archive: zipfile.ZipFile, data: bytes) -> bool:
     at = 0
     for info, next_start in zip(infos, ends, strict=True):
         if info.header_offset != at:
+            return False
+        # The name every check reads must be the raw one (#372 review).
+        if _has_unicode_path(info.extra) or info.filename != info.orig_filename:
             return False
         header = data[at : at + _LOCAL_HEADER.size]
         if len(header) < _LOCAL_HEADER.size:

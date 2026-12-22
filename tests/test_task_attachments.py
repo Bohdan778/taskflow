@@ -6,6 +6,7 @@ import struct
 import time
 import warnings
 import zipfile
+import zlib
 
 import pytest
 from sqlalchemy import text
@@ -126,6 +127,21 @@ def padded(data: bytes) -> bytes:
     record_end = bytearray(data[end : end + 22])
     struct.pack_into("<L", record_end, 16, start + len(gap))
     return data[:start] + gap + data[start:end] + bytes(record_end)
+
+
+def unicode_path(mimetype: str, name: str, shown_as: str) -> bytes:
+    """An OpenDocument zip with an entry called name that carries a Unicode
+    Path extra field saying shown_as: Python 3.12 and later list the entry
+    as shown_as, a reader of the raw name sees name (#372 review)."""
+    body = struct.pack("<BL", 1, zlib.crc32(name.encode())) + shown_as.encode()
+    entry = zipfile.ZipInfo(name)
+    entry.extra = struct.pack("<HH", 0x7075, len(body)) + body
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("mimetype", mimetype)
+        archive.writestr("content.xml", "<office/>")
+        archive.writestr(entry, "<macro/>")
+    return buffer.getvalue()
 
 
 class _Unseekable(io.RawIOBase):
@@ -920,6 +936,15 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             "not a valid .odt",
         ),
         ("padded.xlsx", padded(ooxml("xl/")), "not a valid .xlsx"),
+        # A macro module listed under another name by a Unicode Path field,
+        # which Python reads from 3.12 on and LibreOffice does not.
+        (
+            "unicode_path.odt",
+            unicode_path(
+                files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml", "Pictures/m.xml"
+            ),
+            "not a valid .odt",
+        ),
         # A local header inside another entry's stored bytes, which a repair
         # that scans for signatures would read as an entry (#335).
         (
