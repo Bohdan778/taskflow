@@ -123,6 +123,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useDeferredValue,
   useRef,
   useState,
   useSyncExternalStore,
@@ -1975,12 +1976,23 @@ function Editor({
   const flow = useReactFlow<CanvasNode>()
   // Only the items on screen go in the page, except far out (#371).
   const culled = useRef(true)
-  const onlyVisible = useStore((s) =>
+  const zoomCulling = useStore((s) =>
     onlyVisibleAt(s.transform[2], culled.current)
   )
   useEffect(() => {
-    culled.current = onlyVisible
-  }, [onlyVisible])
+    culled.current = zoomCulling
+  }, [zoomCulling])
+  // TEMPORARY (#371 diagnosis): how culling is chosen.
+  const [cullMode] = useState(
+    () => localStorage.getItem("taskflow.debug.cull") ?? "zoom"
+  )
+  const deferredCulling = useDeferredValue(zoomCulling)
+  const onlyVisible =
+    cullMode === "always"
+      ? true
+      : cullMode === "deferred"
+        ? deferredCulling
+        : zoomCulling
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()

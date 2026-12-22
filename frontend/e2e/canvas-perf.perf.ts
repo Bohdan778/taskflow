@@ -382,6 +382,29 @@ test("screenshots of both canvases in both themes", async ({ browser }) => {
   }
 })
 
+test("diagnosis: culling modes at fit, 4x (#371)", async ({ browser }) => {
+  for (const size of [500, 2000] as const) {
+    for (const mode of ["zoom", "always", "deferred", "zoom"]) {
+      const page = await newPage(browser, 4)
+      await page.goto("/")
+      await page.evaluate((m) => {
+        const g = globalThis as unknown as {
+          localStorage: { setItem(k: string, v: string): void }
+        }
+        g.localStorage.setItem("taskflow.debug.cull", m)
+      }, mode)
+      const o = await open(page, canvases[size].canvasId, "fit")
+      const p = await frames(page, () => pan(page))
+      const z = await frames(page, () => zoom(page))
+      const p2 = await frames(page, () => pan(page))
+      console.log(
+        `DIAG ${size} ${mode} open ${o.openMs} settled ${o.settled} | pan ${JSON.stringify(p)} | zoom ${JSON.stringify(z)} | pan-after-zoom ${JSON.stringify(p2)}`
+      )
+      await page.context().close()
+    }
+  }
+})
+
 // Playwright reads the fixtures from the first argument's pattern; none
 // is needed here.
 // eslint-disable-next-line no-empty-pattern
