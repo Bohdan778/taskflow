@@ -880,3 +880,99 @@ test.describe("on a tablet", () => {
     await expect(toggle).toBeFocused()
   })
 })
+
+/** The view's pan and zoom, read from React Flow's viewport transform. */
+async function view(page: Page) {
+  const style =
+    (await page.locator(".react-flow__viewport").getAttribute("style")) ?? ""
+  const found = style.match(
+    /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\((-?[\d.]+)\)/
+  )
+  expect(found, `viewport transform in "${style}"`).not.toBeNull()
+  const [, x, y, zoom] = found!.map(Number)
+  return { x, y, zoom }
+}
+
+test("the wheel and the middle button move the view under every tool", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E view under tools", testInfo) },
+    token: auth,
+  })
+  await page.goto(`/canvas/${canvas.id}`)
+  const pane = await paneBox(page)
+  const at = { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 + 80 }
+  const tools = page.getByRole("toolbar", { name: "Tools" })
+  const layer = page.locator("[data-tool-layer]")
+
+  const names = [
+    "Section",
+    "Shape",
+    "Pen",
+    "Eraser",
+    "Connector",
+    "Task",
+    "Note",
+    "Text",
+  ]
+  for (const [i, name] of names.entries()) {
+    await tools.getByRole("button", { name, exact: true }).click()
+    await expect(layer).toBeVisible()
+    await page.mouse.move(at.x, at.y)
+
+    // The wheel pans (the canvas pans on scroll).
+    const start = await view(page)
+    await page.mouse.wheel(0, 120)
+    await expect
+      .poll(async () => (await view(page)).y, { message: `${name}: wheel` })
+      .not.toBe(start.y)
+    expect((await view(page)).zoom).toBe(start.zoom)
+
+    // Ctrl + wheel zooms, in and out by turns to stay inside the limits.
+    const panned = await view(page)
+    await page.keyboard.down("Control")
+    await page.mouse.wheel(0, i % 2 === 0 ? -200 : 200)
+    await page.keyboard.up("Control")
+    await expect
+      .poll(async () => (await view(page)).zoom, {
+        message: `${name}: Ctrl + wheel`,
+      })
+      .not.toBe(panned.zoom)
+
+    // The middle button drags the view and draws or places nothing.
+    const zoomed = await view(page)
+    await page.mouse.down({ button: "middle" })
+    for (let step = 1; step <= 8; step++) {
+      await page.mouse.move(at.x + step * 10, at.y + step * 5)
+    }
+    await page.mouse.up({ button: "middle" })
+    const dragged = await view(page)
+    expect(dragged.x - zoomed.x, `${name}: middle drag`).toBeCloseTo(80, 0)
+    expect(dragged.y - zoomed.y, `${name}: middle drag`).toBeCloseTo(40, 0)
+    await page.mouse.move(at.x, at.y)
+
+    // The tool is still on.
+    await expect(
+      tools.getByRole("button", { name, exact: true })
+    ).toHaveAttribute("aria-pressed", "true")
+  }
+  await expect(page.locator(".react-flow__node")).toHaveCount(0)
+
+  // While the pen's stroke is being drawn the wheel moves nothing, so the
+  // stroke ends up where it was drawn.
+  await tools.getByRole("button", { name: "Pen", exact: true }).click()
+  await page.mouse.move(at.x - 120, at.y)
+  await page.mouse.down()
+  const drawing = await view(page)
+  for (let step = 1; step <= 12; step++) {
+    await page.mouse.move(at.x - 120 + step * 20, at.y + (step % 2) * 12)
+  }
+  await page.mouse.wheel(0, 120)
+  await page.mouse.up()
+  await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(1)
+  expect(await view(page)).toEqual(drawing)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await snap(page, testInfo, "canvas-view-under-tools")
+})
