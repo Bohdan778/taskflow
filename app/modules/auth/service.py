@@ -186,7 +186,8 @@ async def change_password(
     # An older reset link must not undo the change, and the owner hears of it
     # in case it was not them (#208).
     await mail_service.forget_reset_tokens(session, user.id)
-    await mail_service.queue(session, user.id, MailKind.PASSWORD_CHANGED)
+    if user.email_verified_at is not None:  # an unconfirmed one may be a stranger's
+        await mail_service.queue(session, user.id, MailKind.PASSWORD_CHANGED)
     return create_access_token(user.id, version), await _disconnect(session, user.id)
 
 

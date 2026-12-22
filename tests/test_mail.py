@@ -421,6 +421,30 @@ async def test_an_expired_or_replaced_reset_link_is_refused(client, mail_server,
     assert (await _reset(client, second)).status_code == 400
 
 
+async def test_a_password_change_mails_only_a_confirmed_address(client, mail_server, sessions):
+    user = await _register(client)
+    async with sessions() as s:  # the confirmation email of registration
+        await s.execute(text("DELETE FROM notifications"))
+        await s.commit()
+    r = await client.post(
+        f"{API}/auth/change-password",
+        headers=user["headers"],
+        json={"current_password": "tram-violet-36", "new_password": NEW_PASSWORD},
+    )
+    assert r.status_code == 200, r.text
+    assert await _notifications(sessions) == []
+
+
+async def test_an_email_no_longer_true_fails_with_a_line_not_an_error(
+    client, mail_server, deliver, sessions, caplog
+):
+    user = await _register(client)
+    await _verify(sessions, user["id"])
+    assert await deliver() == ["failed"]
+    assert "not sent: MailOutdated" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 async def test_a_password_change_ends_the_reset_link(client, mail_server, deliver, sessions):
     user, token = await _reset_link(client, mail_server, deliver, sessions)
     r = await client.post(

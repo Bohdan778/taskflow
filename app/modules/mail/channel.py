@@ -14,17 +14,18 @@ from app.core.config import settings
 from app.modules.mail import messages
 from app.modules.mail import service as mail_service
 from app.modules.mail.messages import MailKind
+from app.modules.notifications.channels import NotWorthSending
 from app.modules.notifications.models import Notification
 from app.modules.users.models import User
 
 Sender = Callable[[EmailMessage], Awaitable[None]]
 
 
-class MailNotConfigured(Exception):
+class MailNotConfigured(NotWorthSending):
     """SMTP_HOST is not set: nothing is sent, and trying again will not help."""
 
 
-class MailOutdated(Exception):
+class MailOutdated(NotWorthSending):
     """What the email would say is no longer true: not sent, not retried."""
 
 

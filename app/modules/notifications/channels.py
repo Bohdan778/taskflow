@@ -31,6 +31,12 @@ class TransientDeliveryError(Exception):
         self.retry_after = retry_after
 
 
+class NotWorthSending(Exception):
+    """What the notification says is no longer true, or it has nowhere to
+    go, as expected now and then (#208): it fails unsent, not retried, and
+    the log says so in a line, not an error with a traceback."""
+
+
 class RecipientNotLinked(Exception):
     """The user has no Telegram account linked now; trying again will not help."""
 
