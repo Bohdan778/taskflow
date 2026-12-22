@@ -73,7 +73,13 @@ export default defineConfig({
             // A retry would seed everything again; the numbers of one run
             // are what the check is about.
             retries: 0,
-            use: { ...devices["Desktop Chrome"] },
+            use: {
+              ...devices["Desktop Chrome"],
+              // A trace snapshots the whole page on every mouse action: with
+              // 2000 items that took more than half of each frame (#228).
+              trace: "off" as const,
+              screenshot: "off" as const,
+            },
           },
         ]
       : []),
