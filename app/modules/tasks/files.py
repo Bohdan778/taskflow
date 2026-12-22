@@ -51,6 +51,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from typing import IO
 from xml.etree import ElementTree
 from xml.parsers import expat
 
@@ -531,17 +532,64 @@ def _xml_parts(data: bytes, names: list[str]) -> list[str] | None:
         lowered = name.lower()
         if lowered.endswith(".rels") or lowered == "[content_types].xml":
             continue
-        if _starts_like_xml(start):
+        found = _xml_start(start, first=True)
+        if found is None and len(start) == 64:
+            # Only spaces so far: XML may start further on (#372 review).
+            found = _entry_is_xml(data, name)
+            if found is None:
+                return None
+        if found:
             parts.append(name)
     return parts
 
 
-def _starts_like_xml(start: bytes) -> bool:
-    # UTF-16 too: drop NUL bytes and byte order marks before looking.
-    start = start.replace(b"\x00", b"")
-    for mark in (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"):
-        start = start.removeprefix(mark)
-    return start.lstrip().startswith(b"<")
+_BYTE_ORDER_MARKS = (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
+
+
+def _xml_start(chunk: bytes, *, first: bool) -> bool | None:
+    """Whether the first byte that is not a space in this chunk opens XML;
+    None if the chunk holds only spaces. UTF-16 too: NUL bytes and, at the
+    start, byte order marks are dropped before looking."""
+    view = chunk.replace(b"\x00", b"")
+    if first:
+        for mark in _BYTE_ORDER_MARKS:
+            view = view.removeprefix(mark)
+    view = view.lstrip()
+    return view.startswith(b"<") if view else None
+
+
+def _leading_xml(chunks: Iterable[bytes]) -> tuple[bool, list[bytes]]:
+    """Whether a part read in chunks starts as XML, however many spaces come
+    first, and the chunks read to tell."""
+    head: list[bytes] = []
+    for chunk in chunks:
+        head.append(chunk)
+        found = _xml_start(chunk, first=len(head) == 1)
+        if found is not None:
+            return found, head
+    return False, head
+
+
+def _entry_is_xml(data: bytes, name: str) -> bool | None:
+    """Whether an entry that starts with spaces goes on with XML; None if it
+    cannot be read. More than XML_MAX bytes of spaces are too much to check."""
+
+    def chunks(entry: IO[bytes]) -> Iterator[bytes]:
+        read = 0
+        while chunk := entry.read(64 * 1024):
+            read += len(chunk)
+            if read > XML_MAX:
+                raise InvalidFile(_TOO_MUCH_XML)
+            yield chunk
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            with archive.open(name) as entry:
+                return _leading_xml(chunks(entry))[0]
+    except InvalidFile:  # a ValueError: not a broken zip
+        raise
+    except _ZIP_ERRORS:
+        return None
 
 
 def _check_instruction(instruction: str) -> None:
@@ -933,10 +981,10 @@ def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool
             is_rels = ooxml and lowered.endswith(".rels")
             is_types = ooxml and lowered.rsplit("/", 1)[-1] == "[content_types].xml"
             chunks = _hidden_chunks(data, entry, budget)
-            first = next(chunks, b"")
-            if not (is_rels or is_types or _starts_like_xml(first)):
+            is_xml, head = _leading_xml(chunks)
+            if not (is_rels or is_types or is_xml):
                 continue
-            contents = itertools.chain([first], chunks)
+            contents = itertools.chain(head, chunks)
             if is_types:
                 refusal = _content_types_refusal(_read_hidden(contents, budget).lower())
             elif is_rels:

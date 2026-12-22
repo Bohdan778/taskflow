@@ -236,6 +236,24 @@ def odf_content(body: str) -> str:
     )
 
 
+def odf_dde() -> str:
+    """An OpenDocument content.xml with a DDE connection."""
+    return odf_content(
+        "<text:dde-connection-decls><text:dde-connection-decl "
+        'office:dde-application="cmd" text:name="a"/></text:dde-connection-decls>'
+    )
+
+
+def spaces(count: int) -> str:
+    """Spaces, tabs and line ends mixed so that deflate cannot shrink them
+    much (#372 review)."""
+    chars, state = [], 1
+    for _ in range(count):
+        state = (state * 1103515245 + 12345) % 2**31
+        chars.append(" \t\r\n"[state >> 29])
+    return "".join(chars)
+
+
 def sheet(
     *formulas: str, namespace: str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 ) -> dict[str, bytes]:
@@ -1078,6 +1096,46 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
                 parts={
                     "xl/media/a.png": ooxml(
                         "xl/", parts={"xl/externalLinks/externalLink1.xml": b"<externalLink/>"}
+                    )
+                },
+            ),
+            "links",
+        ),
+        # A part whose XML starts after more spaces than the first bytes
+        # read: on main since #339 for the file's own parts (#372 review).
+        (
+            "spaces.docx",
+            ooxml("word/", document=" " * 70 + word(simple_field(" DDEAUTO cmd "))),
+            "links",
+        ),
+        (
+            "spaces.odt",
+            opendocument(files.KINDS["odt"].content_type, content="\n" * 100 + odf_dde()),
+            "links",
+        ),
+        (
+            "nested_spaces.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                parts={
+                    "Pictures/a.png": opendocument(
+                        files.KINDS["odt"].content_type, content=" " * 300 + odf_dde()
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_deflated_spaces.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": streamed(
+                        {
+                            "word/document.xml": (
+                                spaces(5000) + word(simple_field(" DDEAUTO c "))
+                            ).encode()
+                        }
                     )
                 },
             ),
