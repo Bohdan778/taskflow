@@ -29,25 +29,33 @@ import { api, logShot } from "./helpers.ts"
  *
  * The numbers go to e2e-screenshots/perf (results.json, summary.md, part of
  * the CI artifact) and to the job's summary. The test fails when the spec's
- * target is missed for 500 items at 4x (open over 1.5 s, under 30 fps) or
- * the budget below for 2000. It runs on its own (E2E_PERF=1, the "perf"
- * project in playwright.config.ts): its own user, 1200 tasks of its own.
+ * target (section 11) is missed for 500 items at 4x, in either view: open
+ * over 1.5 s, or a gesture under 30 fps or with more than a quarter of its
+ * frames over 33 ms (the fps alone would count the idle frames between two
+ * input events). 2000 items, the limit, are measured and shown, not held
+ * to it. It runs on its own (E2E_PERF=1, the "perf" project in
+ * playwright.config.ts): its own user, 1200 tasks of its own.
  */
 
 const OUT = resolve(SCREENSHOT_DIR, "perf")
 const VIEWPORT = { width: 1440, height: 900 }
 
-/** What the check holds a canvas to, at 4x slowdown, in each view. */
-const BUDGET = {
-  500: { openMs: 1500, fps: 30 },
-  2000: { openMs: 3500, fps: 30 },
+/** The spec's target (section 11), for 500 items at 4x, in each view. */
+const TARGET = {
+  items: 500,
+  openMs: 1500,
+  fps: 30,
+  /** The share of a gesture's frames that may take over 33 ms. */
+  slowShare: 0.25,
 } as const
 
+/** The whole canvas (Fit to screen), or 100 % at its top left. */
+type View = "fit" | "100%"
 type Frames = { fps: number; p95: number; over33: number; frames: number }
 type Run = {
   items: number
   cpu: number
-  view: "fit" | "100%"
+  view: View
   openMs: number
   rendered: number
   /** Nodes in the page a second after opening: only what is on screen. */
@@ -121,7 +129,20 @@ async function newPage(browser: Browser, cpu: number, colorScheme = "light") {
  * the navigation until items are on screen (React Flow shows a node once it
  * has measured it), and how many nodes are rendered then.
  */
-async function open(page: Page, canvasId: number) {
+async function open(page: Page, canvasId: number, view: View) {
+  // Off the canvas first, so a view the editor stores at the end of a
+  // gesture (React Flow's onMoveEnd comes a little after the last wheel
+  // event) cannot overwrite the one set here.
+  await page.goto("/")
+  await page.waitForTimeout(300)
+  await page.evaluate(
+    ([id, v]) => {
+      const key = `taskflow.canvas-viewport.${id}`
+      if (v === "fit") localStorage.removeItem(key)
+      else localStorage.setItem(key, JSON.stringify({ x: 40, y: 40, zoom: 1 }))
+    },
+    [canvasId, view] as const
+  )
   await page.goto(`/canvas/${canvasId}`, { waitUntil: "commit" })
   // The e2e files build without the DOM's types: the page's globals are
   // reached through globalThis with the shape used here.
@@ -290,12 +311,8 @@ for (const size of [500, 2000] as const) {
       const page = await newPage(browser, cpu)
 
       // The first opening: no view kept yet, so the whole canvas is fitted.
-      await page.evaluate(
-        (id) => localStorage.removeItem(`taskflow.canvas-viewport.${id}`),
-        canvasId
-      )
-      const fit = await open(page, canvasId)
-      await expect(page.getByText("Loading", { exact: false })).toHaveCount(0)
+      // It also loads the editor's code, which later openings have cached.
+      const fit = await open(page, canvasId, "fit")
       runs.push({
         items: size,
         cpu,
@@ -306,15 +323,7 @@ for (const size of [500, 2000] as const) {
       })
 
       // Opened again where it was left: 100 % at the top left.
-      await page.evaluate(
-        (id) =>
-          localStorage.setItem(
-            `taskflow.canvas-viewport.${id}`,
-            JSON.stringify({ x: 40, y: 40, zoom: 1 })
-          ),
-        canvasId
-      )
-      const near = await open(page, canvasId)
+      const near = await open(page, canvasId, "100%")
       await expect(page.locator(".react-flow__node-task").first()).toBeVisible()
       const run: Run = {
         items: size,
@@ -324,24 +333,12 @@ for (const size of [500, 2000] as const) {
         pan: await frames(page, () => pan(page)),
         zoom: await frames(page, () => zoom(page)),
       }
-      await page.evaluate(
-        (id) =>
-          localStorage.setItem(
-            `taskflow.canvas-viewport.${id}`,
-            JSON.stringify({ x: 40, y: 40, zoom: 1 })
-          ),
-        canvasId
-      )
-      await open(page, canvasId)
+      await open(page, canvasId, "100%")
       run.drag = await frames(page, () => dragCard(page))
       runs.push(run)
       if (cpu === 4 && size === 500) {
         await profile(page, "drag-500-4x", () => dragCard(page))
-        await page.evaluate(
-          (id) => localStorage.removeItem(`taskflow.canvas-viewport.${id}`),
-          canvasId
-        )
-        await open(page, canvasId)
+        await open(page, canvasId, "fit")
         await profile(page, "pan-fit-500-4x", () => pan(page))
       }
       // The card went back where it was; nothing was left unsaved.
@@ -361,17 +358,7 @@ test("screenshots of both canvases in both themes", async ({ browser }) => {
     for (const size of [500, 2000] as const) {
       const { canvasId } = canvases[size]
       for (const view of ["fit", "100%"] as const) {
-        await page.evaluate(
-          ([id, v]) =>
-            v === "fit"
-              ? localStorage.removeItem(`taskflow.canvas-viewport.${id}`)
-              : localStorage.setItem(
-                  `taskflow.canvas-viewport.${id}`,
-                  JSON.stringify({ x: 40, y: 40, zoom: 1 })
-                ),
-          [canvasId, view] as const
-        )
-        await open(page, canvasId)
+        await open(page, canvasId, view)
         await page.waitForTimeout(500)
         const name = `canvas-${size}-${view === "fit" ? "fit" : "100"}-${colorScheme}`
         await page.screenshot({
@@ -395,19 +382,24 @@ test.afterEach(async ({}, testInfo) => {
 })
 
 // Last, so one slow canvas does not keep the others from being measured.
-test("the canvases meet the targets at 4x CPU", () => {
-  expect(runs.length).toBeGreaterThan(0)
-  for (const r of runs.filter((r) => r.cpu === 4)) {
-    const budget = BUDGET[r.items as keyof typeof BUDGET]
-    expect
-      .soft(r.openMs, `open, ${r.items} items, ${r.view}`)
-      .toBeLessThanOrEqual(budget.openMs)
+test("500 items meet the spec's target at 4x CPU", () => {
+  const measured = runs.filter((r) => r.cpu === 4 && r.items === TARGET.items)
+  expect(measured.map((r) => r.view).sort()).toEqual(["100%", "fit"])
+  for (const r of measured) {
+    expect.soft(r.openMs, `open, ${r.view}`).toBeLessThanOrEqual(TARGET.openMs)
+    // At 100 % only what is on screen is drawn, a small part of the canvas.
+    if (r.view === "100%") {
+      expect.soft(r.settled, "nodes drawn at 100 %").toBeLessThan(r.items)
+    }
     for (const action of ["pan", "zoom", "drag"] as const) {
       const f = r[action]
       if (!f) continue
       expect
-        .soft(f.fps, `${action} fps, ${r.items} items, ${r.view}`)
-        .toBeGreaterThanOrEqual(budget.fps)
+        .soft(f.fps, `${action} fps, ${r.view}`)
+        .toBeGreaterThanOrEqual(TARGET.fps)
+      expect
+        .soft(f.over33 / f.frames, `${action} frames over 33 ms, ${r.view}`)
+        .toBeLessThanOrEqual(TARGET.slowShare)
     }
   }
 })
