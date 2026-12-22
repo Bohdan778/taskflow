@@ -62,6 +62,27 @@ export default defineConfig({
         storageState: STATE_FILE,
       },
     },
+    // Canvas performance (#228): only with E2E_PERF=1 (CI runs it after the
+    // scenarios), with a user and 1200 tasks of its own, so the other
+    // scenarios never see them.
+    ...(process.env.E2E_PERF
+      ? [
+          {
+            name: "perf",
+            testMatch: /.*\.perf\.ts$/,
+            // A retry would seed everything again; the numbers of one run
+            // are what the check is about.
+            retries: 0,
+            use: {
+              ...devices["Desktop Chrome"],
+              // A trace snapshots the whole page on every mouse action: with
+              // 2000 items that took more than half of each frame (#228).
+              trace: "off" as const,
+              screenshot: "off" as const,
+            },
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: `npm run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,

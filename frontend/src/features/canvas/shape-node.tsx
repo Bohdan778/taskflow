@@ -135,7 +135,7 @@ export const ShapeCardNode = memo(function ShapeCardNode({
         <div
           data-testid="shape-text"
           className={cn(
-            "absolute flex items-center justify-center p-2 text-center text-sm leading-snug",
+            "canvas-shape-text absolute flex items-center justify-center p-2 text-center text-sm leading-snug",
             // While typing, a text longer than the shape scrolls, so the
             // caret stays in view; shown, it is cut at the shape's edge.
             data.editing ? "nowheel overflow-auto" : "overflow-hidden"

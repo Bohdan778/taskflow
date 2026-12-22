@@ -59,4 +59,28 @@ export async function snap(page: Page, testInfo: TestInfo, name: string) {
     fullPage: true,
     animations: "disabled",
   })
+  await logShot(page, `${theme}/${name}`)
+}
+
+/**
+ * With E2E_PRINT_SHOTS set (CI does), also prints the visible part of the
+ * page to the log as a small JPEG in base64, on a line of its own:
+ * `SHOT <name> <base64>`. The artifact's storage is out of reach for some
+ * who read the run (a reviewer's sandbox, for one), the job's log is not.
+ * Decode a line with `base64 -d > <name>.jpg`.
+ */
+export async function logShot(page: Page, name: string) {
+  if (!process.env.E2E_PRINT_SHOTS) return
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const size = page.viewportSize() ?? { width: 1440, height: 1000 }
+    const { data } = await cdp.send("Page.captureScreenshot", {
+      format: "jpeg",
+      quality: 50,
+      clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 0.5 },
+    })
+    console.log(`SHOT ${name.replace(/\s+/g, "-")} ${data}`)
+  } finally {
+    await cdp.detach()
+  }
 }

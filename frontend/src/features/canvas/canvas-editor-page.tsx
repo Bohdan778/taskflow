@@ -131,6 +131,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 
@@ -345,6 +346,8 @@ import {
   snapTo,
   type Guide,
 } from "@/features/canvas/snap"
+import { keepSame } from "@/features/canvas/stable"
+import { detailAt, dotGap } from "@/features/canvas/zoom-detail"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -681,6 +684,32 @@ function isTyping(target: EventTarget | null): boolean {
  */
 let lastCopy: string | null = null
 const pasteCounts = new Map<string, number>()
+
+/**
+ * The background's dots, and the pane marked with how much of each item to
+ * draw at this zoom (#228, zoom-detail.ts): data-detail="far" or
+ * "farthest", none at full detail.
+ * An attribute and CSS, not props: crossing 50 % or 25 % draws none of the
+ * nodes again.
+ */
+function ZoomDetail({ pane }: { pane: RefObject<HTMLDivElement | null> }) {
+  const detail = useStore((s) => detailAt(s.transform[2]))
+  useEffect(() => {
+    const element = pane.current
+    if (!element) return
+    if (detail === "full") element.removeAttribute("data-detail")
+    else element.setAttribute("data-detail", detail)
+  }, [detail, pane])
+  // The dots spread out far out (dotGap), redrawn only when the detail
+  // changes, not on every frame of a zoom.
+  return (
+    <Background
+      variant={BackgroundVariant.Dots}
+      gap={dotGap(detail)}
+      size={1.5}
+    />
+  )
+}
 
 /** The alignment guides while items are dragged (#225, spec 6.2). */
 function Guides({ guides }: { guides: readonly Guide[] }) {
@@ -2333,6 +2362,20 @@ function Editor({
     return byId
   }, [items, editing, finishEdit, erasing, viewOnly])
 
+  // How each project's section looks, one object per project until the
+  // projects change, so keepSame keeps the section nodes during a drag.
+  const sectionLooks = useMemo(
+    () =>
+      new Map(
+        [...projectById.values()].map((p) => [
+          p.id,
+          { color: p.color, archived: p.status === "archived" },
+        ])
+      ),
+    [projectById]
+  )
+  // Lives as long as the editor; keepSame keeps it up to date.
+  const [nodeCache] = useState(() => new Map<string, CanvasNode>())
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
       const now = live[item.clientId]
@@ -2371,12 +2414,7 @@ function Editor({
             count: counts.get(section.clientId) ?? 0,
             target: target === section.clientId,
             targetLabel: target === section.clientId ? targetLabel : undefined,
-            project: project
-              ? {
-                  color: project.color,
-                  archived: project.status === "archived",
-                }
-              : undefined,
+            project: project ? sectionLooks.get(project.id) : undefined,
             isProject: section.projectId !== null,
             editing: renaming === section.clientId,
             onEdit: editName,
@@ -2480,8 +2518,12 @@ function Editor({
         return []
       }
     )
-    return [...sectionNodes, ...cardNodes, ...elementNodes]
+    // The objects of last draw for the nodes that did not change (#228):
+    // React Flow then draws again only the moved ones.
+    return keepSame(nodeCache, [...sectionNodes, ...cardNodes, ...elementNodes])
   }, [
+    nodeCache,
+    sectionLooks,
     items,
     elementData,
     counts,
@@ -2583,6 +2625,21 @@ function Editor({
       ...lineList.filter((l) => !l.hidden).map((l) => l.clientId),
     ],
     [outline, hidden, lineList]
+  )
+  // The Tasks panel's callbacks stay the same too (#228): the panel lists
+  // every task not on the canvas, hundreds of rows, and drawing them again on
+  // every pointer move made a drag slow.
+  const panelActions = useRef<{
+    add(task: Task): void
+    addProject(project: Project): void
+  }>(null)
+  const addFromPanel = useCallback(
+    (task: Task) => panelActions.current?.add(task),
+    []
+  )
+  const addProjectFromPanel = useCallback(
+    (project: Project) => panelActions.current?.addProject(project),
+    []
   )
   // The Outline's callbacks stay the same from one draw to the next, so the
   // memoised panel does not draw again on every pointer move of a drag.
@@ -4564,6 +4621,10 @@ function Editor({
   }
   useEffect(() => {
     goToRef.current = goTo
+    panelActions.current = {
+      add: (task) => addAt(task, middleOfView()),
+      addProject: (project) => addProjectSection(project, middleOfView()),
+    }
   })
 
   function nudge(dx: number, dy: number) {
@@ -4987,11 +5048,9 @@ function Editor({
               failed={board.isError}
               onCanvas={onCanvas}
               projects={projects.data}
-              onAdd={(task) => addAt(task, middleOfView())}
+              onAdd={addFromPanel}
               projectsOnCanvas={projectsOnCanvas}
-              onAddProject={(project) =>
-                addProjectSection(project, middleOfView())
-              }
+              onAddProject={addProjectFromPanel}
             />
           </div>
         )}
@@ -5086,7 +5145,7 @@ function Editor({
             aria-label="Items on the canvas"
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+            <ZoomDetail pane={paneRef} />
             {tool === "section" && (
               <FrameDrawer
                 hint="Drag to draw a section, or click to place one. Esc to stop."

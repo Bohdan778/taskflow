@@ -116,7 +116,9 @@ jobs:
   # without a deploy (README, "E2E").
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The scenarios take about 2 minutes, the canvas performance check up to
+    # 15 (four canvases at full speed and at 4x CPU slowdown).
+    timeout-minutes: 30
     services:
       postgres:
         # The same ECR Public mirror as in tests (#317).
@@ -152,8 +154,19 @@ jobs:
       CORS_ORIGINS: http://127.0.0.1:4173
       E2E_BASE_URL: http://127.0.0.1:4173
       E2E_API_URL: http://127.0.0.1:8000
+      # Every login of the run comes from 127.0.0.1: the scenarios and the
+      # canvas performance check log in more often than the 30 a quarter
+      # hour one address may (#236).
+      RATE_LIMIT_LOGIN_PER_IP: "500"
+      # The API's log reaches its file line by line, so the "API log" step
+      # shows it to the end even when a step before it failed.
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The merge commit and its first parent (main): what the pull
+          # request changes, for "Does the change touch the canvas?".
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -189,9 +202,37 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
         working-directory: frontend
+      # E2E_PRINT_SHOTS: each screenshot also goes to this log as a small
+      # JPEG (a "SHOT <name> <base64>" line), for whoever cannot download
+      # the artifact.
       - name: Playwright
         run: npm run e2e
         working-directory: frontend
+        env:
+          E2E_PRINT_SHOTS: "1"
+      # Canvas performance (#228, spec 11): canvases of 500 and 2000 items
+      # opened, panned, zoomed and dragged in Chromium at full speed and at
+      # 4x CPU slowdown; the table goes to the job's summary and
+      # e2e-screenshots/perf. About 10 minutes, so a pull request runs it
+      # only when it changes the canvas (its code, API or this check); main
+      # always does.
+      - name: Does the change touch the canvas?
+        id: canvas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ] ||
+            git diff --name-only HEAD^1 HEAD | grep -qE '^(frontend/src/features/canvas/|frontend/e2e/canvas-(perf|seed)|frontend/playwright\.config\.ts|app/modules/canvases/|\.github/workflows/ci\.yml)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Canvas performance
+        if: steps.canvas.outputs.changed == 'true'
+        timeout-minutes: 15
+        run: npm run e2e:perf
+        working-directory: frontend
+        env:
+          E2E_PRINT_SHOTS: "1"
+          E2E_PERF_PROFILE: "1"
       - name: Screenshots (light and dark)
         if: always()
         uses: actions/upload-artifact@v7
