@@ -109,6 +109,16 @@ def no_real_telegram(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_mail(monkeypatch):
+    """Tests never reach a real mail server, whatever .env says: without
+    SMTP_HOST no email is queued (#208). Tests of emails use mail_server
+    (tests/smtp_fake.py)."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "SMTP_HOST", None)
+
+
+@pytest.fixture(autouse=True)
 def no_real_google(monkeypatch):
     """Tests never reach the real Google, whatever .env says. A test that
     needs it configured uses google_configured (tests/google_fake.py)."""
@@ -170,6 +180,27 @@ async def fake(google_configured, monkeypatch):
         monkeypatch.setattr(google, "REVOKE_URL", str(server.make_url("/revoke")))
         monkeypatch.setattr(google, "EVENTS_URL", str(server.make_url("/calendar/events")))
         yield fake
+
+
+@pytest_asyncio.fixture
+async def mail_server(monkeypatch):
+    """Emails on (#208), sent to tests/smtp_fake.py without TLS or login."""
+    from app.core.config import settings
+    from tests.smtp_fake import FakeSmtp
+
+    server = FakeSmtp()
+    await server.start()
+    monkeypatch.setattr(settings, "SMTP_HOST", "127.0.0.1")
+    monkeypatch.setattr(settings, "SMTP_PORT", server.port)
+    monkeypatch.setattr(settings, "SMTP_SECURITY", "none")
+    monkeypatch.setattr(settings, "SMTP_USERNAME", None)
+    monkeypatch.setattr(settings, "SMTP_TIMEOUT_SECONDS", 5)
+    monkeypatch.setattr(settings, "MAIL_FROM", "TaskFlow <noreply@taskflow.test>")
+    monkeypatch.setattr(settings, "APP_URL", "http://app.test")
+    try:
+        yield server
+    finally:
+        await server.stop()
 
 
 @pytest.fixture(autouse=True)

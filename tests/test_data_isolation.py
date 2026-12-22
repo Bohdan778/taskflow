@@ -401,7 +401,18 @@ async def test_stats_overview_counts_only_own_data(
 
 # --- Tokens ---------------------------------------------------------------
 
-PUBLIC_PATHS = {f"{API}/auth/register", f"{API}/auth/login"}
+PUBLIC_PATHS = {
+    f"{API}/auth/{name}"
+    for name in (
+        "register",
+        "login",
+        # Opened from an email's link, maybe in another browser (#208).
+        "mail-status",
+        "verify-email",
+        "forgot-password",
+        "reset-password",
+    )
+}
 
 
 def _protected_routes():

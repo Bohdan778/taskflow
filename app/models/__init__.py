@@ -6,6 +6,7 @@ from app.modules.auth.models import RevokedToken
 from app.modules.canvases.models import Canvas, CanvasConnector, CanvasItem, CanvasItemKind
 from app.modules.habits.models import Habit, HabitLog
 from app.modules.integrations.models import CalendarSyncJob, Integration, IntegrationStatus
+from app.modules.mail.models import EmailToken, EmailTokenPurpose
 from app.modules.notifications.models import Notification, NotificationStatus
 from app.modules.projects.models import Project, ProjectStatus
 from app.modules.schedule.models import ScheduleEvent
@@ -20,6 +21,8 @@ __all__ = [
     "CanvasItemKind",
     "CalendarSyncJob",
     "DEFAULT_TIMEZONE",
+    "EmailToken",
+    "EmailTokenPurpose",
     "Habit",
     "HabitLog",
     "Integration",

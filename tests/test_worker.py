@@ -164,6 +164,19 @@ def test_worker_start_warns_without_a_bot(caplog, monkeypatch):
     monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
     monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
     worker.warn_without_bot()
+    assert "no reminders" not in caplog.text
+
+
+def test_worker_start_warns_without_smtp(caplog, monkeypatch):
+    """No email would go out, and nothing else would say why (#208)."""
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_TOKEN", "42:test-token")
+    monkeypatch.setattr(worker.settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    worker.warn_without_bot()
+    assert "SMTP_HOST is not set" in caplog.text
+
+    caplog.clear()
+    monkeypatch.setattr(worker.settings, "SMTP_HOST", "mail.example.com")
+    worker.warn_without_bot()
     assert caplog.text == ""
 
 
