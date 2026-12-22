@@ -96,7 +96,14 @@ async def logout(session: AsyncSession, claims: TokenClaims) -> None:
         .values(jti=claims.jti, user_id=claims.user_id, expires_at=claims.expires_at)
         .on_conflict_do_nothing(index_elements=[RevokedToken.jti])
     )
-    await session.execute(delete(RevokedToken).where(RevokedToken.expires_at < datetime.now(UTC)))
+    # Rows another logout is deleting at the same moment are skipped, not
+    # waited for: two logouts never queue up, nor deadlock, over the same rows.
+    expired = (
+        select(RevokedToken.jti)
+        .where(RevokedToken.expires_at < datetime.now(UTC))
+        .with_for_update(skip_locked=True)
+    )
+    await session.execute(delete(RevokedToken).where(RevokedToken.jti.in_(expired)))
 
 
 async def change_password(
