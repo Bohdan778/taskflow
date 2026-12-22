@@ -23,7 +23,8 @@ test.describe("register", () => {
 
     const password = page.getByLabel("Password", { exact: true })
     const repeat = page.getByLabel("Repeat password")
-    const strength = page.locator("[aria-live]").filter({ hasText: "Strength" })
+    // The line under the meter: the level (announced) and the tip.
+    const strength = page.locator("p").filter({ hasText: /^Strength:/ })
     await page.getByLabel("Email").fill(email)
 
     // A common password: the meter says so in words, as it is typed.
