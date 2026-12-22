@@ -597,6 +597,7 @@ test("diagnosis: the whole canvas on screen at 4x (#371)", async ({
     console.log(
       `DIAG ${name} pan ${p.fps} fps p95 ${p.p95} over33 ${p.over33}/${p.frames} | zoom ${z.fps} fps p95 ${z.p95} over33 ${z.over33}/${z.frames}`
     )
+    if (name.endsWith("+2d")) await stopLayer(page)
     await style?.evaluate((el) =>
       (el as unknown as { remove(): void }).remove()
     )
