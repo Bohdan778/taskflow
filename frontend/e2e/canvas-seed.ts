@@ -11,7 +11,7 @@ import { api } from "./helpers.ts"
  *   some are in progress, done or overdue);
  * - 15 % notes, 8 % shapes, 5 % texts and the rest pencil strokes of 120
  *   points each;
- * - one line for every five items, between neighbouring items.
+ * - lines between neighbouring items, a fifth as many as the items.
  *
  * The tasks are made once through POST /tasks and shared by every canvas
  * of the run (a task may lie on many canvases), so a 2000-item canvas needs
@@ -22,15 +22,13 @@ const PROJECT_COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6"]
 const NOTE_COLORS = ["yellow", "orange", "pink", "blue", "green", "violet"]
 const SHAPES = ["rectangle", "rounded", "ellipse", "diamond"] as const
 
-type Task = { id: number }
+type Task = { id: number; project_id: number | null }
 type Project = { id: number; name: string }
 
 export type Seeded = {
   canvasId: number
   items: number
   connectors: number
-  /** The id of a card in the top left of the grid, to drag in the check. */
-  firstCardClientId: string
 }
 
 /** Runs `job` over `inputs`, `limit` at a time, keeping their order. */
@@ -137,10 +135,13 @@ export async function seedCanvas(
   const SECTION_H = 2 * 140 + 90
   const perRow = 6
   const sectionIds: string[] = []
+  const sectionProjects: (number | null)[] = []
   for (let s = 0; s < sections; s++) {
     const clientId = randomUUID()
     sectionIds.push(clientId)
-    const project = s % 2 === 0 ? projects[s % projects.length] : null
+    // Every other section is a project's, one section per project.
+    const project = s % 2 === 0 ? (projects[s / 2] ?? null) : null
+    sectionProjects.push(project?.id ?? null)
     create.push({
       kind: "section",
       client_id: clientId,
@@ -156,17 +157,26 @@ export async function seedCanvas(
   const sectionRows = Math.ceil(sections / perRow)
   const gridTop = sectionRows * (SECTION_H + 80)
 
-  // Cards: 4 in each section, the rest on a grid under the sections.
+  // Cards: 4 in each section, the rest on a grid under the sections. A
+  // project section holds tasks of its project, any other section tasks
+  // without one, as a person would lay them out (a card of another
+  // project's task in a project section is a rare state).
+  const used = new Set<number>()
+  const take = (fits: (t: Task) => boolean) => {
+    const task = tasks.find((t) => !used.has(t.id) && fits(t))
+    if (task) used.add(task.id)
+    return task
+  }
   let card = 0
-  let firstCardClientId = ""
   for (let s = 0; s < sections && card < cards; s++) {
-    for (let k = 0; k < 4 && card < cards; k++, card++) {
-      const clientId = randomUUID()
-      if (!firstCardClientId) firstCardClientId = clientId
+    for (let k = 0; k < 4 && card < cards; k++) {
+      const task = take((t) => t.project_id === sectionProjects[s])
+      if (!task) break
+      card++
       create.push({
         kind: "task",
-        client_id: clientId,
-        task_id: tasks[card].id,
+        client_id: randomUUID(),
+        task_id: task.id,
         parent_client_id: sectionIds[s],
         // Relative to the section, under its header.
         x: 20 + (k % 2) * 280,
@@ -182,7 +192,7 @@ export async function seedCanvas(
     rest.push({
       kind: "task",
       client_id: randomUUID(),
-      task_id: tasks[card].id,
+      task_id: take(() => true)!.id,
       width: 260,
       height: 112,
     })
@@ -239,11 +249,11 @@ export async function seedCanvas(
     })
   })
 
-  // A line between each fifth item and its right-hand neighbour on the grid.
+  // A line from every fourth item on the grid to its neighbour, as many as
+  // a fifth of all the items.
   const connectors: Record<string, unknown>[] = []
   const gridItems = create.slice(create.length - rest.length)
-  for (let i = 0; i + 1 < gridItems.length; i += 5) {
-    if ((i + 1) % COLUMNS === 0) continue
+  for (let i = 0; i + 1 < gridItems.length; i += 4) {
     connectors.push({
       client_id: randomUUID(),
       source_client_id: gridItems[i].client_id,
@@ -261,6 +271,5 @@ export async function seedCanvas(
     canvasId: canvas.id,
     items: create.length,
     connectors: lines.length,
-    firstCardClientId,
   }
 }
