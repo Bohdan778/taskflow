@@ -84,6 +84,21 @@
   visibility: visible;
 }
 
+/*
+ * Far out each item is painted on its own (#371): contain: content (paint
+ * isolation) lets the browser keep an item's drawing when the view moves,
+ * instead of walking all of its parts again on every frame of a pan
+ * (measured with 500 items at 4x CPU: about 25 fps without, 42 with). It
+ * also clips what an item draws outside its box, so it is left off what
+ * needs that: the selected or focused item (its ring and handles), every
+ * item while a line is drawn (the handles shown on all of them) and the
+ * pencil's strokes (a wide stroke reaches past its box).
+ */
+.canvas-editor[data-detail]:not(.canvas-connecting)
+  .react-flow__node:not(.selected, :focus-within, .react-flow__node-drawing) {
+  contain: content;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .canvas-editor .react-flow__viewport {
     transition: none !important;
