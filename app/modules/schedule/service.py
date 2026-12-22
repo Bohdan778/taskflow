@@ -125,21 +125,46 @@ async def list_user_events(
     *,
     starts_from: datetime | None = None,
     limit: int | None = None,
-    offset: int = 0,
 ) -> list[ScheduleEvent]:
     """The user's events by start_time; with start / end, only those that
     intersect [start, end) (half-open, like the events themselves). With
     starts_from, only those that start then or later: one already running at
-    that moment is left out. At most limit of them, the earliest after the
-    first offset."""
-    query = (
-        _events_query(user_id, start, end, starts_from)
-        .order_by(ScheduleEvent.start_time, ScheduleEvent.id)
-        .offset(offset)
+    that moment is left out. At most limit of them, the earliest."""
+    query = _events_query(user_id, start, end, starts_from).order_by(
+        ScheduleEvent.start_time, ScheduleEvent.id
     )
     if limit is not None:
         query = query.limit(limit)
     return list(await session.scalars(query))
+
+
+async def list_user_events_page(
+    session: AsyncSession,
+    user_id: int,
+    start: datetime | None,
+    end: datetime | None,
+    *,
+    limit: int,
+    offset: int,
+) -> tuple[list[ScheduleEvent], int]:
+    """One page of list_user_events plus how many events match start / end,
+    counted by a window function in the same query, so both come from one
+    snapshot (as list_user_tasks). Only a page past the end has no row to
+    carry it; then a separate COUNT is run."""
+    query = _events_query(user_id, start, end, None)
+    rows = (
+        await session.execute(
+            query.add_columns(func.count().over())
+            .order_by(ScheduleEvent.start_time, ScheduleEvent.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    if rows:
+        return [event for event, _ in rows], rows[0][1]
+    if offset == 0:
+        return [], 0
+    return [], await count_user_events(session, user_id, start, end)
 
 
 async def count_user_events(

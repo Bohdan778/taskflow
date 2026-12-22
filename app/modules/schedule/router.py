@@ -84,7 +84,7 @@ async def get_events(
     """The user's events by start time; start / end keep only those that
     intersect [start, end). One page: at most `limit` (500 without it); the
     number of events matching start / end is in X-Total-Count."""
-    events = await schedule_service.list_user_events(
+    events, total = await schedule_service.list_user_events_page(
         session,
         current_user.id,
         params.start,
@@ -92,12 +92,6 @@ async def get_events(
         limit=params.limit,
         offset=params.offset,
     )
-    if params.offset == 0 and len(events) < params.limit:
-        total = len(events)
-    else:
-        total = await schedule_service.count_user_events(
-            session, current_user.id, params.start, params.end
-        )
     response.headers["X-Total-Count"] = str(total)
     return events
 
