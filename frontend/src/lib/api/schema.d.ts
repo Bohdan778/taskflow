@@ -184,8 +184,8 @@ export interface paths {
         put?: never;
         /**
          * Resend Verification
-         * @description Send the confirmation email again (#208), limited per user. Nothing is
-         *     sent for an address confirmed already.
+         * @description Send the confirmation email again (#208), limited per user per hour
+         *     and per day. Nothing is sent for an address confirmed already.
          */
         post: operations["resend_verification_api_v1_auth_verify_email_resend_post"];
         delete?: never;
@@ -208,7 +208,10 @@ export interface paths {
          * @description Email a link to set a new password (#208), when an account has this
          *     email and its address is confirmed. The answer is the same 202 either
          *     way, so it does not tell who is registered; the limits per email and per
-         *     client address count every request alike, for the same reason.
+         *     client address count every request alike, for the same reason. A
+         *     stranger's requests elsewhere do not lock the owner out: as at login
+         *     (#328), the limit per email does not apply from an address this email
+         *     logged in from before.
          */
         post: operations["forgot_password_api_v1_auth_forgot_password_post"];
         delete?: never;

@@ -275,7 +275,7 @@
           "auth"
         ],
         "summary": "Resend Verification",
-        "description": "Send the confirmation email again (#208), limited per user. Nothing is\nsent for an address confirmed already.",
+        "description": "Send the confirmation email again (#208), limited per user per hour\nand per day. Nothing is sent for an address confirmed already.",
         "operationId": "resend_verification_api_v1_auth_verify_email_resend_post",
         "responses": {
           "202": {
@@ -308,7 +308,7 @@
           "auth"
         ],
         "summary": "Forgot Password",
-        "description": "Email a link to set a new password (#208), when an account has this\nemail and its address is confirmed. The answer is the same 202 either\nway, so it does not tell who is registered; the limits per email and per\nclient address count every request alike, for the same reason.",
+        "description": "Email a link to set a new password (#208), when an account has this\nemail and its address is confirmed. The answer is the same 202 either\nway, so it does not tell who is registered; the limits per email and per\nclient address count every request alike, for the same reason. A\nstranger's requests elsewhere do not lock the owner out: as at login\n(#328), the limit per email does not apply from an address this email\nlogged in from before.",
         "operationId": "forgot_password_api_v1_auth_forgot_password_post",
         "requestBody": {
           "content": {
