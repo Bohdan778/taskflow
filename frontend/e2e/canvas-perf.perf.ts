@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
 
 import { expect, test, type Browser, type Page } from "@playwright/test"
 
@@ -196,8 +196,8 @@ async function centre(page: Page) {
 async function pan(page: Page) {
   const c = await centre(page)
   await page.mouse.move(c.x, c.y)
-  for (let i = 0; i < 90; i++) {
-    await page.mouse.wheel(i < 45 ? 24 : -24, i < 45 ? 12 : -12)
+  for (let i = 0; i < 60; i++) {
+    await page.mouse.wheel(i < 30 ? 30 : -30, i < 30 ? 15 : -15)
     await tick(page)
   }
 }
@@ -206,8 +206,8 @@ async function zoom(page: Page) {
   const c = await centre(page)
   await page.mouse.move(c.x, c.y)
   await page.keyboard.down("Control")
-  for (let i = 0; i < 60; i++) {
-    await page.mouse.wheel(0, i < 30 ? -40 : 40)
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.wheel(0, i < 20 ? -50 : 50)
     await tick(page)
   }
   await page.keyboard.up("Control")
@@ -221,15 +221,66 @@ async function dragCard(page: Page) {
   const from = { x: box!.x + 60, y: box!.y + 20 }
   await page.mouse.move(from.x, from.y)
   await page.mouse.down()
-  for (let i = 1; i <= 45; i++) {
+  for (let i = 1; i <= 30; i++) {
     await page.mouse.move(from.x + i * 3, from.y + i * 2)
     await tick(page)
   }
-  for (let i = 44; i >= 0; i--) {
+  for (let i = 29; i >= 0; i--) {
     await page.mouse.move(from.x + i * 3, from.y + i * 2)
     await tick(page)
   }
   await page.mouse.up()
+}
+
+type CpuProfile = {
+  nodes: {
+    id: number
+    callFrame: {
+      functionName: string
+      url: string
+      lineNumber: number
+      columnNumber: number
+    }
+  }[]
+  samples: number[]
+}
+
+/**
+ * With E2E_PERF_PROFILE set (CI does), records a CPU profile of `action`
+ * and prints the 25 places that took the most time themselves to the log
+ * (`PROFILE <name> <share> <function> <file>:<line>:<column>`), and keeps
+ * the whole profile in e2e-screenshots/perf/<name>.cpuprofile (open it in
+ * Chrome's DevTools, Performance). Positions are in the built files: a
+ * build with --sourcemap of the same commit maps them to the source.
+ */
+async function profile(page: Page, name: string, action: () => Promise<void>) {
+  if (!process.env.E2E_PERF_PROFILE) return
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Profiler.enable")
+  await cdp.send("Profiler.setSamplingInterval", { interval: 500 })
+  await cdp.send("Profiler.start")
+  await action()
+  const { profile: data } = (await cdp.send("Profiler.stop")) as unknown as {
+    profile: CpuProfile
+  }
+  await cdp.detach()
+  writeFileSync(resolve(OUT, `${name}.cpuprofile`), JSON.stringify(data))
+  const hits = new Map<number, number>()
+  for (const id of data.samples) hits.set(id, (hits.get(id) ?? 0) + 1)
+  const byPlace = new Map<string, number>()
+  for (const node of data.nodes) {
+    const f = node.callFrame
+    const place = `${f.functionName || "(anonymous)"} ${f.url ? basename(f.url) : "-"}:${f.lineNumber}:${f.columnNumber}`
+    byPlace.set(place, (byPlace.get(place) ?? 0) + (hits.get(node.id) ?? 0))
+  }
+  const total = data.samples.length
+  for (const [place, count] of [...byPlace]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 25)) {
+    console.log(
+      `PROFILE ${name} ${((count / total) * 100).toFixed(1)}% ${place}`
+    )
+  }
 }
 
 for (const size of [500, 2000] as const) {
@@ -284,6 +335,15 @@ for (const size of [500, 2000] as const) {
       await open(page, canvasId)
       run.drag = await frames(page, () => dragCard(page))
       runs.push(run)
+      if (cpu === 4 && size === 500) {
+        await profile(page, "drag-500-4x", () => dragCard(page))
+        await page.evaluate(
+          (id) => localStorage.removeItem(`taskflow.canvas-viewport.${id}`),
+          canvasId
+        )
+        await open(page, canvasId)
+        await profile(page, "pan-fit-500-4x", () => pan(page))
+      }
       // The card went back where it was; nothing was left unsaved.
       await expect(page.getByText("Saved", { exact: true })).toBeVisible()
       await page.context().close()
