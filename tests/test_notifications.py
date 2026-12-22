@@ -500,7 +500,9 @@ async def test_an_interrupted_first_attempt_says_only_that_it_was_interrupted(se
 async def test_an_interruption_keeps_a_long_earlier_error_within_the_limit(sessions, user):
     nid = await _create(sessions, user["id"])
     await _dispatch(sessions)
-    await _sql(sessions, "UPDATE notifications SET last_error = repeat('x', 1000)")
+    await _sql(
+        sessions, "UPDATE notifications SET last_error = repeat('x', 1000) WHERE id = :id", id=nid
+    )
 
     await _interrupt(sessions, nid)
 
