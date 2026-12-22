@@ -1038,6 +1038,16 @@ test("the wheel and the middle button move the view under every tool", async ({
   await page.mouse.up()
   await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(1)
   expect(await view(page), "view after the release").toEqual(drawing)
+  // Nothing on the page got selected on the way (the tool's hint text).
+  expect(
+    await page.evaluate(() =>
+      String(
+        (
+          globalThis as unknown as { getSelection(): { toString(): string } }
+        ).getSelection()
+      )
+    )
+  ).toBe("")
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   await snap(page, testInfo, "canvas-view-under-tools")
 })

@@ -1100,7 +1100,7 @@ function FrameDrawer({
       data-tool-layer
       // Inside React Flow, above the nodes (4) and under its panels (5): the
       // tool bar, zoom buttons and selection bar stay usable.
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1274,7 +1274,7 @@ function Placer({
       ref={box}
       data-tool-layer
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         // The field that opens takes the focus; the pane must not take it back.
@@ -1358,7 +1358,7 @@ function PenLayer({
       data-tool-layer
       data-testid="pen-layer"
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1485,7 +1485,7 @@ function EraserLayer({
       ref={box}
       data-tool-layer
       data-testid="eraser-layer"
-      className="absolute inset-0 z-[4] cursor-none touch-none"
+      className="absolute inset-0 z-[4] cursor-none touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1558,7 +1558,7 @@ function ConnectorDrawer({
       ref={box}
       data-tool-layer
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const id = itemAt({ x: event.clientX, y: event.clientY })
