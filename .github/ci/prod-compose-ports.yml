@@ -1,0 +1,15 @@
+# CI only, for the prod-compose job (#375): Caddy on the host's ports 8081
+# and 8443 instead of 80 and 443. Some runners already have a listener on
+# the host's port 443, and Caddy could not start there. Inside the container
+# Caddy still listens on 80 and 443, so its redirect to https:// and its
+# certificate are the same as in production; curl reaches them with
+# --connect-to. On 127.0.0.1 only: nothing on the runner needs more.
+#
+# docker-compose.prod.yml keeps 80, 443 and 443/udp; the job checks that
+# without this file.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:8081:80"
+      - "127.0.0.1:8443:443"
+      - "127.0.0.1:8443:443/udp"
