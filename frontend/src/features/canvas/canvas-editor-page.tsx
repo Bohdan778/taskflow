@@ -355,6 +355,7 @@ import {
   readViewport,
   storeViewport,
 } from "@/features/canvas/viewport"
+import { useViewGestures } from "@/features/canvas/view-gestures"
 import {
   useBoardTasks,
   useChangeTaskProject,
@@ -1084,6 +1085,7 @@ function FrameDrawer({
   const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
   const [shift, setShift] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const local = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect()
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -1095,9 +1097,10 @@ function FrameDrawer({
   return (
     <div
       ref={box}
+      data-tool-layer
       // Inside React Flow, above the nodes (4) and under its panels (5): the
       // tool bar, zoom buttons and selection bar stay usable.
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1264,10 +1267,14 @@ function Placer({
   hint: string
   onPlace(point: { x: number; y: number }): void
 }) {
+  const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   return (
     <div
+      ref={box}
+      data-tool-layer
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         // The field that opens takes the focus; the pane must not take it back.
@@ -1329,6 +1336,7 @@ function PenLayer({
 }) {
   const zoom = useStore((state) => state.transform[2])
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const points = useRef<{ x: number; y: number }[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const show = (straight: boolean) => {
@@ -1347,9 +1355,10 @@ function PenLayer({
   return (
     <div
       ref={box}
+      data-tool-layer
       data-testid="pen-layer"
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1462,6 +1471,7 @@ function EraserLayer({
   onCancel(): void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const last = useRef<{ x: number; y: number } | null>(null)
   const [ring, setRing] = useState<{ x: number; y: number } | null>(null)
   // The tool put away mid-press (Esc, another tool): what it touched stays.
@@ -1473,8 +1483,9 @@ function EraserLayer({
   return (
     <div
       ref={box}
+      data-tool-layer
       data-testid="eraser-layer"
-      className="absolute inset-0 z-[4] cursor-none touch-none"
+      className="absolute inset-0 z-[4] cursor-none touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1537,6 +1548,7 @@ function ConnectorDrawer({
   } | null>(null)
   const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  useViewGestures(box)
   const local = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect()
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -1544,8 +1556,9 @@ function ConnectorDrawer({
   return (
     <div
       ref={box}
+      data-tool-layer
       // As FrameDrawer: above the nodes (4), under React Flow's panels (5).
-      className="absolute inset-0 z-[4] cursor-crosshair touch-none"
+      className="absolute inset-0 z-[4] cursor-crosshair touch-none select-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const id = itemAt({ x: event.clientX, y: event.clientY })
@@ -2156,6 +2169,16 @@ function Editor({
       ),
     [detail.items, saved.overlay, tasksById, projectById]
   )
+  // With no remembered view, a canvas opened with items fits them on screen
+  // once they show (task cards come with the board). One opened empty keeps
+  // its view: React Flow fits whenever fitView turns true, which would pull
+  // the view to the first item drawn. Once true it stays true, so deleting
+  // everything and drawing again fits nothing either.
+  const [fitOnOpen] = useState(
+    () => initialViewport === null && detail.items.length > 0
+  )
+  const [itemsShown, setItemsShown] = useState(false)
+  if (!itemsShown && items.length > 0) setItemsShown(true)
   const cards = useMemo(
     () => items.filter((i): i is Card => i.kind === "task"),
     [items]
@@ -5124,7 +5147,7 @@ function Editor({
               storeViewport(canvasId, viewport)
             }
             defaultViewport={initialViewport ?? undefined}
-            fitView={initialViewport === null && items.length > 0}
+            fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
             onlyRenderVisibleElements
             colorMode={theme}

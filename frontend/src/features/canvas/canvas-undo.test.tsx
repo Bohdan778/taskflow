@@ -406,6 +406,12 @@ describe("copy, paste and Duplicate", () => {
     await screen.findByText(/This canvas is empty/)
     // The board is loaded: the task is known here.
     await screen.findByText("Rate limits")
+    // The view: the pane's size on screen (jsdom has no layout), so the
+    // paste lands in its middle, as in a browser. (An empty canvas no
+    // longer fits its view to what comes first.)
+    vi.spyOn(pane(), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 1200, 800)
+    )
     const clip = {
       mark: CLIP_MARK,
       version: 1,

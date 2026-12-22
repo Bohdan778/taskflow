@@ -443,7 +443,10 @@ describe("Add N open tasks, pressed later", () => {
     await userEvent.click(
       within(notice).getByRole("button", { name: "Add 2 open tasks" })
     )
-    expect(await card("Cache")).toBeInTheDocument()
+    // Cache's card goes in the section under Rate limits, below the view
+    // (only what is in view is drawn), so the batch sent says it was added.
+    // (It used to show because an empty canvas fitted its view to what came
+    // first, #356.)
     await waitFor(() => expect(screen.getByText("Saved")).toBeInTheDocument())
     expect(
       sent(batches)
