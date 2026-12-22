@@ -1,8 +1,15 @@
 # Common passwords
 
-`common-passwords.txt` is `Passwords/Common-Credentials/10k-most-common.txt` from
-[SecLists](https://github.com/danielmiessler/SecLists), unchanged: the 10,000 most common
-passwords, one per line. New passwords on this list are refused (#207,
+Two lists from [SecLists](https://github.com/danielmiessler/SecLists), unchanged, one
+password per line:
+
+- `common-passwords.txt` is `Passwords/Common-Credentials/10k-most-common.txt`, the 10,000
+  most common passwords;
+- `xato-net-10-million-passwords-10000.txt` is
+  `Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt`, the top 10,000 of
+  Xato's 10 million leaked passwords, with newer ones such as `password123`.
+
+New passwords on either list are refused, in any case (#207,
 `app/modules/auth/passwords.py`). SecLists is under the MIT License:
 
 ```

@@ -282,7 +282,7 @@ async def test_one_address_trying_many_emails_is_stopped(client, limits):
 
 async def test_registration_is_limited_per_address(client, limits):
     def body(i: int) -> dict:
-        return {"email": f"new{i}@example.com", "password": "password123"}
+        return {"email": f"new{i}@example.com", "password": "tram-violet-36"}
 
     assert (await client.post(REGISTER, json=body(1))).status_code == 201
     assert (await client.post(REGISTER, json=body(2))).status_code == 201

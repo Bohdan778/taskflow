@@ -48,7 +48,9 @@ def _field_error(r, field: str) -> tuple[str, str]:
 # --- common passwords -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("password", ["12345678", "password", "Password", "qwertyuiop"])
+@pytest.mark.parametrize(
+    "password", ["12345678", "password", "Password", "qwertyuiop", "password123"]
+)
 async def test_a_common_password_is_refused_at_registration(client, password):
     r = await _register(client, password)
 

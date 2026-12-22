@@ -32,10 +32,10 @@ JTI = "A" * JTI_LENGTH
 
 
 async def test_password_hash_verifies_only_the_same_password():
-    password_hash = await hash_password("password123")
+    password_hash = await hash_password("tram-violet-36")
 
-    assert password_hash != "password123"
-    assert await verify_password(password_hash, "password123")
+    assert password_hash != "tram-violet-36"
+    assert await verify_password(password_hash, "tram-violet-36")
     assert not await verify_password(password_hash, "password124")
 
 
@@ -64,8 +64,8 @@ async def test_needs_rehash_tells_a_hash_made_with_other_parameters():
     The current hasher is conftest's cheap one: `other` differs from it."""
     other = PasswordHasher(time_cost=2, memory_cost=16, parallelism=1)
 
-    assert needs_rehash(other.hash("password123"))
-    assert not needs_rehash(await hash_password("password123"))
+    assert needs_rehash(other.hash("tram-violet-36"))
+    assert not needs_rehash(await hash_password("tram-violet-36"))
 
 
 @pytest.mark.parametrize(

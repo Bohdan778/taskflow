@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 async def test_register_returns_user_without_password(client):
     r = await client.post(
-        "/api/v1/auth/register", json={"email": "a@example.com", "password": "password123"}
+        "/api/v1/auth/register", json={"email": "a@example.com", "password": "tram-violet-36"}
     )
     assert r.status_code == 201
     body = r.json()
@@ -18,7 +18,7 @@ async def test_user_created_at_is_an_instant_with_its_offset(client):
     it is the moment of registration, not the database server's local time
     read as if it had no zone (#183)."""
     before = datetime.now(UTC)
-    credentials = {"email": "t@example.com", "password": "password123"}
+    credentials = {"email": "t@example.com", "password": "tram-violet-36"}
     registered = await client.post("/api/v1/auth/register", json=credentials)
     token = (await client.post("/api/v1/auth/login", json=credentials)).json()["access_token"]
     me = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
@@ -31,14 +31,14 @@ async def test_user_created_at_is_an_instant_with_its_offset(client):
 
 async def test_register_duplicate_email_conflicts(client, user):
     r = await client.post(
-        "/api/v1/auth/register", json={"email": user["email"], "password": "password123"}
+        "/api/v1/auth/register", json={"email": user["email"], "password": "tram-violet-36"}
     )
     assert r.status_code == 409
 
 
 async def test_register_conflicts_with_an_email_that_differs_only_in_case(client):
     """bob@ and Bob@ are one mailbox, so they are one account (#251)."""
-    credentials = {"email": "bob@example.com", "password": "password123"}
+    credentials = {"email": "bob@example.com", "password": "tram-violet-36"}
     assert (await client.post("/api/v1/auth/register", json=credentials)).status_code == 201
 
     again = await client.post(
@@ -50,7 +50,7 @@ async def test_register_conflicts_with_an_email_that_differs_only_in_case(client
 
 async def test_register_stores_the_email_in_lower_case(client):
     r = await client.post(
-        "/api/v1/auth/register", json={"email": " Bob@Example.COM ", "password": "password123"}
+        "/api/v1/auth/register", json={"email": " Bob@Example.COM ", "password": "tram-violet-36"}
     )
 
     assert r.status_code == 201
@@ -73,11 +73,11 @@ async def test_login_finds_an_account_stored_before_emails_were_lower_cased(clie
     async with db_engine.begin() as conn:
         await conn.execute(
             text("INSERT INTO users (email, password_hash) VALUES (:email, :hash)"),
-            {"email": "Old@example.com", "hash": await hash_password("password123")},
+            {"email": "Old@example.com", "hash": await hash_password("tram-violet-36")},
         )
 
     r = await client.post(
-        "/api/v1/auth/login", json={"email": "old@example.com", "password": "password123"}
+        "/api/v1/auth/login", json={"email": "old@example.com", "password": "tram-violet-36"}
     )
 
     assert r.status_code == 200, r.text
@@ -88,7 +88,7 @@ async def test_register_validates_input(client):
         "/api/v1/auth/register", json={"email": "a@example.com", "password": "short"}
     )
     bad_email = await client.post(
-        "/api/v1/auth/register", json={"email": "not-an-email", "password": "password123"}
+        "/api/v1/auth/register", json={"email": "not-an-email", "password": "tram-violet-36"}
     )
     assert short.status_code == 422
     assert bad_email.status_code == 422
@@ -108,7 +108,7 @@ async def test_login_wrong_password_or_unknown_user_is_401(client, user):
         "/api/v1/auth/login", json={"email": user["email"], "password": "wrong-password"}
     )
     unknown = await client.post(
-        "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+        "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "tram-violet-36"}
     )
     assert wrong.status_code == 401
     assert unknown.status_code == 401
@@ -167,7 +167,7 @@ async def test_login_with_an_unknown_email_verifies_a_password_too(client, user,
     monkeypatch.setattr(security, "ph", hasher)
 
     unknown = await client.post(
-        "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+        "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "tram-violet-36"}
     )
 
     assert unknown.status_code == 401
@@ -192,7 +192,7 @@ async def test_unknown_emails_reuse_one_hash(client, monkeypatch):
 
     for email in ("nobody@example.com", "nobody-else@example.com"):
         r = await client.post(
-            "/api/v1/auth/login", json={"email": email, "password": "password123"}
+            "/api/v1/auth/login", json={"email": email, "password": "tram-violet-36"}
         )
         assert r.status_code == 401
 
@@ -213,7 +213,7 @@ async def test_the_hash_for_unknown_emails_is_made_at_startup(client, monkeypatc
     async with app.router.lifespan_context(app):
         made_at_startup = hasher.hashed
         r = await client.post(
-            "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "password123"}
+            "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "tram-violet-36"}
         )
 
     assert r.status_code == 401

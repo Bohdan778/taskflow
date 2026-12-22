@@ -222,7 +222,7 @@ async def client(db_engine):
 
 
 async def _make_user(client: httpx.AsyncClient, email: str) -> dict:
-    password = "password123"
+    password = "tram-violet-36"
     reg = await client.post("/api/v1/auth/register", json={"email": email, "password": password})
     assert reg.status_code == 201, reg.text
     login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})

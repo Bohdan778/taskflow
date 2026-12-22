@@ -3,8 +3,9 @@
 length), any characters, no rules about capitals, digits or symbols, and
 none of these:
 
-- one of the 10,000 most common passwords (data/common-passwords.txt), in
-  any case: "Password" is as easy to guess as "password";
+- one of the most common passwords (two top-10,000 lists in data/, about
+  12,400 in all), in any case: "Password" is as easy to guess as
+  "password";
 - one that holds the user's email, or the name before its "@" (4 letters or
   more, the part before a "+" tag);
 - one that has leaked, by Pwned Passwords. Only the first 5 characters of
@@ -29,7 +30,13 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 PWNED_RANGE_URL = "https://api.pwnedpasswords.com/range/"
-COMMON_PASSWORDS = Path(__file__).with_name("data") / "common-passwords.txt"
+_DATA = Path(__file__).with_name("data")
+# Two lists of SecLists (data/README.md): an older top 10,000 and Xato's of
+# 10 million leaked passwords, which has newer ones such as "password123".
+COMMON_PASSWORDS = (
+    _DATA / "common-passwords.txt",
+    _DATA / "xato-net-10-million-passwords-10000.txt",
+)
 # A shorter name before the "@" ("jo", "ann") is in too many words to refuse.
 EMAIL_NAME_MIN = 4
 
@@ -56,8 +63,12 @@ class WeakPassword(ValueError):
 
 @cache
 def _common() -> frozenset[str]:
-    text = COMMON_PASSWORDS.read_text(encoding="utf-8")
-    return frozenset(line.strip().lower() for line in text.splitlines() if line.strip())
+    return frozenset(
+        line.strip().lower()
+        for path in COMMON_PASSWORDS
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    )
 
 
 def is_common(password: str) -> bool:

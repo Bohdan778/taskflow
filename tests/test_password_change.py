@@ -85,9 +85,9 @@ async def test_a_wrong_current_password_changes_nothing(client, user):
 @pytest.mark.parametrize(
     "body",
     [
-        {"current_password": "password123", "new_password": "short"},
-        {"current_password": "password123", "new_password": "x" * 129},
-        {"current_password": "password123"},
+        {"current_password": "tram-violet-36", "new_password": "short"},
+        {"current_password": "tram-violet-36", "new_password": "x" * 129},
+        {"current_password": "tram-violet-36"},
         {"new_password": NEW_PASSWORD},
     ],
     ids=["new too short", "new too long", "no new", "no current"],

@@ -34,7 +34,7 @@ async def test_unhandled_error_response_carries_cors_headers(failing_client):
     origin = settings.cors_origins_list[0]
     r = await failing_client.post(
         "/api/v1/auth/login",
-        json={"email": "user@example.com", "password": "password123"},
+        json={"email": "user@example.com", "password": "tram-violet-36"},
         headers={"Origin": origin},
     )
 
@@ -50,7 +50,7 @@ async def test_unhandled_error_response_has_no_cors_headers_for_unknown_origin(
 ):
     r = await failing_client.post(
         "/api/v1/auth/login",
-        json={"email": "user@example.com", "password": "password123"},
+        json={"email": "user@example.com", "password": "tram-violet-36"},
         headers={"Origin": "http://evil.example"},
     )
 
