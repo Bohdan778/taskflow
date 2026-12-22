@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.modules.habits.history import done_rate, period
 from app.modules.habits.models import Habit, HabitFrequency, HabitLog
 from app.modules.habits.schedule import (
@@ -270,9 +271,24 @@ async def _lock_habit_list(session: AsyncSession, user_id: int) -> None:
     await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
+class TooManyHabits(ValueError):
+    """The user already has settings.HABITS_MAX_PER_USER habits, archived
+    ones included (#329)."""
+
+
 async def create_habit(session: AsyncSession, user_id: int, data: HabitCreate) -> Habit:
-    """A new habit, last in the user's list."""
+    """A new habit, last in the user's list. Raises TooManyHabits; the count
+    is checked under _lock_habit_list, so two creates at once cannot both
+    pass it."""
     await _lock_habit_list(session, user_id)
+    cap = settings.HABITS_MAX_PER_USER
+    count = await session.scalar(
+        select(func.count()).select_from(Habit).where(Habit.user_id == user_id)
+    )
+    if (count or 0) >= cap:
+        raise TooManyHabits(
+            f"You can have at most {cap} habits, archived ones included: delete some to add more"
+        )
     habit = Habit(
         user_id=user_id, sort_order=await _last_place(session, user_id), **data.model_dump()
     )

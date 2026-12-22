@@ -66,7 +66,10 @@ async def create_habit(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    habit = await habit_service.create_habit(session, current_user.id, data)
+    try:
+        habit = await habit_service.create_habit(session, current_user.id, data)
+    except habit_service.TooManyHabits as e:
+        raise ApiError(409, str(e), code="habits_limit") from e
     await session.commit()
     return habit
 

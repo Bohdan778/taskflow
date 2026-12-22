@@ -18,6 +18,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import EXCLUSION_VIOLATION, violates
 from app.modules.integrations import sync as calendar_sync
 from app.modules.schedule.free_slots import Interval, free_intervals, working_windows
@@ -36,6 +37,10 @@ _SYNCED_FIELDS = frozenset({"title", "description", "start_time", "end_time"})
 
 class EventNotFound(LookupError):
     """The event does not exist or belongs to another user."""
+
+
+class TooManyEvents(ValueError):
+    """The user already has settings.EVENTS_MAX_PER_USER events (#329)."""
 
 
 class InvalidEventRange(ValueError):
@@ -214,12 +219,22 @@ async def _written_in_savepoint(
 
 
 async def create_event(session: AsyncSession, user_id: int, **fields) -> ScheduleEvent:
-    """Add an event. Raises InvalidEventRange, EventOverlap, or
-    task_service.TaskNotFound for a task_id that is not the user's task.
+    """Add an event. Raises TooManyEvents, InvalidEventRange, EventOverlap,
+    or task_service.TaskNotFound for a task_id that is not the user's task.
     Does not commit; the event is flushed, so the caller can answer with it
     without reading it back after the commit (#81). The task is checked
-    before the time: a missing task is reported even if the slot is taken."""
+    before the time: a missing task is reported even if the slot is taken.
+    The count is checked under the schedule lock, so two creates at once
+    cannot both pass it."""
     await lock_user_schedule(session, user_id)
+    cap = settings.EVENTS_MAX_PER_USER
+    count = await session.scalar(
+        select(func.count()).select_from(ScheduleEvent).where(ScheduleEvent.user_id == user_id)
+    )
+    if (count or 0) >= cap:
+        raise TooManyEvents(
+            f"You can have at most {cap} events in your schedule: delete some to add more"
+        )
     if fields.get("task_id") is not None:
         await task_service.ensure_linkable(session, user_id, fields["task_id"])
     await _check_slot(session, user_id, fields["start_time"], fields["end_time"])

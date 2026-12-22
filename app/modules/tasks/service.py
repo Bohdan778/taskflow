@@ -40,6 +40,13 @@ class NoRoomAtEnd(ValueError):
     """The last task's position is too close to the column limit to append."""
 
 
+class TooManyTasks(NoRoomAtEnd):
+    """The user already has settings.TASKS_MAX_PER_USER tasks, archived ones
+    included (#329). A kind of NoRoomAtEnd, so every caller that answers
+    that one (the API's 409, the bot's "no room" reply) answers this one too,
+    with this message where it shows the error's own text."""
+
+
 async def next_position(session: AsyncSession, user_id: int) -> Decimal:
     """Position that puts a new task at the end of the user's list.
 
@@ -133,17 +140,34 @@ async def list_user_tasks(
     return [], total or 0
 
 
+async def _check_room_for_task(session: AsyncSession, user_id: int) -> None:
+    """Raises TooManyTasks if the user has TASKS_MAX_PER_USER tasks (archived
+    ones count: they stay in the database and in the archive's list). Under
+    lock_board, which every create takes."""
+    cap = settings.TASKS_MAX_PER_USER
+    count = await session.scalar(
+        select(func.count()).select_from(Task).where(Task.user_id == user_id)
+    )
+    if (count or 0) >= cap:
+        raise TooManyTasks(
+            f"You can have at most {cap} tasks, archived ones included: delete some to add more"
+        )
+
+
 async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
     """Add a task (status todo) plus its initial history record. Does not commit.
 
     Raises ProjectNotFound / ProjectArchived if project_id is not an active
-    project of this user."""
+    project of this user, TooManyTasks if the user has TASKS_MAX_PER_USER
+    tasks, NoRoomAtEnd if the list has no room at its end."""
     if fields.get("project_id") is not None:
         await project_service.ensure_assignable(session, user_id, fields["project_id"])
+    # Under the board lock, so two creates at once cannot both pass the count
+    # check, and concurrent appends (other creates, or a move_task below the
+    # last card) cannot pick the same max + step.
+    await lock_board(session, user_id)
+    await _check_room_for_task(session, user_id)
     if fields.get("position") is None:
-        # Under the board lock, so concurrent appends (other creates, or a
-        # move_task below the last card) cannot pick the same max + step.
-        await lock_board(session, user_id)
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
     session.add(task)

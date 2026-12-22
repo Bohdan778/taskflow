@@ -30,6 +30,8 @@ _HTTP: dict[type[Exception], tuple[int, str]] = {
     task_service.TaskNotFound: (404, "Task not found"),
     schedule_service.InvalidEventRange: (422, "end_time must be after start_time"),
     schedule_service.EventOverlap: (409, "This time overlaps with another event"),
+    # The message is the error's own: it names the cap from the settings.
+    schedule_service.TooManyEvents: (409, ""),
 }
 _ERRORS = tuple(_HTTP)
 
@@ -40,6 +42,8 @@ def _http_error(e: Exception) -> HTTPException:
         # details: the events in the way, as GET /schedule returns them.
         details = [ScheduleEventRead.model_validate(c).model_dump(mode="json") for c in e.conflicts]
         return ApiError(status, message, details)
+    if isinstance(e, schedule_service.TooManyEvents):
+        return ApiError(status, str(e), code="events_limit")
     return HTTPException(status_code=status, detail=message)
 
 

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import rate_limit
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
+from app.core.errors import ApiError
 from app.modules.projects import service as project_service
 from app.modules.tasks import files
 from app.modules.tasks import service as task_service
@@ -56,6 +57,8 @@ async def create_task(
         )
     except _PROJECT_ERRORS as e:
         raise _project_error(e) from e
+    except task_service.TooManyTasks as e:
+        raise ApiError(409, str(e), code="tasks_limit") from e
     except task_service.NoRoomAtEnd as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     await session.commit()
