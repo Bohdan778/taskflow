@@ -26,13 +26,19 @@ pass the checks below, and LibreOffice's repair of the "damaged" file,
 which reads the local headers, could still find it. That repair scans the
 bytes for local header signatures, so one inside another entry's stored
 bytes (a "picture" that is really a zip) that names a macro project or
-module, or holds an OLE file, is refused too.
+module, or holds an OLE file, is refused too. Other headers hidden that way
+pass (a workbook stored in a docx has them): what such an entry holds is
+not read beyond its name and first 8 bytes. An entry named by a Unicode
+Path extra field, which Python 3.12 lists under that name and LibreOffice
+does not, is refused.
 
-Zip files are read through their central directory, the first 8 bytes of
-each entry (to find OLE compound files), an OpenDocument's mimetype (at
-most MIMETYPE_MAX bytes) and an OOXML file's [Content_Types].xml (at most
-CONTENT_TYPES_MAX bytes): nothing more is decompressed, so a zip bomb costs
-little."""
+Zip files are read through their central directory and local headers, the
+raw bytes (for local header signatures inside entries), the first 8 bytes
+of each entry and of each deflated entry hidden inside another (to find OLE
+compound files), an OpenDocument's mimetype (at most MIMETYPE_MAX bytes),
+an OOXML file's [Content_Types].xml (at most CONTENT_TYPES_MAX bytes) and
+its .rels parts, and the XML parts scanned for fields and links (at most
+XML_MAX bytes): each read is capped, so a zip bomb costs little."""
 
 import io
 import re
