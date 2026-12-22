@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import worker
+from app.core import rate_limit
 from app.core.config import settings
 from app.modules.mail import sender
 from app.modules.mail.messages import MailKind
@@ -304,6 +305,34 @@ async def test_forgot_password_is_limited_per_email_and_per_address(
     ]
     # Six requests per address, refused ones too: the next email is refused.
     assert (await _forgot(client, "c@example.com")).status_code == 429
+
+
+async def test_strangers_asking_elsewhere_do_not_lock_the_owner_out(
+    client, mail_server, monkeypatch
+):
+    """The limit per email does not apply where the email logged in before
+    (#328): the owner's own address still gets through."""
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PASSWORD_RESET_PER_EMAIL", 2)
+    await _register(client)  # logs in from this client's address
+
+    stranger = {"X-Forwarded-For": "203.0.113.9"}
+    monkeypatch.setattr(
+        rate_limit,
+        "client_ip",
+        lambda request: request.headers.get("X-Forwarded-For", "127.0.0.1"),
+    )
+    codes = [
+        (
+            await client.post(
+                f"{API}/auth/forgot-password", json={"email": "new@example.com"}, headers=stranger
+            )
+        ).status_code
+        for _ in range(3)
+    ]
+    assert codes == [202, 202, 429]
+    # The owner, from where they logged in.
+    assert (await _forgot(client, "new@example.com")).status_code == 202
 
 
 async def _reset_link(client, mail_server, deliver, sessions, email="new@example.com"):

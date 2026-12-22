@@ -232,11 +232,21 @@ async def forgot_password(
     """Email a link to set a new password (#208), when an account has this
     email and its address is confirmed. The answer is the same 202 either
     way, so it does not tell who is registered; the limits per email and per
-    client address count every request alike, for the same reason."""
+    client address count every request alike, for the same reason. A
+    stranger's requests elsewhere do not lock the owner out: as at login
+    (#328), the limit per email does not apply from an address this email
+    logged in from before."""
     _require_mail()
+    ip = rate_limit.client_ip(request)
     await rate_limit.hit(
-        (rate_limit.password_reset_per_ip(), rate_limit.client_ip(request)),
+        (rate_limit.password_reset_per_ip(), ip),
         (rate_limit.password_reset_per_email(), data.email),
+        waive={
+            rate_limit.password_reset_per_email(): (
+                rate_limit.login_known_pair(),
+                f"{data.email} {ip}",
+            )
+        },
     )
     await auth_service.request_password_reset(session, data.email)
     await session.commit()
