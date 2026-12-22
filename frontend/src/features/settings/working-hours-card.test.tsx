@@ -301,7 +301,7 @@ describe("Working hours card", () => {
   it("leaves a refusal off a field changed while saving", async () => {
     const user = userEvent.setup()
     const answer = gate()
-    stubHours({
+    const { patched } = stubHours({
       gate: answer.closed,
       patch: () =>
         json(422, {
@@ -316,6 +316,7 @@ describe("Working hours card", () => {
 
     await user.click(day(region, "Sunday"))
     await user.click(saveButton(region))
+    await waitFor(() => expect(patched).toHaveLength(1))
     await user.click(day(region, "Saturday"))
     answer.open()
 
@@ -331,6 +332,29 @@ describe("Working hours card", () => {
     expect(within(region).getByRole("alert")).toHaveTextContent(
       "Request validation failed"
     )
+  })
+
+  it("leaves the order refusal off End when Start changed while saving", async () => {
+    const user = userEvent.setup()
+    const answer = gate()
+    const { patched } = stubHours({
+      gate: answer.closed,
+      patch: () =>
+        apiError(422, "validation_error", "work_day_end must be after start"),
+    })
+    const region = await renderHours()
+
+    await setTime(user, end(region), "17:00")
+    await user.click(saveButton(region))
+    await waitFor(() => expect(patched).toHaveLength(1))
+    await setTime(user, start(region), "08:00")
+    answer.open()
+
+    // The order refused is not the one the form has now.
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "work_day_end must be after start"
+    )
+    expect(end(region)).not.toHaveAttribute("aria-invalid")
   })
 
   it("marks a refusal without taking focus from a field in use", async () => {
