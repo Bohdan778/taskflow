@@ -11,6 +11,10 @@ window ends and the next begins; for these limits that is acceptable.
 
 Identities are hashed before they become keys, so Redis keeps no emails.
 
+A mark remembers something for a while under a key of its own, such as an
+address an email logged in from (#328), and can waive a limit: the request is
+still counted, but that limit does not refuse it while the mark is there.
+
 If counting fails in any way (Redis down or slow, a timeout) the limit is
 skipped and the failure logged with the exception's class only (its text can
 carry the Redis URL with its password): an outage of Redis must not lock
@@ -23,6 +27,7 @@ request, and RATE_LIMIT_ENABLED=false turns them all off."""
 import asyncio
 import hashlib
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from weakref import WeakKeyDictionary
@@ -73,6 +78,18 @@ def login_per_ip() -> Rule:
     return Rule(
         "login-ip", settings.RATE_LIMIT_LOGIN_PER_IP, settings.RATE_LIMIT_LOGIN_WINDOW_MINUTES * 60
     )
+
+
+@dataclass(frozen=True)
+class Mark:
+    name: str
+    lifetime_seconds: int
+
+
+def login_known_pair() -> Mark:
+    """An email logged in from this address before (#328): its owner there
+    is not held by the limit of all addresses, which strangers can fill."""
+    return Mark("login-known-email-ip", settings.RATE_LIMIT_LOGIN_KNOWN_DAYS * 86400)
 
 
 def register_per_ip() -> Rule:
@@ -144,18 +161,23 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _key(rule: Rule, identity: str) -> str:
+def _key(rule: Rule | Mark, identity: str) -> str:
     digest = hashlib.sha256(identity.encode()).hexdigest()
     return f"{KEY_PREFIX}{rule.name}:{digest}"
 
 
-async def hit(*checks: tuple[Rule, str]) -> None:
+async def hit(
+    *checks: tuple[Rule, str], waive: Mapping[Rule, tuple[Mark, str]] | None = None
+) -> None:
     """Count one more for each (rule, identity), all in one transaction.
     Raises RateLimited when any of them goes over its rule's limit within its
-    window, with the longest wait among those that did."""
+    window, with the longest wait among those that did. A rule in `waive`
+    is counted all the same, but refuses nothing while its (mark, identity)
+    is there; the marks are read in the same round trip."""
     if not settings.RATE_LIMIT_ENABLED or not checks:
         return
     keys = [(_key(rule, identity), rule) for rule, identity in checks]
+    waivers = list((waive or {}).items())
     try:
         # Per key: start the window if there is none, count, and read how
         # long the window has left. INCR keeps the key's TTL.
@@ -164,7 +186,11 @@ async def hit(*checks: tuple[Rule, str]) -> None:
                 pipe.set(key, 0, ex=rule.window_seconds, nx=True)
                 pipe.incr(key)
                 pipe.ttl(key)
+            for _, (mark, identity) in waivers:
+                pipe.exists(_key(mark, identity))
             replies = await pipe.execute()
+        marked = replies[3 * len(keys) :]
+        waived = {rule for (rule, _), there in zip(waivers, marked, strict=True) if there}
         waits = []
         for i, (key, rule) in enumerate(keys):
             count, ttl = replies[3 * i + 1], replies[3 * i + 2]
@@ -172,7 +198,7 @@ async def hit(*checks: tuple[Rule, str]) -> None:
                 # A key without an expiry would refuse its identity for ever.
                 await redis_client().expire(key, rule.window_seconds)
                 ttl = rule.window_seconds
-            if count > rule.limit:
+            if count > rule.limit and rule not in waived:
                 waits.append(max(int(ttl), 1))
     except Exception as e:  # any failure to count lets the request through
         names = ", ".join(rule.name for rule, _ in checks)
@@ -182,13 +208,22 @@ async def hit(*checks: tuple[Rule, str]) -> None:
         raise RateLimited(max(waits))
 
 
-async def clear(*checks: tuple[Rule, str]) -> None:
-    """Start the counts of each (rule, identity) again, in one round trip,
-    e.g. after a successful login."""
-    if not settings.RATE_LIMIT_ENABLED or not checks:
+async def clear(*checks: tuple[Rule, str], remember: tuple[Mark, str] | None = None) -> None:
+    """Start the counts of each (rule, identity) again, e.g. after a
+    successful login, and set the (mark, identity) of `remember` for its
+    lifetime from now, all in one round trip."""
+    if not settings.RATE_LIMIT_ENABLED or not (checks or remember):
         return
     try:
-        await redis_client().delete(*(_key(rule, identity) for rule, identity in checks))
+        async with redis_client().pipeline(transaction=True) as pipe:
+            if checks:
+                pipe.delete(*(_key(rule, identity) for rule, identity in checks))
+            if remember:
+                mark, identity = remember
+                pipe.set(_key(mark, identity), 1, ex=mark.lifetime_seconds)
+            await pipe.execute()
     except Exception as e:  # the counts then end with their windows
-        names = ", ".join(rule.name for rule, _ in checks)
+        names = ", ".join(
+            [rule.name for rule, _ in checks] + ([remember[0].name] if remember else [])
+        )
         logger.warning("rate limit %s not cleared, Redis failed: %s", names, type(e).__name__)

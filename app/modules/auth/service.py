@@ -1,5 +1,5 @@
-"""Registration, login, password changes and logging out everywhere.
-Nothing here commits: the caller commits.
+"""Registration, login, password changes, logging out on one device and
+logging out everywhere. Nothing here commits: the caller commits.
 
 Ending every session (a password change, logging out everywhere) also takes
 away what a stolen token could have set up beforehand (#313): the linked
@@ -11,16 +11,21 @@ EmailTaken is the users module's exception, re-exported so that the auth
 router depends on this service only."""
 
 import logging
+from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import delete, exists, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import (
+    TokenClaims,
     create_access_token,
     hash_password,
+    needs_rehash,
     verify_password,
     verify_password_of_nobody,
 )
+from app.modules.auth.models import RevokedToken
 from app.modules.integrations import service as integrations_service
 from app.modules.integrations.service import GoogleAccess
 from app.modules.telegram import service as telegram_service
@@ -60,7 +65,45 @@ async def login(session: AsyncSession, email: str, password: str) -> str:
         raise InvalidCredentials
     if not await verify_password(user.password_hash, password):
         raise InvalidCredentials
+    if needs_rehash(user.password_hash):
+        await _rehash(session, user, password)
     return create_access_token(user.id, user.token_version)
+
+
+async def _rehash(session: AsyncSession, user: User, password: str) -> None:
+    """Hash the right password again with the current parameters (#328).
+    Only over the hash just checked: a password changed meanwhile stays."""
+    await session.execute(
+        update(User)
+        .where(User.id == user.id, User.password_hash == user.password_hash)
+        .values(password_hash=await hash_password(password))
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def is_revoked(session: AsyncSession, jti: str) -> bool:
+    """Whether the token with this id was logged out on its device (#328)."""
+    return bool(await session.scalar(select(exists().where(RevokedToken.jti == jti))))
+
+
+async def logout(session: AsyncSession, claims: TokenClaims) -> None:
+    """End the session of this one token (#328): its id is kept until the
+    token would have expired, and get_current_user turns it away. The user's
+    other devices, Telegram and Google Calendar stay as they are. Tokens
+    revoked earlier that have expired by now are deleted on the way."""
+    await session.execute(
+        insert(RevokedToken)
+        .values(jti=claims.jti, user_id=claims.user_id, expires_at=claims.expires_at)
+        .on_conflict_do_nothing(index_elements=[RevokedToken.jti])
+    )
+    # Rows another logout is deleting at the same moment are skipped, not
+    # waited for: two logouts never queue up, nor deadlock, over the same rows.
+    expired = (
+        select(RevokedToken.jti)
+        .where(RevokedToken.expires_at < datetime.now(UTC))
+        .with_for_update(skip_locked=True)
+    )
+    await session.execute(delete(RevokedToken).where(RevokedToken.jti.in_(expired)))
 
 
 async def change_password(

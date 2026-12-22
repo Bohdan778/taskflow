@@ -22,8 +22,26 @@ export function useCurrentUser() {
   })
 }
 
+/**
+ * Logs out on this device: the app forgets the token at once, and
+ * POST /auth/logout (#328) has the server refuse it too, so a copy of it left
+ * somewhere stops working. The request carries the token itself, as the store
+ * is already empty when it goes, and its outcome is not waited for: the user
+ * is logged out here either way, and a token the server never heard about
+ * still expires on its own.
+ */
 export function useLogout() {
-  return useCallback(() => tokenStore.clearToken("logout"), [])
+  return useCallback(() => {
+    const token = tokenStore.getToken()
+    tokenStore.clearToken("logout")
+    if (token === null) return
+    const request = api.POST("/api/v1/auth/logout", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    request.catch(() => {
+      // Logged out here already; see above.
+    })
+  }, [])
 }
 
 /**

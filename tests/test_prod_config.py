@@ -2,6 +2,7 @@
 placeholder secrets, local addresses or a missing encryption key, and DOMAIN
 alone gives the CORS origin and the Google redirect address."""
 
+import secrets
 from pathlib import Path
 
 import pytest
@@ -74,7 +75,12 @@ def test_prod_refuses_a_placeholder_secret_key(key):
 
 
 def test_prod_refuses_a_short_secret_key():
-    _refused("SECRET_KEY must be at least 32", SECRET_KEY="a" * 31)
+    """43 is the length of secrets.token_urlsafe(32), 32 random bytes (#328)."""
+    _refused("SECRET_KEY must be at least 43", SECRET_KEY="a" * 42)
+
+
+def test_prod_accepts_a_key_of_32_random_bytes():
+    assert _prod(SECRET_KEY=secrets.token_urlsafe(32)).ENV == "prod"
 
 
 @pytest.mark.parametrize(
@@ -148,7 +154,7 @@ def test_prod_names_every_problem_at_once():
 
     message = str(caught.value)
     for problem in (
-        "SECRET_KEY must be at least 32",
+        "SECRET_KEY must be at least 43",
         "CORS_ORIGINS must not contain '*'",
         "CREDENTIALS_ENCRYPTION_KEY is required",
     ):

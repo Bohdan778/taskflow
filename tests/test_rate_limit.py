@@ -31,6 +31,7 @@ def limits(monkeypatch):
     monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_EMAIL", ACCOUNT_FAILURES)
     monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_IP", 100)
     monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_WINDOW_MINUTES", WINDOW)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_KNOWN_DAYS", 30)
     monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_PER_IP", 2)
     monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_WINDOW_MINUTES", 60)
     monkeypatch.setattr(settings, "RATE_LIMIT_GOOGLE_PER_USER", 2)
@@ -152,6 +153,119 @@ async def test_guessing_one_email_from_many_addresses_is_stopped(client, user, l
 
     async with _from("198.51.100.1") as guesser:
         assert (await _fail(guesser)).status_code == 429
+
+
+async def _guess_from_many_addresses(times: int = ACCOUNT_FAILURES - 1) -> None:
+    """Wrong passwords for user@ from addresses of strangers, one from each,
+    under the limit per address: together they fill the email's limit, with
+    the owner's one login before them (every attempt counts there)."""
+    for i in range(times):
+        async with _from(f"203.0.113.{i + 1}") as guesser:
+            assert (await _fail(guesser)).status_code == 401
+
+
+async def _log_in(client, user) -> httpx.Response:
+    return await client.post(LOGIN, json={"email": user["email"], "password": user["password"]})
+
+
+async def test_strangers_guessing_from_many_addresses_do_not_lock_the_owner_out(
+    client, user, limits
+):
+    """#328: the limit of all addresses is waived at an address the owner
+    logged in from before, so ten addresses cannot keep them out."""
+    assert (await _log_in(client, user)).status_code == 200
+
+    await _guess_from_many_addresses()
+    async with _from("198.51.100.1") as guesser:
+        assert (await _fail(guesser)).status_code == 429  # strangers are still stopped
+
+    r = await _log_in(client, user)
+    assert r.status_code == 200, r.text
+
+
+async def test_the_owners_login_does_not_reset_strangers_guesses(client, user, limits):
+    """The waiver lets the owner in, so their login need not start the count
+    of all addresses again: strangers' guesses keep counting to the end of
+    the window, not just to the owner's next login (review of #328)."""
+    assert (await _log_in(client, user)).status_code == 200
+    await _guess_from_many_addresses(ACCOUNT_FAILURES - 3)
+    assert (await _log_in(client, user)).status_code == 200  # counts one
+
+    async with _from("198.51.100.1") as guesser:
+        codes = [(await _fail(guesser)).status_code for _ in range(2)]
+
+    assert codes == [401, 429]
+
+
+async def test_at_a_new_address_the_owner_waits_with_everyone(client, user, limits):
+    """Without the waiver the limit of all addresses would not stop anyone:
+    an address the email never logged in from is held by it."""
+    assert (await _log_in(client, user)).status_code == 200
+    await _guess_from_many_addresses()
+
+    async with _from("198.51.100.9") as new_address:
+        r = await _log_in(new_address, user)
+
+    assert r.status_code == 429
+
+
+async def test_a_known_address_is_still_limited_per_email_there(client, user, limits):
+    """Someone at the owner's address (an office, a shared network) still
+    gets FAILURES guesses per window there, as before."""
+    assert (await _log_in(client, user)).status_code == 200
+
+    codes = [(await _fail(client)).status_code for _ in range(FAILURES + 1)]
+
+    assert codes == [401] * FAILURES + [429]
+
+
+async def test_the_waiver_is_for_that_email_only(client, user, other_user, limits):
+    """An address user@ logged in from is no waiver for other@."""
+    assert (await _log_in(client, user)).status_code == 200
+    for i in range(ACCOUNT_FAILURES // 2):
+        async with _from(f"203.0.113.{i + 1}") as guesser:
+            for _ in range(2):
+                assert (await _fail(guesser, other_user["email"])).status_code == 401
+
+    r = await client.post(
+        LOGIN, json={"email": other_user["email"], "password": other_user["password"]}
+    )
+
+    assert r.status_code == 429
+
+
+async def test_a_failed_login_makes_no_address_known(client, user, limits):
+    await _fail(client)
+    await _guess_from_many_addresses(ACCOUNT_FAILURES - 2)
+    async with _from("198.51.100.1") as guesser:
+        assert (await _fail(guesser)).status_code == 401  # the email's last one
+
+    assert (await _log_in(client, user)).status_code == 429
+
+
+async def test_an_address_is_known_for_the_set_days_and_keeps_no_email(
+    client, user, limits, rate_limit_redis
+):
+    limits.RATE_LIMIT_LOGIN_KNOWN_DAYS = 7
+    assert (await _log_in(client, user)).status_code == 200
+
+    keys = await rate_limit_redis.keys(f"{rate_limit.KEY_PREFIX}login-known-email-ip:*")
+    assert len(keys) == 1
+    assert b"example.com" not in keys[0]
+    ttl = await rate_limit_redis.ttl(keys[0])
+    assert 7 * 86400 - 60 < ttl <= 7 * 86400
+
+
+async def test_a_known_address_is_forgotten_when_its_days_end(
+    client, user, limits, rate_limit_redis
+):
+    assert (await _log_in(client, user)).status_code == 200
+    [key] = await rate_limit_redis.keys(f"{rate_limit.KEY_PREFIX}login-known-email-ip:*")
+    await rate_limit_redis.pexpire(key, 1)
+    await asyncio.sleep(0.01)
+    await _guess_from_many_addresses()
+
+    assert (await _log_in(client, user)).status_code == 429
 
 
 async def test_one_address_trying_many_emails_is_stopped(client, limits):
