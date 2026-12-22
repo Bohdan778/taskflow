@@ -1226,6 +1226,36 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ),
             "not a valid .docx",
         ),
+        # A hidden stored part is read as far as either of its sizes says,
+        # and without a size to where it breaks: a repair may read further
+        # than the compressed size, and past bytes that look like a record.
+        (
+            "nested_short_size.odt",
+            hidden_in("odt", local_entry("content.xml", odf_dde().encode(), compressed=60)),
+            "links",
+        ),
+        (
+            "nested_zero_size.odt",
+            hidden_in("odt", local_entry("content.xml", odf_dde().encode(), compressed=0)),
+            "links",
+        ),
+        (
+            "nested_utf16_record.odt",
+            hidden_in(
+                "odt",
+                local_entry(
+                    "content.xml",
+                    # "\u4b50\u0403" is b"PK\x03\x04" in UTF-16LE.
+                    odf_dde()
+                    .replace("<office:body>", "<office:body><text:p>\u4b50\u0403</text:p>")
+                    .encode("utf-16-le"),
+                    compressed=0,
+                    size=0,
+                    flags=0x08,
+                ),
+            ),
+            "links",
+        ),
         # A hidden .rels part is read up to where it breaks, as a reader
         # would read it.
         (

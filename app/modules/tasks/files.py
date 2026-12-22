@@ -823,7 +823,9 @@ class _HiddenEntry:
     name: str
     method: int
     start: int  # where its data starts
-    size: int | None  # its stored size, if the header gives it
+    # How far a stored entry's data may run: the larger of its two sizes,
+    # since a repair may go by either; None if the header gives none.
+    size: int | None
 
 
 class _OverBudget(Exception):
@@ -841,9 +843,6 @@ class _HiddenBudget:
             raise _OverBudget
 
 
-# Signatures that end a stored entry whose header does not give its size:
-# a repair that scans for them stops its data at the next record.
-_ZIP_RECORDS = (ZIP, b"PK\x07\x08", b"PK\x01\x02", b"PK\x05\x06")
 _HIDDEN_CHUNK = 64 * 1024
 
 
@@ -861,19 +860,20 @@ def _hidden_entries(data: bytes) -> list[_HiddenEntry] | None:
     while at != -1:
         header = data[at : at + _LOCAL_HEADER.size]
         if at not in own and len(header) == _LOCAL_HEADER.size:
-            _, _, flags, method, _, _, _, compressed, _, name_length, extra_length = (
+            _, _, flags, method, _, _, _, compressed, size, name_length, extra_length = (
                 _LOCAL_HEADER.unpack(header)
             )
             name_start = at + _LOCAL_HEADER.size
             raw_name = data[name_start : name_start + name_length]
             name = raw_name.decode("utf-8" if flags & _UTF8_NAME else "cp437", errors="replace")
-            known = not flags & _DATA_DESCRIPTOR and compressed != _UNKNOWN_SIZE
+            longest = max(compressed, size)
+            known = not flags & _DATA_DESCRIPTOR and longest not in (0, _UNKNOWN_SIZE)
             found.append(
                 _HiddenEntry(
                     name,
                     method,
                     name_start + name_length + extra_length,
-                    compressed if known else None,
+                    longest if known else None,
                 )
             )
         at = data.find(ZIP, at + 1)
@@ -883,25 +883,15 @@ def _hidden_entries(data: bytes) -> list[_HiddenEntry] | None:
 def _hidden_chunks(data: bytes, entry: _HiddenEntry, budget: _HiddenBudget) -> Iterator[bytes]:
     """The contents of a hidden entry, in chunks; the first one small, so
     that an entry that is not XML costs little to look at. A stored entry
-    without its size ends at the next zip record; a deflated one at the end
-    of its stream, or where the stream breaks."""
+    without a size runs to the end of the file: its reader stops where the
+    XML breaks, not at bytes that look like the next record, which UTF-16
+    text can hold. A deflated one ends with its stream, or where it breaks."""
     first = _INFLATE_CHUNK
     if entry.method == zipfile.ZIP_STORED:
         end = len(data) if entry.size is None else min(len(data), entry.start + entry.size)
         at = entry.start
         while at < end:
-            size = first if at == entry.start else _HIDDEN_CHUNK
-            # A few bytes more, to see a record that starts across the cut.
-            window = data[at : min(end, at + size + 3)]
-            if entry.size is None:
-                stops = [
-                    stop for stop in (window.find(record) for record in _ZIP_RECORDS) if stop != -1
-                ]
-                if stops:
-                    budget.take(min(stops))
-                    yield window[: min(stops)]
-                    return
-            chunk = window[:size]
+            chunk = data[at : min(end, at + (first if at == entry.start else _HIDDEN_CHUNK))]
             budget.take(len(chunk))
             yield chunk
             at += len(chunk)
@@ -925,25 +915,20 @@ def _hidden_chunks(data: bytes, entry: _HiddenEntry, budget: _HiddenBudget) -> I
                 yield out
 
 
-def _read_hidden(chunks: Iterable[bytes], budget: _HiddenBudget) -> bytes:
-    """A hidden part read whole: a .rels part or [Content_Types].xml."""
-    parts = []
-    for chunk in chunks:
-        budget.xml -= len(chunk)
-        if budget.xml < 0:
-            raise InvalidFile(_TOO_MUCH_XML)
-        parts.append(chunk)
-    return b"".join(parts)
-
-
-def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBudget) -> bool:
+def _scan_hidden(
+    chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBudget, *, stored: bool
+) -> bool:
     """Parse a hidden part with handlers, as _scan_xml parses an entry.
     False if it breaks before its first element: a DOCTYPE (an entity could
     carry what the handlers look for) or an encoding the parser cannot read,
     which another reader might. Once an element has started, a part that is
     not well-formed is read up to where it breaks, as a reader would read
-    it, and a field left open there is checked."""
+    it, and a field left open there is checked. The bytes after the break
+    go back to the budget (for a stored part, to the read budget too): a
+    part without a size is read to where its XML breaks, not in whole
+    chunks."""
     started = False
+    fed = 0
 
     def start(name: str, attributes: dict[str, str]) -> None:
         nonlocal started
@@ -961,6 +946,7 @@ def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBud
             budget.xml -= len(chunk)
             if budget.xml < 0:
                 raise InvalidFile(_TOO_MUCH_XML)
+            fed += len(chunk)
             parser.Parse(chunk, False)
         parser.Parse(b"", True)
     except InvalidFile:  # a ValueError, raised by a handler
@@ -970,8 +956,24 @@ def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBud
     except (expat.ExpatError, ValueError, LookupError):
         if not started:
             return False
+        unused = max(0, fed - max(0, parser.ErrorByteIndex))
+        budget.xml += unused
+        if stored:
+            budget.read += unused
     handlers.finish()
     return True
+
+
+class _TypesScan(_XmlScan):
+    """A [Content_Types].xml read as a stream: each Default and Override is
+    checked by its attribute values, so character references in them do not
+    hide a macro-enabled type."""
+
+    def start(self, name: str, attributes: dict[str, str]) -> None:
+        for value in attributes.values():
+            refusal = _content_types_refusal(value.lower().encode())
+            if refusal:
+                raise InvalidFile(refusal)
 
 
 class _RelsScan(_XmlScan):
@@ -1013,11 +1015,9 @@ def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool
             if not (is_rels or is_types or is_xml):
                 continue
             contents = itertools.chain(head, chunks)
-            if is_types:
-                refusal = _content_types_refusal(_read_hidden(contents, budget).lower())
-                if refusal:
-                    raise InvalidFile(refusal)
-            elif not _scan_hidden(contents, _RelsScan() if is_rels else scan(), budget):
+            handlers = _TypesScan() if is_types else _RelsScan() if is_rels else scan()
+            stored = entry.method == zipfile.ZIP_STORED
+            if not _scan_hidden(contents, handlers, budget, stored=stored):
                 return False
     except _OverBudget:
         return False
