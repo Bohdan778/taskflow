@@ -243,6 +243,21 @@ describe("Working hours card", () => {
     await waitFor(() => expect(patched).toEqual([{ work_day_end: "17:00" }]))
   })
 
+  it("marks a working day with a check, not by its shade alone", async () => {
+    const user = userEvent.setup()
+    stubHours()
+    const region = await renderHours()
+
+    const check = (name: string) =>
+      day(region, name).querySelector("svg[aria-hidden='true']")
+    expect(check("Monday")).not.toBeNull()
+    expect(check("Sunday")).toBeNull()
+    await user.click(day(region, "Sunday"))
+    expect(check("Sunday")).not.toBeNull()
+    // The check is not read out: aria-pressed already says it.
+    expect(day(region, "Sunday")).toHaveAccessibleName("Sunday")
+  })
+
   it("days are buttons reached with the keyboard", async () => {
     const user = userEvent.setup()
     stubHours()

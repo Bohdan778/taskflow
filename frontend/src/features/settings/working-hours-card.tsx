@@ -1,3 +1,4 @@
+import { CheckIcon } from "lucide-react"
 import { useId, useRef, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
@@ -360,6 +361,10 @@ function DaysField({
             value={String(i + 1)}
             aria-label={name}
           >
+            {/* A second cue besides the shade, which is faint in the dark theme. */}
+            {days.includes(i + 1) && (
+              <CheckIcon data-icon="inline-start" aria-hidden="true" />
+            )}
             {name.slice(0, 3)}
           </ToggleGroupItem>
         ))}
