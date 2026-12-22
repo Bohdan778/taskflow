@@ -284,6 +284,24 @@ describe("EventDialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
 
+  it("says so when the user is at their cap of events", async () => {
+    const message =
+      "You can have at most 10000 events in your schedule: delete some to add more"
+    stubServer([], {
+      "POST /api/v1/schedule": () => apiError(409, "events_limit", message),
+    })
+    renderCalendar()
+    const user = userEvent.setup()
+
+    const form = await openAt("New event at 10:00, Mon 7 Dec")
+    await user.type(screen.getByLabelText("Title"), "Review")
+    await user.click(within(form).getByRole("button", { name: "Save" }))
+
+    expect(await within(form).findByText(message)).toBeInTheDocument()
+    expect(within(form).queryByText(/overlaps/)).toBeNull()
+    expect(screen.getByLabelText("Title")).toHaveValue("Review")
+  })
+
   it("shows a form error when saving fails for another reason", async () => {
     stubServer([], {
       "POST /api/v1/schedule": () => apiError(500, "internal", "boom"),

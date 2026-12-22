@@ -140,9 +140,13 @@ function changes(
   return body
 }
 
+/** The 409 of a user at their cap of events (#329): not an overlap. */
+const EVENTS_LIMIT = "events_limit"
+
 /** The events in the way, as the 409's details list them. */
 function conflictsOf(error: unknown): CalendarEvent[] | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
+  if (error.code === EVENTS_LIMIT) return null
   if (!Array.isArray(error.details)) return []
   return (error.details as ScheduleEvent[]).map(toCalendarEvent)
 }
@@ -274,6 +278,11 @@ export function EventDialog({
         }
         if (error instanceof ApiError && error.status === 404) {
           setFormError("This event no longer exists.")
+          return
+        }
+        if (error instanceof ApiError && error.code === EVENTS_LIMIT) {
+          // The server's message names the cap and what to do.
+          setFormError(error.message)
           return
         }
         setFormError(formErrorFrom(error))
