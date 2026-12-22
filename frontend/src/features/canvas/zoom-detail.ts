@@ -50,6 +50,15 @@ export function dotGap(detail: Detail): number {
 export const CULL_AGAIN_ZOOM = 0.3
 
 /**
+ * The most items a canvas keeps in the page far out (#371). Putting them all
+ * in when the zoom passes 25 % is one long frame, about a millisecond per
+ * item at 4x CPU in CI; 500 items then pan at about 42 fps instead of 28.
+ * For 2000 (the limit) it was a stall of over 3 s for little gain, so a
+ * bigger canvas keeps culling.
+ */
+export const KEEP_ALL_ITEMS_UP_TO = 1000
+
+/**
  * Whether only the items on screen are in the page at a zoom (#371), given
  * whether they were before. Near, React Flow leaves out what is off screen,
  * a large part of a big canvas. Far out most of the canvas is on screen
@@ -57,10 +66,19 @@ export const CULL_AGAIN_ZOOM = 0.3
  * screen, a pan moved the items along its edges out of the page and back in
  * on every frame (about 600 nodes taken off and put back in one pan of 500
  * items), each put back laid out and measured again. Below 25 % every item
- * stays, until the zoom is back at 30 %.
+ * stays, until the zoom is back at 30 %, on a canvas of up to
+ * KEEP_ALL_ITEMS_UP_TO items.
  */
 export function onlyVisibleAt(zoom: number, before: boolean): boolean {
   if (zoom < FARTHEST_ZOOM) return false
   if (zoom >= CULL_AGAIN_ZOOM) return true
   return before
+}
+
+/**
+ * Whether React Flow leaves the items off screen out of the page: as
+ * onlyVisibleAt says, always on a canvas of more than KEEP_ALL_ITEMS_UP_TO.
+ */
+export function culls(onlyVisible: boolean, items: number): boolean {
+  return onlyVisible || items > KEEP_ALL_ITEMS_UP_TO
 }

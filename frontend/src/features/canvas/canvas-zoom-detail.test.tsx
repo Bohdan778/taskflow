@@ -8,7 +8,13 @@ import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { detailAt, dotGap, onlyVisibleAt } from "@/features/canvas/zoom-detail"
+import {
+  culls,
+  detailAt,
+  dotGap,
+  KEEP_ALL_ITEMS_UP_TO,
+  onlyVisibleAt,
+} from "@/features/canvas/zoom-detail"
 import { tokenStore } from "@/lib/auth/token-store"
 import { canvasItem, renderCanvasEditor, stubCanvasEditor } from "@/test/canvas"
 import { stubReactFlowGeometry } from "@/test/react-flow"
@@ -80,6 +86,17 @@ describe("onlyVisibleAt", () => {
     expect(onlyVisibleAt(0.27, false)).toBe(false)
     expect(onlyVisibleAt(0.27, true)).toBe(true)
     expect(onlyVisibleAt(0.25, false)).toBe(false)
+  })
+})
+
+describe("culls", () => {
+  it("keeps all items far out only on a canvas of up to 1000", () => {
+    expect(KEEP_ALL_ITEMS_UP_TO).toBe(1000)
+    expect(culls(false, 500)).toBe(false)
+    expect(culls(false, 1000)).toBe(false)
+    // 2000 items put in at once stalled a zoom for over 3 s at 4x CPU.
+    expect(culls(false, 1001)).toBe(true)
+    expect(culls(true, 10)).toBe(true)
   })
 })
 

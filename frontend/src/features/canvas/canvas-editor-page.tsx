@@ -348,7 +348,12 @@ import {
   type Guide,
 } from "@/features/canvas/snap"
 import { keepSame } from "@/features/canvas/stable"
-import { detailAt, dotGap, onlyVisibleAt } from "@/features/canvas/zoom-detail"
+import {
+  culls,
+  detailAt,
+  dotGap,
+  onlyVisibleAt,
+} from "@/features/canvas/zoom-detail"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -1974,7 +1979,9 @@ function Editor({
 }) {
   const page = canvasPage(canvasId)
   const flow = useReactFlow<CanvasNode>()
-  // Only the items on screen go in the page, except far out (#371).
+  // Only the items on screen go in the page, except far out on a canvas
+  // of up to 1000 items (#371, onlyVisibleAt). The change is rendered when
+  // React has time (useDeferredValue), not in the frame of a zoom.
   const culled = useRef(true)
   const zoomCulling = useStore((s) =>
     onlyVisibleAt(s.transform[2], culled.current)
@@ -1982,17 +1989,7 @@ function Editor({
   useEffect(() => {
     culled.current = zoomCulling
   }, [zoomCulling])
-  // TEMPORARY (#371 diagnosis): how culling is chosen.
-  const [cullMode] = useState(
-    () => localStorage.getItem("taskflow.debug.cull") ?? "zoom"
-  )
-  const deferredCulling = useDeferredValue(zoomCulling)
-  const onlyVisible =
-    cullMode === "always"
-      ? true
-      : cullMode === "deferred"
-        ? deferredCulling
-        : zoomCulling
+  const culling = useDeferredValue(zoomCulling)
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()
@@ -5172,7 +5169,7 @@ function Editor({
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-            onlyRenderVisibleElements={onlyVisible}
+            onlyRenderVisibleElements={culls(culling, items.length)}
             colorMode={theme}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
