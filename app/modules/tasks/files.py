@@ -55,6 +55,10 @@ ZIP_ENTRIES_MAX = 10_000  # an Office file has hundreds at most
 # Bytes of names read from local headers inside other entries (#335): a
 # workbook stored in a docx has a few KB of them.
 HIDDEN_NAMES_MAX = 1024 * 1024
+# Compressed bytes read to find the first bytes of deflated entries inside
+# other entries; a few hundred each are enough for an ordinary one.
+HIDDEN_DEFLATED_MAX = 1024 * 1024
+_INFLATE_CHUNK = 256
 # Bytes of XML read from one file to find fields and DDE links: far more
 # than the text of any document that fits in MAX_SIZE, and a zip bomb of
 # XML parts stops here.
@@ -181,9 +185,12 @@ def _hidden_headers_pass(data: bytes, own: set[int]) -> bool:
     damaged scans the bytes for these signatures and takes each one as an
     entry. Other such headers pass: a workbook stored inside a docx has
     them, and their contents are not ones the checks below would refuse.
-    False if their names come to more than HIDDEN_NAMES_MAX bytes, which
-    would take long to read. own: the entries' offsets."""
+    False if their names come to more than HIDDEN_NAMES_MAX bytes, or
+    finding the first bytes of the deflated ones takes more than
+    HIDDEN_DEFLATED_MAX compressed bytes: either would take long to read.
+    own: the entries' offsets."""
     budget = HIDDEN_NAMES_MAX
+    deflated_budget = HIDDEN_DEFLATED_MAX
     at = data.find(ZIP)
     while at != -1:
         header = data[at : at + _LOCAL_HEADER.size]
@@ -196,10 +203,40 @@ def _hidden_headers_pass(data: bytes, own: set[int]) -> bool:
             if _HIDDEN_MACRO_NAME.search(data[name_start : name_start + name_length]):
                 raise InvalidFile(_MACROS)
             data_start = name_start + name_length + extra_length
-            if method == zipfile.ZIP_STORED and data.startswith(OLE2, data_start):
+            if method == zipfile.ZIP_STORED:
+                start = data[data_start : data_start + len(OLE2)]
+            elif method == zipfile.ZIP_DEFLATED:
+                start, used = _inflated_start(data, data_start, deflated_budget)
+                deflated_budget -= used
+                if deflated_budget < 0:
+                    return False
+            else:  # neither Office nor LibreOffice reads other methods
+                start = b""
+            if start == OLE2:
                 raise InvalidFile(_EMBEDDED)
         at = data.find(ZIP, at + 1)
     return True
+
+
+def _inflated_start(data: bytes, at: int, budget: int) -> tuple[bytes, int]:
+    """The first bytes (up to len(OLE2)) of the deflate stream at offset at,
+    and how many compressed bytes were read for them. Reading stops past
+    budget bytes; a stream that is not deflate gives what came out of it."""
+    inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+    start = b""
+    used = 0
+    while len(start) < len(OLE2) and used <= budget and not inflater.eof:
+        chunk = data[at + used : at + used + _INFLATE_CHUNK]
+        if not chunk:
+            break
+        used += len(chunk)
+        try:
+            start += inflater.decompress(chunk, len(OLE2) - len(start))
+        except zlib.error:
+            break
+        if inflater.unconsumed_tail:  # enough output: the rest is not needed
+            break
+    return start, used
 
 
 def _zip_names(data: bytes) -> list[str] | None:

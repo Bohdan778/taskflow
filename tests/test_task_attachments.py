@@ -946,6 +946,12 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ),
             "embedded objects",
         ),
+        # The same OLE file compressed (#372 review).
+        (
+            "nested_deflated_ole.docx",
+            ooxml("word/", parts={"word/media/a.png": streamed({"word/x.bin": OLE_STORAGE})}),
+            "embedded objects",
+        ),
         # A damaged entry is a refused file, not a server error (#338 review).
         (
             "damaged.docx",
@@ -1015,6 +1021,25 @@ async def test_names_of_headers_inside_entries_have_a_byte_budget(
     data = ooxml("word/", parts={"word/media/a.png": header + b"a" * 60})
     r = await _upload(client, auth_headers, task_id, "names.docx", data)
     assert r.status_code == 201, r.text
+
+
+async def test_compressed_bytes_inside_entries_have_a_budget(client, auth_headers, monkeypatch):
+    # A hidden deflated entry is inflated until its first 8 bytes show, and
+    # empty deflate blocks can put them far back (#372 review): the
+    # compressed bytes read for all such entries together are capped.
+    header = struct.pack("<4s5H3L2H", files.ZIP, 20, 0, 8, 0, 0, 0, 0, 0, 5, 0)
+    empty_blocks = b"\x00\x00\x00\xff\xff" * 40  # stored, not final, no bytes
+    final = b"\x01" + struct.pack("<HH", len(OLE_STORAGE), 0xFFFF ^ len(OLE_STORAGE))
+    hidden = header + b"x.bin" + empty_blocks + final + OLE_STORAGE
+    data = ooxml("word/", parts={"word/media/a.png": hidden})
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "late.docx", data)
+    assert r.status_code == 422, r.text
+    assert "embedded objects" in r.json()["error"]["message"]
+    monkeypatch.setattr(files, "HIDDEN_DEFLATED_MAX", 100)
+    r = await _upload(client, auth_headers, task_id, "late.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
 
 
 async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):
