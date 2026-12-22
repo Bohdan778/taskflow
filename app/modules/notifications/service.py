@@ -68,8 +68,8 @@ def retry_delay(attempts: int) -> timedelta:
 
 
 def _failed_with(reason: str) -> ColumnElement[str]:
-    """last_error for a row failed for `reason`, not by a send's own error:
-    the reason, then why an earlier attempt failed, if one did, within
+    """last_error for a row the service fails itself (expired, interrupted):
+    `reason`, then the earlier attempt's error if there was one, cut to
     _ERROR_MAX (#359, #364). A reminder that expired or was interrupted
     after Telegram was down reads differently from one that failed once."""
     return case(
