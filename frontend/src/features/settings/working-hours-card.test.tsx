@@ -333,6 +333,37 @@ describe("Working hours card", () => {
     )
   })
 
+  it("marks a refusal without taking focus from a field in use", async () => {
+    const user = userEvent.setup()
+    const answer = gate()
+    const { patched } = stubHours({
+      gate: answer.closed,
+      patch: () =>
+        json(422, {
+          error: {
+            code: "validation_error",
+            message: "Request validation failed",
+            details: [
+              { loc: ["body", "work_day_start"], msg: "Not this start" },
+            ],
+          },
+        }),
+    })
+    const region = await renderHours()
+
+    await setTime(user, start(region), "10:00")
+    await user.click(saveButton(region))
+    await waitFor(() => expect(patched).toHaveLength(1))
+    await setTime(user, end(region), "17:00")
+    answer.open()
+
+    await waitFor(() =>
+      expect(start(region)).toHaveAttribute("aria-invalid", "true")
+    )
+    // The user is typing in End: focus stays there (#381 review).
+    expect(end(region)).toHaveFocus()
+  })
+
   it("works without Telegram", async () => {
     const user = userEvent.setup()
     const { patched } = stubHours({

@@ -200,7 +200,8 @@ function WorkingHoursForm({ saved }: { saved: Hours }) {
         for (const key of KEYS) if (edited.has(key)) delete found[key]
         if (TIMES.some((key) => edited.has(key))) delete found.work_day_end
         setErrors(found)
-        focusFirst(found)
+        // Not from a field the user is in the middle of (#381 review).
+        if (edited.size === 0) focusFirst(found)
       },
     })
   }
