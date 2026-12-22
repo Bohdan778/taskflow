@@ -427,21 +427,14 @@ async function trace(page: Page, name: string, action: () => Promise<void>) {
 
 const VARIANTS: Record<string, string> = {
   base: "",
-  "cv-hidden":
-    ".react-flow__node{content-visibility:hidden;contain-intrinsic-size:auto 10px auto 10px}",
-  "tasks-cv-hidden":
-    ".react-flow__node-task{content-visibility:hidden;contain-intrinsic-size:auto 10px auto 10px}",
-  "contents-visibility": ".react-flow__node > *{visibility:hidden!important}",
-  "pe-none": ".react-flow__node *{pointer-events:none!important}",
-  "tasks-no-clip": ".react-flow__node-task article{overflow:visible!important}",
-  "tasks-plain":
-    ".react-flow__node-task article > *{display:none!important}.react-flow__node-task article{border-radius:0!important;box-shadow:none!important;overflow:visible!important;opacity:1!important}",
-  "tasks-plain-pe":
-    ".react-flow__node-task article > *{display:none!important}.react-flow__node-task article{border-radius:0!important;box-shadow:none!important;overflow:visible!important;opacity:1!important}.react-flow__node *{pointer-events:none!important}",
-  "nodes-none": ".react-flow__nodes{display:none!important}",
-  "cv-hidden+2d":
-    ".react-flow__node{content-visibility:hidden;contain-intrinsic-size:auto 10px auto 10px}",
+  "contents-hidden": ".react-flow__node > *{visibility:hidden!important}",
+  "contents-hidden+box":
+    ".react-flow__node > *{visibility:hidden!important}.react-flow__node{background:#fff;outline:1px solid #d4d4d8}",
+  "contents-hidden+box-radius":
+    ".react-flow__node > *{visibility:hidden!important}.react-flow__node{background:#fff;outline:1px solid #d4d4d8;border-radius:12px}",
+  "contents-hidden+2d": ".react-flow__node > *{visibility:hidden!important}",
   "nodes-none+2d": ".react-flow__nodes{display:none!important}",
+  "contents-hidden-again": ".react-flow__node > *{visibility:hidden!important}",
   base2: "",
 }
 
@@ -532,12 +525,10 @@ async function startLayer(page: Page) {
         ctx.fillStyle = "#ffffff"
         ctx.strokeStyle = "#d4d4d8"
         ctx.lineWidth = 1 / z
-        for (const [bx, by, bw, bh] of boxes) {
-          ctx.beginPath()
-          ctx.roundRect(bx, by, bw, bh, 12)
-          ctx.fill()
-          ctx.stroke()
-        }
+        ctx.beginPath()
+        for (const [bx, by, bw, bh] of boxes) ctx.roundRect(bx, by, bw, bh, 12)
+        ctx.fill()
+        ctx.stroke()
       }
       g.requestAnimationFrame(draw)
     }
@@ -582,10 +573,12 @@ test("diagnosis: the whole canvas on screen at 4x (#371)", async ({
   })
   console.log(`DIAG info ${JSON.stringify(info)}`)
   await logShot(page, "perf/diag-fit-500")
-  await trace(page, "pan-cv-hidden", async () => {
-    const s = await page.addStyleTag({ content: VARIANTS["cv-hidden"] })
+  await trace(page, "pan-contents-hidden+2d", async () => {
+    const s = await page.addStyleTag({ content: VARIANTS["contents-hidden"] })
+    await startLayer(page)
     await page.waitForTimeout(300)
     await pan(page)
+    await stopLayer(page)
     await s.evaluate((el) => (el as unknown as { remove(): void }).remove())
   })
   for (const [name, css] of Object.entries(VARIANTS)) {
