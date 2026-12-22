@@ -616,6 +616,11 @@ jobs:
           if grep -q '^server:' h.txt; then echo "Server header present"; exit 1; fi
           curl --fail --silent --show-error "$site/theme-init.js" | grep -q 'classList.add(theme)'
           curl --fail --silent --show-error "$site/health" | jq -e '.status == "ok"'
+      # The new password is looked up in Pwned Passwords (#207) as in
+      # production, on purpose: this is the one job that shows the image can
+      # reach the service over TLS. Only the first 5 characters of the
+      # password's SHA-1 leave, and a failure only logs a warning (the check
+      # fails open), so the job cannot fail on it.
       - name: Register, log in and create a task through Caddy
         run: |
           curl() { command curl --config "$CADDY_CURLRC" "$@"; }
