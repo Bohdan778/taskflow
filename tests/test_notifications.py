@@ -450,6 +450,68 @@ async def test_a_send_interrupted_by_a_dead_worker_is_not_repeated(sessions, use
     assert await _dispatch(sessions) == []
 
 
+async def _interrupt(sessions, notification_id: int) -> None:
+    """The worker claimed it and died mid-send; the dispatcher gives up on it."""
+    await _sql(
+        sessions,
+        "UPDATE notifications SET status = 'sending', attempts = attempts + 1 WHERE id = :id",
+        id=notification_id,
+    )
+    await _age(
+        sessions, notification_id, "updated_at", service.SENDING_TIMEOUT + timedelta(seconds=1)
+    )
+    async with sessions() as s:
+        assert await service.fail_interrupted(s) == 1
+        await s.commit()
+
+
+async def test_an_interrupted_retry_keeps_why_the_earlier_attempt_failed(sessions, user):
+    """#364: a retry after Telegram was down, interrupted by a dead worker,
+    must still say Telegram was down."""
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+    async with sessions() as s:
+        outcome = await service.deliver(
+            s, nid, Recorder(TransientDeliveryError("connection refused"))
+        )
+    assert outcome == DeliveryOutcome.RETRY
+    await _age(sessions, nid, "next_attempt_at", timedelta(seconds=1))
+    assert await _dispatch(sessions) == [nid]
+
+    await _interrupt(sessions, nid)
+
+    row = await _row(sessions, nid)
+    assert (row.status, row.attempts) == (NotificationStatus.FAILED, 2)
+    assert row.last_error is not None and row.last_error.startswith("interrupted while sending")
+    assert "TransientDeliveryError: connection refused" in row.last_error
+
+
+async def test_an_interrupted_first_attempt_says_only_that_it_was_interrupted(sessions, user):
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+
+    await _interrupt(sessions, nid)
+
+    assert (await _row(sessions, nid)).last_error == (
+        "interrupted while sending: whether it went out is unknown, not resent"
+    )
+
+
+async def test_an_interruption_keeps_a_long_earlier_error_within_the_limit(sessions, user):
+    nid = await _create(sessions, user["id"])
+    await _dispatch(sessions)
+    await _sql(sessions, "UPDATE notifications SET last_error = repeat('x', 1000)")
+
+    await _interrupt(sessions, nid)
+
+    last_error = (await _row(sessions, nid)).last_error
+    assert last_error is not None and len(last_error) == 1000
+    assert last_error.startswith(
+        "interrupted while sending: whether it went out is unknown, not resent; last error: xxx"
+    )
+    assert last_error.endswith("x")
+
+
 async def test_a_send_that_outlived_the_sending_timeout_is_still_recorded_as_sent(sessions, user):
     nid = await _create(sessions, user["id"])
     await _dispatch(sessions)
