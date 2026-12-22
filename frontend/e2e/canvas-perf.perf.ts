@@ -425,121 +425,17 @@ async function trace(page: Page, name: string, action: () => Promise<void>) {
   }
 }
 
+const BOXES =
+  ".react-flow__node > *{visibility:hidden!important}.react-flow__node{background:#fff;outline:1px solid #d4d4d8;border-radius:12px}"
 const VARIANTS: Record<string, string> = {
   base: "",
-  "contents-hidden": ".react-flow__node > *{visibility:hidden!important}",
-  "contents-hidden+box":
-    ".react-flow__node > *{visibility:hidden!important}.react-flow__node{background:#fff;outline:1px solid #d4d4d8}",
-  "contents-hidden+box-radius":
-    ".react-flow__node > *{visibility:hidden!important}.react-flow__node{background:#fff;outline:1px solid #d4d4d8;border-radius:12px}",
-  "contents-hidden+2d": ".react-flow__node > *{visibility:hidden!important}",
-  "nodes-none+2d": ".react-flow__nodes{display:none!important}",
-  "contents-hidden-again": ".react-flow__node > *{visibility:hidden!important}",
+  boxes: BOXES,
+  "boxes-no-minimap": BOXES + ".react-flow__minimap{display:none!important}",
+  "boxes-no-edges":
+    BOXES +
+    ".react-flow__edges,.react-flow__edgelabel-renderer{display:none!important}",
+  "boxes-no-panels": BOXES + ".react-flow__panel{display:none!important}",
   base2: "",
-}
-
-/**
- * TEMPORARY (#371): a stand-in for one 2D canvas drawing every item's box
- * on each frame, over the pane.
- */
-async function startLayer(page: Page) {
-  await page.evaluate(() => {
-    type El = {
-      style: Record<string, string>
-      offsetWidth: number
-      offsetHeight: number
-      getBoundingClientRect(): { width: number; height: number }
-      appendChild(e: unknown): void
-    }
-    type Ctx = {
-      setTransform(...a: number[]): void
-      clearRect(...a: number[]): void
-      beginPath(): void
-      roundRect(...a: number[]): void
-      fill(): void
-      stroke(): void
-      fillStyle: string
-      strokeStyle: string
-      lineWidth: number
-    }
-    const g = globalThis as unknown as {
-      document: {
-        querySelectorAll(s: string): ArrayLike<El>
-        querySelector(s: string): El
-        createElement(s: string): El & {
-          width: number
-          height: number
-          getContext(k: string): Ctx
-        }
-      }
-      devicePixelRatio: number
-      requestAnimationFrame(f: () => void): number
-      __layer: boolean
-    }
-    const boxes = Array.from(
-      g.document.querySelectorAll(".react-flow__node")
-    ).map((n) => {
-      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(
-        n.style.transform
-      )
-      return [
-        Number(m?.[1] ?? 0),
-        Number(m?.[2] ?? 0),
-        n.offsetWidth || 200,
-        n.offsetHeight || 80,
-      ]
-    })
-    const pane = g.document.querySelector(".react-flow")
-    const view = g.document.querySelector(".react-flow__viewport")
-    const rect = pane.getBoundingClientRect()
-    const canvas = g.document.createElement("canvas")
-    const dpr = g.devicePixelRatio
-    canvas.width = rect.width * dpr
-    canvas.height = rect.height * dpr
-    Object.assign(canvas.style, {
-      position: "absolute",
-      inset: "0",
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-      pointerEvents: "none",
-      zIndex: "4",
-    })
-    pane.appendChild(canvas)
-    const ctx = canvas.getContext("2d")
-    g.__layer = true
-    let last = ""
-    const draw = () => {
-      if (!g.__layer) {
-        ;(canvas as unknown as { remove(): void }).remove()
-        return
-      }
-      const t = view.style.transform
-      if (t !== last) {
-        last = t
-        const m =
-          /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(t)
-        const [x, y, z] = [Number(m?.[1]), Number(m?.[2]), Number(m?.[3])]
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        ctx.clearRect(0, 0, rect.width, rect.height)
-        ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * x, dpr * y)
-        ctx.fillStyle = "#ffffff"
-        ctx.strokeStyle = "#d4d4d8"
-        ctx.lineWidth = 1 / z
-        ctx.beginPath()
-        for (const [bx, by, bw, bh] of boxes) ctx.roundRect(bx, by, bw, bh, 12)
-        ctx.fill()
-        ctx.stroke()
-      }
-      g.requestAnimationFrame(draw)
-    }
-    g.requestAnimationFrame(draw)
-  })
-}
-
-async function stopLayer(page: Page) {
-  await page.evaluate(() => {
-    ;(globalThis as unknown as { __layer: boolean }).__layer = false
-  })
 }
 
 test("diagnosis: the whole canvas on screen at 4x (#371)", async ({
@@ -573,24 +469,85 @@ test("diagnosis: the whole canvas on screen at 4x (#371)", async ({
   })
   console.log(`DIAG info ${JSON.stringify(info)}`)
   await logShot(page, "perf/diag-fit-500")
-  await trace(page, "pan-contents-hidden+2d", async () => {
-    const s = await page.addStyleTag({ content: VARIANTS["contents-hidden"] })
-    await startLayer(page)
+  {
+    const st = await page.addStyleTag({ content: BOXES })
     await page.waitForTimeout(300)
+    await page.evaluate(() => {
+      type N = {
+        nodeName: string
+        className?: unknown
+        parentElement: N | null
+        getAttribute?(n: string): string | null
+      }
+      const g = globalThis as unknown as {
+        __muts: Record<string, number>
+        __mo: { disconnect(): void }
+        MutationObserver: new (
+          f: (
+            r: { type: string; target: N; attributeName: string | null }[]
+          ) => void
+        ) => { observe(t: unknown, o: unknown): void; disconnect(): void }
+        document: { body: unknown }
+      }
+      g.__muts = {}
+      const name = (n: N) => {
+        let e: N | null = n
+        const parts: string[] = []
+        for (let k = 0; e && k < 3; k++, e = e.parentElement) {
+          const c =
+            typeof e.className === "string"
+              ? e.className
+                  .split(" ")
+                  .find(
+                    (x) =>
+                      x.startsWith("react-flow__") || x.startsWith("canvas-")
+                  )
+              : undefined
+          parts.push(c ?? e.nodeName)
+        }
+        return parts.join("<")
+      }
+      const mo = new g.MutationObserver((records) => {
+        for (const r of records) {
+          const key = `${r.type}:${r.attributeName ?? ""} ${name(r.target)}`
+          g.__muts[key] = (g.__muts[key] ?? 0) + 1
+        }
+      })
+      g.__mo = mo
+      mo.observe(g.document.body, {
+        subtree: true,
+        attributes: true,
+        childList: true,
+        characterData: true,
+      })
+    })
     await pan(page)
-    await stopLayer(page)
-    await s.evaluate((el) => (el as unknown as { remove(): void }).remove())
-  })
+    const muts = await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        __muts: Record<string, number>
+        __mo: { disconnect(): void }
+      }
+      g.__mo.disconnect()
+      return g.__muts
+    })
+    for (const [k, v] of Object.entries(muts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 30)) {
+      console.log(`MUT ${v} ${k}`)
+    }
+    process.env.E2E_PERF_PROFILE = "1"
+    await profile(page, "diag-pan-boxes", () => pan(page))
+    await trace(page, "pan-boxes", () => pan(page))
+    await st.evaluate((el) => (el as unknown as { remove(): void }).remove())
+  }
   for (const [name, css] of Object.entries(VARIANTS)) {
     const style = css ? await page.addStyleTag({ content: css }) : null
-    if (name.endsWith("+2d")) await startLayer(page)
     await page.waitForTimeout(400)
     const p = await frames(page, () => pan(page))
     const z = await frames(page, () => zoom(page))
     console.log(
       `DIAG ${name} pan ${p.fps} fps p95 ${p.p95} over33 ${p.over33}/${p.frames} | zoom ${z.fps} fps p95 ${z.p95} over33 ${z.over33}/${z.frames}`
     )
-    if (name.endsWith("+2d")) await stopLayer(page)
     await style?.evaluate((el) =>
       (el as unknown as { remove(): void }).remove()
     )
