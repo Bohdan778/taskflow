@@ -158,11 +158,14 @@ class _Unseekable(io.RawIOBase):
         return self.buffer.write(data)
 
 
-def streamed(entries: dict[str, bytes]) -> bytes:
+def streamed(entries: dict[str, bytes], *, zip64: bool = False) -> bytes:
+    """A deflated zip with data descriptors; with zip64, 64-bit sizes too,
+    so each descriptor takes 24 bytes."""
     stream = _Unseekable()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in entries.items():
-            archive.writestr(name, data)
+            with archive.open(name, "w", force_zip64=zip64) as entry:
+                entry.write(data)
     return stream.buffer.getvalue()
 
 
@@ -460,6 +463,13 @@ async def test_upload_list_download_and_delete(client, auth_headers):
         (
             "streamed.docx",
             streamed({"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<doc/>"}),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "zip64.docx",
+            streamed(
+                {"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<doc/>"}, zip64=True
+            ),
             files.KINDS["docx"].content_type,
         ),
         (
