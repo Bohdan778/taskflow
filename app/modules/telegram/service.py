@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from aiogram.utils.web_app import safe_parse_webapp_init_data
+from pydantic import ValidationError
 from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
@@ -194,6 +196,33 @@ async def unlink(session: AsyncSession, user_id: int) -> None:
     snapshot under read committed) sees and removes the new link."""
     await session.execute(delete(TelegramLinkToken).where(TelegramLinkToken.user_id == user_id))
     await session.execute(delete(TelegramAccount).where(TelegramAccount.user_id == user_id))
+
+
+# How far ahead of this server's clock initData's auth_date may be.
+INIT_DATA_CLOCK_SKEW = timedelta(seconds=60)
+
+
+class InvalidInitData(ValueError):
+    """initData that is not Telegram's, not whole, or too old."""
+
+
+def checked_telegram_user_id(init_data: str, *, bot_token: str, now: datetime) -> int:
+    """The Telegram user who opened the Mini App (#204), from its initData:
+    signed by Telegram for this bot (the hash of every other field, keyed by
+    the bot token) and made at most TELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago.
+    Raises InvalidInitData otherwise, with no word on which check failed."""
+    try:
+        data = safe_parse_webapp_init_data(bot_token, init_data)
+    except (ValueError, ValidationError) as e:
+        raise InvalidInitData from e
+    if data.user is None:
+        raise InvalidInitData
+    age = now - data.auth_date
+    if age > timedelta(minutes=settings.TELEGRAM_INIT_DATA_MAX_AGE_MINUTES):
+        raise InvalidInitData
+    if age < -INIT_DATA_CLOCK_SKEW:
+        raise InvalidInitData
+    return data.user.id
 
 
 async def linked_user_id(session: AsyncSession, telegram_user_id: int) -> int | None:
