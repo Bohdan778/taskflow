@@ -166,7 +166,10 @@ class Settings(BaseSettings):
     SMTP_USERNAME: str | None = None
     SMTP_PASSWORD: str | None = None
     SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "starttls"
-    SMTP_TIMEOUT_SECONDS: float = Field(default=20, gt=0, le=60)
+    # Per SMTP step (connect, STARTTLS, login, send). Capped so the steps
+    # together stay under the notifications' SEND_TIMEOUT (60 s): a send cut
+    # off by that counts as possibly gone out and is not retried.
+    SMTP_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=15)
     # Unset: TaskFlow <noreply@DOMAIN>, or noreply@localhost without DOMAIN.
     MAIL_FROM: str = ""
     # The address of the site the links in emails open. Unset: https://DOMAIN,

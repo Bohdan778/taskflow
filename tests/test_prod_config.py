@@ -292,6 +292,18 @@ def test_mail_comes_from_domain_unless_set():
     assert _settings(MAIL_FROM="Me <me@example.com>").MAIL_FROM == "Me <me@example.com>"
 
 
+def test_smtp_steps_stay_under_the_send_timeout():
+    """Four steps of SMTP_TIMEOUT_SECONDS fit in SEND_TIMEOUT, which fails a
+    send for good instead of retrying it."""
+    from app.modules.notifications.service import SEND_TIMEOUT
+
+    with pytest.raises(ValidationError, match="SMTP_TIMEOUT_SECONDS"):
+        _settings(SMTP_TIMEOUT_SECONDS=30)
+    assert 4 * Settings.model_fields["SMTP_TIMEOUT_SECONDS"].metadata[-1].le <= (
+        SEND_TIMEOUT.total_seconds()
+    )
+
+
 def test_mail_is_off_without_a_host():
     assert not _settings().mail_enabled
     assert not _settings(SMTP_HOST=" ").mail_enabled
