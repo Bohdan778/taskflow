@@ -1010,8 +1010,20 @@ test("the wheel and the middle button move the view under every tool", async ({
   page.on("console", (m) => logs.push(m.text()))
   await page.evaluate(() => {
     const g = globalThis as unknown as Record<string, any>
-    const proto = g.CSSStyleDeclaration.prototype
+    let proto = Object.getPrototypeOf(
+      g.document.querySelector(".react-flow__viewport").style
+    )
+    while (proto && !Object.getOwnPropertyDescriptor(proto, "transform"))
+      proto = Object.getPrototypeOf(proto)
+    g.console.log("DIAG proto " + (proto ? proto.constructor.name : "none"))
     const d = Object.getOwnPropertyDescriptor(proto, "transform")!
+    const focus = g.HTMLElement.prototype.focus
+    g.HTMLElement.prototype.focus = function (...a: unknown[]) {
+      g.console.log(
+        "DIAG focus() " + this.className + " " + new g.Error().stack
+      )
+      return focus.apply(this, a)
+    }
     Object.defineProperty(proto, "transform", {
       configurable: true,
       get: d.get,
