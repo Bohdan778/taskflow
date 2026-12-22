@@ -2334,6 +2334,18 @@ function Editor({
     return byId
   }, [items, editing, finishEdit, erasing, viewOnly])
 
+  // How each project's section looks, one object per project until the
+  // projects change, so keepSame keeps the section nodes during a drag.
+  const sectionLooks = useMemo(
+    () =>
+      new Map(
+        [...projectById.values()].map((p) => [
+          p.id,
+          { color: p.color, archived: p.status === "archived" },
+        ])
+      ),
+    [projectById]
+  )
   // Lives as long as the editor; keepSame keeps it up to date.
   const [nodeCache] = useState(() => new Map<string, CanvasNode>())
   const nodes = useMemo<CanvasNode[]>(() => {
@@ -2374,12 +2386,7 @@ function Editor({
             count: counts.get(section.clientId) ?? 0,
             target: target === section.clientId,
             targetLabel: target === section.clientId ? targetLabel : undefined,
-            project: project
-              ? {
-                  color: project.color,
-                  archived: project.status === "archived",
-                }
-              : undefined,
+            project: project ? sectionLooks.get(project.id) : undefined,
             isProject: section.projectId !== null,
             editing: renaming === section.clientId,
             onEdit: editName,
@@ -2488,6 +2495,7 @@ function Editor({
     return keepSame(nodeCache, [...sectionNodes, ...cardNodes, ...elementNodes])
   }, [
     nodeCache,
+    sectionLooks,
     items,
     elementData,
     counts,
