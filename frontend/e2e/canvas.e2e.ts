@@ -901,7 +901,29 @@ test("the wheel and the middle button move the view under every tool", async ({
     body: { name: unique("E2E view under tools", testInfo) },
     token: auth,
   })
+  // One item from the start: a canvas opened empty fits its view to the
+  // first item drawn, which would move the view the steps below measure.
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: {
+      items: {
+        create: [
+          {
+            client_id: crypto.randomUUID(),
+            kind: "shape",
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 100,
+            z: 1,
+            data: { shape: "rectangle", text: "" },
+          },
+        ],
+      },
+    },
+  })
   await page.goto(`/canvas/${canvas.id}`)
+  await expect(page.getByRole("group", { name: "Rectangle" })).toBeVisible()
   const pane = await paneBox(page)
   const at = { x: pane.x + pane.width / 2, y: pane.y + pane.height / 2 + 80 }
   const tools = page.getByRole("toolbar", { name: "Tools" })
@@ -958,7 +980,8 @@ test("the wheel and the middle button move the view under every tool", async ({
       tools.getByRole("button", { name, exact: true })
     ).toHaveAttribute("aria-pressed", "true")
   }
-  await expect(page.locator(".react-flow__node")).toHaveCount(0)
+  // Only the rectangle: nothing drawn or placed.
+  await expect(page.locator(".react-flow__node")).toHaveCount(1)
 
   // While the pen's stroke is being drawn the wheel moves nothing, so the
   // stroke ends up where it was drawn.
