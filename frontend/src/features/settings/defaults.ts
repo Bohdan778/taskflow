@@ -14,7 +14,7 @@ export const SETTINGS_DEFAULTS = {
 } as const
 
 /** ISO weekdays, as work_days counts them: 1 is Monday. */
-const WEEKDAYS = [
+export const WEEKDAYS = [
   "Monday",
   "Tuesday",
   "Wednesday",

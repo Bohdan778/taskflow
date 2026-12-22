@@ -108,14 +108,23 @@ describe("Reminders card", () => {
     )
   })
 
-  it("says the default working hours with the plan and the summary", async () => {
+  it("points the plan and the summary to Working hours", async () => {
     stubReminders()
     const region = await renderReminders()
 
-    // Not where to change them: no page edits them yet (#367).
-    const hours = /Default working hours: 09:00–18:00, Monday to Friday\.$/
-    expect(morningSwitch(region)).toHaveAccessibleDescription(hours)
-    expect(eveningSwitch(region)).toHaveAccessibleDescription(hours)
+    // The hours and their defaults are in their own card (#367), not
+    // repeated here twice.
+    for (const control of [morningSwitch(region), eveningSwitch(region)]) {
+      expect(control).toHaveAccessibleDescription(
+        /Change them in Working hours\.$/
+      )
+      expect(control).not.toHaveAccessibleDescription(/Default working hours/)
+    }
+    const links = within(region).getAllByRole("link", { name: "Working hours" })
+    expect(links).toHaveLength(2)
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "#working-hours")
+    }
     expect(
       within(region).getByText(/All reminders are on by default\./)
     ).toBeVisible()
