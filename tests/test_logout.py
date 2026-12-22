@@ -110,6 +110,31 @@ async def test_a_logout_deletes_ids_of_tokens_expired_by_now(client, user, db_en
     assert rows[0][0] != "A" + "x" * 21
 
 
+async def test_a_logout_does_not_wait_for_rows_another_logout_deletes(client, user, db_engine):
+    """Expired rows locked by a cleanup under way are left to it."""
+    import asyncio
+
+    stale = "B" + "x" * 21
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO revoked_tokens (jti, user_id, expires_at) "
+                "VALUES (:jti, :id, now() - interval '1 second')"
+            ),
+            {"jti": stale, "id": user["id"]},
+        )
+    async with db_engine.connect() as other:
+        await other.execute(
+            text("SELECT jti FROM revoked_tokens WHERE jti = :jti FOR UPDATE"), {"jti": stale}
+        )
+
+        r = await asyncio.wait_for(client.post(LOGOUT, headers=user["headers"]), timeout=5)
+
+        assert r.status_code == 204, r.text
+        await other.rollback()
+    assert stale in {row[0] for row in await _revoked(db_engine)}
+
+
 async def test_revoked_ids_go_with_their_user(client, user, db_engine):
     await client.post(LOGOUT, headers=user["headers"])
 
