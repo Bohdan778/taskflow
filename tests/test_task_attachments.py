@@ -482,6 +482,26 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             ),
             files.KINDS["odt"].content_type,
         ),
+        # A workbook stored in a docx: its parts are read as hidden ones
+        # (#372 review) and, being ordinary, pass.
+        (
+            "stored_chart.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/embeddings/Microsoft_Excel_Worksheet.xlsx": ooxml(
+                        "xl/",
+                        parts={
+                            **sheet("SUM(A1:A3)"),
+                            "xl/_rels/workbook.xml.rels": rels(
+                                ("hyperlink", "https://example.com", EXTERNAL)
+                            ),
+                        },
+                    )
+                },
+            ),
+            files.KINDS["docx"].content_type,
+        ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
         ("scan.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "image/png"),
@@ -981,6 +1001,88 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ),
             "embedded objects",
         ),
+        # Parts of a document hidden inside another entry, which the same
+        # repair would read: DDE, fields, external links (#372 review).
+        (
+            "nested_dde.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                parts={
+                    "Pictures/a.png": opendocument(
+                        files.KINDS["odt"].content_type,
+                        content=odf_content(
+                            "<text:dde-connection-decls><text:dde-connection-decl "
+                            'office:dde-application="cmd" text:name="a"/>'
+                            "</text:dde-connection-decls>"
+                        ),
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_field.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": ooxml(
+                        "word/", document=word(simple_field(" DDEAUTO c:\\windows\\cmd.exe "))
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_deflated_field.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": streamed(
+                        {"word/document.xml": word(simple_field(" DDEAUTO cmd ")).encode()}
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_rels.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": ooxml(
+                        "word/",
+                        parts={DOCUMENT_RELS: rels(("oleObject", "http://x/a.rtf", EXTERNAL))},
+                    )
+                },
+            ),
+            "links",
+        ),
+        (
+            "nested_content_types.docx",
+            ooxml(
+                "word/",
+                parts={
+                    "word/media/a.png": ooxml(
+                        "word/",
+                        content_types='<Default Extension="xlsm" '
+                        'ContentType="application/vnd.ms-excel.sheet.macroEnabled.12"/>',
+                    )
+                },
+            ),
+            "macros",
+        ),
+        (
+            "nested_external_link.xlsx",
+            ooxml(
+                "xl/",
+                parts={
+                    "xl/media/a.png": ooxml(
+                        "xl/", parts={"xl/externalLinks/externalLink1.xml": b"<externalLink/>"}
+                    )
+                },
+            ),
+            "links",
+        ),
         # The same OLE file compressed (#372 review).
         (
             "nested_deflated_ole.docx",
@@ -1073,6 +1175,20 @@ async def test_compressed_bytes_inside_entries_have_a_budget(client, auth_header
     assert "embedded objects" in r.json()["error"]["message"]
     monkeypatch.setattr(files, "HIDDEN_DEFLATED_MAX", 100)
     r = await _upload(client, auth_headers, task_id, "late.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_hidden_parts_are_read_within_a_budget(client, auth_headers, monkeypatch):
+    # The parts hidden inside other entries are read up to HIDDEN_READ_MAX
+    # bytes for the whole file (#372 review).
+    nested = ooxml("word/", document=word("<w:r><w:t>" + "x" * 500 + "</w:t></w:r>"))
+    data = ooxml("word/", parts={"word/media/a.png": nested})
+    task_id = await _task(client, auth_headers)
+    r = await _upload(client, auth_headers, task_id, "hidden.docx", data)
+    assert r.status_code == 201, r.text
+    monkeypatch.setattr(files, "HIDDEN_READ_MAX", 300)
+    r = await _upload(client, auth_headers, task_id, "hidden.docx", data)
     assert r.status_code == 422, r.text
     assert "not a valid .docx" in r.json()["error"]["message"]
 

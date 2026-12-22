@@ -27,13 +27,15 @@ which reads the local headers, could still find it. That repair scans the
 bytes for local header signatures, so one inside another entry's stored
 bytes (a "picture" that is really a zip) that names a macro project or
 module, or holds an OLE file, is refused too. Other headers hidden that way
-pass (a workbook stored in a docx has them): what such an entry holds is
-not read beyond its name and first 8 bytes. An entry named by a Unicode
+(a workbook stored in a docx has them) start parts that are checked as the
+file's own are: their XML for DDE, fields and links, and for OOXML their
+.rels parts, [Content_Types].xml and names. An entry named by a Unicode
 Path extra field, which Python 3.12 lists under that name and LibreOffice
 does not, is refused.
 
 Zip files are read through their central directory and local headers, the
-raw bytes (for local header signatures inside entries), the first 8 bytes
+raw bytes (for local header signatures inside entries) and the XML parts
+those start (at most HIDDEN_READ_MAX bytes of the file), the first 8 bytes
 of each entry and of each deflated entry hidden inside another (to find OLE
 compound files), an OpenDocument's mimetype (at most MIMETYPE_MAX bytes),
 an OOXML file's [Content_Types].xml (at most CONTENT_TYPES_MAX bytes) and
@@ -41,12 +43,13 @@ its .rels parts, and the XML parts scanned for fields and links (at most
 XML_MAX bytes): each read is capped, so a zip bomb costs little."""
 
 import io
+import itertools
 import re
 import struct
 import unicodedata
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from xml.etree import ElementTree
 from xml.parsers import expat
@@ -65,6 +68,10 @@ HIDDEN_NAMES_MAX = 1024 * 1024
 # other entries; a few hundred each are enough for an ordinary one.
 HIDDEN_DEFLATED_MAX = 1024 * 1024
 _INFLATE_CHUNK = 256
+# Bytes of the file read as the contents of entries hidden inside other
+# entries (#372 review): an ordinary workbook stored in a docx is read once,
+# so the file's own size is enough.
+HIDDEN_READ_MAX = MAX_SIZE
 # Bytes of XML read from one file to find fields and DDE links: far more
 # than the text of any document that fits in MAX_SIZE, and a zip bomb of
 # XML parts stops here.
@@ -390,13 +397,45 @@ def _ooxml_links(data: bytes, names: list[str]) -> str | None:
         relationships = _relationships(part)
         if relationships is None:
             return None
-        for kind, mode in relationships:
-            if kind in _ACTIVE_RELATIONSHIPS:
-                return _EMBEDDED
-            if kind in _LINKING_RELATIONSHIPS:
-                return _LINKS
-            if kind in _EXTERNAL_RELATIONSHIPS and mode == "external":
-                return _LINKS
+        refusal = _relationships_refusal(relationships)
+        if refusal:
+            return refusal
+    return ""
+
+
+def _relationships_refusal(relationships: list[tuple[str, str]]) -> str:
+    """Why these relationships refuse the package (_LINKS or _EMBEDDED), or
+    "" if they don't."""
+    for kind, mode in relationships:
+        if kind in _ACTIVE_RELATIONSHIPS:
+            return _EMBEDDED
+        if kind in _LINKING_RELATIONSHIPS:
+            return _LINKS
+        if kind in _EXTERNAL_RELATIONSHIPS and mode == "external":
+            return _LINKS
+    return ""
+
+
+def _content_types_refusal(lowered: bytes) -> str:
+    """Why a [Content_Types].xml, in lower case, refuses the package, or ""."""
+    if b"macroenabled" in lowered or b"vbaproject" in lowered:
+        return _MACROS
+    # An ActiveX control kept as XML only has no OLE storage to find.
+    if b"activex" in lowered:
+        return _EMBEDDED
+    if b"externallink" in lowered or b"spreadsheetml.connections" in lowered:
+        return _LINKS
+    return ""
+
+
+def _name_refusal(name: str) -> str:
+    """Why an OOXML entry's name refuses the package, or "": ActiveX
+    controls, Excel's external links and data connections."""
+    lowered = name.replace("\\", "/").lower()
+    if "activex/" in lowered:
+        return _EMBEDDED
+    if "externallinks/" in lowered or lowered.endswith("/connections.xml"):
+        return _LINKS
     return ""
 
 
@@ -492,13 +531,17 @@ def _xml_parts(data: bytes, names: list[str]) -> list[str] | None:
         lowered = name.lower()
         if lowered.endswith(".rels") or lowered == "[content_types].xml":
             continue
-        # UTF-16 too: drop NUL bytes and byte order marks before looking.
-        start = start.replace(b"\x00", b"")
-        for mark in (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"):
-            start = start.removeprefix(mark)
-        if start.lstrip().startswith(b"<"):
+        if _starts_like_xml(start):
             parts.append(name)
     return parts
+
+
+def _starts_like_xml(start: bytes) -> bool:
+    # UTF-16 too: drop NUL bytes and byte order marks before looking.
+    start = start.replace(b"\x00", b"")
+    for mark in (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"):
+        start = start.removeprefix(mark)
+    return start.lstrip().startswith(b"<")
 
 
 def _check_instruction(instruction: str) -> None:
@@ -725,6 +768,190 @@ class _OdfLinks(_XmlScan):
                 raise InvalidFile(_LINKS)
 
 
+@dataclass(frozen=True)
+class _HiddenEntry:
+    """An entry that a local header inside another entry's bytes starts."""
+
+    name: str
+    method: int
+    start: int  # where its data starts
+    size: int | None  # its stored size, if the header gives it
+
+
+class _OverBudget(Exception):
+    """More of the file would be read for hidden entries than allowed."""
+
+
+class _HiddenBudget:
+    def __init__(self) -> None:
+        self.read = HIDDEN_READ_MAX
+        self.xml = XML_MAX
+
+    def take(self, size: int) -> None:
+        self.read -= size
+        if self.read < 0:
+            raise _OverBudget
+
+
+# Signatures that end a stored entry whose header does not give its size:
+# a repair that scans for them stops its data at the next record.
+_ZIP_RECORDS = (ZIP, b"PK\x07\x08", b"PK\x01\x02", b"PK\x05\x06")
+_HIDDEN_CHUNK = 64 * 1024
+
+
+def _hidden_entries(data: bytes) -> list[_HiddenEntry] | None:
+    """The entries that local header signatures inside other entries start
+    (#372 review); None if the zip cannot be read. Called after _zip_names,
+    which caps how many there are and how long their names are."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            own = {info.header_offset for info in archive.infolist()}
+    except _ZIP_ERRORS:
+        return None
+    found = []
+    at = data.find(ZIP)
+    while at != -1:
+        header = data[at : at + _LOCAL_HEADER.size]
+        if at not in own and len(header) == _LOCAL_HEADER.size:
+            _, _, flags, method, _, _, _, compressed, _, name_length, extra_length = (
+                _LOCAL_HEADER.unpack(header)
+            )
+            name_start = at + _LOCAL_HEADER.size
+            raw_name = data[name_start : name_start + name_length]
+            name = raw_name.decode("utf-8" if flags & _UTF8_NAME else "cp437", errors="replace")
+            known = not flags & _DATA_DESCRIPTOR and compressed != _UNKNOWN_SIZE
+            found.append(
+                _HiddenEntry(
+                    name,
+                    method,
+                    name_start + name_length + extra_length,
+                    compressed if known else None,
+                )
+            )
+        at = data.find(ZIP, at + 1)
+    return found
+
+
+def _hidden_chunks(data: bytes, entry: _HiddenEntry, budget: _HiddenBudget) -> Iterator[bytes]:
+    """The contents of a hidden entry, in chunks; the first one small, so
+    that an entry that is not XML costs little to look at. A stored entry
+    without its size ends at the next zip record; a deflated one at the end
+    of its stream, or where the stream breaks."""
+    first = _INFLATE_CHUNK
+    if entry.method == zipfile.ZIP_STORED:
+        end = len(data) if entry.size is None else min(len(data), entry.start + entry.size)
+        at = entry.start
+        while at < end:
+            size = first if at == entry.start else _HIDDEN_CHUNK
+            # A few bytes more, to see a record that starts across the cut.
+            window = data[at : min(end, at + size + 3)]
+            if entry.size is None:
+                stops = [
+                    stop for stop in (window.find(record) for record in _ZIP_RECORDS) if stop != -1
+                ]
+                if stops:
+                    budget.take(min(stops))
+                    yield window[: min(stops)]
+                    return
+            chunk = window[:size]
+            budget.take(len(chunk))
+            yield chunk
+            at += len(chunk)
+    elif entry.method == zipfile.ZIP_DEFLATED:
+        inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+        at = entry.start
+        pending = b""
+        while not inflater.eof:
+            if not pending:
+                if at >= len(data):
+                    return
+                pending = data[at : at + (first if at == entry.start else _HIDDEN_CHUNK)]
+                at += len(pending)
+                budget.take(len(pending))
+            try:
+                out = inflater.decompress(pending, _HIDDEN_CHUNK)
+            except zlib.error:
+                return
+            pending = inflater.unconsumed_tail
+            if out:
+                yield out
+
+
+def _read_hidden(chunks: Iterable[bytes], budget: _HiddenBudget) -> bytes:
+    """A hidden part read whole: a .rels part or [Content_Types].xml."""
+    parts = []
+    for chunk in chunks:
+        budget.xml -= len(chunk)
+        if budget.xml < 0:
+            raise InvalidFile(_TOO_MUCH_XML)
+        parts.append(chunk)
+    return b"".join(parts)
+
+
+def _scan_hidden(chunks: Iterable[bytes], handlers: _XmlScan, budget: _HiddenBudget) -> None:
+    """Parse a hidden part with handlers, as _scan_xml parses an entry. A
+    part that is not well-formed is read up to where it breaks, since a
+    reader would stop there too; a field left open there is checked."""
+    parser = expat.ParserCreate(namespace_separator=" ")
+    parser.buffer_text = True
+    parser.StartElementHandler = handlers.start
+    parser.EndElementHandler = handlers.end
+    parser.CharacterDataHandler = handlers.text
+    parser.StartDoctypeDeclHandler = _no_doctype
+    try:
+        for chunk in chunks:
+            budget.xml -= len(chunk)
+            if budget.xml < 0:
+                raise InvalidFile(_TOO_MUCH_XML)
+            parser.Parse(chunk, False)
+        parser.Parse(b"", True)
+    except expat.ExpatError:
+        pass
+    handlers.finish()
+
+
+def _hidden_parts_pass(data: bytes, scan: Callable[[], _XmlScan], *, ooxml: bool) -> bool:
+    """Whether the document parts hidden inside other entries pass the
+    checks the file's own parts pass (#372 review): LibreOffice's repair of
+    a zip it finds damaged reads every local header it finds, so a "picture"
+    that is really a zip could bring its own content.xml with a DDE link.
+    Each XML part is parsed with scan(); for OOXML, .rels parts and
+    [Content_Types].xml are read as the file's own are, and the names are
+    checked too. Raises InvalidFile to refuse; False if the zip cannot be
+    read or more than HIDDEN_READ_MAX bytes would be read."""
+    entries = _hidden_entries(data)
+    if entries is None:
+        return False
+    budget = _HiddenBudget()
+    try:
+        for entry in entries:
+            if ooxml:
+                refusal = _name_refusal(entry.name)
+                if refusal:
+                    raise InvalidFile(refusal)
+            lowered = entry.name.replace("\\", "/").lower()
+            is_rels = ooxml and lowered.endswith(".rels")
+            is_types = ooxml and lowered.rsplit("/", 1)[-1] == "[content_types].xml"
+            chunks = _hidden_chunks(data, entry, budget)
+            first = next(chunks, b"")
+            if not (is_rels or is_types or _starts_like_xml(first)):
+                continue
+            contents = itertools.chain([first], chunks)
+            if is_types:
+                refusal = _content_types_refusal(_read_hidden(contents, budget).lower())
+            elif is_rels:
+                relationships = _relationships(_read_hidden(contents, budget))
+                refusal = _relationships_refusal(relationships) if relationships else ""
+            else:
+                _scan_hidden(contents, scan(), budget)
+                refusal = ""
+            if refusal:
+                raise InvalidFile(refusal)
+    except _OverBudget:
+        return False
+    return True
+
+
 def _ooxml(folder: str) -> Callable[[bytes], bool]:
     """A Word, Excel or PowerPoint file of 2007 and later: a zip with
     [Content_Types].xml and its part folder, no macro project, no part with a
@@ -745,21 +972,13 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
         content_types = _read_entry(data, "[Content_Types].xml", CONTENT_TYPES_MAX + 1)
         if content_types is None or len(content_types) > CONTENT_TYPES_MAX:
             return False
-        lowered = content_types.lower()
-        if b"macroenabled" in lowered or b"vbaproject" in lowered:
-            raise InvalidFile(_MACROS)
-        # An ActiveX control kept as XML only has no OLE storage to find.
-        if b"activex" in lowered or any("activex/" in name.lower() for name in names):
-            raise InvalidFile(_EMBEDDED)
-        if (
-            b"externallink" in lowered
-            or b"spreadsheetml.connections" in lowered
-            or any(
-                "externallinks/" in name.lower() or name.lower().endswith("/connections.xml")
-                for name in names
-            )
-        ):
-            raise InvalidFile(_LINKS)
+        refusal = _content_types_refusal(content_types.lower())
+        if refusal:
+            raise InvalidFile(refusal)
+        for name in names:
+            refusal = _name_refusal(name)
+            if refusal:
+                raise InvalidFile(refusal)
         links = _ooxml_links(data, names)
         if links is None:
             return False
@@ -772,6 +991,8 @@ def _ooxml(folder: str) -> Callable[[bytes], bool]:
             raise InvalidFile(_EMBEDDED)
         parts = _xml_parts(data, names)
         if parts is None or not _scan_xml(data, parts, _OfficeScan):
+            return False
+        if not _hidden_parts_pass(data, _OfficeScan, ooxml=True):
             return False
         return any(name.startswith(folder) for name in names)
 
@@ -813,6 +1034,8 @@ def _opendocument(mimetype: str) -> Callable[[bytes], bool]:
             raise InvalidFile(_EMBEDDED)
         parts = _xml_parts(data, names)
         if parts is None or not _scan_xml(data, parts, _OdfLinks):
+            return False
+        if not _hidden_parts_pass(data, _OdfLinks, ooxml=False):
             return False
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
