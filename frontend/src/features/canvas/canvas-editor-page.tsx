@@ -1993,10 +1993,14 @@ function Editor({
   const viewMoving = useRef(false)
   useEffect(() => {
     culled.current = zoomCulling
+    // No transition when nothing changes: one at the opening, while the
+    // editor's first render was still going on, let a note's measured size
+    // be saved in the middle of its first edit (Node 24, about 1 in 10).
+    if (zoomCulling === culling) return
     if (zoomCulling || !viewMoving.current) {
       startTransition(() => setCulling(zoomCulling))
     }
-  }, [zoomCulling])
+  }, [zoomCulling, culling])
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()
