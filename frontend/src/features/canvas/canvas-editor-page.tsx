@@ -123,7 +123,7 @@ import {
   useEffect,
   useId,
   useMemo,
-  useDeferredValue,
+  startTransition,
   useRef,
   useState,
   useSyncExternalStore,
@@ -1980,16 +1980,23 @@ function Editor({
   const page = canvasPage(canvasId)
   const flow = useReactFlow<CanvasNode>()
   // Only the items on screen go in the page, except far out on a canvas
-  // of up to 1000 items (#371, onlyVisibleAt). The change is rendered when
-  // React has time (useDeferredValue), not in the frame of a zoom.
+  // of up to 1000 items (#371, onlyVisibleAt). Putting all of them in is
+  // one long frame, so it waits until the view stops moving (a zoom out
+  // goes on putting in only what comes on screen, as near), and React
+  // renders it when it has time (a transition); culling again may come at
+  // any time.
   const culled = useRef(true)
   const zoomCulling = useStore((s) =>
     onlyVisibleAt(s.transform[2], culled.current)
   )
+  const [culling, setCulling] = useState(true)
+  const viewMoving = useRef(false)
   useEffect(() => {
     culled.current = zoomCulling
+    if (zoomCulling || !viewMoving.current) {
+      startTransition(() => setCulling(zoomCulling))
+    }
   }, [zoomCulling])
-  const culling = useDeferredValue(zoomCulling)
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()
@@ -5163,9 +5170,14 @@ function Editor({
             nodesDraggable={!viewOnly}
             nodesConnectable={!viewOnly}
             elementsSelectable={!viewOnly}
-            onMoveEnd={(_, viewport: Viewport) =>
+            onMoveStart={() => {
+              viewMoving.current = true
+            }}
+            onMoveEnd={(_, viewport: Viewport) => {
+              viewMoving.current = false
+              if (!culled.current) startTransition(() => setCulling(false))
               storeViewport(canvasId, viewport)
-            }
+            }}
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
