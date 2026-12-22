@@ -27,7 +27,7 @@ type Props = {
  * Under a new password field (#207): a strength meter and the rules, each
  * marked once it is met. Nothing here depends on colour alone: the meter
  * says its level in words, and each rule says whether it is met. The level
- * and the tip are announced as they change, politely.
+ * is announced as it changes, politely.
  */
 export function NewPasswordHelp({ password, email = "", rulesId }: Props) {
   const typed = useDeferredValue(password)
@@ -148,16 +148,14 @@ function StrengthMeter({ strength }: { strength: Strength | null }) {
           />
         ))}
       </div>
-      {/* Always there, so a screen reader hears what appears in it. */}
-      <p aria-live="polite" className="min-h-5 text-sm text-muted-foreground">
-        {strength && (
-          <>
-            <span className="font-medium text-foreground">
-              Strength: {STRENGTH_LABELS[strength.score]}.
-            </span>
-            {strength.hint && ` ${strength.hint}`}
-          </>
-        )}
+      <p className="min-h-5 text-sm text-muted-foreground">
+        {/* Always there, so a screen reader hears what appears in it. Only
+            the level, which changes now and then: the tip may change on
+            nearly every key and would keep cutting in while one types. */}
+        <span aria-live="polite" className="font-medium text-foreground">
+          {strength && `Strength: ${STRENGTH_LABELS[strength.score]}.`}
+        </span>
+        {strength?.hint && ` ${strength.hint}`}
       </p>
     </div>
   )

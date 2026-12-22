@@ -51,7 +51,7 @@ async function fillAndSubmit(
 /** The meter's words and tip, once the estimator has loaded. */
 async function strengthText() {
   const level = await screen.findByText(/^Strength:/, {}, { timeout: 10_000 })
-  return level.closest("[aria-live]")!.textContent
+  return level.closest("p")!.textContent
 }
 
 function requestsTo(
@@ -117,6 +117,12 @@ describe("RegisterPage", () => {
     await userEvent.type(password(), "12345678")
 
     expect(await strengthText()).toMatch(/heavily used password/)
+    // Only the level is announced: the tip changes on nearly every key.
+    expect(screen.getByText(/^Strength:/)).toHaveAttribute(
+      "aria-live",
+      "polite"
+    )
+    expect(screen.getByText(/^Strength:/)).not.toHaveTextContent("heavily")
     expect(
       screen.getByText("Not a common password", { exact: false })
     ).toHaveTextContent("Not a common password, not yet")
