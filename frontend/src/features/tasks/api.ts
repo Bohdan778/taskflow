@@ -17,7 +17,7 @@ import {
   type Task,
 } from "@/features/tasks/board"
 import { scheduleKey } from "@/features/calendar/api"
-import { api, ApiError, type components } from "@/lib/api"
+import { api, ApiError, type components, type paths } from "@/lib/api"
 
 export type Project = components["schemas"]["ProjectRead"]
 
@@ -30,21 +30,57 @@ export const taskKey = (id: number) => [...tasksKey, "detail", id] as const
 /** The most projects GET /projects returns in one page. */
 const PROJECT_OPTIONS_LIMIT = 500
 
+/** The most tasks GET /tasks returns at once (TASKS_PAGE_MAX, #329). */
+export const TASKS_PAGE = 500
+/** A guard against a server that never says the list has ended. */
+const MAX_PAGES = 100
+
+type TaskQuery = NonNullable<
+  paths["/api/v1/tasks"]["get"]["parameters"]["query"]
+>
+
+/**
+ * Every task matching the query, read page by page (the server returns at
+ * most TASKS_PAGE at once, #329): until a page comes back short or the
+ * tasks read reach X-Total-Count. A task that moves between pages while
+ * they load is kept once; the next reload (every write of a task makes one)
+ * picks up any it missed.
+ */
+export async function listAllTasks(
+  query: Omit<TaskQuery, "limit" | "offset">,
+  signal?: AbortSignal
+): Promise<Task[]> {
+  const seen = new Set<number>()
+  const all: Task[] = []
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { data, response } = await api.GET("/api/v1/tasks", {
+      params: {
+        query: { ...query, limit: TASKS_PAGE, offset: page * TASKS_PAGE },
+      },
+      signal,
+    })
+    for (const task of data!) {
+      if (!seen.has(task.id)) {
+        seen.add(task.id)
+        all.push(task)
+      }
+    }
+    const total = Number(response.headers.get("X-Total-Count") ?? NaN)
+    if (data!.length < TASKS_PAGE || all.length >= total) break
+  }
+  return all
+}
+
 /**
  * The board: the user's tasks in the three columns, in board order. All of
- * them, without a limit: filters are applied on the page, so a move can name
+ * them, page by page: filters are applied on the page, so a move can name
  * the card above it whatever the filter hides.
  */
 export function useBoardTasks() {
   return useQuery({
     queryKey: boardKey,
-    queryFn: async ({ signal }): Promise<Task[]> => {
-      const { data } = await api.GET("/api/v1/tasks", {
-        params: { query: { status: [...BOARD_STATUSES], sort: "position" } },
-        signal,
-      })
-      return data!
-    },
+    queryFn: ({ signal }): Promise<Task[]> =>
+      listAllTasks({ status: [...BOARD_STATUSES], sort: "position" }, signal),
   })
 }
 
@@ -59,13 +95,8 @@ export function useArchivedTasks(enabled = true) {
   return useQuery({
     queryKey: archiveKey,
     enabled,
-    queryFn: async ({ signal }): Promise<Task[]> => {
-      const { data } = await api.GET("/api/v1/tasks", {
-        params: { query: { status: ["archived"], sort: "-updated_at" } },
-        signal,
-      })
-      return data!
-    },
+    queryFn: ({ signal }): Promise<Task[]> =>
+      listAllTasks({ status: ["archived"], sort: "-updated_at" }, signal),
   })
 }
 

@@ -2989,7 +2989,7 @@ export interface operations {
                 due_from?: string | null;
                 due_to?: string | null;
                 sort?: "position" | "-position" | "due_at" | "-due_at" | "priority" | "-priority" | "created_at" | "-created_at" | "updated_at" | "-updated_at" | "title" | "-title";
-                limit?: number | null;
+                limit?: number;
                 offset?: number;
             };
             header?: never;

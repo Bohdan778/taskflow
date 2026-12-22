@@ -142,11 +142,16 @@ TaskSort = Literal[
 ]
 
 
+# The most tasks GET /tasks returns at once, and its page without a limit.
+TASKS_PAGE_MAX = 500
+
+
 class TaskListQuery(BaseModel):
     """Query parameters of GET /tasks. List filters (status, priority) match any
     of the given values; due_from is inclusive, due_to exclusive; a blank
-    category means no category filter. Without limit every matching task is
-    returned. Unknown parameters are ignored, like everywhere else in the API
+    category means no category filter. Without limit one page of
+    TASKS_PAGE_MAX tasks is returned (#329): X-Total-Count says how many
+    match, offset reaches the rest. Unknown parameters are ignored, like everywhere else in the API
     (cache-busters such as ?_=123 must not break the request)."""
 
     status: list[TaskStatus] | None = None
@@ -156,7 +161,7 @@ class TaskListQuery(BaseModel):
     due_from: UtcDatetime | None = None
     due_to: UtcDatetime | None = None
     sort: TaskSort = "position"
-    limit: int | None = Field(default=None, ge=1, le=500)
+    limit: int = Field(default=TASKS_PAGE_MAX, ge=1, le=TASKS_PAGE_MAX)
     offset: int = Field(default=0, ge=0, le=INT_MAX)  # beyond it pages are empty
 
     @model_validator(mode="after")

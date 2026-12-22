@@ -107,8 +107,8 @@ async def list_user_tasks(
     *,
     order_by: Sequence[ColumnElement[Any] | QueryableAttribute[Any]] | None = None,
 ) -> tuple[list[Task], int]:
-    """One page of the user's tasks matching the filters (all of them without
-    limit), plus the total number of matching tasks. Ties in the sort column
+    """One page of the user's tasks matching the filters (at most
+    params.limit), plus the total number of matching tasks. Ties in the sort column
     are broken by id; with `sort`, tasks without the sort value (only due_at
     can be NULL) go last in both directions. `order_by`, for a caller that
     needs an order `sort` cannot express (the bot's /tasks groups), replaces
