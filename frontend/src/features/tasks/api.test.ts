@@ -102,4 +102,34 @@ describe("listAllTasks", () => {
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).toEqual(expect.arrayContaining(tasks.map((t) => t.id)))
   })
+
+  it("may miss a task when one is deleted between pages; the next read has it", async () => {
+    let tasks = Array.from({ length: TASKS_PAGE + 1 }, () => task())
+    const last = tasks[TASKS_PAGE]
+    let calls = 0
+    stubApi({
+      "GET /api/v1/tasks": (request) => {
+        const params = new URL(request.url).searchParams
+        const offset = Number(params.get("offset"))
+        // The first task is deleted after the first page was read: the
+        // last one moves up into the page already read.
+        if (calls++ === 1) tasks = tasks.slice(1)
+        return new Response(
+          JSON.stringify(tasks.slice(offset, offset + TASKS_PAGE)),
+          {
+            status: 200,
+            headers: { "X-Total-Count": String(tasks.length) },
+          }
+        )
+      },
+    })
+
+    const first = (await listAllTasks({})).map((t) => t.id)
+    expect(new Set(first).size).toBe(first.length)
+    expect(first).not.toContain(last.id)
+
+    const again = (await listAllTasks({})).map((t) => t.id)
+    expect(again).toEqual(tasks.map((t) => t.id))
+    expect(again).toContain(last.id)
+  })
 })
