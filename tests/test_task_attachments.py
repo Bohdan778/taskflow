@@ -2,6 +2,7 @@
 and how they are sent back."""
 
 import io
+import struct
 import time
 import warnings
 import zipfile
@@ -85,6 +86,68 @@ def twice(name: str, first: str, second: str) -> bytes:
             archive.writestr("word/document.xml", "<doc/>")
             archive.writestr(name, second)
     return buffer.getvalue()
+
+
+def unlisted(data: bytes, name: str) -> bytes:
+    """The zip with entry name dropped from its central directory, so that
+    only its local header is left (#335): a reader of the directory does
+    not see it, a repair that walks the local headers does."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        start = archive.start_dir
+    end = data.rindex(b"PK\x05\x06")
+    directory, kept, at = data[start:end], b"", 0
+    count = 0
+    while at < len(directory):
+        name_length, extra_length, comment_length = struct.unpack_from("<3H", directory, at + 28)
+        record = directory[at : at + 46 + name_length + extra_length + comment_length]
+        if record[46 : 46 + name_length] != name.encode():
+            kept += record
+            count += 1
+        at += len(record)
+    record_end = bytearray(data[end : end + 22])
+    struct.pack_into("<2H2L", record_end, 8, count, count, len(kept), start)
+    return data[:start] + kept + bytes(record_end)
+
+
+def renamed(data: bytes, name: str, listed_as: str) -> bytes:
+    """The zip with entry name listed in its central directory as listed_as,
+    a name of the same length; its local header keeps the real one (#335)."""
+    assert len(listed_as) == len(name)
+    at = data.rindex(name.encode())  # the directory comes after the entries
+    return data[:at] + listed_as.encode() + data[at + len(name) :]
+
+
+def padded(data: bytes) -> bytes:
+    """The zip with bytes that no entry owns before its central directory."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        start = archive.start_dir
+    gap = b"\x00" * 64
+    end = data.rindex(b"PK\x05\x06")
+    record_end = bytearray(data[end : end + 22])
+    struct.pack_into("<L", record_end, 16, start + len(gap))
+    return data[:start] + gap + data[start:end] + bytes(record_end)
+
+
+class _Unseekable(io.RawIOBase):
+    """A stream zipfile cannot seek back in, so it writes every entry with a
+    data descriptor after its data, as LibreOffice and Word do."""
+
+    def __init__(self) -> None:
+        self.buffer = io.BytesIO()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:
+        return self.buffer.write(data)
+
+
+def streamed(entries: dict[str, bytes]) -> bytes:
+    stream = _Unseekable()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return stream.buffer.getvalue()
 
 
 def deflated_ooxml(folder: str) -> bytes:
@@ -375,6 +438,23 @@ async def test_upload_list_download_and_delete(client, auth_headers):
             "chart.ods",
             opendocument(files.KINDS["ods"].content_type, "Object 1/content.xml"),
             files.KINDS["ods"].content_type,
+        ),
+        # Entries followed by data descriptors, as LibreOffice and Word
+        # write them, pass the local header check (#335).
+        (
+            "streamed.docx",
+            streamed({"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<doc/>"}),
+            files.KINDS["docx"].content_type,
+        ),
+        (
+            "streamed.odt",
+            streamed(
+                {
+                    "mimetype": files.KINDS["odt"].content_type.encode(),
+                    "content.xml": b"<office/>",
+                }
+            ),
+            files.KINDS["odt"].content_type,
         ),
         ("table.CSV", b"a,b\n1,2\n", "text/csv; charset=utf-8"),
         ("todo.txt", "Купити молоко\n".encode(), "text/plain; charset=utf-8"),
@@ -809,6 +889,63 @@ async def test_accepted_types(client, auth_headers, filename, data, content_type
             ooxml("word/", parts={"WORD/DOCUMENT.XML": b"<other/>"}),
             "not a valid .docx",
         ),
+        # A zip whose local headers do not match its central directory
+        # (#335): the macros are in a local entry the directory leaves out,
+        # or lists under another name, and a repair would find them.
+        (
+            "unlisted.docx",
+            unlisted(ooxml("word/", macros=True), "word/vbaProject.bin"),
+            "not a valid .docx",
+        ),
+        (
+            "unlisted.odt",
+            unlisted(
+                opendocument(files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"),
+                "Basic/Standard/Module1.xml",
+            ),
+            "not a valid .odt",
+        ),
+        (
+            "renamed.docx",
+            renamed(ooxml("word/", macros=True), "word/vbaProject.bin", "word/xbaProject.bin"),
+            "not a valid .docx",
+        ),
+        (
+            "renamed.odt",
+            renamed(
+                opendocument(files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"),
+                "Basic/Standard/Module1.xml",
+                "Xasic/Standard/Module1.xml",
+            ),
+            "not a valid .odt",
+        ),
+        ("padded.xlsx", padded(ooxml("xl/")), "not a valid .xlsx"),
+        # A local header inside another entry's stored bytes, which a repair
+        # that scans for signatures would read as an entry (#335).
+        (
+            "nested.odt",
+            opendocument(
+                files.KINDS["odt"].content_type,
+                parts={
+                    "Pictures/a.png": opendocument(
+                        files.KINDS["odt"].content_type, "Basic/Standard/Module1.xml"
+                    )
+                },
+            ),
+            "macros",
+        ),
+        (
+            "nested.docx",
+            ooxml("word/", parts={"word/media/a.png": ooxml("word/", macros=True)}),
+            "macros",
+        ),
+        (
+            "nested_ole.docx",
+            ooxml(
+                "word/", parts={"word/media/a.png": ooxml("word/", parts={"x.bin": OLE_STORAGE})}
+            ),
+            "embedded objects",
+        ),
         # A damaged entry is a refused file, not a server error (#338 review).
         (
             "damaged.docx",
@@ -847,6 +984,20 @@ async def test_a_zip_with_too_many_entries_is_refused(client, auth_headers, monk
     r = await _upload(client, auth_headers, task_id, "many.docx", data)
     assert r.status_code == 422, r.text
     assert "not a valid .docx" in r.json()["error"]["message"]
+
+
+async def test_signatures_inside_entries_are_capped(client, auth_headers, monkeypatch):
+    # Each local header signature inside an entry's bytes is read (#335),
+    # so their number is capped as the entries' is: 10 MB of them took 16 s.
+    monkeypatch.setattr(files, "ZIP_ENTRIES_MAX", 3)
+    task_id = await _task(client, auth_headers)
+    data = ooxml("word/", parts={"word/media/a.png": files.ZIP * 4})
+    r = await _upload(client, auth_headers, task_id, "signatures.docx", data)
+    assert r.status_code == 422, r.text
+    assert "not a valid .docx" in r.json()["error"]["message"]
+    data = ooxml("word/", parts={"word/media/a.png": files.ZIP * 3})
+    r = await _upload(client, auth_headers, task_id, "signatures.docx", data)
+    assert r.status_code == 201, r.text
 
 
 async def test_relationship_parts_have_a_byte_budget(client, auth_headers, monkeypatch):

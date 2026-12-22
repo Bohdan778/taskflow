@@ -18,6 +18,16 @@ the file in the current format instead.
 Office and OpenDocument files with an OLE object or ActiveX control
 inside, or an embedded macro-enabled file, are refused too (#333).
 
+A zip's local headers must match its central directory (#335): every
+entry's local header sits where the directory says, under the same name,
+and the entries fill the file up to the directory with no bytes left over.
+Otherwise an entry the directory hides or renames (a macro module) would
+pass the checks below, and LibreOffice's repair of the "damaged" file,
+which reads the local headers, could still find it. That repair scans the
+bytes for local header signatures, so one inside another entry's stored
+bytes (a "picture" that is really a zip) that names a macro project or
+module, or holds an OLE file, is refused too.
+
 Zip files are read through their central directory, the first 8 bytes of
 each entry (to find OLE compound files), an OpenDocument's mimetype (at
 most MIMETYPE_MAX bytes) and an OOXML file's [Content_Types].xml (at most
@@ -26,6 +36,7 @@ little."""
 
 import io
 import re
+import struct
 import unicodedata
 import zipfile
 import zlib
@@ -94,17 +105,112 @@ def _starts(*signatures: bytes) -> Callable[[bytes], bool]:
     return lambda data: data.startswith(signatures)
 
 
+# A local file header: signature, version, flags, method, time, date, CRC,
+# compressed size, size, name length, extra field length; then the name.
+_LOCAL_HEADER = struct.Struct("<4s5H3L2H")
+_DATA_DESCRIPTOR = 0x08  # flag: CRC and sizes follow the data, not the header
+_UTF8_NAME = 0x800  # flag: the name is UTF-8, not code page 437
+# What may follow an entry's data when its flag says so: CRC and sizes (12
+# bytes, 20 with 64-bit sizes), with or without a 4-byte signature. Too few
+# bytes to hide another local header (30 at least) in.
+_DESCRIPTOR_SIZES = frozenset({12, 16, 20, 24})
+_UNKNOWN_SIZE = 0xFFFFFFFF  # the real size is in the zip64 extra field
+
+
+def _local_headers_match(archive: zipfile.ZipFile, data: bytes) -> bool:
+    """Whether the local headers say what the central directory says
+    (#335): every entry's local header starts where the directory says,
+    with the same name, method and data descriptor flag, and the entries
+    follow one another from the start of the file to the directory with
+    nothing between them. No local header can then hide outside the
+    directory, and none can carry a name other than the one checked."""
+    infos = sorted(archive.infolist(), key=lambda info: info.header_offset)
+    ends = [info.header_offset for info in infos[1:]] + [archive.start_dir]
+    at = 0
+    for info, next_start in zip(infos, ends, strict=True):
+        if info.header_offset != at:
+            return False
+        header = data[at : at + _LOCAL_HEADER.size]
+        if len(header) < _LOCAL_HEADER.size:
+            return False
+        signature, _, flags, method, _, _, _, compressed, _, name_length, extra_length = (
+            _LOCAL_HEADER.unpack(header)
+        )
+        if (
+            signature != ZIP
+            or method != info.compress_type
+            or (flags ^ info.flag_bits) & _DATA_DESCRIPTOR
+        ):
+            return False
+        name_start = at + _LOCAL_HEADER.size
+        raw_name = data[name_start : name_start + name_length]
+        try:  # decoded as zipfile decodes the directory's name
+            name = raw_name.decode("utf-8" if flags & _UTF8_NAME else "cp437")
+        except UnicodeDecodeError:
+            return False
+        if name != info.orig_filename:
+            return False
+        if not flags & _DATA_DESCRIPTOR and compressed not in (
+            info.compress_size,
+            _UNKNOWN_SIZE,
+        ):
+            return False
+        data_end = name_start + name_length + extra_length + info.compress_size
+        left = next_start - data_end
+        if left != 0 and not (flags & _DATA_DESCRIPTOR and left in _DESCRIPTOR_SIZES):
+            return False
+        at = next_start
+    return at == archive.start_dir
+
+
+def _check_hidden_headers(data: bytes, own: set[int]) -> None:
+    """Raise InvalidFile if a local header signature that is not one of the
+    zip's own entries, so inside some entry's stored bytes, starts an entry
+    named like a macro project or module or holding an OLE compound file
+    (#335). LibreOffice's repair of a zip it finds damaged scans the bytes
+    for these signatures and takes each one as an entry. Other such headers
+    pass: a workbook stored inside a docx has them, and their contents are
+    not ones the checks below would refuse. own: the entries' offsets."""
+    at = data.find(ZIP)
+    while at != -1:
+        header = data[at : at + _LOCAL_HEADER.size]
+        if at not in own and len(header) == _LOCAL_HEADER.size:
+            *_, method, _, _, _, _, _, name_length, extra_length = _LOCAL_HEADER.unpack(header)
+            name_start = at + _LOCAL_HEADER.size
+            name = data[name_start : name_start + name_length].decode("cp437")
+            if name.replace("\\", "/").lower().endswith("vbaproject.bin") or _has_odf_macros(
+                [name]
+            ):
+                raise InvalidFile(_MACROS)
+            data_start = name_start + name_length + extra_length
+            if method == zipfile.ZIP_STORED and data.startswith(OLE2, data_start):
+                raise InvalidFile(_EMBEDDED)
+        at = data.find(ZIP, at + 1)
+
+
 def _zip_names(data: bytes) -> list[str] | None:
-    """The zip's entry names; None if it cannot be read or two entries have
-    the same name, compared as Office does (case and the slash ignored): a
-    reader could then take either one, and a check the other."""
+    """The zip's entry names; None if it cannot be read, its local headers
+    do not match its central directory (#335), or two entries have the same
+    name, compared as Office does (case and the slash ignored): a reader
+    could then take either one, and a check the other. Raises InvalidFile
+    for a macro or OLE entry hidden inside another entry's bytes."""
     if not data.startswith(ZIP):
         return None
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if not _local_headers_match(archive, data):
+                return None
             names = archive.namelist()
+            own = {info.header_offset for info in archive.infolist()}
     except _ZIP_ERRORS:
         return None
+    # Each signature inside an entry is read on its own, so their number is
+    # capped as the entries' is: 10 MB of them took 16 s to read.
+    if data.count(ZIP) - len(own) > ZIP_ENTRIES_MAX:
+        return None
+    # InvalidFile is a ValueError: raised inside the try, it would be taken
+    # for a broken zip.
+    _check_hidden_headers(data, own)
     if len({name.replace("\\", "/").lower() for name in names}) < len(names):
         return None
     return names
