@@ -68,10 +68,18 @@ describe("dotGap", () => {
 })
 
 describe("onlyVisibleAt", () => {
-  it("leaves the items off screen out of the page except farthest", () => {
-    expect(onlyVisibleAt("full")).toBe(true)
-    expect(onlyVisibleAt("far")).toBe(true)
-    expect(onlyVisibleAt("farthest")).toBe(false)
+  it("puts every item in the page under 25 %, culls again from 30 %", () => {
+    expect(onlyVisibleAt(1, true)).toBe(true)
+    expect(onlyVisibleAt(0.4, false)).toBe(true)
+    expect(onlyVisibleAt(0.3, false)).toBe(true)
+    expect(onlyVisibleAt(0.24, true)).toBe(false)
+    expect(onlyVisibleAt(0.1, true)).toBe(false)
+  })
+
+  it("keeps what it did between 25 and 30 %, so a zoom around 25 % does not flip it", () => {
+    expect(onlyVisibleAt(0.27, false)).toBe(false)
+    expect(onlyVisibleAt(0.27, true)).toBe(true)
+    expect(onlyVisibleAt(0.25, false)).toBe(false)
   })
 })
 

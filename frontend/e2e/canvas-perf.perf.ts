@@ -53,7 +53,14 @@ const TARGET = {
 
 /** The whole canvas (Fit to screen), or 100 % at its top left. */
 type View = "fit" | "100%"
-type Frames = { fps: number; p95: number; over33: number; frames: number }
+type Frames = {
+  fps: number
+  p95: number
+  over33: number
+  frames: number
+  /** The longest frame, ms: a single stall the fps and p95 would hide. */
+  max: number
+}
 type Run = {
   items: number
   cpu: number
@@ -204,6 +211,7 @@ async function frames(page: Page, action: () => Promise<void>) {
     p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] ?? 0),
     over33: gaps.filter((g) => g > 33.4).length,
     frames: gaps.length,
+    max: Math.round(sorted.at(-1) ?? 0),
   }
 }
 
@@ -409,11 +417,12 @@ test("500 items meet the spec's target at 4x CPU", () => {
 test.afterAll(() => {
   if (runs.length === 0) return
   writeFileSync(resolve(OUT, "results.json"), JSON.stringify(runs, null, 2))
-  const cell = (f?: Frames) => (f ? `${f.fps} / ${f.p95} / ${f.over33}` : "")
+  const cell = (f?: Frames) =>
+    f ? `${f.fps} / ${f.p95} / ${f.over33} / ${f.max}` : ""
   const summary = [
     "## Canvas performance (#228)",
     "",
-    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms.",
+    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms / longest frame ms.",
     "",
     "| items | CPU | view | open ms | nodes at open / after 1 s | pan | zoom | drag card |",
     "|---|---|---|---|---|---|---|---|",

@@ -1974,7 +1974,13 @@ function Editor({
   const page = canvasPage(canvasId)
   const flow = useReactFlow<CanvasNode>()
   // Only the items on screen go in the page, except far out (#371).
-  const onlyVisible = useStore((s) => onlyVisibleAt(detailAt(s.transform[2])))
+  const culled = useRef(true)
+  const onlyVisible = useStore((s) =>
+    onlyVisibleAt(s.transform[2], culled.current)
+  )
+  useEffect(() => {
+    culled.current = onlyVisible
+  }, [onlyVisible])
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()
