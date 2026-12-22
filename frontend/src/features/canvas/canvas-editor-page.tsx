@@ -2169,6 +2169,16 @@ function Editor({
       ),
     [detail.items, saved.overlay, tasksById, projectById]
   )
+  // With no remembered view, a canvas opened with items fits them on screen
+  // once they show (task cards come with the board). One opened empty keeps
+  // its view: React Flow fits whenever fitView turns true, which would pull
+  // the view to the first item drawn. Once true it stays true, so deleting
+  // everything and drawing again fits nothing either.
+  const [fitOnOpen] = useState(
+    () => initialViewport === null && detail.items.length > 0
+  )
+  const [itemsShown, setItemsShown] = useState(false)
+  if (!itemsShown && items.length > 0) setItemsShown(true)
   const cards = useMemo(
     () => items.filter((i): i is Card => i.kind === "task"),
     [items]
@@ -5137,7 +5147,7 @@ function Editor({
               storeViewport(canvasId, viewport)
             }
             defaultViewport={initialViewport ?? undefined}
-            fitView={initialViewport === null && items.length > 0}
+            fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
             onlyRenderVisibleElements
             colorMode={theme}

@@ -73,3 +73,22 @@ describe("the wheel and the middle button under a tool", () => {
     }
   )
 })
+
+describe("a canvas opened empty", () => {
+  it("keeps its view when the first item comes", async () => {
+    stubCanvasEditor(3, { items: [], tasks: [] })
+    renderCanvasEditor()
+    await screen.findByText(/This canvas is empty/)
+    const viewport = document.querySelector(".react-flow__viewport")!
+    const before = viewport.getAttribute("style")
+
+    fireEvent.keyDown(editor(), { key: "n" })
+    const layer = document.querySelector<HTMLElement>("[data-tool-layer]")!
+    fireEvent.pointerDown(layer, { button: 0, clientX: 900, clientY: 700 })
+    expect(await screen.findByRole("note")).toBeInTheDocument()
+    // React Flow would fit the view to the note once it is measured.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(viewport.getAttribute("style")).toBe(before)
+  })
+})
