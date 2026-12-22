@@ -126,6 +126,29 @@ function DoneToggle({
   )
 }
 
+/**
+ * What a card shows besides its title, in words: status, priority, date,
+ * project (#371).
+ */
+export function cardSummary(
+  task: Task,
+  project: Project | undefined,
+  tz: string,
+  overdue: boolean,
+  elsewhere: boolean
+): string {
+  return [
+    STATUS[task.status].label,
+    `Priority P${task.priority}`,
+    task.due_at &&
+      `${shortDate(task.due_at, tz)}${overdue ? " · Overdue" : ""}`,
+    project ? project.name : "No project",
+    elsewhere && "In another project",
+  ]
+    .filter(Boolean)
+    .join(", ")
+}
+
 export const TaskCardNode = memo(function TaskCardNode({
   data,
   selected,
@@ -156,6 +179,11 @@ export const TaskCardNode = memo(function TaskCardNode({
             project?.color ? { backgroundColor: project.color } : undefined
           }
         />
+        {/* Far out the parts below are hidden (#371): this line says them
+            to screen readers then; canvas-editor.css shows it only there. */}
+        <span className="canvas-card-summary sr-only">
+          {cardSummary(task, project, tz, overdue, !!data.elsewhere)}
+        </span>
         <div className="canvas-card-body flex min-w-0 flex-1 flex-col gap-2 p-3">
           <div className="flex items-start gap-2">
             <DoneToggle

@@ -102,6 +102,14 @@ describe("the pane's detail", () => {
     ).toBeInTheDocument()
   })
 
+  it("says a card's hidden parts in words for screen readers", async () => {
+    await openAt(0.2)
+    const card = await screen.findByRole("article", { name: "Design" })
+    expect(card.querySelector(".canvas-card-summary")).toHaveTextContent(
+      /^To do, Priority P\d, No project$/
+    )
+  })
+
   it("leaves the items off screen out at 40 %", async () => {
     await openAt(0.4)
     expect(screen.queryByRole("article", { name: "Far" })).toBeNull()

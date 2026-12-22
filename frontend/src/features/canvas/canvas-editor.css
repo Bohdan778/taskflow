@@ -72,6 +72,15 @@
 .canvas-editor[data-detail="farthest"] .canvas-connector-label {
   visibility: hidden;
 }
+/* The words of what is hidden, for screen readers, only while hidden. */
+.canvas-editor .canvas-card-summary {
+  display: none;
+}
+.canvas-editor[data-detail]
+  .react-flow__node:not(:focus-within, .selected)
+  .canvas-card-summary {
+  display: block;
+}
 .canvas-editor[data-detail]
   .react-flow__node:is(:focus-within, .selected)
   :is(
