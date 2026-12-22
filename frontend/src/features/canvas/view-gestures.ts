@@ -20,6 +20,11 @@ import { useEffect, type RefObject } from "react"
  * The listeners are the DOM's own, not React's: React's wheel listener is
  * passive, and without preventDefault Ctrl + wheel would zoom the page.
  * Returns the function that takes them off.
+ *
+ * Relies on React Flow's DOM (checked with @xyflow/react 12.12): the pane
+ * is `.react-flow__pane`, inside `.react-flow__renderer`, where d3-zoom
+ * listens; the layers are the renderer's siblings, so what is passed on
+ * never comes back through them.
  */
 export function passViewGestures(layer: HTMLElement): () => void {
   const pane = () =>
