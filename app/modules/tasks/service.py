@@ -10,13 +10,13 @@ only the card it goes under, so a stale client view cannot produce a
 collision."""
 
 import asyncio
-from collections.abc import Collection, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import QueryableAttribute, undefer
+from sqlalchemy.orm import QueryableAttribute
 
 from app.core.config import settings
 from app.modules.projects import service as project_service
@@ -38,6 +38,13 @@ POSITION_LIMIT = Decimal(10) ** 10
 
 class NoRoomAtEnd(ValueError):
     """The last task's position is too close to the column limit to append."""
+
+
+class TooManyTasks(NoRoomAtEnd):
+    """The user already has settings.TASKS_MAX_PER_USER tasks, archived ones
+    included (#329). A kind of NoRoomAtEnd, so every caller that answers
+    that one (the API's 409, the bot's "no room" reply) answers this one too,
+    with this message where it shows the error's own text."""
 
 
 async def next_position(session: AsyncSession, user_id: int) -> Decimal:
@@ -100,8 +107,8 @@ async def list_user_tasks(
     *,
     order_by: Sequence[ColumnElement[Any] | QueryableAttribute[Any]] | None = None,
 ) -> tuple[list[Task], int]:
-    """One page of the user's tasks matching the filters (all of them without
-    limit), plus the total number of matching tasks. Ties in the sort column
+    """One page of the user's tasks matching the filters (at most
+    params.limit), plus the total number of matching tasks. Ties in the sort column
     are broken by id; with `sort`, tasks without the sort value (only due_at
     can be NULL) go last in both directions. `order_by`, for a caller that
     needs an order `sort` cannot express (the bot's /tasks groups), replaces
@@ -133,17 +140,34 @@ async def list_user_tasks(
     return [], total or 0
 
 
+async def _check_room_for_task(session: AsyncSession, user_id: int) -> None:
+    """Raises TooManyTasks if the user has TASKS_MAX_PER_USER tasks (archived
+    ones count: they stay in the database and in the archive's list). Under
+    lock_board, which every create takes."""
+    cap = settings.TASKS_MAX_PER_USER
+    count = await session.scalar(
+        select(func.count()).select_from(Task).where(Task.user_id == user_id)
+    )
+    if (count or 0) >= cap:
+        raise TooManyTasks(
+            f"You can have at most {cap} tasks, archived ones included: delete some to add more"
+        )
+
+
 async def create_task(session: AsyncSession, user_id: int, **fields) -> Task:
     """Add a task (status todo) plus its initial history record. Does not commit.
 
     Raises ProjectNotFound / ProjectArchived if project_id is not an active
-    project of this user."""
+    project of this user, TooManyTasks if the user has TASKS_MAX_PER_USER
+    tasks, NoRoomAtEnd if the list has no room at its end."""
     if fields.get("project_id") is not None:
         await project_service.ensure_assignable(session, user_id, fields["project_id"])
+    # Under the board lock, so two creates at once cannot both pass the count
+    # check, and concurrent appends (other creates, or a move_task below the
+    # last card) cannot pick the same max + step.
+    await lock_board(session, user_id)
+    await _check_room_for_task(session, user_id)
     if fields.get("position") is None:
-        # Under the board lock, so concurrent appends (other creates, or a
-        # move_task below the last card) cannot pick the same max + step.
-        await lock_board(session, user_id)
         fields["position"] = await next_position(session, user_id)
     task = Task(user_id=user_id, status=TaskStatus.TODO, **fields)
     session.add(task)
@@ -563,20 +587,46 @@ async def add_attachment(
 
 
 async def get_attachment(
-    session: AsyncSession, user_id: int, task_id: int, attachment_id: int, *, content: bool = False
+    session: AsyncSession, user_id: int, task_id: int, attachment_id: int
 ) -> TaskAttachment:
-    """One attachment of the user's task; with content, its bytes too.
-    Raises TaskNotFound, AttachmentNotFound."""
+    """One attachment of the user's task, without its bytes (read them with
+    attachment_chunks). Raises TaskNotFound, AttachmentNotFound."""
     await _user_task(session, user_id, task_id)
-    query = select(TaskAttachment).where(
-        TaskAttachment.id == attachment_id, TaskAttachment.task_id == task_id
+    attachment = await session.scalar(
+        select(TaskAttachment).where(
+            TaskAttachment.id == attachment_id, TaskAttachment.task_id == task_id
+        )
     )
-    if content:
-        query = query.options(undefer(TaskAttachment.content))
-    attachment = await session.scalar(query)
     if attachment is None:
         raise AttachmentNotFound(attachment_id)
     return attachment
+
+
+# Bytes of a file read from the database at once by a download (#329).
+DOWNLOAD_CHUNK = 1024 * 1024
+
+
+async def attachment_chunks(
+    session: AsyncSession, attachment_id: int, size: int
+) -> AsyncIterator[bytes]:
+    """The file's bytes, DOWNLOAD_CHUNK at a time (#329): a download holds one
+    chunk in memory, not the whole file, and no database connection while
+    the client reads a chunk: each read ends its transaction before the
+    chunk is handed on. A file deleted meanwhile ends early (its download
+    comes out shorter than its Content-Length, and the client sees it as
+    broken); attachments never change, so the chunks always belong to one
+    file. Every read rolls the session back, which expires the objects it
+    holds: read what is needed of them first."""
+    for offset in range(0, size, DOWNLOAD_CHUNK):
+        chunk = await session.scalar(
+            select(func.substring(TaskAttachment.content, offset + 1, DOWNLOAD_CHUNK)).where(
+                TaskAttachment.id == attachment_id
+            )
+        )
+        await session.rollback()  # nothing was written: give the connection back
+        if not chunk:
+            return
+        yield bytes(chunk)
 
 
 async def delete_attachment(

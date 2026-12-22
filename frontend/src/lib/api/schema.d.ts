@@ -392,7 +392,8 @@ export interface paths {
          * Download Attachment
          * @description The file's bytes, always as a download (Content-Disposition:
          *     attachment), never shown in the API's own origin: nosniff and a
-         *     sandboxing Content-Security-Policy as well.
+         *     sandboxing Content-Security-Policy as well. Sent as it is read from the
+         *     database, a chunk at a time (#329), with its Content-Length.
          */
         get: operations["download_attachment_api_v1_tasks__task_id__attachments__attachment_id__download_get"];
         put?: never;
@@ -467,7 +468,8 @@ export interface paths {
         /**
          * Get Events
          * @description The user's events by start time; start / end keep only those that
-         *     intersect [start, end).
+         *     intersect [start, end). One page: at most `limit` (500 without it); the
+         *     number of events matching start / end is in X-Total-Count.
          */
         get: operations["get_events_api_v1_schedule_get"];
         put?: never;
@@ -2989,7 +2991,7 @@ export interface operations {
                 due_from?: string | null;
                 due_to?: string | null;
                 sort?: "position" | "-position" | "due_at" | "-due_at" | "priority" | "-priority" | "created_at" | "-created_at" | "updated_at" | "-updated_at" | "title" | "-title";
-                limit?: number | null;
+                limit?: number;
                 offset?: number;
             };
             header?: never;
@@ -3520,6 +3522,8 @@ export interface operations {
             query?: {
                 start?: string | null;
                 end?: string | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -3530,6 +3534,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description Events matching start / end, ignoring limit/offset */
+                    "X-Total-Count"?: number;
                     [name: string]: unknown;
                 };
                 content: {

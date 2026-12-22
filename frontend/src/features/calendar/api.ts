@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 
 import type { Interval } from "@/features/calendar/dates"
 import { api, type components } from "@/lib/api"
+import { readAllPages } from "@/lib/api/pages"
 
 export type ScheduleEvent = components["schemas"]["ScheduleEventRead"]
 export type UserSettings = components["schemas"]["UserSettingsRead"]
@@ -19,6 +20,8 @@ export const tasksKey = ["tasks", "calendar-options"] as const
 /** The most tasks GET /tasks returns in one page; enough to pick from. */
 const TASK_OPTIONS_LIMIT = 500
 const CONFLICT_CHECK_DELAY_MS = 300
+/** The most events GET /schedule returns at once (EVENTS_PAGE_MAX, #329). */
+const EVENTS_PAGE = 500
 
 export function toCalendarEvent(event: ScheduleEvent): CalendarEvent {
   return {
@@ -43,11 +46,13 @@ function eventsQuery(start: string, end: string) {
   return {
     queryKey: [...scheduleKey, start, end],
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const { data } = await api.GET("/api/v1/schedule", {
-        params: { query: { start, end } },
-        signal,
-      })
-      return data!.map(toCalendarEvent)
+      const events = await readAllPages(EVENTS_PAGE, (limit, offset) =>
+        api.GET("/api/v1/schedule", {
+          params: { query: { start, end, limit, offset } },
+          signal,
+        })
+      )
+      return events.map(toCalendarEvent)
     },
   }
 }

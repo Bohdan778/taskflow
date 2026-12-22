@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
@@ -30,6 +30,8 @@ _HTTP: dict[type[Exception], tuple[int, str]] = {
     task_service.TaskNotFound: (404, "Task not found"),
     schedule_service.InvalidEventRange: (422, "end_time must be after start_time"),
     schedule_service.EventOverlap: (409, "This time overlaps with another event"),
+    # The message is the error's own: it names the cap from the settings.
+    schedule_service.TooManyEvents: (409, ""),
 }
 _ERRORS = tuple(_HTTP)
 
@@ -40,6 +42,8 @@ def _http_error(e: Exception) -> HTTPException:
         # details: the events in the way, as GET /schedule returns them.
         details = [ScheduleEventRead.model_validate(c).model_dump(mode="json") for c in e.conflicts]
         return ApiError(status, message, details)
+    if isinstance(e, schedule_service.TooManyEvents):
+        return ApiError(status, str(e), code="events_limit")
     return HTTPException(status_code=status, detail=message)
 
 
@@ -57,17 +61,39 @@ async def create_event(
     return event
 
 
-@router.get("", response_model=list[ScheduleEventRead])
+@router.get(
+    "",
+    response_model=list[ScheduleEventRead],
+    responses={
+        200: {
+            "headers": {
+                "X-Total-Count": {
+                    "description": "Events matching start / end, ignoring limit/offset",
+                    "schema": {"type": "integer"},
+                }
+            }
+        }
+    },
+)
 async def get_events(
     params: Annotated[EventListQuery, Query()],
+    response: Response,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """The user's events by start time; start / end keep only those that
-    intersect [start, end)."""
-    return await schedule_service.list_user_events(
-        session, current_user.id, params.start, params.end
+    intersect [start, end). One page: at most `limit` (500 without it); the
+    number of events matching start / end is in X-Total-Count."""
+    events, total = await schedule_service.list_user_events_page(
+        session,
+        current_user.id,
+        params.start,
+        params.end,
+        limit=params.limit,
+        offset=params.offset,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return events
 
 
 # Before /{event_id}: that route would take "free-slots" as an id (422).

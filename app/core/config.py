@@ -125,6 +125,12 @@ class Settings(BaseSettings):
     # 20 files of 10 MB per task with no cap on tasks would let one account
     # fill the database disk and every backup with it.
     ATTACHMENTS_MAX_BYTES_PER_USER: int = Field(default=500 * 1024 * 1024, gt=0)
+    # How many tasks (archived ones too), schedule events and habits one user
+    # may have (#329): without a cap one account could fill the database and
+    # make every list of theirs slow. Far above what a person keeps.
+    TASKS_MAX_PER_USER: int = Field(default=10_000, gt=0)
+    EVENTS_MAX_PER_USER: int = Field(default=10_000, gt=0)
+    HABITS_MAX_PER_USER: int = Field(default=200, gt=0)
     # Logs of the API, worker and bot (#230, app/core/log_config.py): one JSON
     # object per line, or readable lines. "auto" is JSON with ENV=prod and
     # text otherwise. Secrets are masked in both.

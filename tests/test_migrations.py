@@ -1061,3 +1061,113 @@ def test_token_version_migration_downgrade_drops_the_column(scratch_db):
     )
     assert columns == []
     assert [r["email"] for r in run_sql("SELECT email FROM users")] == ["ann@example.com"]
+
+
+BEFORE_SAME_USER_KEYS = "c2e4a6b8d0f1"  # tasks.project_id and events.task_id: plain FKs
+
+
+def _two_users_with_crossed_links():
+    """User 1's task in user 2's project, and user 2's event linked to
+    user 1's task: what the API never writes."""
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h'), ('b@x.com', 'h')")
+    run_sql("INSERT INTO projects (user_id, name, status) VALUES (1, 'mine', 'active')")
+    run_sql("INSERT INTO projects (user_id, name, status) VALUES (2, 'theirs', 'active')")
+    run_sql(
+        "INSERT INTO tasks (title, priority, status, position, user_id, project_id) "
+        "VALUES ('own', 3, 'todo', 1, 1, 1), ('crossed', 3, 'todo', 2, 1, 2)"
+    )
+    run_sql(
+        "INSERT INTO schedule_events (user_id, title, start_time, end_time, task_id) VALUES "
+        "(1, 'own', '2030-01-01 09:00Z', '2030-01-01 10:00Z', 1), "
+        "(2, 'crossed', '2030-01-01 09:00Z', '2030-01-01 10:00Z', 1)"
+    )
+
+
+def test_same_user_keys_migration_clears_crossed_links(scratch_db):
+    assert alembic("upgrade", BEFORE_SAME_USER_KEYS).returncode == 0
+    _two_users_with_crossed_links()
+
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+
+    tasks = run_sql("SELECT title, project_id FROM tasks ORDER BY id")
+    assert [(r["title"], r["project_id"]) for r in tasks] == [("own", 1), ("crossed", None)]
+    events = run_sql("SELECT title, task_id FROM schedule_events ORDER BY id")
+    assert [(r["title"], r["task_id"]) for r in events] == [("own", 1), ("crossed", None)]
+    assert "1 task project(s), 1 event task(s)" in up.stdout + up.stderr
+
+
+def test_same_user_keys_refuse_another_users_rows(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h'), ('b@x.com', 'h')")
+    run_sql("INSERT INTO projects (user_id, name, status) VALUES (2, 'theirs', 'active')")
+    run_sql(
+        "INSERT INTO tasks (title, priority, status, position, user_id) "
+        "VALUES ('t', 3, 'todo', 1, 1)"
+    )
+
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        run_sql("UPDATE tasks SET project_id = 1")
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        run_sql(
+            "INSERT INTO schedule_events (user_id, title, start_time, end_time, task_id) "
+            "VALUES (2, 'e', '2030-01-01 09:00Z', '2030-01-01 10:00Z', 1)"
+        )
+
+
+def test_same_user_keys_clear_only_the_link_on_delete(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@x.com', 'h')")
+    run_sql("INSERT INTO projects (user_id, name, status) VALUES (1, 'p', 'active')")
+    run_sql(
+        "INSERT INTO tasks (title, priority, status, position, user_id, project_id) "
+        "VALUES ('in project', 3, 'todo', 1, 1, 1), ('linked', 3, 'todo', 2, 1, NULL)"
+    )
+    run_sql(
+        "INSERT INTO schedule_events (user_id, title, start_time, end_time, task_id) "
+        "VALUES (1, 'e', '2030-01-01 09:00Z', '2030-01-01 10:00Z', 2)"
+    )
+
+    run_sql("DELETE FROM projects")
+    run_sql("DELETE FROM tasks WHERE id = 2")
+
+    [task] = run_sql("SELECT user_id, project_id FROM tasks")
+    assert (task["user_id"], task["project_id"]) == (1, None)
+    [event] = run_sql("SELECT user_id, task_id FROM schedule_events")
+    assert (event["user_id"], event["task_id"]) == (1, None)
+
+
+def test_same_user_keys_migration_downgrade(scratch_db):
+    assert alembic("upgrade", "head").returncode == 0
+    down = alembic("downgrade", BEFORE_SAME_USER_KEYS)
+    assert down.returncode == 0, down.stderr
+    names = run_sql(
+        "SELECT conname FROM pg_constraint WHERE conrelid IN "
+        "('tasks'::regclass, 'schedule_events'::regclass, 'projects'::regclass) "
+        "AND contype IN ('f', 'u') ORDER BY conname"
+    )
+    assert [r["conname"] for r in names] == [
+        "fk_tasks_project_id_projects",
+        "projects_user_id_fkey",
+        "schedule_events_task_id_fkey",
+        "schedule_events_user_id_fkey",
+        "tasks_user_id_fkey",
+    ]
+    assert alembic("upgrade", "head").returncode == 0
+
+
+def _content_storage() -> str:
+    [row] = run_sql(
+        "SELECT attstorage FROM pg_attribute "
+        "WHERE attrelid = 'task_attachments'::regclass AND attname = 'content'"
+    )
+    return row["attstorage"].decode() if isinstance(row["attstorage"], bytes) else row["attstorage"]
+
+
+def test_attachment_content_is_stored_uncompressed(scratch_db):
+    """substring() of a download chunk reads only its own pieces (#329)."""
+    assert alembic("upgrade", "head").returncode == 0
+    assert _content_storage() == "e"  # EXTERNAL
+
+    assert alembic("downgrade", BEFORE_SAME_USER_KEYS).returncode == 0
+    assert _content_storage() == "x"  # EXTENDED, PostgreSQL's default for bytea

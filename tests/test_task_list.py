@@ -1,6 +1,9 @@
 """Task list filters, sorting, pagination and PATCH semantics (issue #8)."""
 
 import pytest
+from sqlalchemy import text
+
+from app.modules.tasks.schemas import TASKS_PAGE_MAX
 
 URL = "/api/v1/tasks"
 
@@ -231,13 +234,24 @@ async def test_sort_by_title_and_created_at(client, auth_headers):
 # --- pagination --------------------------------------------------------------
 
 
-async def test_without_limit_every_task_is_returned(client, auth_headers):
-    for i in range(101):  # more than any page size
-        await _create(client, auth_headers, f"t{i}")
+async def test_without_limit_one_full_page_is_returned(client, auth_headers, user, db_engine):
+    """No limit is a page of TASKS_PAGE_MAX (#329): the rest is reached with
+    offset, and X-Total-Count says how many there are."""
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO tasks (user_id, title, position, priority, status) "
+                "SELECT :user, 't' || n, n, 3, 'todo' FROM generate_series(1, :count) AS n"
+            ),
+            {"user": user["id"], "count": TASKS_PAGE_MAX + 1},
+        )
 
     r = await client.get(URL, headers=auth_headers)
-    assert len(r.json()) == 101
-    assert r.headers["X-Total-Count"] == "101"
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == TASKS_PAGE_MAX
+    assert r.headers["X-Total-Count"] == str(TASKS_PAGE_MAX + 1)
+    r = await client.get(URL, params={"offset": TASKS_PAGE_MAX}, headers=auth_headers)
+    assert [t["title"] for t in r.json()] == [f"t{TASKS_PAGE_MAX + 1}"]
 
 
 async def test_limit_offset_and_total_count(client, auth_headers):

@@ -1,6 +1,9 @@
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import text
+
+from app.modules.schedule.schemas import EVENTS_PAGE_MAX
 
 URL = "/api/v1/schedule"
 TASKS = "/api/v1/tasks"
@@ -262,9 +265,66 @@ async def test_list_range_excludes_events_touching_its_edges(client, auth_header
     assert await _listed(client, auth_headers, end="2030-01-15T09:00:00Z") == []
 
 
+async def test_list_without_limit_is_one_page(client, auth_headers, user, db_engine):
+    """No limit is a page of EVENTS_PAGE_MAX (#329); X-Total-Count counts
+    every event of the range and offset reaches the rest."""
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO schedule_events (user_id, title, start_time, end_time) "
+                "SELECT :user, 'e' || n, CAST(:base AS timestamptz) + n * interval '1 hour', "
+                "CAST(:base AS timestamptz) + n * interval '1 hour' + interval '30 minutes' "
+                "FROM generate_series(1, :count) AS n"
+            ),
+            {
+                "user": user["id"],
+                "base": _utc("2030-01-01T00:00:00Z"),
+                "count": EVENTS_PAGE_MAX + 1,
+            },
+        )
+
+    r = await client.get(URL, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert [e["title"] for e in r.json()] == [f"e{n}" for n in range(1, EVENTS_PAGE_MAX + 1)]
+    assert r.headers["X-Total-Count"] == str(EVENTS_PAGE_MAX + 1)
+    r = await client.get(URL, params={"offset": EVENTS_PAGE_MAX}, headers=auth_headers)
+    assert [e["title"] for e in r.json()] == [f"e{EVENTS_PAGE_MAX + 1}"]
+    assert r.headers["X-Total-Count"] == str(EVENTS_PAGE_MAX + 1)
+
+
+async def test_list_limit_offset_and_total_follow_the_range(client, auth_headers):
+    a = await _create(
+        client, auth_headers, start="2030-01-15T08:00:00Z", end="2030-01-15T09:00:00Z"
+    )
+    b = await _create(
+        client, auth_headers, start="2030-01-15T10:00:00Z", end="2030-01-15T11:00:00Z"
+    )
+    c = await _create(
+        client, auth_headers, start="2030-01-15T12:00:00Z", end="2030-01-15T13:00:00Z"
+    )
+    await _create(client, auth_headers, start="2030-01-17T12:00:00Z", end="2030-01-17T13:00:00Z")
+    day = {"start": "2030-01-15T00:00:00Z", "end": "2030-01-16T00:00:00Z"}
+
+    r = await client.get(URL, params={**day, "limit": 2}, headers=auth_headers)
+    assert [e["id"] for e in r.json()] == [a["id"], b["id"]]
+    assert r.headers["X-Total-Count"] == "3"
+    r = await client.get(URL, params={**day, "limit": 2, "offset": 2}, headers=auth_headers)
+    assert [e["id"] for e in r.json()] == [c["id"]]
+    assert r.headers["X-Total-Count"] == "3"
+    r = await client.get(URL, params=day, headers=auth_headers)
+    assert r.headers["X-Total-Count"] == "3"
+    r = await client.get(URL, params={**day, "offset": 10}, headers=auth_headers)
+    assert r.json() == []
+    assert r.headers["X-Total-Count"] == "3"
+
+
 @pytest.mark.parametrize(
     "params",
     [
+        {"limit": 0},
+        {"limit": EVENTS_PAGE_MAX + 1},
+        {"offset": -1},
+        {"offset": 2**31},
         {"start": "2030-01-15T10:00:00Z", "end": "2030-01-15T10:00:00Z"},
         {"start": "2030-01-15T11:00:00Z", "end": "2030-01-15T10:00:00Z"},
         {"start": "2030-01-15T10:00:00"},  # naive

@@ -989,16 +989,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "maximum": 500,
-                  "minimum": 1
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 500,
               "title": "Limit"
             }
           },
@@ -1444,7 +1438,7 @@
           "tasks"
         ],
         "summary": "Download Attachment",
-        "description": "The file's bytes, always as a download (Content-Disposition:\nattachment), never shown in the API's own origin: nosniff and a\nsandboxing Content-Security-Policy as well.",
+        "description": "The file's bytes, always as a download (Content-Disposition:\nattachment), never shown in the API's own origin: nosniff and a\nsandboxing Content-Security-Policy as well. Sent as it is read from the\ndatabase, a chunk at a time (#329), with its Content-Length.",
         "operationId": "download_attachment_api_v1_tasks__task_id__attachments__attachment_id__download_get",
         "security": [
           {
@@ -1875,7 +1869,7 @@
           "schedule"
         ],
         "summary": "Get Events",
-        "description": "The user's events by start time; start / end keep only those that\nintersect [start, end).",
+        "description": "The user's events by start time; start / end keep only those that\nintersect [start, end). One page: at most `limit` (500 without it); the\nnumber of events matching start / end is in X-Total-Count.",
         "operationId": "get_events_api_v1_schedule_get",
         "security": [
           {
@@ -1916,6 +1910,30 @@
               ],
               "title": "End"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 500,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -1929,6 +1947,14 @@
                     "$ref": "#/components/schemas/ScheduleEventRead"
                   },
                   "title": "Response Get Events Api V1 Schedule Get"
+                }
+              }
+            },
+            "headers": {
+              "X-Total-Count": {
+                "description": "Events matching start / end, ignoring limit/offset",
+                "schema": {
+                  "type": "integer"
                 }
               }
             }
