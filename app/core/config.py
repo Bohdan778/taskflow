@@ -134,6 +134,12 @@ class Settings(BaseSettings):
     TASKS_MAX_PER_USER: int = Field(default=10_000, gt=0)
     EVENTS_MAX_PER_USER: int = Field(default=10_000, gt=0)
     HABITS_MAX_PER_USER: int = Field(default=200, gt=0)
+    # New passwords are looked up in Pwned Passwords (#207,
+    # app/modules/auth/passwords.py) by k-anonymity: only the first 5
+    # characters of the password's SHA-1 leave the server. If the service
+    # does not answer within the timeout, the password is not held up.
+    PWNED_PASSWORDS_ENABLED: bool = True
+    PWNED_PASSWORDS_TIMEOUT_SECONDS: float = Field(default=3, gt=0, le=30)
     # Logs of the API, worker and bot (#230, app/core/log_config.py): one JSON
     # object per line, or readable lines. "auto" is JSON with ENV=prod and
     # text otherwise. Secrets are masked in both.

@@ -135,6 +135,16 @@ def rate_limit_redis(monkeypatch):
     return fakeredis.FakeAsyncRedis(server=server)
 
 
+@pytest.fixture(autouse=True)
+def no_pwned_passwords(monkeypatch):
+    """New passwords are not looked up in Pwned Passwords (#207): tests never
+    reach the internet. tests/test_password_rules.py turns it on against a
+    local stand-in."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "PWNED_PASSWORDS_ENABLED", False)
+
+
 @pytest.fixture
 def google_configured(monkeypatch):
     from app.core.config import settings

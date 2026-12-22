@@ -12,20 +12,34 @@ from app.modules.users.schemas import UserRead
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+WEAK_PASSWORD = {
+    "description": (
+        "Validation failed. A new password that is common, has leaked or holds"
+        " the email (#207) has error code weak_password, and its detail's type"
+        " is password_common, password_breached or password_contains_email"
+    ),
+    "content": {
+        "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}}
+    },
+}
+
 
 @router.post(
     "/register",
     response_model=UserRead,
     status_code=201,
-    responses=rate_limit.TOO_MANY_REQUESTS,
+    responses={422: WEAK_PASSWORD, **rate_limit.TOO_MANY_REQUESTS},
 )
 async def register(
     data: UserCreate, request: Request, session: AsyncSession = Depends(get_session)
 ):
-    """Every attempt counts against the client address's limit (#236)."""
+    """Every attempt counts against the client address's limit (#236). A
+    common or leaked password, or one holding the email, is refused (#207)."""
     await rate_limit.hit((rate_limit.register_per_ip(), rate_limit.client_ip(request)))
     try:
         user = await auth_service.register(session, data.email, data.password)
+    except auth_service.WeakPassword as e:
+        raise _weak_password("password", e) from e
     except auth_service.EmailTaken as e:
         raise HTTPException(status_code=409, detail="Email already registered") from e
     await session.commit()
@@ -74,6 +88,7 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
     response_model=Token,
     responses={
         400: {"description": "The current password is wrong (error code wrong_password)"},
+        422: WEAK_PASSWORD,
         **rate_limit.TOO_MANY_REQUESTS,
     },
 )
@@ -88,7 +103,8 @@ async def change_password(
     device. A wrong current password is a 400, not a 401: the token itself
     is fine. Attempts are limited per user from all devices and addresses
     (#236), counted before the password is checked, and a success starts the
-    count again."""
+    count again. The new password follows the rules of registration (#207),
+    judged once the current password is right."""
     limit = (rate_limit.password_change_per_user(), str(user.id))
     await rate_limit.hit(limit)
     try:
@@ -97,6 +113,8 @@ async def change_password(
         )
     except auth_service.WrongPassword as e:
         raise ApiError(400, "Current password is incorrect", code="wrong_password") from e
+    except auth_service.WeakPassword as e:
+        raise _weak_password("new_password", e) from e
     except auth_service.SessionEnded as e:
         raise _session_ended() from e
     await session.commit()
@@ -130,6 +148,13 @@ async def logout_all(
         raise _session_ended() from e
     await session.commit()
     await auth_service.give_up_google(session, user.id, google)
+
+
+def _weak_password(field: str, e: auth_service.WeakPassword) -> ApiError:
+    """A 422 shaped like a validation error, so the form shows the message
+    beside the field (#207), with a code of its own."""
+    detail = {"loc": ["body", field], "msg": e.message, "type": f"password_{e.reason}"}
+    return ApiError(422, "The password is not allowed", [detail], code="weak_password")
 
 
 def _session_ended() -> HTTPException:
