@@ -123,6 +123,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  startTransition,
   useRef,
   useState,
   useSyncExternalStore,
@@ -347,7 +348,12 @@ import {
   type Guide,
 } from "@/features/canvas/snap"
 import { keepSame } from "@/features/canvas/stable"
-import { detailAt, dotGap } from "@/features/canvas/zoom-detail"
+import {
+  culls,
+  detailAt,
+  dotGap,
+  onlyVisibleAt,
+} from "@/features/canvas/zoom-detail"
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -1973,6 +1979,28 @@ function Editor({
 }) {
   const page = canvasPage(canvasId)
   const flow = useReactFlow<CanvasNode>()
+  // Only the items on screen go in the page, except far out on a canvas
+  // of up to 1000 items (#371, onlyVisibleAt). Putting all of them in is
+  // one long frame, so it waits until the view stops moving (a zoom out
+  // goes on putting in only what comes on screen, as near), and React
+  // renders it when it has time (a transition); culling again may come at
+  // any time.
+  const culled = useRef(true)
+  const zoomCulling = useStore((s) =>
+    onlyVisibleAt(s.transform[2], culled.current)
+  )
+  const [culling, setCulling] = useState(true)
+  const viewMoving = useRef(false)
+  useEffect(() => {
+    culled.current = zoomCulling
+    // No transition when nothing changes: one at the opening, while the
+    // editor's first render was still going on, let a note's measured size
+    // be saved in the middle of its first edit (Node 24, about 1 in 10).
+    if (zoomCulling === culling) return
+    if (zoomCulling || !viewMoving.current) {
+      startTransition(() => setCulling(zoomCulling))
+    }
+  }, [zoomCulling, culling])
   const navigate = useNavigate()
   const { search } = useLocation()
   const { theme } = useTheme()
@@ -4373,6 +4401,9 @@ function Editor({
     const element = graphElement(paneRef.current, clientId)
     if (element) {
       const stops = last ? stopsIn(element) : [element]
+      // Far out a card's buttons are hidden until the card has the focus
+      // in it (#371), and a hidden button takes none: the card first.
+      if (stops.length > 1) element.focus({ preventScroll: true })
       focusShown(stops[stops.length - 1], clientId)
       return
     }
@@ -5143,13 +5174,18 @@ function Editor({
             nodesDraggable={!viewOnly}
             nodesConnectable={!viewOnly}
             elementsSelectable={!viewOnly}
-            onMoveEnd={(_, viewport: Viewport) =>
+            onMoveStart={() => {
+              viewMoving.current = true
+            }}
+            onMoveEnd={(_, viewport: Viewport) => {
+              viewMoving.current = false
+              if (!culled.current) startTransition(() => setCulling(false))
               storeViewport(canvasId, viewport)
-            }
+            }}
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-            onlyRenderVisibleElements
+            onlyRenderVisibleElements={culls(culling, items.length)}
             colorMode={theme}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}

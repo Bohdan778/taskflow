@@ -8,7 +8,13 @@ import { screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { detailAt, dotGap } from "@/features/canvas/zoom-detail"
+import {
+  culls,
+  detailAt,
+  dotGap,
+  KEEP_ALL_ITEMS_UP_TO,
+  onlyVisibleAt,
+} from "@/features/canvas/zoom-detail"
 import { tokenStore } from "@/lib/auth/token-store"
 import { canvasItem, renderCanvasEditor, stubCanvasEditor } from "@/test/canvas"
 import { stubReactFlowGeometry } from "@/test/react-flow"
@@ -35,8 +41,12 @@ function openAt(zoom: number) {
     JSON.stringify({ x: 0, y: 0, zoom })
   )
   stubCanvasEditor(3, {
-    items: [canvasItem(1, 1, { x: 40, y: 40 })],
-    tasks: [task({ id: 1, title: "Design" })],
+    items: [
+      canvasItem(1, 1, { x: 40, y: 40 }),
+      // Off screen at any of these zooms: the pane is 1200 px wide.
+      canvasItem(2, 2, { x: 20_000, y: 40 }),
+    ],
+    tasks: [task({ id: 1, title: "Design" }), task({ id: 2, title: "Far" })],
   })
   renderCanvasEditor()
   return screen.findByRole("article", { name: "Design" })
@@ -63,6 +73,33 @@ describe("dotGap", () => {
   })
 })
 
+describe("onlyVisibleAt", () => {
+  it("puts every item in the page under 25 %, culls again from 30 %", () => {
+    expect(onlyVisibleAt(1, true)).toBe(true)
+    expect(onlyVisibleAt(0.4, false)).toBe(true)
+    expect(onlyVisibleAt(0.3, false)).toBe(true)
+    expect(onlyVisibleAt(0.24, true)).toBe(false)
+    expect(onlyVisibleAt(0.1, true)).toBe(false)
+  })
+
+  it("keeps what it did between 25 and 30 %, so a zoom around 25 % does not flip it", () => {
+    expect(onlyVisibleAt(0.27, false)).toBe(false)
+    expect(onlyVisibleAt(0.27, true)).toBe(true)
+    expect(onlyVisibleAt(0.25, false)).toBe(false)
+  })
+})
+
+describe("culls", () => {
+  it("keeps all items far out only on a canvas of up to 1000", () => {
+    expect(KEEP_ALL_ITEMS_UP_TO).toBe(1000)
+    expect(culls(false, 500)).toBe(false)
+    expect(culls(false, 1000)).toBe(false)
+    // 2000 items put in at once stalled a zoom for over 3 s at 4x CPU.
+    expect(culls(false, 1001)).toBe(true)
+    expect(culls(true, 10)).toBe(true)
+  })
+})
+
 describe("the pane's detail", () => {
   it("is not marked at 100 %", async () => {
     await openAt(1)
@@ -78,6 +115,29 @@ describe("the pane's detail", () => {
       screen.getByRole("button", { name: "Open details: Design" })
     ).toBeInTheDocument()
     expect(card).toBeInTheDocument()
+  })
+
+  // #371: with the whole canvas on screen, a pan took items off and put
+  // them back on every frame; far out they all stay, near only what is on
+  // screen is drawn.
+  it("keeps the items off screen in the page only at farthest", async () => {
+    await openAt(0.2)
+    expect(
+      await screen.findByRole("article", { name: "Far" })
+    ).toBeInTheDocument()
+  })
+
+  it("says a card's hidden parts in words for screen readers", async () => {
+    await openAt(0.2)
+    const card = await screen.findByRole("article", { name: "Design" })
+    expect(card.querySelector(".canvas-card-summary")).toHaveTextContent(
+      /^To do, Priority P\d, No project$/
+    )
+  })
+
+  it("leaves the items off screen out at 40 %", async () => {
+    await openAt(0.4)
+    expect(screen.queryByRole("article", { name: "Far" })).toBeNull()
   })
 
   it("follows the zoom: back to full when zoomed in again", async () => {

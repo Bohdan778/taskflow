@@ -1,17 +1,20 @@
 /**
- * How much of each item the canvas draws at a zoom (#228). With the whole
- * canvas on screen, hundreds of cards were painted on every frame of a pan,
- * with words a few pixels high that nobody can read (500 items: 16 fps at
- * 4x CPU). Far out, the editor marks the pane, and canvas-editor.css draws
- * the items lighter:
+ * How much of each item the canvas draws at a zoom (#228, #371). With the
+ * whole canvas on screen, hundreds of cards were painted on every frame of
+ * a pan, with words a few pixels high that nobody can read (500 items: 16
+ * fps at 4x CPU). Far out, the editor marks the pane, and canvas-editor.css
+ * draws the items lighter:
  *
  * - "far" (under 50 %): no shadows; a card's status, priority, date and
  *   project and its buttons are not drawn;
- * - "farthest" (under 25 %): the words of cards, notes, shapes and line
- *   labels are not drawn either, only their boxes and colours.
+ * - "farthest" (under 25 %): a card is its box and its project's colour,
+ *   and the words of notes, shapes and line labels are not drawn either.
  *
- * Nothing leaves the page or changes its size: screen readers and the
- * keyboard find all of it, and a focused or selected item is drawn whole.
+ * The parts are hidden (visibility), not removed: no item changes size.
+ * Hidden, they leave the tab order and the accessibility tree until the
+ * item is focused or selected, when it is drawn whole; screen readers
+ * still find every item by its name, and a card says its status, priority,
+ * date and project in a line of its own (canvas-card-summary).
  */
 
 export type Detail = "full" | "far" | "farthest"
@@ -36,4 +39,46 @@ export function dotGap(detail: Detail): number {
   if (detail === "farthest") return 120
   if (detail === "far") return 40
   return 20
+}
+
+/**
+ * The zoom from which only the items on screen are in the page again, once
+ * all of them were put in below 25 % (#371): a little above that, so a zoom
+ * back and forth around 25 % does not take hundreds of items out of the
+ * page and put them back each time.
+ */
+export const CULL_AGAIN_ZOOM = 0.3
+
+/**
+ * The most items a canvas keeps in the page far out (#371). Putting them all
+ * in when the zoom passes 25 % is one long frame, about a millisecond per
+ * item at 4x CPU in CI; 500 items then pan at about 42 fps instead of 28.
+ * For 2000 (the limit) it was a stall of over 3 s for little gain, so a
+ * bigger canvas keeps culling.
+ */
+export const KEEP_ALL_ITEMS_UP_TO = 1000
+
+/**
+ * Whether only the items on screen are in the page at a zoom (#371), given
+ * whether they were before. Near, React Flow leaves out what is off screen,
+ * a large part of a big canvas. Far out most of the canvas is on screen
+ * anyway, and the culling cost more than it saved: with the whole canvas on
+ * screen, a pan moved the items along its edges out of the page and back in
+ * on every frame (about 600 nodes taken off and put back in one pan of 500
+ * items), each put back laid out and measured again. Below 25 % every item
+ * stays, until the zoom is back at 30 %, on a canvas of up to
+ * KEEP_ALL_ITEMS_UP_TO items.
+ */
+export function onlyVisibleAt(zoom: number, before: boolean): boolean {
+  if (zoom < FARTHEST_ZOOM) return false
+  if (zoom >= CULL_AGAIN_ZOOM) return true
+  return before
+}
+
+/**
+ * Whether React Flow leaves the items off screen out of the page: as
+ * onlyVisibleAt says, always on a canvas of more than KEEP_ALL_ITEMS_UP_TO.
+ */
+export function culls(onlyVisible: boolean, items: number): boolean {
+  return onlyVisible || items > KEEP_ALL_ITEMS_UP_TO
 }
