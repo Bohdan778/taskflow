@@ -63,7 +63,7 @@
           "auth"
         ],
         "summary": "Login",
-        "description": "Limited per email from the client's address, per email from all\naddresses (higher, against guessing spread over addresses) and per\naddress (#236). All count before the password is checked, so parallel\nguesses cannot slip past a limit, and a successful login starts the\nemail's counts again. A stranger's wrong passwords from elsewhere stop\nthem, not the owner, until the higher limit. Once a limit is reached even\nthe right password waits, and an unknown email is counted the same way,\nso the 429 does not tell whether it is registered.",
+        "description": "Limited per email from the client's address, per email from all\naddresses (higher, against guessing spread over addresses) and per\naddress (#236). All count before the password is checked, so parallel\nguesses cannot slip past a limit, and a successful login starts the\nemail's counts again. A stranger's wrong passwords from elsewhere stop\nthem, not the owner: the limit of all addresses does not apply from an\naddress this email logged in from within RATE_LIMIT_LOGIN_KNOWN_DAYS\n(#328). Once a limit is reached even the right password waits, and an\nunknown email is counted the same way, so the 429 does not tell whether\nit is registered.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -160,6 +160,26 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout",
+        "description": "End this session only (#328): the token that calls this stops\nworking, while the user's other devices, Telegram and Google Calendar\nstay. Log out everywhere is POST /auth/logout-all.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           }
         },
         "security": [

@@ -5,7 +5,8 @@ browser back to a page of the frontend, which passes the code and the state
 on with the user's own login, and connect_google turns the code into a
 refresh token, stored encrypted.
 
-The state is encrypted (app/core/encryption.py) and names the user who
+The state is encrypted with a key of its own (encrypt_state in
+app/core/encryption.py, #328) and names the user who
 started: only they can finish, within STATE_LIFETIME. So a Google link
 someone else sent connects nothing. It also carries the PKCE verifier, which
 nobody but this server can read. A code works once, so the state need not.
@@ -22,7 +23,7 @@ from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.encryption import DecryptionError, decrypt, encrypt
+from app.core.encryption import DecryptionError, decrypt, decrypt_state, encrypt, encrypt_state
 from app.modules.integrations import google, sync
 from app.modules.integrations.models import GOOGLE_CALENDAR, Integration, IntegrationStatus
 from app.modules.schedule import service as schedule_service
@@ -44,13 +45,13 @@ class CalendarAccessNotGranted(Exception):
 def start_google(user_id: int) -> str:
     """The address of Google's consent page for this user."""
     verifier = secrets.token_urlsafe(32)
-    state = encrypt(json.dumps({"user_id": user_id, "verifier": verifier}))
+    state = encrypt_state(json.dumps({"user_id": user_id, "verifier": verifier}))
     return google.authorization_url(state, verifier)
 
 
 def _verifier(state: str, user_id: int) -> str:
     try:
-        started = json.loads(decrypt(state, ttl=STATE_LIFETIME))
+        started = json.loads(decrypt_state(state, ttl=STATE_LIFETIME))
     except DecryptionError as exc:
         raise InvalidState from exc
     if started["user_id"] != user_id:

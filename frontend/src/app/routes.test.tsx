@@ -191,6 +191,38 @@ describe("protected routes", () => {
     expect(router.state.location.pathname).toBe("/")
   })
 
+  it("tell the server to end the token on a logout (#328)", async () => {
+    const fetchMock = stubApi({
+      "GET /api/v1/users/me": () => json(200, testUser),
+      "POST /api/v1/auth/logout": () => new Response(null, { status: 204 }),
+    })
+    renderApp("/", { token: "a" })
+    await heading("Dashboard")
+    await logOut()
+    await heading("Login")
+
+    const logouts = fetchMock.mock.calls.filter(
+      ([request]) => new URL(request.url).pathname === "/api/v1/auth/logout"
+    )
+    expect(logouts).toHaveLength(1)
+    expect(logouts[0][0].headers.get("Authorization")).toBe("Bearer a")
+    // A logout the user asked for, not an expired session.
+    expect(tokenStore.getState()).toEqual({ token: null, endedBy: "logout" })
+  })
+
+  it("log out here even when the server cannot be told (#328)", async () => {
+    stubApi({
+      "GET /api/v1/users/me": () => json(200, testUser),
+      "POST /api/v1/auth/logout": () => apiError(503, "unavailable", "Down"),
+    })
+    renderApp("/", { token: "a" })
+    await heading("Dashboard")
+    await logOut()
+
+    expect(await heading("Login")).toBeInTheDocument()
+    expect(tokenStore.getState()).toEqual({ token: null, endedBy: "logout" })
+  })
+
   it("still remember a link opened after a logout", async () => {
     loggedInApi()
     const { router } = renderApp("/", { token: "a" })

@@ -68,6 +68,14 @@ async def verify_password(password_hash: str, password: str) -> bool:
     )
 
 
+def needs_rehash(password_hash: str) -> bool:
+    """Whether the hash was made with other parameters than the current
+    hasher's (#328): after a login with the right password it is hashed
+    again, so a change of the parameters reaches old accounts too. Reads the
+    hash's header only, no Argon2 runs."""
+    return ph.check_needs_rehash(password_hash)
+
+
 # A hash of a random password nobody knows, made by the current hasher, so it
 # has the parameters a user's hash has and verifying it costs the same time.
 _nobody_hash: tuple[PasswordHasher, str] | None = None
@@ -98,11 +106,25 @@ class TokenClaims:
     # change or a logout everywhere raises users.token_version, and a token
     # with another version no longer authenticates.
     version: int
+    # The token's own id (#328): logging out on one device revokes this id
+    # only, until the token would have expired anyway.
+    jti: str
+    expires_at: datetime
+
+
+# A token id: 16 random bytes in base64url. Only that shape is accepted back.
+JTI_LENGTH = 22
+_JTI_PATTERN = re.compile(rf"[A-Za-z0-9_-]{{{JTI_LENGTH}}}")
 
 
 def create_access_token(user_id: int, token_version: int) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    payload = {"sub": str(user_id), "ver": token_version, "exp": expire}
+    payload = {
+        "sub": str(user_id),
+        "ver": token_version,
+        "jti": secrets.token_urlsafe(16),
+        "exp": expire,
+    }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
@@ -117,8 +139,9 @@ def decode_access_token(token: str) -> TokenClaims | None:
             algorithms=[settings.ALGORITHM],
             # PyJWT checks exp only when it is present: without "require" a
             # signed token lacking exp would never expire. A token without
-            # ver (one made before #237) would escape every logout.
-            options={"require": ["exp", "sub", "ver"]},
+            # ver (one made before #237) would escape every logout, and one
+            # without jti (made before #328) the logout of its device.
+            options={"require": ["exp", "sub", "ver", "jti"]},
         )
     except jwt.PyJWTError:
         return None
@@ -132,4 +155,11 @@ def decode_access_token(token: str) -> TokenClaims | None:
     version = payload["ver"]
     if type(version) is not int or not 0 <= version <= ID_MAX:
         return None
-    return TokenClaims(user_id, version) if user_id <= ID_MAX else None
+    jti = payload["jti"]
+    if not (isinstance(jti, str) and _JTI_PATTERN.fullmatch(jti)):
+        return None
+    # PyJWT has checked that exp is a number in the future.
+    expires_at = datetime.fromtimestamp(payload["exp"], UTC)
+    if user_id > ID_MAX:
+        return None
+    return TokenClaims(user_id, version, jti, expires_at)

@@ -47,6 +47,10 @@ class _HeldHasher:
         self._hold()
         return self.inner.verify(password_hash, password)
 
+    def check_needs_rehash(self, password_hash):
+        # Reads the hash's header only (#328): nothing to hold.
+        return self.inner.check_needs_rehash(password_hash)
+
 
 @pytest.fixture
 def held_hasher(monkeypatch):

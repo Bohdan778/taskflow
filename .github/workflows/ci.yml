@@ -323,7 +323,7 @@ jobs:
       - name: Refuses to start without production settings
         run: |
           set +e
-          # A SECRET_KEY long enough for dev (16) but not for prod (32), and
+          # A SECRET_KEY long enough for dev (16) but not for prod (43), and
           # no DOMAIN: only the production checks of #231 refuse it.
           out=$(timeout 60 docker run --rm \
             -e DATABASE_URL=postgresql+asyncpg://x:x@127.0.0.1:1/x \
