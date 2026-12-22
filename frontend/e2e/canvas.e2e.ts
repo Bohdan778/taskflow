@@ -970,6 +970,7 @@ test("the wheel and the middle button move the view under every tool", async ({
   for (let step = 1; step <= 12; step++) {
     await page.mouse.move(at.x - 120 + step * 20, at.y + (step % 2) * 12)
   }
+  expect.soft(await view(page), "view after the pen's moves").toEqual(drawing)
   // Playwright's wheel does not wait for the page to handle it: count the
   // wheels that reach the layer and the pane, and let go only once the
   // layer has had this one.
@@ -1003,9 +1004,10 @@ test("the wheel and the middle button move the view under every tool", async ({
   await page.mouse.wheel(0, 120)
   await expect.poll(async () => (await wheels()).layer).toBe(1)
   expect((await wheels()).pane, "a wheel passed on mid-stroke").toBe(0)
+  expect.soft(await view(page), "view after the wheel").toEqual(drawing)
   await page.mouse.up()
   await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(1)
-  expect(await view(page)).toEqual(drawing)
+  expect(await view(page), "view after the release").toEqual(drawing)
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   await snap(page, testInfo, "canvas-view-under-tools")
 })
