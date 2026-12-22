@@ -139,6 +139,28 @@ async def test_a_newer_email_replaces_the_link_of_the_older(client, mail_server,
     assert (await client.post(f"{API}/auth/verify-email", json={"token": new})).status_code == 204
 
 
+async def test_two_tokens_of_one_kind_made_at_once_leave_one(client, sessions, mail_server):
+    """Two emails of the same kind delivered at once: each makes a token,
+    the later replaces the earlier, and neither breaks the index."""
+    from app.modules.mail import service as mail_service
+    from app.modules.mail.models import EmailTokenPurpose
+
+    user = await _register(client)
+
+    async def issue() -> str:
+        async with sessions() as s:
+            row = await s.get(User, user["id"])
+            assert row is not None
+            token = await mail_service.issue_token(s, row, EmailTokenPurpose.VERIFY_EMAIL)
+            await s.commit()
+            return token
+
+    tokens = await asyncio.gather(*(issue() for _ in range(4)))
+    async with sessions() as s:
+        stored = (await s.scalars(select(EmailToken))).all()
+    assert len(stored) == 1 and len(set(tokens)) == 4
+
+
 async def test_an_expired_link_confirms_nothing(client, mail_server, deliver, sessions):
     user = await _register(client)
     await deliver()

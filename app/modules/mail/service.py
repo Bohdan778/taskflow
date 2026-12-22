@@ -17,6 +17,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -73,20 +74,20 @@ async def issue_token(session: AsyncSession, user: User, purpose: EmailTokenPurp
     """A new token for the user's current address; the user's earlier token
     of this purpose stops working. Commit before the email goes out, or a
     quick click finds no token."""
-    await session.execute(
-        delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == purpose)
-    )
     token = secrets.token_urlsafe(_TOKEN_BYTES)
-    session.add(
-        EmailToken(
-            token_hash=_hash(token),
-            user_id=user.id,
-            purpose=purpose,
-            email=user.email,
-            expires_at=func.now() + token_lifetime(purpose),
-        )
+    # One statement, not DELETE then INSERT: two emails of the same kind
+    # sent at once would otherwise both insert and one break the index.
+    values = {
+        "token_hash": _hash(token),
+        "email": user.email,
+        "expires_at": func.now() + token_lifetime(purpose),
+        "created_at": func.now(),
+    }
+    await session.execute(
+        insert(EmailToken)
+        .values(user_id=user.id, purpose=purpose, **values)
+        .on_conflict_do_update(index_elements=[EmailToken.user_id, EmailToken.purpose], set_=values)
     )
-    await session.flush()
     return token
 
 
