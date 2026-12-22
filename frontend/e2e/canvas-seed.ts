@@ -132,7 +132,7 @@ export async function seedCanvas(
   const create: Record<string, unknown>[] = []
   // Sections first, on the top rows: 4 cards each inside, 2×2.
   const SECTION_W = 2 * 260 + 60
-  const SECTION_H = 2 * 140 + 90
+  const SECTION_H = 2 * 170 + 70
   const perRow = 6
   const sectionIds: string[] = []
   const sectionProjects: (number | null)[] = []
@@ -178,9 +178,13 @@ export async function seedCanvas(
         client_id: randomUUID(),
         task_id: task.id,
         parent_client_id: sectionIds[s],
-        // Relative to the section, under its header.
-        x: 20 + (k % 2) * 280,
-        y: 60 + Math.floor(k / 2) * 150,
+        // Canvas coordinates, as every item's: inside the section, under
+        // its header, 2 by 2.
+        x: (s % perRow) * (SECTION_W + 80) + 20 + (k % 2) * 280,
+        y:
+          Math.floor(s / perRow) * (SECTION_H + 80) +
+          60 +
+          Math.floor(k / 2) * 170,
         width: 260,
         height: 112,
         z: 0,
