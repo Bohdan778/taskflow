@@ -2334,7 +2334,8 @@ function Editor({
     return byId
   }, [items, editing, finishEdit, erasing, viewOnly])
 
-  const nodeCache = useRef(new Map<string, CanvasNode>())
+  // Lives as long as the editor; keepSame keeps it up to date.
+  const [nodeCache] = useState(() => new Map<string, CanvasNode>())
   const nodes = useMemo<CanvasNode[]>(() => {
     const placed = (item: Item) => {
       const now = live[item.clientId]
@@ -2484,12 +2485,9 @@ function Editor({
     )
     // The objects of last draw for the nodes that did not change (#228):
     // React Flow then draws again only the moved ones.
-    return keepSame(nodeCache.current, [
-      ...sectionNodes,
-      ...cardNodes,
-      ...elementNodes,
-    ])
+    return keepSame(nodeCache, [...sectionNodes, ...cardNodes, ...elementNodes])
   }, [
+    nodeCache,
     items,
     elementData,
     counts,
@@ -2591,6 +2589,21 @@ function Editor({
       ...lineList.filter((l) => !l.hidden).map((l) => l.clientId),
     ],
     [outline, hidden, lineList]
+  )
+  // The Tasks panel's callbacks stay the same too (#228): the panel lists
+  // every task not on the canvas, hundreds of rows, and drawing them again on
+  // every pointer move made a drag slow.
+  const panelActions = useRef<{
+    add(task: Task): void
+    addProject(project: Project): void
+  }>(null)
+  const addFromPanel = useCallback(
+    (task: Task) => panelActions.current?.add(task),
+    []
+  )
+  const addProjectFromPanel = useCallback(
+    (project: Project) => panelActions.current?.addProject(project),
+    []
   )
   // The Outline's callbacks stay the same from one draw to the next, so the
   // memoised panel does not draw again on every pointer move of a drag.
@@ -4572,6 +4585,10 @@ function Editor({
   }
   useEffect(() => {
     goToRef.current = goTo
+    panelActions.current = {
+      add: (task) => addAt(task, middleOfView()),
+      addProject: (project) => addProjectSection(project, middleOfView()),
+    }
   })
 
   function nudge(dx: number, dy: number) {
@@ -4995,11 +5012,9 @@ function Editor({
               failed={board.isError}
               onCanvas={onCanvas}
               projects={projects.data}
-              onAdd={(task) => addAt(task, middleOfView())}
+              onAdd={addFromPanel}
               projectsOnCanvas={projectsOnCanvas}
-              onAddProject={(project) =>
-                addProjectSection(project, middleOfView())
-              }
+              onAddProject={addProjectFromPanel}
             />
           </div>
         )}
