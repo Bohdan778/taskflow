@@ -16,6 +16,7 @@ import {
   SubmitButton,
 } from "@/features/auth/form-parts"
 import { safeFrom } from "@/features/auth/guest-only"
+import { useMailEnabled } from "@/features/auth/mail"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
 import {
@@ -31,16 +32,23 @@ import { tokenStore } from "@/lib/auth/token-store"
  * Router state other screens leave for the login page: the page to return to,
  * an email to fill in, and whether the register form just created the account.
  */
-export type LoginState = { from?: string; email?: string; registered?: true }
+export type LoginState = {
+  from?: string
+  email?: string
+  registered?: true
+  /** A reset link just set a new password (#208). */
+  passwordReset?: true
+}
 
 function loginStateFrom(state: unknown) {
-  const { email, registered, expired } =
+  const { email, registered, expired, passwordReset } =
     typeof state === "object" && state !== null
       ? (state as Partial<Record<string, unknown>>)
       : {}
   return {
     email: typeof email === "string" ? email : undefined,
     registered: registered === true,
+    passwordReset: passwordReset === true,
     // Set by RequireAuth on the redirect after the server rejected the token.
     expired: expired === true,
   }
@@ -49,7 +57,13 @@ function loginStateFrom(state: unknown) {
 export function LoginPage() {
   const location = useLocation()
   const from = safeFrom(location.state)
-  const { email: prefill, registered, expired } = loginStateFrom(location.state)
+  const {
+    email: prefill,
+    registered,
+    expired,
+    passwordReset,
+  } = loginStateFrom(location.state)
+  const mailEnabled = useMailEnabled()
   const form = useAuthForm(
     { email: validateEmail, password: validateLoginPassword },
     { email: prefill }
@@ -89,9 +103,11 @@ export function LoginPage() {
 
   const notice = registered
     ? "Your account was created. Log in to continue."
-    : expired
-      ? "Your session has expired. Log in again."
-      : null
+    : passwordReset
+      ? "Your password was changed, and every device was logged out. Log in with the new password."
+      : expired
+        ? "Your session has expired. Log in again."
+        : null
 
   return (
     <AuthCard
@@ -124,7 +140,24 @@ export function LoginPage() {
             <FieldError id="email-error">{form.errors.email}</FieldError>
           </Field>
           <Field data-invalid={!!form.errors.password || undefined}>
-            <FieldLabel htmlFor="password">Password</FieldLabel>
+            <div className="flex items-baseline justify-between gap-2">
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              {mailEnabled && (
+                <Link
+                  to="/forgot-password"
+                  state={
+                    form.values.email.trim()
+                      ? ({
+                          email: form.values.email.trim(),
+                        } satisfies LoginState)
+                      : undefined
+                  }
+                  className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                >
+                  Forgot password?
+                </Link>
+              )}
+            </div>
             <PasswordInput
               autoComplete="current-password"
               {...form.field("password")}

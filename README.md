@@ -808,6 +808,8 @@ npm run e2e -- --project=light  # лише світла тема
 npm run e2e -- --headed         # з вікном браузера
 ```
 
+Сценарії листів (`mail.e2e.ts`, #208) пропускаються, якщо не задано `E2E_MAIL_DIR`. Щоб прогнати й їх, як у CI, запусти ще `python -m scripts.mail_sink --port 1025 --dir /tmp/taskflow-mail` (він лише пише кожен лист у теку) і worker (`celery -A app.worker:celery_app worker -B`), а API і worker — з `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_SECURITY=none` і `APP_URL=http://127.0.0.1:4173`, і задай `E2E_MAIL_DIR=/tmp/taskflow-mail` для `npm run e2e`. Тоді й `auth.setup.ts` підтверджує адресу тестового користувача за посиланням з листа, щоб інші сценарії не бачили банера.
+
 Адреси можна змінити через `E2E_BASE_URL` (frontend, типово `http://127.0.0.1:4173`, порт `vite preview`, а не `npm run dev`: інакше Playwright узяв би запущений dev-сервер з його `.env`) і `E2E_API_URL` (API, типово `http://127.0.0.1:8000`); збірка має звертатися до того самого API. Файли тестів закінчуються на `.e2e.ts`, а не `.test.ts`, тож Vitest їх не бере. Сценарії короткі й стабільні: краще мало тестів, ніж тести, що падають випадково.
 
 ### Типи API

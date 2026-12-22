@@ -36,6 +36,8 @@ export function apiError(status: number, code: string, message: string) {
 export const testUser = {
   id: 1,
   email: "ann@example.com",
+  // Confirmed (#208): no banner asks to confirm it.
+  email_verified_at: "2026-12-01T10:05:00Z",
   created_at: "2026-12-01T10:00:00Z",
 }
 

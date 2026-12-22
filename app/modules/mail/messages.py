@@ -82,5 +82,6 @@ def build(kind: MailKind, to: str, token: str | None = None) -> EmailMessage:
     message["Message-ID"] = make_msgid(domain=domain)
     # Not a mail to answer, and not one auto-replies should answer either.
     message["Auto-Submitted"] = "auto-generated"
-    message.set_content(text)
+    # 7bit, not quoted-printable: the link stays one line, as typed (#208).
+    message.set_content(text, cte="7bit")
     return message

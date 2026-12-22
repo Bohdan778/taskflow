@@ -10,6 +10,7 @@ import { AppSidebar } from "@/app/app-sidebar"
 import type { RouteHandle } from "@/app/document-title"
 import { readSidebarOpen, storeSidebarOpen } from "@/app/sidebar-state"
 import { Topbar } from "@/app/topbar"
+import { VerifyEmailBanner } from "@/features/auth/verify-email-banner"
 import {
   SidebarInset,
   SidebarProvider,
@@ -37,6 +38,7 @@ export function ProtectedLayout() {
       <AppSidebar />
       <SidebarInset className="min-w-0">
         <Topbar />
+        <VerifyEmailBanner />
         <div
           id="main-content"
           tabIndex={-1}

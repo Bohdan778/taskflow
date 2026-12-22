@@ -11,7 +11,7 @@
           "auth"
         ],
         "summary": "Register",
-        "description": "Every attempt counts against the client address's limit (#236). A\ncommon or leaked password, or one holding the email, is refused (#207).",
+        "description": "Every attempt counts against the client address's limit (#236). A\ncommon or leaked password, or one holding the email, is refused (#207).\nThe worker then sends an email whose link confirms the address (#208).",
         "operationId": "register_api_v1_auth_register_post",
         "requestBody": {
           "content": {
@@ -207,6 +207,185 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/auth/mail-status": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mail Status",
+        "description": "Whether this server sends emails (#208): without them the app offers\nneither Forgot password nor Send again, and does not ask to confirm the\naddress.",
+        "operationId": "mail_status_api_v1_auth_mail_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Verify Email",
+        "description": "Confirm the address with the token of the confirmation email's link\n(#208). No login needed: the link may open in another browser. A token\nworks once; the newest email's link replaces older ones.",
+        "operationId": "verify_email_api_v1_auth_verify_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailVerification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link's token is wrong, used, replaced by a newer email or expired (error code invalid_token)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/verify-email/resend": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Resend Verification",
+        "description": "Send the confirmation email again (#208), limited per user. Nothing is\nsent for an address confirmed already.",
+        "operationId": "resend_verification_api_v1_auth_verify_email_resend_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server sends no emails (error code mail_unavailable)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Forgot Password",
+        "description": "Email a link to set a new password (#208), when an account has this\nemail and its address is confirmed. The answer is the same 202 either\nway, so it does not tell who is registered; the limits per email and per\nclient address count every request alike, for the same reason.",
+        "operationId": "forgot_password_api_v1_auth_forgot_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server sends no emails (error code mail_unavailable)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Reset Password",
+        "description": "Set a new password with the token of the reset email's link (#208).\nEvery session of the user ends, on every device, and Telegram and Google\nCalendar are disconnected, as with a password change (#237, #313); the\nuser logs in with the new password. The new password follows the rules\nof registration (#207); a refused one leaves the link working. An email\ntells the owner that the password was changed.",
+        "operationId": "reset_password_api_v1_auth_reset_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link's token is wrong, used, replaced by a newer email or expired (error code invalid_token)"
+          },
+          "422": {
+            "description": "Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users/me": {
@@ -4081,6 +4260,21 @@
         "title": "DrawingItemCreate",
         "description": "A drawing (#224): one stroke, its box around its points. Like a\nshape, it has no task or project and holds nothing."
       },
+      "EmailVerification": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "EmailVerification"
+      },
       "EventPage": {
         "properties": {
           "events": {
@@ -5079,6 +5273,19 @@
         ],
         "title": "Liveness"
       },
+      "MailStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "MailStatus"
+      },
       "NoteData": {
         "properties": {
           "text": {
@@ -5213,6 +5420,42 @@
           "new_password"
         ],
         "title": "PasswordChange"
+      },
+      "PasswordReset": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Token"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "title": "PasswordReset"
+      },
+      "PasswordResetRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "PasswordResetRequest"
       },
       "PreviewRect": {
         "properties": {
@@ -6830,6 +7073,18 @@
             "format": "email",
             "title": "Email"
           },
+          "email_verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Verified At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6840,6 +7095,7 @@
         "required": [
           "id",
           "email",
+          "email_verified_at",
           "created_at"
         ],
         "title": "UserRead"

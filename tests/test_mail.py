@@ -83,6 +83,8 @@ async def test_a_new_user_confirms_the_address_by_the_link(client, mail_server, 
     assert message["From"] == "TaskFlow <noreply@taskflow.test>"
     assert message["Subject"] == "Confirm your email for TaskFlow"
     assert "http://app.test/verify-email#token=" in message.get_content()
+    # Not quoted-printable: the link stays one line in the raw email too.
+    assert message["Content-Transfer-Encoding"] == "7bit"
     [token] = mail_server.tokens()
 
     r = await client.post(f"{API}/auth/verify-email", json={"token": token})

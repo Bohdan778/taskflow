@@ -161,6 +161,16 @@ jobs:
       # Everything stays on this runner: new passwords are not looked up in
       # Pwned Passwords (#207).
       PWNED_PASSWORDS_ENABLED: "false"
+      # Emails (#208) go to scripts/mail_sink.py on this runner, which writes
+      # each to E2E_MAIL_DIR (set below) for the scenarios to read; the
+      # worker below sends them. Their links open the frontend of this run.
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1025"
+      SMTP_SECURITY: none
+      APP_URL: http://127.0.0.1:4173
+      # The scenarios of #208 register users of their own, in both themes,
+      # and a retry registers again: more than the 10 an hour one address may.
+      RATE_LIMIT_REGISTER_PER_IP: "100"
       # The API's log reaches its file line by line, so the "API log" step
       # shows it to the end even when a step before it failed.
       PYTHONUNBUFFERED: "1"
@@ -178,6 +188,20 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Migrate the database
         run: alembic upgrade head
+      # The mail server and the worker that sends the emails (#208), with
+      # beat: it queues what is due every 15 s.
+      - name: Start the mail sink and the worker
+        run: |
+          echo "E2E_MAIL_DIR=$RUNNER_TEMP/mail" >> "$GITHUB_ENV"
+          nohup python -m scripts.mail_sink --port 1025 --dir "$RUNNER_TEMP/mail" > "$RUNNER_TEMP/mail.log" 2>&1 &
+          nohup celery --app=app.worker:celery_app worker --beat --pool=solo \
+            --schedule="$RUNNER_TEMP/celerybeat-schedule" > "$RUNNER_TEMP/worker.log" 2>&1 &
+          for i in $(seq 1 30); do
+            celery --app=app.worker:celery_app inspect ping --timeout=2 > /dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/worker.log" "$RUNNER_TEMP/mail.log"
+          exit 1
       - name: Start the API
         run: |
           nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
@@ -260,6 +284,9 @@ jobs:
       - name: API log
         if: always()
         run: cat "$RUNNER_TEMP/api.log" || true
+      - name: Worker and mail sink log
+        if: always()
+        run: cat "$RUNNER_TEMP/worker.log" "$RUNNER_TEMP/mail.log" || true
 
   # The production frontend image (#233): it builds for linux/amd64, turns
   # healthy as its unprivileged user and serves the app, deep routes included

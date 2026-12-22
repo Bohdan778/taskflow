@@ -12,6 +12,7 @@ import {
 } from "./canvas-seed.ts"
 import { SCREENSHOT_DIR } from "./env.ts"
 import { api, logShot } from "./helpers.ts"
+import { confirmEmail } from "./mail.ts"
 
 /**
  * Canvas performance (#228, spec 11): a canvas of 500 and one of 2000
@@ -90,6 +91,8 @@ test.beforeAll(async () => {
     password: `E2e-${randomUUID()}`,
   }
   await api("/auth/register", { body: user })
+  // No banner asking to confirm the address over the canvas (#208).
+  await confirmEmail(user.email)
   const { access_token: token } = await api<{ access_token: string }>(
     "/auth/login",
     { body: user }
