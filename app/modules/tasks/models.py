@@ -7,11 +7,13 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     LargeBinary,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -41,7 +43,20 @@ def _status_enum() -> Enum:
 
 class Task(Base):
     __tablename__ = "tasks"
-    __table_args__ = (description_check("tasks"),)
+    __table_args__ = (
+        description_check("tasks"),
+        # The target of events' (task_id, user_id) key (#329).
+        UniqueConstraint("id", "user_id", name="uq_tasks_id_user_id"),
+        # A task can only be in a project of its own user, whatever writes it
+        # (#329): the services check it too (ensure_assignable). Deleting the
+        # project clears project_id alone; user_id is NOT NULL.
+        ForeignKeyConstraint(
+            ["project_id", "user_id"],
+            ["projects.id", "projects.user_id"],
+            name="fk_tasks_project_same_user",
+            ondelete="SET NULL (project_id)",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
@@ -71,9 +86,7 @@ class Task(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     category: Mapped[str | None] = mapped_column(String(50), default=None)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    project_id: Mapped[int | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"), index=True, default=None
-    )
+    project_id: Mapped[int | None] = mapped_column(index=True, default=None)
 
 
 class TaskStatusHistory(Base):

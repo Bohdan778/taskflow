@@ -1,6 +1,15 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func, literal_column
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    String,
+    Text,
+    func,
+    literal_column,
+)
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,6 +38,15 @@ class ScheduleEvent(Base):
             name=NO_OVERLAP,
             using="gist",
         ),
+        # An event can only link to a task of its own user, whatever writes
+        # it (#329): the service checks it too (ensure_linkable). Deleting the
+        # task clears task_id alone, and the event stays.
+        ForeignKeyConstraint(
+            ["task_id", "user_id"],
+            ["tasks.id", "tasks.user_id"],
+            name="fk_schedule_events_task_same_user",
+            ondelete="SET NULL (task_id)",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -39,8 +57,6 @@ class ScheduleEvent(Base):
     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # An event may exist without a task; deleting the task keeps the event.
-    task_id: Mapped[int | None] = mapped_column(
-        ForeignKey("tasks.id", ondelete="SET NULL"), index=True, default=None
-    )
+    task_id: Mapped[int | None] = mapped_column(index=True, default=None)
     # Its id in the Google Calendar it is copied to (#39); not part of the API.
     external_event_id: Mapped[str | None] = mapped_column(String(EXTERNAL_ID_MAX), default=None)

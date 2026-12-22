@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -15,7 +15,12 @@ class ProjectStatus(enum.StrEnum):
 
 class Project(Base):
     __tablename__ = "projects"
-    __table_args__ = (description_check("projects"),)
+    __table_args__ = (
+        description_check("projects"),
+        # The target of tasks' (project_id, user_id) key: a task can only be in
+        # a project of its own user (#329).
+        UniqueConstraint("id", "user_id", name="uq_projects_id_user_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
