@@ -631,3 +631,25 @@ async def test_a_failure_giving_google_up_still_starts_the_count_again(
 
     again = await _change(client, _bearer(r.json()["access_token"]), "wrong")
     assert again.status_code == 400, again.text
+
+
+async def test_refused_new_passwords_with_the_right_current_one_do_not_use_up_the_limit(
+    client, user, limits
+):
+    """A common new password (#207) is no guess at the current one, which was
+    right: picking a few in a row must not lock the user out of changing it."""
+    for _ in range(ATTEMPTS + 2):
+        r = await _change(client, user["headers"], user["password"], "12345678")
+        assert r.status_code == 422, r.text
+
+    assert (await _change(client, user["headers"], user["password"])).status_code == 200
+
+
+async def test_a_refused_new_password_starts_the_count_again(client, user, limits):
+    """The right current password was given, as with a success."""
+    for _ in range(ATTEMPTS - 1):
+        await _change(client, user["headers"], "wrong-guess")
+    await _change(client, user["headers"], user["password"], "12345678")
+
+    for _ in range(ATTEMPTS):
+        assert (await _change(client, user["headers"], "wrong-guess")).status_code == 400

@@ -104,7 +104,8 @@ async def change_password(
     is fine. Attempts are limited per user from all devices and addresses
     (#236), counted before the password is checked, and a success starts the
     count again. The new password follows the rules of registration (#207),
-    judged once the current password is right."""
+    judged once the current password is right; a refused one starts the count
+    again too, as the current password was right."""
     limit = (rate_limit.password_change_per_user(), str(user.id))
     await rate_limit.hit(limit)
     try:
@@ -114,6 +115,10 @@ async def change_password(
     except auth_service.WrongPassword as e:
         raise ApiError(400, "Current password is incorrect", code="wrong_password") from e
     except auth_service.WeakPassword as e:
+        # The current password was right: no guess at it, so the count
+        # starts again, as after a success, and a few refused new passwords
+        # do not lock the user out of changing it (#207).
+        await rate_limit.clear(limit)
         raise _weak_password("new_password", e) from e
     except auth_service.SessionEnded as e:
         raise _session_ended() from e

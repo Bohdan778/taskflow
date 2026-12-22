@@ -74,7 +74,8 @@ export interface paths {
          *     is fine. Attempts are limited per user from all devices and addresses
          *     (#236), counted before the password is checked, and a success starts the
          *     count again. The new password follows the rules of registration (#207),
-         *     judged once the current password is right.
+         *     judged once the current password is right; a refused one starts the count
+         *     again too, as the current password was right.
          */
         post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
