@@ -23,10 +23,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { type UserSettings, useSettings } from "@/features/calendar/api"
-import {
-  DEFAULT_WORK_DAYS_TEXT,
-  SETTINGS_DEFAULTS,
-} from "@/features/settings/defaults"
+import { SETTINGS_DEFAULTS } from "@/features/settings/defaults"
 import { useUpdateSettings } from "@/features/settings/settings-api"
 import { useTelegramStatus } from "@/features/settings/telegram-api"
 import { ApiError, describeError } from "@/lib/api/errors"
@@ -50,8 +47,19 @@ type Draft = Partial<Record<Toggle, boolean> & Record<Typed, string>>
 const MAX_LEAD = 1440
 const LEAD_ERROR = `Enter a whole number of minutes from 1 to ${MAX_LEAD}.`
 const TIME_ERROR = "Enter a time, such as 20:00."
-/** Said with the plan and the summary: no page edits these yet (#367). */
-const WORKING_HOURS = `Default working hours: ${SETTINGS_DEFAULTS.work_day_start}–${SETTINGS_DEFAULTS.work_day_end}, ${DEFAULT_WORK_DAYS_TEXT}.`
+/** Said with the plan and the summary: their hours have a card of their own (#367). */
+const WORKING_HOURS = (
+  <>
+    Change them in{" "}
+    <a
+      href="#working-hours"
+      className="text-foreground underline underline-offset-4"
+    >
+      Working hours
+    </a>
+    .
+  </>
+)
 const LEADS: Lead[] = ["task_due_lead_minutes", "event_start_lead_minutes"]
 const TYPED: Typed[] = [...LEADS, "habit_reminder_time"]
 const TOGGLES: Toggle[] = [
@@ -318,7 +326,12 @@ function RemindersForm({
         <ReminderSwitch
           reasonId={reasonId}
           label="Morning plan"
-          description={`Today's tasks and events when your working day starts, on working days. ${WORKING_HOURS}`}
+          description={
+            <>
+              Today's tasks and events when your working day starts, on working
+              days. {WORKING_HOURS}
+            </>
+          }
           checked={isOn("morning_plan")}
           disabled={!enabled}
           onChange={(on) => edit({ morning_plan: on })}
@@ -327,7 +340,12 @@ function RemindersForm({
         <ReminderSwitch
           reasonId={reasonId}
           label="Evening summary"
-          description={`What you did and what is left when your working day ends, on working days. ${WORKING_HOURS}`}
+          description={
+            <>
+              What you did and what is left when your working day ends, on
+              working days. {WORKING_HOURS}
+            </>
+          }
           checked={isOn("evening_summary")}
           disabled={!enabled}
           onChange={(on) => edit({ evening_summary: on })}
@@ -386,7 +404,7 @@ function ReminderSwitch({
   children,
 }: {
   label: string
-  description: string
+  description: React.ReactNode
   checked: boolean
   disabled: boolean
   reasonId: string | undefined
