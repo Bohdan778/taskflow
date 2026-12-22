@@ -163,6 +163,10 @@ jobs:
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The merge commit and its first parent (main): what the pull
+          # request changes, for "Does the change touch the canvas?".
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -209,8 +213,21 @@ jobs:
       # Canvas performance (#228, spec 11): canvases of 500 and 2000 items
       # opened, panned, zoomed and dragged in Chromium at full speed and at
       # 4x CPU slowdown; the table goes to the job's summary and
-      # e2e-screenshots/perf.
+      # e2e-screenshots/perf. About 10 minutes, so a pull request runs it
+      # only when it changes the canvas (its code, API or this check); main
+      # always does.
+      - name: Does the change touch the canvas?
+        id: canvas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ] ||
+            git diff --name-only HEAD^1 HEAD | grep -qE '^(frontend/src/features/canvas/|frontend/e2e/canvas-(perf|seed)|frontend/playwright\.config\.ts|app/modules/canvases/|\.github/workflows/ci\.yml)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Canvas performance
+        if: steps.canvas.outputs.changed == 'true'
+        timeout-minutes: 15
         run: npm run e2e:perf
         working-directory: frontend
         env:
