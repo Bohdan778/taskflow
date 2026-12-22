@@ -508,7 +508,10 @@ jobs:
           sudo ss -ltunp "$ports"
           log=$RUNNER_TEMP/hold-ports.log
           sudo nohup python3 -c '
-          import socket, time
+          import os, socket, sys, time
+          # Its PID for the last step, which stops it.
+          with open(sys.argv[1], "w") as pid_file:
+              print(os.getpid(), file=pid_file)
           # The sockets stay open as long as the list holds them.
           sockets, held = [], []
           for kind, name, port in ((socket.SOCK_STREAM, "tcp", 80), (socket.SOCK_STREAM, "tcp", 443), (socket.SOCK_DGRAM, "udp", 443)):
@@ -524,7 +527,7 @@ jobs:
               held.append(f"{port}/{name}")
           print("holding", " ".join(held) or "nothing new", flush=True)
           time.sleep(6 * 3600)
-          ' > "$log" 2>&1 &
+          ' "$RUNNER_TEMP/hold-ports.pid" > "$log" 2>&1 &
           for i in $(seq 1 20); do
             grep -q '^holding' "$log" && break
             sleep 0.5
@@ -725,3 +728,9 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
+      # The ports' holder runs as root: on a self-hosted runner the orphan
+      # cleanup might miss it (#375).
+      - name: Stop holding the host's ports 80 and 443
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/hold-ports.pid" ]; then sudo kill "$(cat "$RUNNER_TEMP/hold-ports.pid")" || true; fi
