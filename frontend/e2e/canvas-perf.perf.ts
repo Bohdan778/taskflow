@@ -40,8 +40,6 @@ import { api, logShot } from "./helpers.ts"
  */
 
 const OUT = resolve(SCREENSHOT_DIR, "perf")
-/** TEMPORARY (#371 diagnosis): only the diagnostic test runs. */
-const DIAG = true
 const VIEWPORT = { width: 1440, height: 900 }
 
 /** The spec's target (section 11), for 500 items at 4x, in each view. */
@@ -90,7 +88,7 @@ test.beforeAll(async () => {
   )
   const projects = await seedProjects(token, "Perf")
   const tasks = await seedTasks(token, "Perf", 1200, projects)
-  for (const size of DIAG ? ([500] as const) : ([500, 2000] as const)) {
+  for (const size of [500, 2000] as const) {
     canvases[size] = await seedCanvas(
       token,
       `Perf ${size}`,
@@ -308,7 +306,7 @@ async function profile(page: Page, name: string, action: () => Promise<void>) {
   }
 }
 
-for (const size of DIAG ? [] : ([500, 2000] as const)) {
+for (const size of [500, 2000] as const) {
   for (const cpu of [1, 4]) {
     test(`${size} items at ${cpu}x CPU`, async ({ browser }) => {
       const { canvasId } = canvases[size]
@@ -357,7 +355,6 @@ for (const size of DIAG ? [] : ([500, 2000] as const)) {
 }
 
 test("screenshots of both canvases in both themes", async ({ browser }) => {
-  test.skip(DIAG)
   for (const colorScheme of ["light", "dark"]) {
     const page = await newPage(browser, 1, colorScheme)
     for (const size of [500, 2000] as const) {
@@ -377,186 +374,6 @@ test("screenshots of both canvases in both themes", async ({ browser }) => {
   }
 })
 
-type TraceEvent = {
-  name: string
-  ph: string
-  dur?: number
-  pid: number
-  tid: number
-  args?: { name?: string }
-}
-
-/** TEMPORARY (#371): a trace of `action`, the time per event and thread. */
-async function trace(page: Page, name: string, action: () => Promise<void>) {
-  const cdp = await page.context().newCDPSession(page)
-  const events: TraceEvent[] = []
-  cdp.on("Tracing.dataCollected", (e) => {
-    events.push(...(e.value as unknown as TraceEvent[]))
-  })
-  const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r))
-  await cdp.send("Tracing.start", {
-    categories:
-      "devtools.timeline,disabled-by-default-devtools.timeline,toplevel,cc,viz,blink,gpu",
-    transferMode: "ReportEvents",
-  })
-  await action()
-  await cdp.send("Tracing.end")
-  await done
-  await cdp.detach()
-  const threads = new Map<string, string>()
-  for (const e of events) {
-    if (e.ph === "M" && e.name === "thread_name") {
-      threads.set(`${e.pid}:${e.tid}`, e.args?.name ?? "?")
-    }
-  }
-  const sums = new Map<string, { ms: number; n: number }>()
-  for (const e of events) {
-    if (e.ph !== "X" || !e.dur) continue
-    const key = `${threads.get(`${e.pid}:${e.tid}`) ?? "?"} ${e.name}`
-    const v = sums.get(key) ?? { ms: 0, n: 0 }
-    v.ms += e.dur / 1000
-    v.n += 1
-    sums.set(key, v)
-  }
-  for (const [key, v] of [...sums]
-    .sort((a, b) => b[1].ms - a[1].ms)
-    .slice(0, 40)) {
-    console.log(`TRACE ${name} ${v.ms.toFixed(0)}ms n=${v.n} ${key}`)
-  }
-}
-
-const BOXES =
-  ".react-flow__node > *{visibility:hidden!important}.react-flow__node{background:#fff;outline:1px solid #d4d4d8;border-radius:12px}"
-const VARIANTS: Record<string, string> = {
-  base: "",
-  boxes: BOXES,
-  "boxes-no-minimap": BOXES + ".react-flow__minimap{display:none!important}",
-  "boxes-no-edges":
-    BOXES +
-    ".react-flow__edges,.react-flow__edgelabel-renderer{display:none!important}",
-  "boxes-no-panels": BOXES + ".react-flow__panel{display:none!important}",
-  base2: "",
-}
-
-test("diagnosis: the whole canvas on screen at 4x (#371)", async ({
-  browser,
-}) => {
-  test.skip(!DIAG)
-  const { canvasId } = canvases[500]
-  const page = await newPage(browser, 4)
-  await open(page, canvasId, "fit")
-  const info = await page.evaluate(() => {
-    const g = globalThis as unknown as {
-      document: {
-        querySelectorAll(s: string): ArrayLike<{ className: string }>
-        querySelector(s: string): { style: { transform: string } } | null
-      }
-    }
-    const nodes = Array.from(g.document.querySelectorAll(".react-flow__node"))
-    const kinds: Record<string, number> = {}
-    for (const n of nodes) {
-      const k = /react-flow__node-(\w+)/.exec(n.className)?.[1] ?? "?"
-      kinds[k] = (kinds[k] ?? 0) + 1
-    }
-    return {
-      kinds,
-      all: g.document.querySelectorAll("*").length,
-      inNodes: g.document.querySelectorAll(".react-flow__node *").length,
-      edges: g.document.querySelectorAll(".react-flow__edge").length,
-      viewport: g.document.querySelector(".react-flow__viewport")?.style
-        .transform,
-    }
-  })
-  console.log(`DIAG info ${JSON.stringify(info)}`)
-  await logShot(page, "perf/diag-fit-500")
-  {
-    const st = await page.addStyleTag({ content: BOXES })
-    await page.waitForTimeout(300)
-    await page.evaluate(() => {
-      type N = {
-        nodeName: string
-        className?: unknown
-        parentElement: N | null
-        getAttribute?(n: string): string | null
-      }
-      const g = globalThis as unknown as {
-        __muts: Record<string, number>
-        __mo: { disconnect(): void }
-        MutationObserver: new (
-          f: (
-            r: { type: string; target: N; attributeName: string | null }[]
-          ) => void
-        ) => { observe(t: unknown, o: unknown): void; disconnect(): void }
-        document: { body: unknown }
-      }
-      g.__muts = {}
-      const name = (n: N) => {
-        let e: N | null = n
-        const parts: string[] = []
-        for (let k = 0; e && k < 3; k++, e = e.parentElement) {
-          const c =
-            typeof e.className === "string"
-              ? e.className
-                  .split(" ")
-                  .find(
-                    (x) =>
-                      x.startsWith("react-flow__") || x.startsWith("canvas-")
-                  )
-              : undefined
-          parts.push(c ?? e.nodeName)
-        }
-        return parts.join("<")
-      }
-      const mo = new g.MutationObserver((records) => {
-        for (const r of records) {
-          const key = `${r.type}:${r.attributeName ?? ""} ${name(r.target)}`
-          g.__muts[key] = (g.__muts[key] ?? 0) + 1
-        }
-      })
-      g.__mo = mo
-      mo.observe(g.document.body, {
-        subtree: true,
-        attributes: true,
-        childList: true,
-        characterData: true,
-      })
-    })
-    await pan(page)
-    const muts = await page.evaluate(() => {
-      const g = globalThis as unknown as {
-        __muts: Record<string, number>
-        __mo: { disconnect(): void }
-      }
-      g.__mo.disconnect()
-      return g.__muts
-    })
-    for (const [k, v] of Object.entries(muts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 30)) {
-      console.log(`MUT ${v} ${k}`)
-    }
-    process.env.E2E_PERF_PROFILE = "1"
-    await profile(page, "diag-pan-boxes", () => pan(page))
-    await trace(page, "pan-boxes", () => pan(page))
-    await st.evaluate((el) => (el as unknown as { remove(): void }).remove())
-  }
-  for (const [name, css] of Object.entries(VARIANTS)) {
-    const style = css ? await page.addStyleTag({ content: css }) : null
-    await page.waitForTimeout(400)
-    const p = await frames(page, () => pan(page))
-    const z = await frames(page, () => zoom(page))
-    console.log(
-      `DIAG ${name} pan ${p.fps} fps p95 ${p.p95} over33 ${p.over33}/${p.frames} | zoom ${z.fps} fps p95 ${z.p95} over33 ${z.over33}/${z.frames}`
-    )
-    await style?.evaluate((el) =>
-      (el as unknown as { remove(): void }).remove()
-    )
-    // Back to the whole canvas, as the zoom may leave it a little off.
-    await open(page, canvasId, "fit")
-  }
-  await page.context().close()
-})
-
 // Playwright reads the fixtures from the first argument's pattern; none
 // is needed here.
 // eslint-disable-next-line no-empty-pattern
@@ -568,7 +385,6 @@ test.afterEach(async ({}, testInfo) => {
 
 // Last, so one slow canvas does not keep the others from being measured.
 test("500 items meet the spec's target at 4x CPU", () => {
-  test.skip(DIAG)
   const measured = runs.filter((r) => r.cpu === 4 && r.items === TARGET.items)
   expect(measured.map((r) => r.view).sort()).toEqual(["100%", "fit"])
   for (const r of measured) {
