@@ -190,7 +190,15 @@ async def read_sign_in_methods(
 @router.post(
     "/google/link/authorize",
     response_model=GoogleStart,
-    responses={**_NOT_CONFIGURED, **confirmation.NEW_WAY_IN},
+    responses={
+        **confirmation.NEW_WAY_IN,
+        503: {
+            "description": (
+                "This server has no Google client configured, or cannot read the app's"
+                " secret to check a code (code mfa_unavailable)"
+            )
+        },
+    },
 )
 async def authorize_google_link(
     data: Annotated[MfaNewWayIn | None, Body()] = None,

@@ -705,14 +705,14 @@
               }
             }
           },
-          "503": {
-            "description": "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted."
-          },
           "400": {
             "description": "The password is wrong (code wrong_password) or the code (wrong_code)"
           },
           "403": {
             "description": "Two-step login is on: send the password or a code of the app, or a backup code (code mfa_confirmation_required)"
+          },
+          "503": {
+            "description": "This server has no Google client configured, or cannot read the app's secret to check a code (code mfa_unavailable)"
           },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",

@@ -4057,7 +4057,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            /** @description This server has no Google client configured, or cannot read the app's secret to check a code (code mfa_unavailable) */
             503: {
                 headers: {
                     [name: string]: unknown;
