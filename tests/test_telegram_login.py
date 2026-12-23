@@ -44,6 +44,13 @@ def test_signed_fresh_init_data_gives_the_user_id():
     assert check(sign(BOT_TOKEN, fields())) == 777
 
 
+def test_signature_field_is_part_of_the_hash():
+    # Newer clients also send `signature` (Ed25519, for third parties). For the
+    # bot's own check it is a field like any other: Telegram's hash covers it.
+    signed = sign(BOT_TOKEN, {**fields(), "signature": "c2lnbmF0dXJl-_" * 6})
+    assert check(signed) == 777
+
+
 def test_forged_hash_is_refused():
     signed = sign(BOT_TOKEN, fields())
     last = signed[-1]
