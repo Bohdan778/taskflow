@@ -150,6 +150,25 @@ describe("Space + the left button", () => {
     expect(screen.queryByText(/Drew a/)).toBeNull()
   })
 
+  it("Space on a focused card still selects it, with the hand while it is held", async () => {
+    stubCanvasEditor(3, {
+      items: [canvasItem(1, 1)],
+      tasks: [task({ id: 1, title: "Design" })],
+    })
+    renderCanvasEditor()
+    const node = (
+      await screen.findByRole("article", { name: "Design" })
+    ).closest<HTMLElement>(".react-flow__node")!
+    node.focus()
+
+    space("keyDown", node)
+    expect(await screen.findByText("1 card selected")).toBeInTheDocument()
+    expect(hand()).not.toBeNull()
+    space("keyUp", node)
+    expect(hand()).toBeNull()
+    expect(screen.getByText("1 card selected")).toBeInTheDocument()
+  })
+
   it("brings no hand while a text field has the focus: Space types there", async () => {
     stubCanvasEditor(3, {
       items: [canvasItem(1, 1)],
