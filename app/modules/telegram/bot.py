@@ -347,7 +347,7 @@ async def today_reply(
 ) -> Reply:
     """Tasks due on `day` (today) and its events, in `room` visible units."""
     now = await service.user_now(session, user_id)
-    today = await service.today(session, user_id, limit=MAX_TASKS, day=day)
+    today = await service.today(session, user_id, now, limit=MAX_TASKS, day=day)
     projects = await _projects(session, user_id, today.tasks)
     event_lines = [event_line(e, now.tzinfo) for e in today.events]
     # Room is kept for the events, up to half the message: tasks get the rest,
