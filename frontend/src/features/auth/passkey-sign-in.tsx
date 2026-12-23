@@ -57,6 +57,10 @@ export function PasskeySignIn({ separator }: { separator: boolean }) {
   const [supported] = useState(passkeysSupported)
   const [error, setError] = useState<string | null>(null)
   const autofill = useRef<AbortController | null>(null)
+  // Settles once the email field's request is over: the browser takes one
+  // request at a time and refuses a second while the first is still being
+  // torn down ("a request is already pending").
+  const autofillDone = useRef<Promise<void>>(Promise.resolve())
   const renew = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const buttonRequest = useRef<AbortController | null>(null)
   const [round, setRound] = useState(0)
@@ -70,7 +74,7 @@ export function PasskeySignIn({ separator }: { separator: boolean }) {
     const controller = new AbortController()
     autofill.current = controller
     let picked = false
-    void (async () => {
+    autofillDone.current = (async () => {
       if (!(await autofillSupported()) || controller.signal.aborted) return
       renew.current = setTimeout(() => {
         controller.abort()
@@ -109,6 +113,7 @@ export function PasskeySignIn({ separator }: { separator: boolean }) {
     mutationFn: async () => {
       clearTimeout(renew.current)
       autofill.current?.abort()
+      await autofillDone.current
       const controller = new AbortController()
       buttonRequest.current = controller
       return signInWithPasskey("optional", controller.signal)
