@@ -128,9 +128,12 @@ test.describe("passkeys", () => {
     await expect(
       card.getByRole("list", { name: "Your passkeys" }).getByText("Virtual key")
     ).toBeVisible()
-    await snap(page, testInfo, "settings-passkeys")
+    // Read at once: the virtual environment does not outlive some of the
+    // page's changes (a screenshot, a navigation), so the passkey is kept
+    // here, as the user's password manager would keep it.
     const passkey = await onlyPasskey(authenticator)
     expect(passkey.isResidentCredential).toBe(true)
+    await snap(page, testInfo, "settings-passkeys")
 
     await page.getByRole("button", { name: /Account menu/ }).click()
     await page.getByRole("menuitem", { name: "Log out" }).click()
