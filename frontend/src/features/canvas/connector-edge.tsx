@@ -59,6 +59,8 @@ export const ConnectorEdgeView = memo(function ConnectorEdgeView({
   targetY,
   sourcePosition,
   targetPosition,
+  sourceHandleId,
+  targetHandleId,
   data,
   selected,
 }: EdgeProps<ConnectorEdge>) {
@@ -81,6 +83,9 @@ export const ConnectorEdgeView = memo(function ConnectorEdgeView({
       )}
       data-arrows={line.arrows}
       data-line={line.line}
+      // The sides it meets its items on, for the tests (#410).
+      data-source-side={sourceHandleId ?? undefined}
+      data-target-side={targetHandleId ?? undefined}
     >
       <defs>
         <marker

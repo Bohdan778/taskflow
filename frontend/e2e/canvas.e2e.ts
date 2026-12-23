@@ -1235,3 +1235,167 @@ test("a canvas opened empty keeps its view when the first item is drawn", async 
   await page.waitForTimeout(500)
   expect(await view(page)).toEqual(moved)
 })
+
+test("a line moves to the facing sides while an item is dragged around (#410)", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const title = unique("Hero copy", testInfo)
+  const task = await api<{ id: number }>("/tasks", {
+    body: { title },
+    token: auth,
+  })
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E line sides", testInfo) },
+    token: auth,
+  })
+  const card = crypto.randomUUID()
+  const box = crypto.randomUUID()
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: {
+      items: {
+        create: [
+          {
+            client_id: card,
+            kind: "task",
+            task_id: task.id,
+            x: 300,
+            y: 200,
+            width: 260,
+            height: 112,
+            z: 1,
+          },
+          {
+            client_id: box,
+            kind: "shape",
+            x: -200,
+            y: 200,
+            width: 200,
+            height: 112,
+            z: 1,
+            data: { shape: "rectangle", text: "Box" },
+          },
+        ],
+      },
+      // Started from the box's right handle: that side is picked and kept
+      // in the data.
+      connectors: {
+        create: [
+          {
+            client_id: crypto.randomUUID(),
+            source_client_id: box,
+            target_client_id: card,
+            data: { arrows: "end", source_side: "right" },
+          },
+        ],
+      },
+    },
+  })
+  page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
+  await page.goto(`/canvas/${canvas.id}`)
+  // A view at half size with the card's middle (430, 256 on the canvas) in
+  // the middle of the pane, so the box can be dragged to each side of it
+  // and stays clear of the pane's edges, where React Flow pans the view.
+  const pane = await paneBox(page)
+  // The first open fits the items: let that end first, so it does not
+  // store its own view over this one.
+  await expect(
+    page.getByRole("group", { name: "Rectangle: Box" })
+  ).toBeVisible()
+  await page.waitForTimeout(500)
+  await page.evaluate(
+    ({ id, view }) =>
+      localStorage.setItem(
+        `taskflow.canvas-viewport.${id}`,
+        JSON.stringify(view)
+      ),
+    {
+      id: canvas.id,
+      view: { x: pane.width / 2 - 215, y: pane.height / 2 - 128, zoom: 0.5 },
+    }
+  )
+  await page.reload()
+  const cardNode = page.getByRole("article", { name: title })
+  const boxNode = page.getByRole("group", { name: "Rectangle: Box" })
+  await expect(cardNode).toBeVisible()
+  await expect(boxNode).toBeVisible()
+  // The view is the one set above: the card's middle is the pane's.
+  const centre = await middle(cardNode)
+  expect(Math.abs(centre.x - (pane.x + pane.width / 2))).toBeLessThan(40)
+  const line = page.locator(".react-flow__edge .canvas-connector")
+  await expect(line).toHaveCount(1)
+  const sides = async () => [
+    await line.getAttribute("data-source-side"),
+    await line.getAttribute("data-target-side"),
+  ]
+
+  // The box left of the card: the picked right side faces it.
+  await expect.poll(sides).toEqual(["right", "left"])
+
+  /**
+   * Drags the box until its middle lies `dx`, `dy` screen pixels from the
+   * card's, with Alt so it does not snap, and checks the line's sides
+   * while the box is still held: the line follows during the drag, not
+   * only on the drop.
+   */
+  const dragBox = async (dx: number, dy: number, expected: string[]) => {
+    const pointer = await middle(boxNode)
+    await page.keyboard.down("Alt")
+    await page.mouse.move(pointer.x, pointer.y)
+    await page.mouse.down()
+    pointer.x += 3
+    await page.mouse.move(pointer.x, pointer.y)
+    pointer.x += 3
+    await page.mouse.move(pointer.x, pointer.y)
+    const now = await middle(boxNode)
+    const goal = await middle(cardNode)
+    // The box ends well inside the pane: near an edge the view would pan.
+    const at = { x: goal.x + dx, y: goal.y + dy }
+    expect(at.x - 100).toBeGreaterThan(pane.x + 40)
+    expect(at.x + 100).toBeLessThan(pane.x + pane.width - 40)
+    expect(at.y - 60).toBeGreaterThan(pane.y + 40)
+    expect(at.y + 60).toBeLessThan(pane.y + pane.height - 40)
+    await page.mouse.move(
+      pointer.x + (goal.x + dx - now.x),
+      pointer.y + (goal.y + dy - now.y),
+      { steps: 12 }
+    )
+    await expect.poll(sides).toEqual(expected)
+    await page.mouse.up()
+    await page.keyboard.up("Alt")
+    await expect.poll(sides).toEqual(expected)
+  }
+
+  // Above the card: the box's right side no longer faces it, so the line
+  // goes from the box's bottom to the card's top.
+  await dragBox(0, -150, ["bottom", "top"])
+  // Right of the card, where the picked side made a hook (#410): the box's
+  // left side meets the card's right one.
+  await dragBox(200, 0, ["left", "right"])
+  await snap(page, testInfo, "canvas-line-sides")
+  // Below it.
+  await dragBox(0, 170, ["top", "bottom"])
+  // Back on the left, the picked right side holds again.
+  await dragBox(-200, 0, ["right", "left"])
+
+  // The box's last place is saved (its middle 400 canvas px left of the
+  // card's: x = 430 - 400 - 100), and the line's data still has the side
+  // that was picked.
+  type Saved = {
+    items: { client_id: string; x: number }[]
+    connectors: { data: { source_side: string | null } }[]
+  }
+  const saved = () => api<Saved>(`/canvases/${canvas.id}`, { token: auth })
+  await expect
+    .poll(async () => {
+      const x = (await saved()).items.find((i) => i.client_id === box)!.x
+      return Math.abs(x - -70) < 16
+    })
+    .toBe(true)
+  expect((await saved()).connectors[0].data.source_side).toBe("right")
+  // After a reload the line meets the same sides.
+  await page.reload()
+  await expect(line).toHaveCount(1)
+  await expect.poll(sides).toEqual(["right", "left"])
+})

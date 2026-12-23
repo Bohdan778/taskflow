@@ -93,6 +93,34 @@ describe("canvas connectors", () => {
     expect(await screen.findByText("then")).toBeInTheDocument()
   })
 
+  it("meets each item on the side that faces the other (#410)", async () => {
+    // Card 1 lies left of card 2, but the line was started from card 1's
+    // left side and ended on card 2's right one: kept, each would turn
+    // back under its own card. The line goes between the facing sides.
+    stubCanvasEditor(3, {
+      items: [
+        canvasItem(1, 1, { x: 0, y: 40 }),
+        canvasItem(2, 2, { x: 400, y: 40 }),
+      ],
+      connectors: [
+        canvasConnector(20, 1, 2, {
+          source_side: "left",
+          target_side: "right",
+        }),
+      ],
+      tasks: [
+        task({ id: 1, title: "Design" }),
+        task({ id: 2, title: "Build" }),
+      ],
+    })
+    renderCanvasEditor()
+    await card("Design")
+    const edge = await line("Line from “Design” to “Build”")
+    const drawn = edge.querySelector(".canvas-connector")
+    expect(drawn).toHaveAttribute("data-source-side", "right")
+    expect(drawn).toHaveAttribute("data-target-side", "left")
+  })
+
   it("connects the selected card to another with Connect to…", async () => {
     const { batches, connectors, ideas } = setup()
     renderCanvasEditor()

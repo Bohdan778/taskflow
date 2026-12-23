@@ -10,6 +10,7 @@ import {
   connectorsOf,
   DEFAULT_CONNECTOR,
   emptyConnectors,
+  connectorSides,
   facingSide,
   itemUnder,
   removeConnectors,
@@ -410,5 +411,112 @@ describe("restoreConnectors (#225)", () => {
         new Set()
       ).body
     ).toEqual({ delete: [1] })
+  })
+})
+
+describe("connectorSides", () => {
+  const box = (x: number, y: number, width = 100, height = 50) => ({
+    x,
+    y,
+    width,
+    height,
+  })
+  const free = { source: null, target: null }
+
+  it("joins the sides that face each other across the widest gap", () => {
+    // Side by side, one a little higher.
+    expect(connectorSides(box(0, 0), box(300, 20), free)).toEqual({
+      source: "right",
+      target: "left",
+    })
+    expect(connectorSides(box(300, 0), box(0, 20), free)).toEqual({
+      source: "left",
+      target: "right",
+    })
+    // One above the other.
+    expect(connectorSides(box(0, 0), box(10, 300), free)).toEqual({
+      source: "bottom",
+      target: "top",
+    })
+    expect(connectorSides(box(0, 300), box(10, 0), free)).toEqual({
+      source: "top",
+      target: "bottom",
+    })
+  })
+
+  it("goes by the gap, not the middles, for a wide item", () => {
+    // A wide rectangle and a card above it, over its right part: their
+    // middles are farther apart across than down, but the card is right
+    // above the rectangle, so the line goes up and not out of its side.
+    const wide = box(0, 200, 600, 250)
+    const card = box(560, 0, 240, 110)
+    expect(connectorSides(wide, card, free)).toEqual({
+      source: "top",
+      target: "bottom",
+    })
+  })
+
+  it("keeps a picked side while the other item lies beyond it", () => {
+    expect(
+      connectorSides(box(0, 0), box(300, 200), {
+        source: "right",
+        target: null,
+      })
+    ).toEqual({ source: "right", target: "left" })
+    expect(
+      connectorSides(box(0, 0), box(300, 200), {
+        source: "right",
+        target: "top",
+      })
+    ).toEqual({ source: "right", target: "top" })
+  })
+
+  it("turns a free source toward a held target side", () => {
+    // The card's picked left side faces the box on its left: the box's
+    // free end takes its right side.
+    expect(
+      connectorSides(box(0, 0), box(300, 200), { source: null, target: "left" })
+    ).toEqual({ source: "right", target: "left" })
+  })
+
+  it("counts touching items as facing, and a tie in gaps goes across", () => {
+    // Edge to edge: the picked right side still faces the other item.
+    expect(
+      connectorSides(box(0, 0), box(100, 0), { source: "right", target: null })
+    ).toEqual({ source: "right", target: "left" })
+    // As far across as down: the line goes across.
+    expect(connectorSides(box(0, 0), box(150, 100), free)).toEqual({
+      source: "right",
+      target: "left",
+    })
+  })
+
+  it("lets a picked side go once the line would turn back through its item", () => {
+    // The line was started from the card's right side (the hook in #410):
+    // with the rectangle below and to the left of it, the right side faces
+    // away, so both ends meet the sides that face each other.
+    const card = box(950, 0, 245, 110)
+    const rect = box(0, 140, 450, 250)
+    expect(
+      connectorSides(card, rect, { source: "right", target: "right" })
+    ).toEqual({ source: "left", target: "right" })
+    expect(
+      connectorSides(rect, card, { source: "left", target: "right" })
+    ).toEqual({ source: "right", target: "left" })
+  })
+
+  it("goes by the middles when the items overlap", () => {
+    // Overlapping items: no side faces the other; the middles decide.
+    expect(connectorSides(box(0, 0), box(40, 10), free)).toEqual({
+      source: "right",
+      target: "left",
+    })
+    // A picked side stays: with the items on top of each other no side
+    // faces the other, so none would do better.
+    const section = box(0, 0, 600, 400)
+    const inside = box(100, 100)
+    expect(
+      connectorSides(section, inside, { source: "left", target: null })
+    ).toEqual({ source: "left", target: "right" })
   })
 })
