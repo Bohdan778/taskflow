@@ -122,10 +122,11 @@ export function TelegramCard() {
                   />
                 ) : link ? (
                   <OpenLink link={link} />
+                ) : noPassword ? (
+                  <NoPassword focusConnectRef={focusConnectRef} />
                 ) : (
                   <NotLinked
                     expired={expired}
-                    noPassword={noPassword}
                     onConnect={connect}
                     focusConnectRef={focusConnectRef}
                   />
@@ -191,27 +192,31 @@ function OpenLink({ link }: { link: ActiveLink }) {
   )
 }
 
+function NoPassword({
+  focusConnectRef,
+}: {
+  focusConnectRef: RefObject<boolean>
+}) {
+  const note = useFocusAfterDisconnect<HTMLParagraphElement>(focusConnectRef)
+  return (
+    <p ref={note} tabIndex={-1} className="text-muted-foreground outline-none">
+      Your account has no password yet. The Telegram you connect can sign in
+      without it, so set one under Sign-in methods first.
+    </p>
+  )
+}
+
 function NotLinked({
   expired,
-  noPassword,
   onConnect,
   focusConnectRef,
 }: {
   expired: boolean
-  noPassword: boolean
   onConnect(): void
   focusConnectRef: RefObject<boolean>
 }) {
   const connectButton = useFocusAfterDisconnect(focusConnectRef)
 
-  if (noPassword) {
-    return (
-      <p className="text-muted-foreground">
-        Your account has no password yet. The Telegram you connect can sign in
-        without it, so set one under Sign-in methods first.
-      </p>
-    )
-  }
   return (
     <div className="flex flex-col items-start gap-2">
       {expired && (

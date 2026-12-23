@@ -81,10 +81,12 @@ export function DisconnectButton({
   )
 }
 
-/** The ref of the Connect button, which takes focus if it appears because
- * the user disconnected. */
-export function useFocusAfterDisconnect(focusConnectRef: RefObject<boolean>) {
-  const connectButton = useRef<HTMLButtonElement>(null)
+/** The ref of the Connect button, or of what stands in its place, which
+ * takes focus if it appears because the user disconnected. */
+export function useFocusAfterDisconnect<
+  E extends HTMLElement = HTMLButtonElement,
+>(focusConnectRef: RefObject<boolean>) {
+  const connectButton = useRef<E>(null)
   useEffect(() => {
     if (!focusConnectRef.current) return
     focusConnectRef.current = false

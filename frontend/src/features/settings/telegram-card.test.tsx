@@ -383,6 +383,25 @@ describe("Telegram card", () => {
     expect(calls).toContain("DELETE")
   })
 
+  // A Google-only user who linked before #401: no Connect button to focus.
+  it("moves focus to the note when a user without a password disconnects", async () => {
+    const user = userEvent.setup()
+    stubTelegram(linked("someone"), {
+      "GET /api/v1/auth/sign-in-methods": () =>
+        json(200, { password: false, google: null, passkeys: [] }),
+    })
+    const region = await renderSettings()
+
+    await user.click(
+      await within(region).findByRole("button", { name: "Disconnect" })
+    )
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+
+    const note = await within(card()).findByText(/has no password yet/)
+    await waitFor(() => expect(note).toHaveFocus())
+  })
+
   it("says why a link could not be made", async () => {
     const user = userEvent.setup()
     stubTelegram(notLinked, {
