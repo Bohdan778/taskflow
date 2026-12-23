@@ -155,6 +155,18 @@ async def test_the_account_is_found_by_its_id_even_after_its_address_changed(
     assert link.email == "ann.new@gmail.com"  # shown in Settings
 
 
+async def test_an_address_google_gives_later_is_kept_for_settings(client, fake, db_engine):
+    """A sign-in whose address could not be kept (NULL) fills it later."""
+    await _google_user(client, fake)
+    async with db_engine.begin() as conn:
+        await conn.execute(text("UPDATE google_logins SET email = NULL"))
+
+    await _sign_in(client, fake)
+
+    [link] = await _links(db_engine)
+    assert link.email == "ann@gmail.com"
+
+
 async def test_a_sign_up_whose_google_account_was_just_added_elsewhere_keeps_no_user(
     client, fake, user, db_engine, monkeypatch
 ):

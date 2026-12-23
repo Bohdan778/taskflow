@@ -193,7 +193,10 @@ async def _linked_user(session: AsyncSession, who: google.GoogleIdentity) -> Use
     if user is not None and who.email is not None:
         await session.execute(
             update(GoogleLogin)
-            .where(GoogleLogin.account_id == who.account_id, GoogleLogin.email != who.email)
+            .where(
+                GoogleLogin.account_id == who.account_id,
+                GoogleLogin.email.is_distinct_from(who.email),
+            )
             .values(email=who.email)
         )
     return user
