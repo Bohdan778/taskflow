@@ -315,7 +315,8 @@ async def test_the_password_alone_gives_no_access_token(client, user, key):
     r = await _login(client)
     body = r.json()
     assert r.status_code == 200
-    assert set(body) == {"mfa_required", "mfa_token", "expires_in"}
+    assert set(body) == {"mfa_required", "mfa_token", "expires_in", "telegram"}
+    assert body["telegram"] is False  # none linked (#391)
     assert body["expires_in"] == 300
     # The pending login's token is no access token.
     assert (await _me(client, body["mfa_token"])).status_code == 401

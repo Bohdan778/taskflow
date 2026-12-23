@@ -12,6 +12,7 @@ from aiogram.methods import EditMessageReplyMarkup, EditMessageText
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core import rate_limit
 from app.core.config import settings
 from app.modules.mfa import service
 from app.modules.mfa.models import TelegramLoginRequest, TwoFactorLogin
@@ -522,3 +523,165 @@ async def test_a_message_telegram_does_not_take(monkeypatch, caplog, error):
     for secret in ("test-token", "41"):
         assert secret not in caplog.text and secret not in str(e.value)
     assert e.value.__suppress_context__
+
+
+# --- the API ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def telegram(monkeypatch) -> FakeTelegram:
+    return _use(monkeypatch, FakeTelegram())
+
+
+async def _login_answer(client) -> dict:
+    r = await client.post(
+        f"{API}/auth/login", json={"email": "user@example.com", "password": PASSWORD}
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _ask_api(client, token: str):
+    return await client.post(f"{API}/auth/mfa/telegram", json={"mfa_token": token})
+
+
+async def _status(client, token: str):
+    return await client.post(f"{API}/auth/mfa/telegram/status", json={"mfa_token": token})
+
+
+def _code(r) -> str:
+    return r.json()["error"]["code"]
+
+
+def _button(telegram: FakeTelegram, text: str) -> str:
+    """The callback data of a button of the last message."""
+    rows = telegram.sent()[-1].reply_markup.inline_keyboard
+    return next(b.callback_data for row in rows for b in row if b.text == text)
+
+
+async def test_a_login_from_the_password_to_the_token(client, owner, sessions, telegram):
+    login = await _login_answer(client)
+    assert login["telegram"] is True
+    token = login["mfa_token"]
+    assert telegram.sent() == []  # nothing until the page asks
+
+    r = await _ask_api(client, token)
+    assert r.status_code == 200, r.text
+    asked = r.json()
+    assert set(asked) == {"number", "expires_in"} and 0 < asked["expires_in"] <= 300
+    assert (await _status(client, token)).json() == {"status": "waiting"}
+
+    await feed(sessions, callback_update(_button(telegram, str(asked["number"]))))
+
+    r = await _status(client, token)
+    assert r.status_code == 200, r.text
+    me = await client.get(
+        f"{API}/users/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}
+    )
+    assert me.json()["id"] == owner["id"]
+    r = await _status(client, token)
+    assert (r.status_code, _code(r)) == (400, "mfa_login_expired")
+
+
+async def test_no_reaches_the_login_page(client, owner, sessions, telegram):
+    token = await _pending(client)
+    await _ask_api(client, token)
+    await feed(sessions, callback_update(_button(telegram, "No, it's not me")))
+    r = await _status(client, token)
+    assert (r.status_code, _code(r)) == (400, "mfa_login_denied")
+
+
+async def test_telegram_is_offered_only_where_it_works(client, owner, sessions, monkeypatch):
+    r = await client.post(f"{API}/auth/telegram", json={"init_data": _fresh(TELEGRAM_ID)})
+    assert r.json()["telegram"] is False
+    with monkeypatch.context() as m:
+        m.setattr(settings, "TELEGRAM_BOT_TOKEN", None)
+        assert (await _login_answer(client))["telegram"] is False
+    await _unlink(sessions, owner["id"])
+    login = await _login_answer(client)
+    assert login["telegram"] is False
+    r = await _ask_api(client, login["mfa_token"])
+    assert (r.status_code, _code(r)) == (409, "telegram_unavailable_for_login")
+    assert (await _verify(client, login["mfa_token"], owner["codes"][0])).status_code == 200
+
+
+async def test_the_server_refuses_telegram_for_a_mini_app_login(client, owner, telegram):
+    r = await _ask_api(client, await _mini_app_login(client))
+    assert (r.status_code, _code(r)) == (409, "telegram_unavailable_for_login")
+    assert telegram.sent() == []
+
+
+async def test_asking_twice_and_asking_for_nothing(client, owner, telegram):
+    token = await _pending(client)
+    await _ask_api(client, token)
+    r = await _ask_api(client, token)
+    assert (r.status_code, _code(r)) == (409, "telegram_already_asked")
+    assert len(telegram.sent()) == 1
+    for call in (_ask_api, _status):
+        r = await call(client, "made-up")
+        assert (r.status_code, _code(r)) == (400, "mfa_login_expired")
+
+
+async def test_the_limit_of_messages_holds_without_redis(client, owner, telegram, monkeypatch):
+    def down():
+        raise ConnectionError
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(rate_limit, "redis_client", down)
+    for _ in range(3):
+        assert (await _ask_api(client, await _pending(client))).status_code == 200
+    token = await _pending(client)
+    r = await _ask_api(client, token)
+    assert r.status_code == 429
+    assert 0 < int(r.headers["Retry-After"]) <= 15 * 60
+    assert len(telegram.sent()) == 3
+    assert (await _verify(client, token, owner["codes"][0])).status_code == 200
+
+
+async def test_telegram_down_leaves_the_code(client, owner, monkeypatch):
+    _use(monkeypatch, FailingTelegram(lambda m: TelegramForbiddenError(m, "Forbidden")))
+    token = await _pending(client)
+    r = await _ask_api(client, token)
+    assert (r.status_code, _code(r)) == (503, "telegram_unreachable")
+    assert (await _verify(client, token, owner["codes"][0])).status_code == 200
+
+
+async def test_the_request_is_stored_before_the_message_goes(client, owner, sessions, monkeypatch):
+    """A tap can come before the API has its answer from Telegram."""
+    answers = []
+
+    class QuickOwner(FakeTelegram):
+        async def make_request(self, bot, method, timeout=None):
+            request_id = int(method.reply_markup.inline_keyboard[1][0].callback_data.split(":")[1])
+            answers.append(await _answer(sessions, request_id, None))
+            return await super().make_request(bot, method, timeout)
+
+    _use(monkeypatch, QuickOwner())
+    assert (await _ask_api(client, await _pending(client))).status_code == 200
+    assert answers == [TelegramAnswer.DENIED]
+
+
+async def test_the_page_may_ask_for_five_minutes(
+    client, owner, telegram, rate_limit_redis, monkeypatch
+):
+    """Every 2 seconds: not against the address's login limit."""
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    token = await _pending(client)
+    await _ask_api(client, token)
+    codes = {(await _status(client, token)).status_code for _ in range(150)}
+    assert codes == {200}
+
+
+async def test_a_confirmed_login_counts_as_a_success(
+    client, owner, sessions, telegram, rate_limit_redis, monkeypatch
+):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    known = rate_limit._key(rate_limit.login_known_pair(), "user@example.com 127.0.0.1")
+    await rate_limit_redis.delete(known)
+    token = await _pending(client)
+    number = (await _ask_api(client, token)).json()["number"]
+    await _status(client, token)
+    assert not await rate_limit_redis.exists(known)
+    await feed(sessions, callback_update(_button(telegram, str(number))))
+    assert (await _status(client, token)).status_code == 200
+    assert await rate_limit_redis.exists(known)

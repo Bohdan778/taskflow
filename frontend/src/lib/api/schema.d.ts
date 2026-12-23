@@ -717,6 +717,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/mfa/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask In Telegram
+         * @description Have the bot ask the owner about this pending login (#391), instead
+         *     of a code. The page shows the number of the answer; the owner taps it
+         *     among three in Telegram, and POST /auth/mfa/telegram/status then gives
+         *     the token. A wrong number or No ends the login. Few messages go out per
+         *     user, within 15 minutes and a day, counted in the database, sent or
+         *     not.
+         */
+        post: operations["ask_in_telegram_api_v1_auth_mfa_telegram_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/telegram/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Telegram Answer
+         * @description Whether the owner has answered in Telegram (#391): the page asks
+         *     every couple of seconds, so this counts against no limit. The first
+         *     request after the right number gets the token, and only that one. The
+         *     login then counts as a success, as with a code.
+         */
+        post: operations["telegram_answer_api_v1_auth_mfa_telegram_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me": {
         parameters: {
             query?: never;
@@ -2341,10 +2389,16 @@ export interface components {
             /** Code */
             code: string;
         };
+        /** MfaPendingLogin */
+        MfaPendingLogin: {
+            /** Mfa Token */
+            mfa_token: string;
+        };
         /**
          * MfaRequired
          * @description The password was right; the login finishes with POST /auth/mfa/verify
-         *     and a code, within expires_in seconds.
+         *     and a code, within expires_in seconds, or, where `telegram` says so, with
+         *     POST /auth/mfa/telegram and the owner's answer to the bot (#391).
          */
         MfaRequired: {
             /**
@@ -2357,6 +2411,8 @@ export interface components {
             mfa_token: string;
             /** Expires In */
             expires_in: number;
+            /** Telegram */
+            telegram: boolean;
         };
         /**
          * MfaSetup
@@ -2387,6 +2443,29 @@ export interface components {
             enabled_at: string | null;
             /** Backup Codes Left */
             backup_codes_left: number;
+        };
+        /**
+         * MfaTelegramAsked
+         * @description The bot sent its question: the owner taps this number there, within
+         *     expires_in seconds.
+         */
+        MfaTelegramAsked: {
+            /** Number */
+            number: number;
+            /** Expires In */
+            expires_in: number;
+        };
+        /**
+         * MfaTelegramWaiting
+         * @description No answer in Telegram yet.
+         */
+        MfaTelegramWaiting: {
+            /**
+             * Status
+             * @default waiting
+             * @constant
+             */
+            status: "waiting";
         };
         /** MfaVerify */
         MfaVerify: {
@@ -4561,6 +4640,108 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ask_in_telegram_api_v1_auth_mfa_telegram_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaPendingLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaTelegramAsked"];
+                };
+            };
+            /** @description The pending login is unknown or expired (code mfa_login_expired) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Telegram cannot confirm this login: none is linked, or the login began in the Mini App (code telegram_unavailable_for_login); or this login was sent there already (code telegram_already_asked) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Telegram did not take the message, or the user blocked the bot (code telegram_unreachable). A code still finishes the login. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    telegram_answer_api_v1_auth_mfa_telegram_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaPendingLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"] | components["schemas"]["MfaTelegramWaiting"];
+                };
+            };
+            /** @description The login was refused in Telegram (code mfa_login_denied), or is unknown, expired or finished (code mfa_login_expired) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
