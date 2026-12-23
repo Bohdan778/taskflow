@@ -118,7 +118,7 @@ jobs:
     runs-on: ubuntu-latest
     # The scenarios take about 2 minutes, the canvas performance check up to
     # 15 (four canvases at full speed and at 4x CPU slowdown).
-    timeout-minutes: 30
+    timeout-minutes: 80
     services:
       postgres:
         # The same ECR Public mirror as in tests (#317).
@@ -252,6 +252,10 @@ jobs:
         working-directory: frontend
         env:
           E2E_PRINT_SHOTS: "1"
+      # TEMPORARY (#369): the acceptance run, reverted before merge.
+      - name: canvas.e2e.ts 20 times without retries (#369, temporary)
+        run: npx playwright test e2e/canvas.e2e.ts --project=light --project=dark --repeat-each=20 --retries=0
+        working-directory: frontend
       # Canvas performance (#228, spec 11): canvases of 500 and 2000 items
       # opened, panned, zoomed and dragged in Chromium at full speed and at
       # 4x CPU slowdown; the table goes to the job's summary and
