@@ -389,19 +389,21 @@ async def disable(
 
 async def confirm_new_way_in(
     session: AsyncSession, user: User, *, password: str | None, code: str | None
-) -> None:
+) -> bool:
     """Before adding a way in that skips the code, a passkey or a Google
     account (#395): with the second step on, the password or a code (a
     backup code too), as to turn it off, so that a stolen token alone adds
     no way past it. With it off nothing is asked, and what was given is not
-    checked. Raises ConfirmationRequired, WrongPassword, WrongCode (the
-    caller commits, so it counts), TooManyFailures or Unavailable."""
+    checked. Whether the password or a code was checked. Raises
+    ConfirmationRequired, WrongPassword, WrongCode (the caller commits, so
+    it counts), TooManyFailures or Unavailable."""
     row = await _locked(session, user.id)
     if row is None or row.enabled_at is None:
-        return
+        return False
     if password is None and code is None:
         raise ConfirmationRequired
     await _confirm(session, user, row, password=password, code=code)
+    return True
 
 
 async def _confirm(

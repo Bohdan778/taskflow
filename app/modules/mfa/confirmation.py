@@ -70,14 +70,17 @@ async def confirm_new_way_in(session: AsyncSession, user: User, data: MfaNewWayI
     """Before a passkey or a Google account is added (#395): with two-step
     login on, the password or a code, counted as in POST /auth/mfa/disable.
     A wrong code is committed here, so that it counts. The row of two-step
-    login stays locked until the caller commits."""
+    login stays locked until the caller commits. With it off, what was sent
+    is neither checked nor counted: clearing a limit for a password nobody
+    checked would let a token holder guess the password without end."""
     password = data.password if data else None
     code = data.code if data else None
-    limit = limits(user, password) if password is not None or code is not None else None
-    if limit is not None:
+    limit = None
+    if (password is not None or code is not None) and await service.is_enabled(session, user.id):
+        limit = limits(user, password)
         await rate_limit.hit(limit)
     try:
-        await service.confirm_new_way_in(session, user, password=password, code=code)
+        checked = await service.confirm_new_way_in(session, user, password=password, code=code)
     except service.ConfirmationRequired as e:
         raise ApiError(
             403,
@@ -93,5 +96,5 @@ async def confirm_new_way_in(session: AsyncSession, user: User, data: MfaNewWayI
         raise rate_limit.RateLimited(e.retry_after) from e
     except service.Unavailable as e:
         raise unavailable() from e
-    if limit is not None:
+    if limit is not None and checked:
         await rate_limit.clear(limit)

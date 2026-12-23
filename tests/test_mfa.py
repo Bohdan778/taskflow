@@ -767,6 +767,23 @@ async def test_with_it_off_nothing_more_is_asked(client, user, key, google_confi
     assert r.status_code == 200, r.text
 
 
+@STARTS
+async def test_with_it_off_a_password_sent_anyway_leaves_the_password_limit(
+    client, user, google_configured, url, monkeypatch
+):
+    """Nothing is checked then, so nothing may count or start the count of
+    password guesses again: else a token holder clears it between guesses."""
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PASSWORD_CHANGE_PER_USER", 2)
+    change = f"{API}/auth/change-password"
+    guess = {"current_password": "wrong-guess", "new_password": NEW_PASSWORD}
+    for _ in range(2):
+        assert (await client.post(change, headers=user["headers"], json=guess)).status_code == 400
+    r = await client.post(url, headers=user["headers"], json={"password": "wrong-guess"})
+    assert r.status_code == 200, r.text
+    assert (await client.post(change, headers=user["headers"], json=guess)).status_code == 429
+
+
 async def test_a_passkey_confirmed_with_the_password_signs_in_without_the_code(client, user, key):
     from tests.passkey_fake import Authenticator
     from tests.test_passkeys import _finish_adding
