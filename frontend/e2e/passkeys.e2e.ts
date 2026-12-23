@@ -13,7 +13,10 @@ const PASSKEY_URL = process.env.E2E_PASSKEY_URL
 
 test.describe("passkeys", () => {
   test.skip(!PASSKEY_URL, "needs E2E_PASSKEY_URL and the API's WEBAUTHN_ORIGIN")
-  test.use({ storageState: { cookies: [], origins: [] } })
+  // The full Chromium in its new headless mode: the headless shell the other
+  // scenarios run in refuses a passkey found without an email (CI installs
+  // both).
+  test.use({ storageState: { cookies: [], origins: [] }, channel: "chromium" })
 
   test("a user adds a passkey in Settings and signs in with it", async ({
     page,

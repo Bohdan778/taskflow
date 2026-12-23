@@ -230,9 +230,12 @@ jobs:
         env:
           VITE_API_URL: http://127.0.0.1:8000
       # The headless Chromium of the @playwright/test version in package-lock.json,
-      # with the system libraries it needs.
+      # with the system libraries it needs. The full Chromium too, not only its
+      # headless shell: the shell refuses passkeys found without an email
+      # ("Resident credentials ... are not supported"), which passkeys.e2e.ts
+      # needs (#211).
       - name: Install Chromium
-        run: npx playwright install --with-deps --only-shell chromium
+        run: npx playwright install --with-deps chromium
         working-directory: frontend
       # E2E_PRINT_SHOTS: each screenshot also goes to this log as a small
       # JPEG (a "SHOT <name> <base64>" line), for whoever cannot download
