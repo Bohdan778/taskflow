@@ -414,6 +414,28 @@ async def test_no_link_when_sessions_end_meanwhile(sessions, db_engine, user):
     assert await _tokens(db_engine) == []
 
 
+async def test_a_session_ended_meanwhile_is_a_401(
+    client, db_engine, user, bot_configured, monkeypatch
+):
+    # Log out of all devices lands while the password is being checked.
+    verify = service.verify_password
+
+    async def slow_verify(*args) -> bool:
+        await _sql(
+            db_engine,
+            "UPDATE users SET token_version = token_version + 1 WHERE id = :id",
+            id=user["id"],
+        )
+        return await verify(*args)
+
+    monkeypatch.setattr(service, "verify_password", slow_verify)
+
+    r = await _ask_link(client, user)
+
+    assert r.status_code == 401, r.text
+    assert await _tokens(db_engine) == []
+
+
 async def test_status_not_linked(client, user, bot_configured):
     r = await client.get(URL, headers=user["headers"])
 
