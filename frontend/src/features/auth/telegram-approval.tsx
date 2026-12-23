@@ -47,7 +47,11 @@ export function TelegramApproval({
     onError(error) {
       if (isOver(error)) onExpired()
       // Another press would fare no better; without an answer it may.
-      else if (error instanceof ApiError) setRefused(true)
+      else if (error instanceof ApiError) {
+        setRefused(true)
+        // The button that had the focus goes; the code is what is left.
+        document.getElementById("code")?.focus()
+      }
     },
   })
 

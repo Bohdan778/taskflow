@@ -321,6 +321,7 @@ describe("Confirming a login in Telegram (#391)", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message)
     expect(button()).toBeNull()
+    expect(codeField()).toHaveFocus()
     expect(count("status")).toBe(0)
 
     await user.type(codeField(), "123456")
