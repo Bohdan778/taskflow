@@ -63,7 +63,7 @@
           "auth"
         ],
         "summary": "Login",
-        "description": "Limited per email from the client's address, per email from all\naddresses (higher, against guessing spread over addresses) and per\naddress (#236). All count before the password is checked, so parallel\nguesses cannot slip past a limit, and a successful login starts the\ncount of the email at this address again. A stranger's wrong passwords\nfrom elsewhere stop them, not the owner: the limit of all addresses does\nnot apply from an address this email logged in from within\nRATE_LIMIT_LOGIN_KNOWN_DAYS (#328), so the owner's logins need not start\nthat count again, and strangers' guesses keep counting through the\nwindow. Once a limit is reached even the right password waits, and an\nunknown email is counted the same way, so the 429 does not tell whether\nit is registered.",
+        "description": "Limited per email from the client's address, per email from all\naddresses (higher, against guessing spread over addresses) and per\naddress (#236). All count before the password is checked, so parallel\nguesses cannot slip past a limit, and a successful login starts the\ncount of the email at this address again. A stranger's wrong passwords\nfrom elsewhere stop them, not the owner: the limit of all addresses does\nnot apply from an address this email logged in from within\nRATE_LIMIT_LOGIN_KNOWN_DAYS (#328), so the owner's logins need not start\nthat count again, and strangers' guesses keep counting through the\nwindow. Once a limit is reached even the right password waits, and an\nunknown email is counted the same way, so the 429 does not tell whether\nit is registered. A user with two-step login on (#210) gets no token\nyet but an mfa_token for POST /auth/mfa/verify, and the login counts as\na success only there.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -81,7 +81,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Token"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Token"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaRequired"
+                    }
+                  ],
+                  "title": "Response Login Api V1 Auth Login Post"
                 }
               }
             }
@@ -115,7 +123,7 @@
           "auth"
         ],
         "summary": "Telegram Login",
-        "description": "Sign in from the Telegram Mini App (#204) with its initData, which\nTelegram signs with the bot's token, made at most\nTELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to\nthat Telegram in Settings. Every attempt counts against the client\naddress's login limit, the password login's too (#236).",
+        "description": "Sign in from the Telegram Mini App (#204) with its initData, which\nTelegram signs with the bot's token, made at most\nTELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to\nthat Telegram in Settings. Every attempt counts against the client\naddress's login limit, the password login's too (#236). A user with\ntwo-step login on (#210) gets an mfa_token, as at the password login.",
         "operationId": "telegram_login_api_v1_auth_telegram_post",
         "requestBody": {
           "content": {
@@ -133,7 +141,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Token"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Token"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaRequired"
+                    }
+                  ],
+                  "title": "Response Telegram Login Api V1 Auth Telegram Post"
                 }
               }
             }
@@ -1024,6 +1040,336 @@
           },
           "409": {
             "description": "It is the user's only way in: no password, Google sign-in or other passkey (code last_sign_in_method)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mfa Status",
+        "description": "Whether two-step login is on (#210) and how many backup codes are left.",
+        "operationId": "mfa_status_api_v1_auth_mfa_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start Setup",
+        "description": "Start setting up an authenticator app (#210): a new secret, as text\nand as the otpauth:// address for its QR code. Takes the password, so a\nstolen token alone cannot set up the thief's app; counted as a password\nchange (#236). Nothing changes at login until POST /auth/mfa/enable.",
+        "operationId": "start_setup_api_v1_auth_mfa_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaSetupStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaSetup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The password is wrong (code wrong_password) or the code (wrong_code)"
+          },
+          "409": {
+            "description": "Two-step login is on already (code mfa_enabled), or the user has no password, signing in with Google only (code no_password)"
+          },
+          "503": {
+            "description": "This server cannot keep the secret (code mfa_unavailable)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Enable",
+        "description": "Turn two-step login on with a code the app shows (#210). The answer\nholds the backup codes, shown this once. The owner gets an email.",
+        "operationId": "enable_api_v1_auth_mfa_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaEnable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The code is wrong (code wrong_code), or no setup is under way: none started, or it expired (code mfa_setup_expired)"
+          },
+          "409": {
+            "description": "Two-step login is on already (code mfa_enabled)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/backup-codes": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "New Backup Codes",
+        "description": "New backup codes (#210), confirmed with the password or a code; the\nold ones stop working.",
+        "operationId": "new_backup_codes_api_v1_auth_mfa_backup_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The password is wrong (code wrong_password) or the code (wrong_code)"
+          },
+          "409": {
+            "description": "Two-step login is off (code mfa_not_enabled)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Disable",
+        "description": "Turn two-step login off (#210), confirmed with the password or a\ncode, a backup code too. The owner gets an email.",
+        "operationId": "disable_api_v1_auth_mfa_disable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The password is wrong (code wrong_password) or the code (wrong_code)"
+          },
+          "409": {
+            "description": "Two-step login is off (code mfa_not_enabled)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Verify",
+        "description": "The second step of a login (#210): the mfa_token of the login's\nanswer and a code of the app, or a backup code. A pending login takes\na few wrong codes, and a user a few more over all their pending logins\nwithin a window, counted in the database; each attempt also counts\nagainst the client address's login limit (#236). Only now does the\nlogin count as a success: the count of the email at this address starts\nagain and the address is remembered as the owner's (#328).",
+        "operationId": "verify_api_v1_auth_mfa_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The code is wrong or used (code wrong_code, details.attempts_left), or the pending login is unknown, expired or out of attempts: log in again (code mfa_login_expired)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -4037,6 +4383,23 @@
         "title": "AttachmentRead",
         "description": "A file attached to a task; its bytes come from .../download."
       },
+      "BackupCodes": {
+        "properties": {
+          "backup_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Backup Codes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "backup_codes"
+        ],
+        "title": "BackupCodes",
+        "description": "Shown once: only their hashes are kept."
+      },
       "BoardColumn": {
         "properties": {
           "status": {
@@ -6022,6 +6385,170 @@
           "enabled"
         ],
         "title": "MailStatus"
+      },
+      "MfaConfirm": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "title": "MfaConfirm",
+        "description": "The password, or a code of the app or a backup code: exactly one."
+      },
+      "MfaEnable": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "MfaEnable"
+      },
+      "MfaRequired": {
+        "properties": {
+          "mfa_required": {
+            "type": "boolean",
+            "const": true,
+            "title": "Mfa Required",
+            "default": true
+          },
+          "mfa_token": {
+            "type": "string",
+            "title": "Mfa Token"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mfa_token",
+          "expires_in"
+        ],
+        "title": "MfaRequired",
+        "description": "The password was right; the login finishes with POST /auth/mfa/verify\nand a code, within expires_in seconds."
+      },
+      "MfaSetup": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          },
+          "otpauth_uri": {
+            "type": "string",
+            "title": "Otpauth Uri"
+          }
+        },
+        "type": "object",
+        "required": [
+          "secret",
+          "otpauth_uri"
+        ],
+        "title": "MfaSetup",
+        "description": "The secret for the app, as text and as the address its QR code holds."
+      },
+      "MfaSetupStart": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "MfaSetupStart"
+      },
+      "MfaStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "enabled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled At"
+          },
+          "backup_codes_left": {
+            "type": "integer",
+            "title": "Backup Codes Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "enabled",
+          "enabled_at",
+          "backup_codes_left"
+        ],
+        "title": "MfaStatus",
+        "description": "Whether the second step is on (#210), and whether this server can\nset it up at all (it needs CREDENTIALS_ENCRYPTION_KEY)."
+      },
+      "MfaVerify": {
+        "properties": {
+          "mfa_token": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Mfa Token"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mfa_token",
+          "code"
+        ],
+        "title": "MfaVerify"
       },
       "NoteData": {
         "properties": {

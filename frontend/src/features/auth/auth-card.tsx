@@ -13,7 +13,7 @@ type AuthCardProps = {
   title: string
   description: string
   children: ReactNode
-  footer: ReactNode
+  footer?: ReactNode
 }
 
 /** The centered card that holds the login and register forms. */
@@ -33,7 +33,7 @@ export function AuthCard({
           <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent>{children}</CardContent>
-        <CardFooter className="justify-center">{footer}</CardFooter>
+        {footer && <CardFooter className="justify-center">{footer}</CardFooter>}
       </Card>
     </main>
   )
