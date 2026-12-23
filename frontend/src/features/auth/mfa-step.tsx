@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { FormErrorAlert, SubmitButton } from "@/features/auth/form-parts"
+import { TelegramApproval } from "@/features/auth/telegram-approval"
 import { useAuthForm } from "@/features/auth/use-auth-form"
 import { formErrorFrom } from "@/features/auth/validation"
 import { api, ApiError } from "@/lib/api"
@@ -33,14 +34,19 @@ function attemptsLeft(error: ApiError): number | null {
  * turned two-step login on. A code of the authenticator app, or a backup
  * code, finishes the login with the pending login's token. When that login
  * has expired or is out of attempts, `onExpired` goes back to the password.
+ * With `telegram` the user can confirm it in Telegram instead (#391).
  */
 export function MfaStep({
   token,
+  telegram,
   onExpired,
+  onDenied,
   onCancel,
 }: {
   token: string
+  telegram: boolean
   onExpired: () => void
+  onDenied: () => void
   onCancel: () => void
 }) {
   const [backup, setBackup] = useState(false)
@@ -137,6 +143,13 @@ export function MfaStep({
           label="Verify"
           pendingLabel="Verifying…"
         />
+        {telegram && (
+          <TelegramApproval
+            token={token}
+            onExpired={onExpired}
+            onDenied={onDenied}
+          />
+        )}
         <div className="flex flex-wrap justify-between gap-2">
           <Button
             type="button"
