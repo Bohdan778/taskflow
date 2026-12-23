@@ -121,7 +121,9 @@ export async function autofillSupported(): Promise<boolean> {
     }
   ).isConditionalMediationAvailable
   try {
-    return typeof check === "function" && (await check.call(PublicKeyCredential))
+    return (
+      typeof check === "function" && (await check.call(PublicKeyCredential))
+    )
   } catch {
     return false
   }

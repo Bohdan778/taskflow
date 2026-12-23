@@ -28,7 +28,10 @@ class FakeCredential {
   rawId = bytes(99, 114, 101, 100)
   type = "public-key"
   authenticatorAttachment = "platform"
-  constructor(readonly response: object) {}
+  readonly response: object
+  constructor(response: object) {
+    this.response = response
+  }
   getClientExtensionResults() {
     return {}
   }
@@ -84,7 +87,11 @@ function requestsTo(fetchMock: ReturnType<typeof stubApi>, key: string) {
 const loginOptions = () =>
   json(200, {
     ceremony: "cer-login",
-    options: { challenge: "AQID", rpId: "localhost", userVerification: "required" },
+    options: {
+      challenge: "AQID",
+      rpId: "localhost",
+      userVerification: "required",
+    },
   })
 
 describe("passkey options and answers", () => {
@@ -155,7 +162,10 @@ describe("Sign in with a passkey", () => {
 
   it("offers passkeys in the email field's suggestions where the browser can", async () => {
     conditional = true
-    credentials.get.mockResolvedValue(asserted())
+    let pick: (credential: FakeCredential) => void = () => {}
+    credentials.get.mockReturnValue(
+      new Promise<FakeCredential>((resolve) => (pick = resolve))
+    )
     stubApi({
       "POST /api/v1/auth/passkeys/login/options": loginOptions,
       "POST /api/v1/auth/passkeys/login": () =>
@@ -165,12 +175,14 @@ describe("Sign in with a passkey", () => {
     })
     renderApp("/login")
 
-    await waitFor(() => expect(tokenStore.getToken()).toBe("tok-autofill"))
-    expect(credentials.get.mock.calls[0][0].mediation).toBe("conditional")
-    expect(screen.getByLabelText("Email")).toHaveAttribute(
+    expect(await screen.findByLabelText("Email")).toHaveAttribute(
       "autocomplete",
       "username webauthn"
     )
+    await waitFor(() => expect(credentials.get).toHaveBeenCalled())
+    expect(credentials.get.mock.calls[0][0].mediation).toBe("conditional")
+    pick(asserted())
+    await waitFor(() => expect(tokenStore.getToken()).toBe("tok-autofill"))
   })
 
   it("says nothing when the user closes the dialog", async () => {
@@ -245,7 +257,7 @@ function stubSettings(extra: Record<string, Handler>) {
 const passkey = {
   id: 7,
   name: "Work laptop",
-  created_at: "2026-12-20T10:00:00Z",
+  created_at: "2026-12-20T05:00:00Z",
   last_used_at: null,
   backed_up: true,
 }
@@ -286,7 +298,9 @@ describe("Passkeys in Settings", () => {
       await within(card).findByLabelText("Name (optional)"),
       "Work laptop"
     )
-    await user.click(within(card).getByRole("button", { name: "Add a passkey" }))
+    await user.click(
+      within(card).getByRole("button", { name: "Add a passkey" })
+    )
 
     expect(
       await within(card).findByText(
@@ -368,9 +382,9 @@ describe("Passkeys in Settings", () => {
         within(card).queryByRole("list", { name: "Your passkeys" })
       ).not.toBeInTheDocument()
     )
-    expect(requestsTo(fetchMock, "DELETE /api/v1/auth/passkeys/7")).toHaveLength(
-      1
-    )
+    expect(
+      requestsTo(fetchMock, "DELETE /api/v1/auth/passkeys/7")
+    ).toHaveLength(1)
   })
 
   it("keeps the last way in, and lets Google go while a passkey is left", async () => {

@@ -1,9 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import {
-  creationOptions,
-  registrationJson,
-} from "@/features/auth/passkeys"
+import { creationOptions, registrationJson } from "@/features/auth/passkeys"
 import { api, type components } from "@/lib/api"
 
 export type SignInMethods = components["schemas"]["SignInMethods"]
@@ -121,7 +118,10 @@ export function useRemovePasskey() {
         signInMethodsQueryKey,
         (before) =>
           before
-            ? { ...before, passkeys: before.passkeys.filter((p) => p.id !== id) }
+            ? {
+                ...before,
+                passkeys: before.passkeys.filter((p) => p.id !== id),
+              }
             : before
       )
       void queryClient.invalidateQueries({ queryKey: signInMethodsQueryKey })

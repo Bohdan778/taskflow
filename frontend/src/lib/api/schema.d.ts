@@ -371,8 +371,8 @@ export interface paths {
         };
         /**
          * Read Sign In Methods
-         * @description Whether the user has a password, and the Google account that signs
-         *     them in, if any (#209).
+         * @description Whether the user has a password, the Google account that signs them
+         *     in, if any (#209), and their passkeys (#211).
          */
         get: operations["read_sign_in_methods_api_v1_auth_sign_in_methods_get"];
         put?: never;
@@ -439,10 +439,144 @@ export interface paths {
         /**
          * Unlink Google
          * @description Stop the Google account from signing in (#209); nothing to do when
-         *     none is linked. Refused while the user has no password, so the account
-         *     keeps a way in.
+         *     none is linked. Refused while the user has no password and no passkey
+         *     (#211), so the account keeps a way in.
          */
         delete: operations["unlink_google_api_v1_auth_google_link_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Passkeys
+         * @description The user's passkeys, oldest first (#211).
+         */
+        get: operations["list_passkeys_api_v1_auth_passkeys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/register/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Registration
+         * @description Start adding a passkey (#211): the options for
+         *     navigator.credentials.create and the ceremony to bring back within 5
+         *     minutes. Counts against the user's limit for adding passkeys.
+         */
+        post: operations["start_registration_api_v1_auth_passkeys_register_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Registration
+         * @description Add the passkey the browser made for the ceremony (#211): only for
+         *     the user who started it, once, and while their session lasts. The owner
+         *     gets an email about it.
+         */
+        post: operations["finish_registration_api_v1_auth_passkeys_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/login/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Login
+         * @description Start signing in with a passkey (#211): the options for
+         *     navigator.credentials.get, for any passkey of this site, and the
+         *     ceremony to bring back within 5 minutes. The login page asks for them
+         *     when it opens, so that the browser offers passkeys in the email field.
+         *     Counts against the client address's limit for starting passkey
+         *     ceremonies.
+         */
+        post: operations["start_login_api_v1_auth_passkeys_login_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Login
+         * @description Sign in with the passkey that answered the ceremony (#211): the same
+         *     token as a password login. The user was verified on the device, so it
+         *     counts as two factors. Counts against the client address's login limit,
+         *     as a password login does (#236).
+         */
+        post: operations["finish_login_api_v1_auth_passkeys_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Passkey
+         * @description Stop the passkey from signing in (#211). Refused while it is the
+         *     user's only way in. The passkey stays in the user's password manager or
+         *     key, which only they can delete there.
+         */
+        delete: operations["remove_passkey_api_v1_auth_passkeys__passkey_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2103,6 +2237,51 @@ export interface components {
             z: number;
             data?: components["schemas"]["NoteData"];
         };
+        /** PasskeyLogin */
+        PasskeyLogin: {
+            /** Ceremony */
+            ceremony: string;
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        /** PasskeyRead */
+        PasskeyRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Backed Up */
+            backed_up: boolean;
+        };
+        /** PasskeyRegistration */
+        PasskeyRegistration: {
+            /** Ceremony */
+            ceremony: string;
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name?: string | null;
+        };
+        /** PasskeyStart */
+        PasskeyStart: {
+            /** Ceremony */
+            ceremony: string;
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+        };
         /** PasswordChange */
         PasswordChange: {
             /** Current Password */
@@ -2428,6 +2607,8 @@ export interface components {
             google: components["schemas"]["GoogleAccountRead"] | null;
             /** Google Available */
             google_available: boolean;
+            /** Passkeys */
+            passkeys: components["schemas"]["PasskeyRead"][];
         };
         /**
          * StreakUnit
@@ -3620,12 +3801,240 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The user has no password: set one first (code last_sign_in_method) */
+            /** @description The user has no password and no passkey: set or add one first (code last_sign_in_method) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_passkeys_api_v1_auth_passkeys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRead"][];
+                };
+            };
+        };
+    };
+    start_registration_api_v1_auth_passkeys_register_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyStart"];
+                };
+            };
+            /** @description The user has the most passkeys allowed (code too_many_passkeys) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_registration_api_v1_auth_passkeys_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegistration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRead"];
+                };
+            };
+            /** @description The ceremony expired, was already used, or is another user's (code invalid_passkey_ceremony): start again; The passkey's answer does not hold up: not signed by it, made on another site, or without verifying the user (code passkey_refused) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This passkey was added already (code passkey_taken), or the user has the most passkeys allowed (code too_many_passkeys) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_login_api_v1_auth_passkeys_login_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyStart"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_login_api_v1_auth_passkeys_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            /** @description The ceremony expired, was already used, or is another user's (code invalid_passkey_ceremony): start again; The passkey's answer does not hold up: not signed by it, made on another site, or without verifying the user (code passkey_refused) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No account has this passkey: it was removed, or added on another site (code unknown_passkey) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_passkey_api_v1_auth_passkeys__passkey_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The user has no passkey with this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It is the user's only way in: no password, Google sign-in or other passkey (code last_sign_in_method) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

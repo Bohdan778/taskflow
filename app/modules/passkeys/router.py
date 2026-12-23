@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +16,7 @@ from app.modules.passkeys.schemas import (
     PasskeyStart,
 )
 from app.modules.users.models import User
+from app.schemas.common import PathId
 
 router = APIRouter(prefix="/auth/passkeys", tags=["auth"])
 
@@ -25,7 +28,9 @@ _REFUSED = (
     "The passkey's answer does not hold up: not signed by it, made on another"
     " site, or without verifying the user (code passkey_refused)"
 )
-_NOT_FOUND = {404: {"description": "The user has no passkey with this id"}}
+_NOT_FOUND: dict[int | str, dict[str, Any]] = {
+    404: {"description": "The user has no passkey with this id"}
+}
 
 
 def _invalid_ceremony() -> ApiError:
@@ -205,7 +210,7 @@ async def finish_login(
     },
 )
 async def remove_passkey(
-    passkey_id: int,
+    passkey_id: PathId,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):

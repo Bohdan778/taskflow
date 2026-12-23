@@ -72,10 +72,7 @@ export function PasskeySignIn({ separator }: { separator: boolean }) {
         setRound((n) => n + 1)
       }, AUTOFILL_RENEW_MS)
       try {
-        const token = await signInWithPasskey(
-          "conditional",
-          controller.signal
-        )
+        const token = await signInWithPasskey("conditional", controller.signal)
         if (token) tokenStore.setToken(token)
       } catch (caught) {
         if (controller.signal.aborted) return

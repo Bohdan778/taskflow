@@ -206,7 +206,7 @@ describe("Sign-in methods", () => {
     password: false,
     google: { email: "ann@gmail.com", linked_at: "2026-12-23T00:00:00Z" },
     google_available: true,
-      passkeys: [],
+    passkeys: [],
   }
 
   it("lets a Google-only user set a password, and not remove Google before", async () => {
@@ -259,7 +259,12 @@ describe("Sign-in methods", () => {
   it("starts adding Google from Settings", async () => {
     stubSettings({
       "GET /api/v1/auth/sign-in-methods": () =>
-        json(200, { password: true, google: null, google_available: true, passkeys: [] }),
+        json(200, {
+          password: true,
+          google: null,
+          google_available: true,
+          passkeys: [],
+        }),
       "POST /api/v1/auth/google/link/authorize": () =>
         json(200, { url: GOOGLE_PAGE, binding: "bind-3" }),
     })

@@ -85,9 +85,9 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
     <div className="flex flex-col items-start gap-3">
       <h3 className="font-medium">Passkeys</h3>
       <p className="text-sm text-muted-foreground">
-        Sign in with your fingerprint, face or device PIN instead of a
-        password. A passkey is kept by your password manager, phone or security
-        key, and works only on TaskFlow.
+        Sign in with your fingerprint, face or device PIN instead of a password.
+        A passkey is kept by your password manager, phone or security key, and
+        works only on TaskFlow.
       </p>
       {methods.passkeys.length > 0 && (
         <ul aria-label="Your passkeys" className="flex w-full flex-col gap-2">
