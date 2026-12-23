@@ -23,6 +23,28 @@ test.describe("passkeys", () => {
       password: `E2e-${randomUUID()}`,
     }
     await api("/auth/register", { body: user })
+    // What the browser answered each passkey request, in the step's log: a
+    // refusal is swallowed by the page as a closed dialog.
+    page.on("console", (message) => {
+      if (message.text().startsWith("webauthn")) console.log(message.text())
+    })
+    await page.addInitScript(`
+      const get = navigator.credentials.get.bind(navigator.credentials)
+      navigator.credentials.get = (options) => {
+        const mediation = options && options.mediation
+        console.log("webauthn get " + mediation)
+        return get(options).then(
+          (credential) => {
+            console.log("webauthn get " + mediation + " -> credential")
+            return credential
+          },
+          (error) => {
+            console.log("webauthn get " + mediation + " -> " + error.name + ": " + error.message)
+            throw error
+          }
+        )
+      }
+    `)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send("WebAuthn.enable")
     await cdp.send("WebAuthn.addVirtualAuthenticator", {
