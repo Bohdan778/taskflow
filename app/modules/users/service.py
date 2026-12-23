@@ -39,8 +39,9 @@ class EmailTaken(ValueError):
     """A user with this email already exists."""
 
 
-async def register_user(session: AsyncSession, email: str, password_hash: str) -> User:
-    """Add a user together with its default settings row.
+async def register_user(session: AsyncSession, email: str, password_hash: str | None) -> User:
+    """Add a user together with its default settings row; without a
+    password_hash for one who signs up with Google (#209).
 
     Raises EmailTaken if the email is already registered, in any case."""
     existing = await session.scalar(select(User.id).where(_same_email(email)))

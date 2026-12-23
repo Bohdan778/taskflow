@@ -38,6 +38,12 @@ class PasswordChange(BaseModel):
     new_password: NewPassword
 
 
+class PasswordSet(BaseModel):
+    """A first password for a user who signs in with Google only (#209)."""
+
+    new_password: NewPassword
+
+
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"

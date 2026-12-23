@@ -15,6 +15,7 @@ from app.modules.auth.schemas import (
     PasswordChange,
     PasswordReset,
     PasswordResetRequest,
+    PasswordSet,
     TelegramLogin,
     Token,
     UserCreate,
@@ -138,6 +139,11 @@ async def telegram_login(
     response_model=Token,
     responses={
         400: {"description": "The current password is wrong (error code wrong_password)"},
+        409: {
+            "description": (
+                "The user signs in with Google only: set a password instead (code no_password)"
+            )
+        },
         422: WEAK_PASSWORD,
         **rate_limit.TOO_MANY_REQUESTS,
     },
@@ -164,6 +170,10 @@ async def change_password(
         )
     except auth_service.WrongPassword as e:
         raise ApiError(400, "Current password is incorrect", code="wrong_password") from e
+    except auth_service.NoPassword as e:
+        raise ApiError(
+            409, "This account has no password yet: set one instead", code="no_password"
+        ) from e
     except auth_service.WeakPassword as e:
         # The current password was right: no guess at it, so the count
         # starts again, as after a success, and a few refused new passwords
@@ -176,6 +186,37 @@ async def change_password(
     await rate_limit.clear(limit)
     await auth_service.give_up_google(session, user.id, google)
     return Token(access_token=access_token)
+
+
+@router.post(
+    "/set-password",
+    status_code=204,
+    response_class=Response,
+    responses={
+        409: {"description": "The user has a password already: change it (code has_password)"},
+        422: WEAK_PASSWORD,
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
+)
+async def set_password(
+    data: PasswordSet,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Give a password to a user who signs in with Google only (#209), so
+    that they can log in with the email too, and remove Google later. The
+    rules of registration apply (#207). Sessions stay; the owner gets an
+    email about it. Limited per user as a password change (#236)."""
+    await rate_limit.hit((rate_limit.password_change_per_user(), str(user.id)))
+    try:
+        await auth_service.set_password(session, user, data.new_password)
+    except auth_service.HasPassword as e:
+        raise ApiError(
+            409, "This account has a password already: change it instead", code="has_password"
+        ) from e
+    except auth_service.WeakPassword as e:
+        raise _weak_password("new_password", e) from e
+    await session.commit()
 
 
 @router.post("/logout", status_code=204, response_class=Response)

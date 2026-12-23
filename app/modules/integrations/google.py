@@ -1,13 +1,17 @@
-"""Google's OAuth 2.0 server (#38) and the events of the user's primary
-calendar (#39): the adapter that knows their addresses, parameters and
-answers. Tokens, codes and the client secret are never logged: of a refusal,
-only Google's error code is.
+"""Google's OAuth 2.0 server (#38), the events of the user's primary
+calendar (#39) and signing in with Google (#209, OpenID Connect): the
+adapter that knows their addresses, parameters and answers. Tokens, codes
+and the client secret are never logged: of a refusal, only Google's error
+code is.
 
 Errors: GoogleError is one that may pass (no answer, 5xx, a rate limit), so
 the request is worth sending again later. Its subclasses are not."""
 
 import base64
 import hashlib
+import hmac
+import re
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -21,6 +25,9 @@ from app.modules.integrations.models import EMAIL_MAX
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+# The keys Google signs ID tokens with (#209), which it changes every few days.
+CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 # Events on the calendars the user owns: the narrowest scope that can write to
 # their main calendar. Not the calendars others share with them.
@@ -43,6 +50,11 @@ class AccessRevoked(GoogleError):
 
 class Refused(GoogleError):
     """Google refused the request as it is: sending it again will not help."""
+
+
+class InvalidIdToken(Refused):
+    """The ID token of a sign-in is not one Google made for this sign-in:
+    a bad signature, another client's, expired, or another nonce (#209)."""
 
 
 class IdUnusable(GoogleError):
@@ -73,17 +85,30 @@ class GoogleGrant:
     can_edit_events: bool  # False if the user unticked the calendar
 
 
+@dataclass(frozen=True)
+class GoogleIdentity:
+    """Who signed in with Google (#209), from a verified ID token."""
+
+    account_id: str  # "sub": the same for this account every time
+    email: str | None  # in lower case; None if Google gave none that fits
+    email_verified: bool  # Google says the account owns the address
+
+
+def _challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
 def authorization_url(state: str, verifier: str) -> str:
     """Google's page where the user picks an account and agrees. `verifier`
     is the PKCE secret exchange_code must bring to use the code."""
-    digest = hashlib.sha256(verifier.encode()).digest()
     query = {
         "client_id": settings.GOOGLE_CLIENT_ID,
         "redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "response_type": "code",
         "scope": f"openid email {EVENTS_SCOPE}",
         "state": state,
-        "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+        "code_challenge": _challenge(verifier),
         "code_challenge_method": "S256",
         # A refresh token comes only with offline access, and after the first
         # time only if the user is asked again.
@@ -117,6 +142,139 @@ async def exchange_code(code: str, verifier: str) -> GoogleGrant:
         email=email if isinstance(email, str) and len(email) <= EMAIL_MAX else None,
         can_edit_events=EVENTS_SCOPE in _text(answer, "scope").split(),
     )
+
+
+def login_url(state: str, verifier: str, nonce: str) -> str:
+    """Google's page where the user picks the account to sign in with
+    (#209): only the basic scopes, which Google does not have to verify,
+    and no refresh token, so nothing of the account is kept but who it is.
+    The calendar stays a consent of its own, in Settings."""
+    query = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": settings.GOOGLE_LOGIN_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": _challenge(verifier),
+        "code_challenge_method": "S256",
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    return f"{AUTH_URL}?{urlencode(query)}"
+
+
+async def exchange_login_code(code: str, verifier: str, nonce: str) -> GoogleIdentity:
+    """Who signed in, from the ID token Google gives for the code (#209),
+    checked in full: Google's signature, this client as the audience,
+    Google as the issuer, not expired, and the nonce of this sign-in. Raises
+    CodeRefused, InvalidIdToken, or GoogleError."""
+    status, answer = await _post(
+        TOKEN_URL,
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "code_verifier": verifier,
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "client_secret": settings.GOOGLE_CLIENT_SECRET,
+            "redirect_uri": settings.GOOGLE_LOGIN_REDIRECT_URI,
+        },
+    )
+    if answer.get("error") == "invalid_grant":
+        raise CodeRefused("invalid_grant")
+    if status != 200:
+        raise GoogleError(f"token request: HTTP {status}, {answer.get('error', 'no error code')}")
+    claims = await verify_id_token(_text(answer, "id_token"), nonce)
+    email = claims.get("email")
+    fits = isinstance(email, str) and 0 < len(email) <= EMAIL_MAX and "@" in email
+    return GoogleIdentity(
+        account_id=_text(claims, "sub"),
+        email=email.lower() if fits else None,  # type: ignore[union-attr]
+        email_verified=claims.get("email_verified") is True and fits,
+    )
+
+
+async def verify_id_token(id_token: str, nonce: str) -> dict[str, Any]:
+    """The claims of an ID token Google signed for this client and this
+    sign-in. Raises InvalidIdToken, or GoogleError if Google's keys cannot
+    be had."""
+    try:
+        kid = jwt.get_unverified_header(id_token).get("kid")
+    except jwt.PyJWTError as exc:
+        raise InvalidIdToken("id_token: not a JWT") from exc
+    key = await _signing_key(kid if isinstance(kid, str) else "")
+    try:
+        claims = jwt.decode(
+            id_token,
+            key,
+            algorithms=["RS256"],
+            audience=settings.GOOGLE_CLIENT_ID,
+            issuer=ISSUERS,
+            leeway=60,  # our clock and Google's may differ a little
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
+    except jwt.PyJWTError as exc:
+        raise InvalidIdToken(f"id_token: {type(exc).__name__}") from exc
+    if not isinstance(claims.get("nonce"), str) or not _same(claims["nonce"], nonce):
+        raise InvalidIdToken("id_token: another nonce")
+    return claims
+
+
+def _same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
+# Google's signing keys by id, until `expires` (time.monotonic()): kept as
+# long as Google's Cache-Control allows, fetched again for a key id not
+# among them, but at most once every _REFETCH_AFTER seconds, so made-up key
+# ids cannot make the API hammer Google. Two sign-ins at once may both
+# fetch them: harmless, and no lock to tie to one event loop.
+_keys: dict[str, Any] = {}
+_keys_expire = 0.0
+_keys_fetched = 0.0
+_REFETCH_AFTER = 60.0
+_DEFAULT_KEYS_LIFETIME = 3600.0
+
+
+async def _signing_key(kid: str) -> Any:
+    global _keys, _keys_expire, _keys_fetched
+    now = time.monotonic()
+    stale = now >= _keys_expire
+    unknown = kid not in _keys and now - _keys_fetched >= _REFETCH_AFTER
+    if stale or unknown:
+        keys, lifetime = await _fetch_keys()
+        _keys, _keys_fetched = keys, time.monotonic()
+        _keys_expire = _keys_fetched + lifetime
+    key = _keys.get(kid)
+    if key is None:
+        raise InvalidIdToken("id_token: signed with a key Google does not list")
+    return key
+
+
+async def _fetch_keys() -> tuple[dict[str, Any], float]:
+    try:
+        async with (
+            aiohttp.ClientSession(timeout=_TIMEOUT) as http,
+            http.get(CERTS_URL) as response,
+        ):
+            if response.status != 200:
+                raise GoogleError(f"certs request: HTTP {response.status}")
+            body = await response.json(content_type=None)
+            cache_control = response.headers.get("Cache-Control", "")
+    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+        raise GoogleError(f"certs request: {type(exc).__name__}") from exc
+    try:
+        keys = {k.key_id: k.key for k in jwt.PyJWKSet.from_dict(body).keys if k.key_id}
+    except (jwt.PyJWTError, AttributeError, TypeError) as exc:
+        raise GoogleError("certs request: not a key set") from exc
+    max_age = re.search(r"max-age=(\d+)", cache_control)
+    return keys, float(max_age.group(1)) if max_age else _DEFAULT_KEYS_LIFETIME
+
+
+def forget_keys() -> None:
+    """For tests: the next ID token fetches Google's keys again."""
+    global _keys, _keys_expire, _keys_fetched
+    _keys, _keys_expire, _keys_fetched = {}, 0.0, 0.0
 
 
 async def revoke(refresh_token: str) -> None:
@@ -235,7 +393,9 @@ def _text(answer: dict[str, Any], name: str) -> str:
 
 
 def _claims(id_token: Any) -> dict[str, Any]:
-    """Who signed in. Not verified: it came straight from Google over TLS."""
+    """Who connected the calendar. Not verified: it came straight from
+    Google over TLS, and only names the account. Signing in verifies it in
+    full (verify_id_token)."""
     try:
         return jwt.decode(id_token, options={"verify_signature": False})
     except jwt.PyJWTError:

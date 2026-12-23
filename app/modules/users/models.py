@@ -37,7 +37,9 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(255))
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # None for a user who signed up with Google (#209) and set no password
+    # yet: a password login never succeeds then.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     # Raised by a password change and a logout everywhere (#237): access
     # tokens carry the version they were made with, and only the current one
     # authenticates.

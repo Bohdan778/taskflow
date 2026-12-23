@@ -158,11 +158,18 @@ def no_pwned_passwords(monkeypatch):
 @pytest.fixture
 def google_configured(monkeypatch):
     from app.core.config import settings
-    from tests.google_fake import CLIENT_ID, CLIENT_SECRET, KEY, REDIRECT_URI
+    from tests.google_fake import (
+        CLIENT_ID,
+        CLIENT_SECRET,
+        KEY,
+        LOGIN_REDIRECT_URI,
+        REDIRECT_URI,
+    )
 
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", CLIENT_SECRET)
     monkeypatch.setattr(settings, "GOOGLE_REDIRECT_URI", REDIRECT_URI)
+    monkeypatch.setattr(settings, "GOOGLE_LOGIN_REDIRECT_URI", LOGIN_REDIRECT_URI)
     monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", KEY)
 
 
@@ -179,7 +186,10 @@ async def fake(google_configured, monkeypatch):
         monkeypatch.setattr(google, "TOKEN_URL", str(server.make_url("/token")))
         monkeypatch.setattr(google, "REVOKE_URL", str(server.make_url("/revoke")))
         monkeypatch.setattr(google, "EVENTS_URL", str(server.make_url("/calendar/events")))
+        monkeypatch.setattr(google, "CERTS_URL", str(server.make_url("/certs")))
+        google.forget_keys()  # the keys of this fake, not another test's
         yield fake
+        google.forget_keys()
 
 
 @pytest_asyncio.fixture

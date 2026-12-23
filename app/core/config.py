@@ -13,6 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 CORS_ORIGINS_DEFAULT = "http://localhost:5173"
 GOOGLE_REDIRECT_PATH = "/settings/google-calendar/callback"
 GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173" + GOOGLE_REDIRECT_PATH
+# The page Google sends the browser back to after signing in with Google
+# (#209): an address of its own, not the calendar's.
+GOOGLE_LOGIN_REDIRECT_PATH = "/login/google/callback"
 # Where the links in emails lead (#208) without DOMAIN: the Vite dev server.
 APP_URL_DEFAULT = "http://localhost:5173"
 # ENV=prod (#231): SECRET_KEY at least this long, the length of
@@ -44,6 +47,11 @@ def _derived_addresses(domain: str | None) -> tuple[str, str]:
     if domain:
         return f"https://{domain}", f"https://{domain}{GOOGLE_REDIRECT_PATH}"
     return CORS_ORIGINS_DEFAULT, GOOGLE_REDIRECT_DEFAULT
+
+
+def _derived_login_redirect(domain: str | None) -> str:
+    """GOOGLE_LOGIN_REDIRECT_URI when it is not set (#209)."""
+    return f"{_derived_app_url(domain)}{GOOGLE_LOGIN_REDIRECT_PATH}"
 
 
 def _derived_app_url(domain: str | None) -> str:
@@ -104,6 +112,11 @@ class Settings(BaseSettings):
     # Google Cloud must list exactly this address. Unset: that page on
     # https://DOMAIN, or on http://localhost:5173 without DOMAIN.
     GOOGLE_REDIRECT_URI: str = ""
+    # Signing in with Google (#209) uses the same client, which must also
+    # list this address, the page Google returns to after the sign-in.
+    # Unset: /login/google/callback on https://DOMAIN, or on
+    # http://localhost:5173 without DOMAIN.
+    GOOGLE_LOGIN_REDIRECT_URI: str = ""
     # Rate limits (#236, app/core/rate_limit.py), counted in Redis per window.
     # Over a limit the API answers 429 with Retry-After. If Redis is down the
     # limits are skipped, so an outage does not lock everyone out.
@@ -266,7 +279,7 @@ class Settings(BaseSettings):
     def _cors_strip(cls, v: str) -> str:
         return v.strip()  # CORS_ORIGINS= means unset
 
-    @field_validator("GOOGLE_REDIRECT_URI")
+    @field_validator("GOOGLE_REDIRECT_URI", "GOOGLE_LOGIN_REDIRECT_URI")
     @classmethod
     def _redirect_address(cls, v: str) -> str:
         v = v.strip()  # GOOGLE_REDIRECT_URI= means unset
@@ -297,6 +310,9 @@ class Settings(BaseSettings):
         cors, redirect = _derived_addresses(self.DOMAIN)
         self.CORS_ORIGINS = self.CORS_ORIGINS or cors
         self.GOOGLE_REDIRECT_URI = self.GOOGLE_REDIRECT_URI or redirect
+        self.GOOGLE_LOGIN_REDIRECT_URI = self.GOOGLE_LOGIN_REDIRECT_URI or _derived_login_redirect(
+            self.DOMAIN
+        )
         self.APP_URL = self.APP_URL or _derived_app_url(self.DOMAIN)
         host = self.DOMAIN.partition(":")[0] if self.DOMAIN else "localhost"
         self.MAIL_FROM = self.MAIL_FROM.strip() or f"TaskFlow <noreply@{host}>"
@@ -349,6 +365,13 @@ class Settings(BaseSettings):
             self.GOOGLE_REDIRECT_URI
         ):
             problems.append("GOOGLE_REDIRECT_URI must use https://")
+        login_redirect = self.GOOGLE_LOGIN_REDIRECT_URI
+        if (
+            domain_ok or login_redirect != _derived_login_redirect(self.DOMAIN)
+        ) and _origin_is_local(login_redirect):
+            problems.append("GOOGLE_LOGIN_REDIRECT_URI must not point to localhost")
+        if login_redirect.startswith("http://") and not _origin_is_local(login_redirect):
+            problems.append("GOOGLE_LOGIN_REDIRECT_URI must use https://")
         if (domain_ok or self.APP_URL != _derived_app_url(self.DOMAIN)) and _origin_is_local(
             self.APP_URL
         ):
@@ -370,9 +393,7 @@ class Settings(BaseSettings):
             needed = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CREDENTIALS_ENCRYPTION_KEY")
             missing = [name for name in needed if not getattr(self, name)]
             if missing:
-                raise ValueError(
-                    f"Google Calendar is half configured, missing: {', '.join(missing)}"
-                )
+                raise ValueError(f"Google is half configured, missing: {', '.join(missing)}")
         return self
 
     @property

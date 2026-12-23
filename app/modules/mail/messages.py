@@ -16,6 +16,10 @@ class MailKind(enum.StrEnum):
     VERIFY_EMAIL = "email.verify_email"
     RESET_PASSWORD = "email.reset_password"
     PASSWORD_CHANGED = "email.password_changed"
+    # Signing in with Google (#209): a Google account now signs in to the
+    # account, and an account that had no password got one.
+    GOOGLE_LINKED = "email.google_linked"
+    PASSWORD_SET = "email.password_set"
 
 
 VERIFY_PATH = "/verify-email"
@@ -58,6 +62,25 @@ def _body(kind: MailKind, token: str | None) -> tuple[str, str]:
             f"The link works once, for {_minutes(settings.PASSWORD_RESET_TOKEN_TTL_MINUTES)}."
             " Setting a new password logs you out on every device.\n\n"
             "If it was not you, ignore this email: your password stays as it is.\n",
+        )
+    if kind is MailKind.GOOGLE_LINKED:
+        return (
+            "Google sign-in was added to your TaskFlow account",
+            "Hi,\n\n"
+            "A Google account can now sign in to your TaskFlow account."
+            " You can see which one in Settings, under Sign-in methods.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
+            "Setting it logs out every device and removes the Google sign-in.\n",
+        )
+    if kind is MailKind.PASSWORD_SET:
+        return (
+            "A password was set for your TaskFlow account",
+            "Hi,\n\n"
+            "Your TaskFlow account, which signed in with Google only, now has a password"
+            " too: you can log in with your email and it.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n",
         )
     return (
         "Your TaskFlow password was changed",
