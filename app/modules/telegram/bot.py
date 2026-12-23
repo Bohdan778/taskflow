@@ -40,6 +40,7 @@ from aiogram.types import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.database import INT_MAX
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks import service as task_service
 from app.modules.tasks.models import Task
@@ -146,6 +147,19 @@ _SNOOZE_DATA = re.compile(r"snz:([te]):([1-9][0-9]{0,9}):([0-9]{1,11}):(5|15|60)
 # a 4-byte integer: a 10-digit one beyond _MAX_TASK_ID is a draft gone (#290).
 _DRAFT_DATA = re.compile(r"qd:([1-9][0-9]{0,9}):([cx])")
 DRAFT_GONE = "Draft not found. Send the text again."
+# Under the question about a login (#391): one of its numbers, or No.
+_LOGIN_DATA = re.compile(r"mfa:([1-9][0-9]{0,9}):([1-9][0-9]|x)")
+LOGIN_REQUEST = (
+    "<b>Is this you logging in to TaskFlow?</b>\n"
+    "Tap the number shown on the login page. Never tap a number someone sends you."
+)
+LOGIN_CONFIRMED = "✅ Login confirmed. Go back to the login page."
+LOGIN_DENIED = "🚫 Login cancelled. Whoever tried it knows your password. Change it now: {link}"
+LOGIN_WRONG_NUMBER = (
+    "🚫 That was not the number on the login page, so the login was cancelled. "
+    "If you were not logging in, change your password: {link}"
+)
+LOGIN_GONE = "This login request is no longer active."
 CANCELLED = "Cancelled."
 # Not ✅ (#203 asks for it): a bot may react only with Telegram's standard
 # reactions, and ✅ is not one of them.
@@ -314,6 +328,16 @@ def _markup(rows: list[list[InlineKeyboardButton]]) -> InlineKeyboardMarkup | No
 async def _projects(session: AsyncSession, user_id: int, tasks: Sequence[Task]) -> dict[int, str]:
     ids = {t.project_id for t in tasks if t.project_id is not None}
     return await service.project_names(session, user_id, ids)
+
+
+def login_request_reply(request_id: int, choices: Sequence[int]) -> Reply:
+    """The question about a login (#391). The message does not tell which
+    number is right: the login page shows it."""
+    numbers = [
+        InlineKeyboardButton(text=str(n), callback_data=f"mfa:{request_id}:{n}") for n in choices
+    ]
+    no = InlineKeyboardButton(text="No, it's not me", callback_data=f"mfa:{request_id}:x")
+    return Reply(LOGIN_REQUEST, _markup([numbers, [no]]))
 
 
 # --- replies -----------------------------------------------------------------
@@ -1050,7 +1074,9 @@ async def _edit_buttons(
 def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
     """A dispatcher with the bot's handlers; `sessions` opens a database
     session per update."""
-    # Here, not at the top: reminders.service imports this module.
+    # Here, not at the top: reminders.service imports this module, and so
+    # does mfa.service, through the emails.
+    from app.modules.mfa import service as mfa
     from app.modules.reminders import service as reminders
 
     router = Router(name="telegram")
@@ -1154,6 +1180,10 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         if draft is not None and callback.message is not None:
             await on_draft(callback, bot, int(draft[1]), create=draft[2] == "c")
             return
+        login = _LOGIN_DATA.fullmatch(data)
+        if login is not None and callback.message is not None:
+            await on_login(callback, bot, int(login[1]), login[2])
+            return
         snooze = _SNOOZE_DATA.fullmatch(data)
         if snooze is not None and int(snooze[4]) in SNOOZE_MINUTES[snooze[1]]:
             await on_snooze(callback, bot, snooze)
@@ -1197,6 +1227,33 @@ def create_dispatcher(sessions: async_sessionmaker[AsyncSession]) -> Dispatcher:
         elif text is not None:
             # A list sent before #200 (done:<id>): a new message, the list stays.
             await bot.send_message(callback.message.chat.id, text, parse_mode=HTML)
+
+    async def on_login(callback: CallbackQuery, bot: Bot, request_id: int, pressed: str) -> None:
+        """An answer to the question about a login (#391). The login page
+        gets the token, when it next asks; the bot never sees it."""
+        assert callback.message is not None
+        answer, link = mfa.TelegramAnswer.GONE, ""
+        async with sessions() as session:
+            if request_id <= INT_MAX:  # else a forged id: no request has it
+                number = None if pressed == "x" else int(pressed)
+                answer = await mfa.answer_telegram(
+                    session, callback.from_user.id, request_id, number
+                )
+                await session.commit()
+                link = await mfa.password_link(session, callback.from_user.id)
+        gone = answer is mfa.TelegramAnswer.GONE
+        with suppress(TelegramAPIError):  # stored already: see on_button
+            await callback.answer(LOGIN_GONE if gone else None)
+        if gone:
+            # The text stays: a double tap must not write over "confirmed".
+            await _edit_buttons(bot, callback.message, None)
+            return
+        text = {
+            mfa.TelegramAnswer.APPROVED: LOGIN_CONFIRMED,
+            mfa.TelegramAnswer.DENIED: LOGIN_DENIED,
+            mfa.TelegramAnswer.WRONG_NUMBER: LOGIN_WRONG_NUMBER,
+        }[answer]
+        await _edit(bot, callback.message, Reply(text.format(link=_esc(link))))
 
     async def on_draft(callback: CallbackQuery, bot: Bot, draft_id: int, *, create: bool) -> None:
         """Create or Cancel under a draft (#203). The draft is gone after

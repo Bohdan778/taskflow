@@ -159,7 +159,7 @@ async def login(session: AsyncSession, email: str, password: str) -> str | MfaPe
     if needs_rehash(user.password_hash):
         await _rehash(session, user, password)
     if await mfa.is_enabled(session, user.id):
-        return await mfa.start_login(session, user)
+        return await mfa.start_login(session, user, by_password=True)
     return create_access_token(user.id, user.token_version)
 
 
@@ -183,7 +183,7 @@ async def telegram_login(session: AsyncSession, init_data: str) -> str | MfaPend
     if user is None:
         raise TelegramNotLinked
     if await mfa.is_enabled(session, user.id):
-        return await mfa.start_login(session, user)
+        return await mfa.start_login(session, user, by_password=False)
     return create_access_token(user.id, user.token_version)
 
 
