@@ -28,7 +28,8 @@ _NOT_CONFIGURED: dict[int | str, dict[str, Any]] = {
 _EXPIRED = {
     "description": (
         "The sign-in expired, was already used, or was started in another browser"
-        " or by another user (error code invalid_google_sign_in)"
+        " or by another user (error code invalid_google_sign_in); Google's ID token"
+        " is not one made for this sign-in (error code invalid_google_token)"
     )
 }
 _GOOGLE_DOWN = {"description": "Google did not answer as expected"}
@@ -44,6 +45,14 @@ def _expired() -> ApiError:
         400,
         "This Google sign-in has expired or was already used. Try again.",
         code="invalid_google_sign_in",
+    )
+
+
+def _token_refused() -> ApiError:
+    return ApiError(
+        400,
+        "Google's answer could not be verified. Try again.",
+        code="invalid_google_token",
     )
 
 
@@ -154,6 +163,8 @@ async def finish_google_login(
             "The account with this email signs in with another Google account.",
             code="google_mismatch",
         ) from exc
+    except service.InvalidIdToken as exc:
+        raise _token_refused() from exc
     except service.GoogleError as exc:
         raise _google_down() from exc
     await session.commit()
@@ -233,6 +244,8 @@ async def finish_google_link(
             "Your account already signs in with a Google account. Remove it first.",
             code="google_already_linked",
         ) from exc
+    except service.InvalidIdToken as exc:
+        raise _token_refused() from exc
     except service.GoogleError as exc:
         raise _google_down() from exc
     await session.commit()

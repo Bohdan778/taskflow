@@ -63,6 +63,7 @@ _USER_EMAIL_MAX = 255
 
 CodeRefused = google.CodeRefused
 GoogleError = google.GoogleError
+InvalidIdToken = google.InvalidIdToken
 SessionEnded = user_service.SessionEnded
 
 
@@ -156,6 +157,10 @@ async def _identify(code: str, verifier: str, nonce: str) -> google.GoogleIdenti
     try:
         return await google.exchange_login_code(code, verifier, nonce)
     except google.CodeRefused:
+        raise
+    except google.InvalidIdToken as exc:
+        # Not an outage: a token not made for this sign-in. Worth a look.
+        logger.warning("Google sign-in refused, ID token not valid: %s", exc)
         raise
     except google.GoogleError as exc:
         logger.warning("Google sign-in failed: %s", exc)

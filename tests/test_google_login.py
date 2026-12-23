@@ -393,7 +393,8 @@ async def test_an_id_token_not_made_for_this_sign_in_is_refused(client, fake, db
     fake.odd_claims = claims
     r = await _sign_in(client, fake)
 
-    assert r.status_code == 502
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "invalid_google_token"
     assert await _links(db_engine) == []
 
 
@@ -401,7 +402,8 @@ async def test_an_id_token_with_a_forged_signature_is_refused(client, fake, db_e
     fake.forge = True
     r = await _sign_in(client, fake)
 
-    assert r.status_code == 502
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "invalid_google_token"
     assert await _links(db_engine) == []
 
 
