@@ -16,7 +16,7 @@ password rules (#207), re-exported so that the auth router depends on this
 service only."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, exists, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -163,7 +163,10 @@ async def telegram_login(session: AsyncSession, init_data: str) -> str:
     token configured."""
     assert settings.TELEGRAM_BOT_TOKEN is not None
     telegram_user_id = telegram_service.checked_telegram_user_id(
-        init_data, bot_token=settings.TELEGRAM_BOT_TOKEN, now=datetime.now(UTC)
+        init_data,
+        bot_token=settings.TELEGRAM_BOT_TOKEN,
+        now=datetime.now(UTC),
+        max_age=timedelta(minutes=settings.TELEGRAM_INIT_DATA_MAX_AGE_MINUTES),
     )
     user_id = await telegram_service.linked_user_id(session, telegram_user_id)
     user = await session.get(User, user_id) if user_id is not None else None

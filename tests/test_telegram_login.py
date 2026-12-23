@@ -35,11 +35,20 @@ def fields(*, user_id: int = 777, at: datetime = NOW, user: str | None = None) -
 
 
 def check(init_data: str) -> int:
-    return checked_telegram_user_id(init_data, bot_token=BOT_TOKEN, now=NOW)
+    return checked_telegram_user_id(
+        init_data, bot_token=BOT_TOKEN, now=NOW, max_age=timedelta(minutes=60)
+    )
 
 
 def test_signed_fresh_init_data_gives_the_user_id():
     assert check(sign(BOT_TOKEN, fields())) == 777
+
+
+def test_signature_field_is_part_of_the_hash():
+    # Newer clients also send `signature` (Ed25519, for third parties). For the
+    # bot's own check it is a field like any other: Telegram's hash covers it.
+    signed = sign(BOT_TOKEN, {**fields(), "signature": "c2lnbmF0dXJl-_" * 6})
+    assert check(signed) == 777
 
 
 def test_forged_hash_is_refused():
@@ -104,11 +113,28 @@ def test_malformed_is_refused(init_data):
         check(init_data)
 
 
-def test_max_age_setting_bounds():
+def test_too_deeply_nested_user_is_refused():
+    # Far past the depth any Python version's json reads (RecursionError).
+    nested = '{"id": 777, "first_name": "Ann", "x": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    with pytest.raises(InvalidInitData):
+        check(sign(BOT_TOKEN, fields(user=nested)))
+
+
+# The library also reads auth_date as an ISO date; this one is NOW, no timezone.
+NAIVE_AUTH_DATE = "2026-12-22T12:00:00"
+
+
+def test_auth_date_without_timezone_is_refused():
+    with pytest.raises(InvalidInitData):
+        check(sign(BOT_TOKEN, {**fields(), "auth_date": NAIVE_AUTH_DATE}))
+
+
+def test_max_age_setting_bounds(monkeypatch):
     from pydantic import ValidationError
 
     from app.core.config import Settings
 
+    monkeypatch.delenv("TELEGRAM_INIT_DATA_MAX_AGE_MINUTES", raising=False)
     assert Settings(_env_file=None).TELEGRAM_INIT_DATA_MAX_AGE_MINUTES == 60
     for minutes in (0, 1441):
         with pytest.raises(ValidationError, match="TELEGRAM_INIT_DATA_MAX_AGE_MINUTES"):
@@ -166,6 +192,31 @@ async def test_forged_signature_gets_401(client, db_engine, user, bot_configured
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "invalid_init_data"
     assert "access_token" not in r.text
+
+
+async def test_signed_but_unreadable_gets_401(client, bot_configured):
+    signed = sign(BOT_TOKEN, {**fields(), "auth_date": NAIVE_AUTH_DATE})
+
+    r = await client.post(URL, json={"init_data": signed})
+
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "invalid_init_data"
+
+
+async def test_max_age_is_the_setting(client, db_engine, user, bot_configured, monkeypatch):
+    from app.core.config import settings
+
+    await _link(db_engine, user["id"])
+    signed = sign(BOT_TOKEN, fields(at=datetime.now(UTC) - timedelta(minutes=45)))
+
+    monkeypatch.setattr(settings, "TELEGRAM_INIT_DATA_MAX_AGE_MINUTES", 50)
+    within = await client.post(URL, json={"init_data": signed})
+    monkeypatch.setattr(settings, "TELEGRAM_INIT_DATA_MAX_AGE_MINUTES", 40)
+    too_old = await client.post(URL, json={"init_data": signed})
+
+    assert within.status_code == 200, within.text
+    assert too_old.status_code == 401
+    assert too_old.json()["error"]["code"] == "invalid_init_data"
 
 
 async def test_not_linked_gets_403(client, db_engine, user, bot_configured):
