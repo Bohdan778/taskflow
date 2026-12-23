@@ -1426,7 +1426,7 @@
             "description": "The pending login is unknown or expired (code mfa_login_expired)"
           },
           "409": {
-            "description": "Telegram cannot confirm this login: none is linked, or the login began in the Mini App (code telegram_unavailable_for_login); or this login was sent there already (code telegram_already_asked)"
+            "description": "Telegram cannot confirm this login: none is linked, or the login began in the Mini App (code telegram_unavailable_for_login); or this login was refused there, or Telegram did not take it (code telegram_already_asked)"
           },
           "503": {
             "description": "Telegram did not take the message, or the user blocked the bot (code telegram_unreachable). A code still finishes the login."

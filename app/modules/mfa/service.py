@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlencode
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -151,7 +151,8 @@ class NoTelegram(Exception):
 
 
 class AlreadyAsked(Exception):
-    """This pending login was sent to Telegram already."""
+    """This pending login was sent to Telegram and refused there, or
+    Telegram did not take the message: it is not sent again."""
 
 
 class LoginDenied(Exception):
@@ -566,6 +567,7 @@ class TelegramRequest:
     number: int
     choices: tuple[int, ...]  # the number and two others, in random order
     expires_in: int  # seconds
+    new: bool  # whether to send the message: a repeated request finds it sent
 
 
 class TelegramAnswer(enum.StrEnum):
@@ -583,7 +585,9 @@ async def _telegram_account(session: AsyncSession, user_id: int) -> TelegramAcco
 
 async def request_telegram(session: AsyncSession, token: str) -> TelegramRequest:
     """Note that the bot asks the owner about this pending login; the caller
-    commits, then sends the message, so a quick tap finds the request.
+    commits, then sends the message, so a quick tap finds the request, and
+    calls close_telegram_request if that fails. Asked again, it gives the
+    same number, for a page that lost the first answer, and no new message.
     Raises InvalidLogin, NoTelegram, AlreadyAsked, or TooManyFailures."""
     now = datetime.now(UTC)
     _, pending, user = await _locked_login(session, token, now)
@@ -591,10 +595,20 @@ async def request_telegram(session: AsyncSession, token: str) -> TelegramRequest
     if account is None or not pending.by_password:
         raise NoTelegram
     asked = await session.scalar(
-        select(TelegramLoginRequest.id).where(TelegramLoginRequest.login_hash == pending.token_hash)
+        select(TelegramLoginRequest).where(TelegramLoginRequest.login_hash == pending.token_hash)
     )
+    expires_in = max(int((pending.expires_at - now).total_seconds()), 1)
     if asked is not None:
-        raise AlreadyAsked
+        if asked.approved is False:
+            raise AlreadyAsked
+        return TelegramRequest(
+            id=asked.id,
+            chat_id=account.chat_id,
+            number=asked.number,
+            choices=(),
+            expires_in=expires_in,
+            new=False,
+        )
     await _check_requests(session, user.id, now)
 
     numbers = secrets.SystemRandom().sample(range(10, 100), 3)
@@ -612,7 +626,20 @@ async def request_telegram(session: AsyncSession, token: str) -> TelegramRequest
         chat_id=account.chat_id,
         number=request.number,
         choices=tuple(numbers),
-        expires_in=max(int((pending.expires_at - now).total_seconds()), 1),
+        expires_in=expires_in,
+        new=True,
+    )
+
+
+async def close_telegram_request(session: AsyncSession, request_id: int) -> None:
+    """Telegram did not take the message, or not in time: if it comes all
+    the same, a tap changes nothing. The login waits for a code, and the
+    request still counts towards the limits."""
+    await session.execute(
+        update(TelegramLoginRequest)
+        .where(TelegramLoginRequest.id == request_id, TelegramLoginRequest.approved.is_(None))
+        .values(approved=False)
+        .execution_options(synchronize_session=False)
     )
 
 

@@ -110,5 +110,6 @@ class TelegramLoginRequest(Base):
     telegram_user_id: Mapped[int] = mapped_column(BigInteger)
     # The number the login page shows, for the user to tap in the message.
     number: Mapped[int] = mapped_column(SmallInteger)
-    approved: Mapped[bool | None] = mapped_column(default=None)  # None: no answer yet
+    # None: no answer yet. False too when Telegram did not take the message.
+    approved: Mapped[bool | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

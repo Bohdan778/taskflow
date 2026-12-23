@@ -4672,7 +4672,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Telegram cannot confirm this login: none is linked, or the login began in the Mini App (code telegram_unavailable_for_login); or this login was sent there already (code telegram_already_asked) */
+            /** @description Telegram cannot confirm this login: none is linked, or the login began in the Mini App (code telegram_unavailable_for_login); or this login was refused there, or Telegram did not take it (code telegram_already_asked) */
             409: {
                 headers: {
                     [name: string]: unknown;

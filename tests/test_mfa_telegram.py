@@ -295,11 +295,30 @@ async def test_without_a_link_or_a_bot_there_is_nothing_to_ask(
         await _ask(sessions, token)
 
 
-async def test_a_login_asks_once(client, owner, sessions):
+async def test_asking_again_gives_the_same_number_without_a_new_message(client, owner, sessions):
+    """The page's first request may lose its answer: the message is there,
+    and only the number is missing."""
     token = await _pending(client)
-    await _ask(sessions, token)
+    asked = await _ask(sessions, token)
+    assert asked.new
+    for _ in range(4):  # over the limit of messages: none goes out
+        again = await _ask(sessions, token)
+        assert (again.id, again.number, again.new) == (asked.id, asked.number, False)
+    assert await _answer(sessions, asked.id, asked.number) is TelegramAnswer.APPROVED
+
+
+async def test_a_message_that_failed_is_closed(client, owner, sessions):
+    token = await _pending(client)
+    asked = await _ask(sessions, token)
+    async with sessions() as s:
+        await service.close_telegram_request(s, asked.id)
+        await s.commit()
     with pytest.raises(service.AlreadyAsked):
         await _ask(sessions, token)
+    # It came after all: neither tap ends the login its owner has a code for.
+    assert await _answer(sessions, asked.id, None) is TelegramAnswer.GONE
+    assert await _answer(sessions, asked.id, asked.number) is TelegramAnswer.GONE
+    assert (await _verify(client, token, owner["codes"][0])).status_code == 200
 
 
 async def test_a_made_up_login_cannot_ask_or_collect(client, owner, sessions):
@@ -492,7 +511,7 @@ def _use(monkeypatch, telegram: FakeTelegram) -> FakeTelegram:
 
 
 REQUEST = service.TelegramRequest(
-    id=7, chat_id=TELEGRAM_ID, number=41, choices=(41, 12, 86), expires_in=300
+    id=7, chat_id=TELEGRAM_ID, number=41, choices=(41, 12, 86), expires_in=300, new=True
 )
 
 
@@ -615,9 +634,10 @@ async def test_the_server_refuses_telegram_for_a_mini_app_login(client, owner, t
 
 async def test_asking_twice_and_asking_for_nothing(client, owner, telegram):
     token = await _pending(client)
-    await _ask_api(client, token)
-    r = await _ask_api(client, token)
-    assert (r.status_code, _code(r)) == (409, "telegram_already_asked")
+    first = await _ask_api(client, token)
+    again = await _ask_api(client, token)
+    assert again.status_code == 200
+    assert again.json()["number"] == first.json()["number"]
     assert len(telegram.sent()) == 1
     for call in (_ask_api, _status):
         r = await call(client, "made-up")
@@ -640,11 +660,17 @@ async def test_the_limit_of_messages_holds_without_redis(client, owner, telegram
     assert (await _verify(client, token, owner["codes"][0])).status_code == 200
 
 
-async def test_telegram_down_leaves_the_code(client, owner, monkeypatch):
+async def test_telegram_down_leaves_the_code(client, owner, sessions, monkeypatch):
     _use(monkeypatch, FailingTelegram(lambda m: TelegramForbiddenError(m, "Forbidden")))
     token = await _pending(client)
     r = await _ask_api(client, token)
     assert (r.status_code, _code(r)) == (503, "telegram_unreachable")
+    # It may have come all the same, too late: a No there changes nothing.
+    async with sessions() as s:
+        request_id = await s.scalar(select(TelegramLoginRequest.id))
+    assert await _answer(sessions, request_id, None) is TelegramAnswer.GONE
+    r = await _ask_api(client, token)
+    assert (r.status_code, _code(r)) == (409, "telegram_already_asked")
     assert (await _verify(client, token, owner["codes"][0])).status_code == 200
 
 

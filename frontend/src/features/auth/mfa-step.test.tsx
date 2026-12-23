@@ -409,6 +409,20 @@ describe("Confirming a login in Telegram (#391)", () => {
     await screen.findByRole("heading", { level: 1, name: "Dashboard" })
   })
 
+  it("gets the number on another press when the first answer was lost", async () => {
+    let first = true
+    stubTelegram(() => {
+      if (!first) return asked()
+      first = false
+      throw new TypeError("Failed to fetch")
+    })
+    const user = await logInWithPassword()
+    await user.click(button()!)
+    await screen.findByRole("alert")
+    await user.click(button()!)
+    expect(await screen.findByText("47")).toBeInTheDocument()
+  })
+
   it("stops asking after Back to login", async () => {
     const { count } = stubTelegram(asked)
     const user = await logInWithPassword(fakeTimerUser())

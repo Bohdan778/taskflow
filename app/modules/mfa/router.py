@@ -318,7 +318,7 @@ async def _login_succeeded(user: User, ip: str) -> None:
             "description": (
                 "Telegram cannot confirm this login: none is linked, or the login began in"
                 " the Mini App (code telegram_unavailable_for_login); or this login was"
-                " sent there already (code telegram_already_asked)"
+                " refused there, or Telegram did not take it (code telegram_already_asked)"
             )
         },
         503: {
@@ -351,14 +351,17 @@ async def ask_in_telegram(
         ) from e
     except service.AlreadyAsked as e:
         raise ApiError(
-            409, "This login was sent to Telegram already", code="telegram_already_asked"
+            409, "This login cannot be sent to Telegram again", code="telegram_already_asked"
         ) from e
     except service.TooManyFailures as e:
         raise rate_limit.RateLimited(e.retry_after) from e
     await session.commit()  # before the message: a tap may come at once
     try:
-        await send_login_request(asked)
+        if asked.new:
+            await send_login_request(asked)
     except TelegramUnavailable as e:
+        await service.close_telegram_request(session, asked.id)
+        await session.commit()
         raise ApiError(
             503,
             "Telegram did not take the message. Use a code instead.",
