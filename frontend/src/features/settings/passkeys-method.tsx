@@ -1,5 +1,5 @@
 import { KeyRoundIcon } from "lucide-react"
-import { useId, useState, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import {
@@ -68,6 +68,16 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
   const add = useAddPasskey()
   const supported = passkeysSupported()
   const otherWayIn = methods.password || methods.google !== null
+  // A removed passkey's row goes with its dialog, and focus would fall to
+  // <body>: it moves to Add a passkey once the list shows the removal.
+  const addButton = useRef<HTMLButtonElement>(null)
+  const focusAdd = useRef(false)
+  const count = methods.passkeys.length
+  useEffect(() => {
+    if (!focusAdd.current) return
+    focusAdd.current = false
+    addButton.current?.focus()
+  }, [count])
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -96,6 +106,7 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
               key={passkey.id}
               passkey={passkey}
               removable={otherWayIn || methods.passkeys.length > 1}
+              onRemoving={() => (focusAdd.current = true)}
             />
           ))}
         </ul>
@@ -117,7 +128,12 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <Button type="submit" variant="outline" disabled={add.isPending}>
+          <Button
+            ref={addButton}
+            type="submit"
+            variant="outline"
+            disabled={add.isPending}
+          >
             {add.isPending ? (
               <Spinner data-icon="inline-start" aria-hidden="true" />
             ) : (
@@ -146,9 +162,12 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
 function PasskeyRow({
   passkey,
   removable,
+  onRemoving,
 }: {
   passkey: Passkey
   removable: boolean
+  /** Before the removal, which unmounts the row. */
+  onRemoving: () => void
 }) {
   const [asking, setAsking] = useState(false)
   const remove = useRemovePasskey()
@@ -206,9 +225,10 @@ function PasskeyRow({
             <AlertDialogAction
               variant="destructive"
               disabled={remove.isPending}
-              onClick={() =>
+              onClick={() => {
+                onRemoving()
                 remove.mutate(passkey.id, { onSuccess: () => setAsking(false) })
-              }
+              }}
             >
               {remove.isPending && (
                 <Spinner data-icon="inline-start" aria-hidden="true" />

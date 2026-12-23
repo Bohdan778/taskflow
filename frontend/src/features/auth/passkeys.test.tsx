@@ -466,6 +466,12 @@ describe("Passkeys in Settings", () => {
     expect(
       requestsTo(fetchMock, "DELETE /api/v1/auth/passkeys/7")
     ).toHaveLength(1)
+    // Not lost to <body> with the removed row.
+    await waitFor(() =>
+      expect(
+        within(card).getByRole("button", { name: "Add a passkey" })
+      ).toHaveFocus()
+    )
   })
 
   it("keeps the last way in, and lets Google go while a passkey is left", async () => {
