@@ -38,9 +38,10 @@ function minutesLeft(deadline: number): string {
 
 /**
  * Linking the user's Telegram (#30). Connect Telegram asks for the password
- * (#401), then for a one-time link to the bot; the user opens it, presses Start, and the bot links the
- * account. Meanwhile the card asks for the status every few seconds and
- * shows the account once it is linked. The link is dropped when it expires.
+ * (#401), then for a one-time link to the bot; the user opens it, presses
+ * Start, and the bot links the account. Meanwhile the card asks for the
+ * status every few seconds and shows the account once it is linked. The link
+ * is dropped when it expires.
  */
 export function TelegramCard() {
   const titleId = useId()
