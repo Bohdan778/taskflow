@@ -33,7 +33,11 @@ test.describe("passkeys", () => {
     page.on("console", (message) => {
       if (message.text().startsWith("webauthn")) console.log(message.text())
     })
+    // The email field's offer needs the browser's autofill list, which a
+    // test cannot pick from: this scenario takes the button, with the offer
+    // off so that no request of it is pending (vitest covers the offer).
     await page.addInitScript(`
+      PublicKeyCredential.isConditionalMediationAvailable = async () => false
       const get = navigator.credentials.get.bind(navigator.credentials)
       navigator.credentials.get = (options) => {
         const mediation = options && options.mediation
@@ -52,16 +56,19 @@ test.describe("passkeys", () => {
     `)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send("WebAuthn.enable")
-    await cdp.send("WebAuthn.addVirtualAuthenticator", {
-      options: {
-        protocol: "ctap2",
-        transport: "internal",
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    })
+    const { authenticatorId } = await cdp.send(
+      "WebAuthn.addVirtualAuthenticator",
+      {
+        options: {
+          protocol: "ctap2",
+          transport: "internal",
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
+      }
+    )
 
     await page.goto(`${PASSKEY_URL}/login`)
     await page.getByLabel("Email").fill(user.email)
@@ -89,6 +96,14 @@ test.describe("passkeys", () => {
       page.getByRole("heading", { name: "Login", exact: true })
     ).toBeVisible()
     await snap(page, testInfo, "login-passkey")
+
+    const { credentials } = await cdp.send("WebAuthn.getCredentials", {
+      authenticatorId,
+    })
+    console.log(
+      `webauthn authenticator holds ${credentials.length} passkey(s), resident: ${credentials.map((c) => c.isResidentCredential).join(",")}`
+    )
+    expect(credentials).toHaveLength(1)
 
     // No email and no password: the browser finds the account's passkey.
     await page.getByRole("button", { name: "Sign in with a passkey" }).click()
