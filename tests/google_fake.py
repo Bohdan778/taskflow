@@ -40,8 +40,10 @@ class FakeGoogle:
     granted: str | None = None
     # Answer every request with this status and a page that is not JSON.
     broken: int | None = None
-    # Whether Google says the account owns the address (#209).
+    # Whether Google says the account owns the address (#209), and the
+    # Google Workspace domain of the account, if any.
     email_verified: bool = True
+    hosted_domain: str | None = None
     # Fields to answer with instead of the right ones.
     odd: dict[str, object] = field(default_factory=dict)
     # Claims of the ID token to put instead of the right ones (#209).
@@ -108,6 +110,7 @@ class FakeGoogle:
             "exp": now + 3600,
             **({"email": self.email, "email_verified": self.email_verified} if self.email else {}),
             **({"nonce": asked["nonce"]} if "nonce" in asked else {}),
+            **({"hd": self.hosted_domain} if self.hosted_domain else {}),
         }
         claims = {k: v for k, v in (claims | self.odd_claims).items() if v is not None}
         key = OTHER_KEY if self.forge else SIGNING_KEY

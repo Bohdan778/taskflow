@@ -28,6 +28,7 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 # The keys Google signs ID tokens with (#209), which it changes every few days.
 CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 ISSUERS = ("https://accounts.google.com", "accounts.google.com")
+GMAIL_DOMAINS = ("@gmail.com", "@googlemail.com")
 EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 # Events on the calendars the user owns: the narrowest scope that can write to
 # their main calendar. Not the calendars others share with them.
@@ -92,6 +93,11 @@ class GoogleIdentity:
     account_id: str  # "sub": the same for this account every time
     email: str | None  # in lower case; None if Google gave none that fits
     email_verified: bool  # Google says the account owns the address
+    # Whether Google is the authority for the address: a Gmail address, or
+    # one of a Google Workspace domain (the "hd" claim). Of any other address
+    # Google checked once that the account received mail there, which can be
+    # long ago: the mailbox may belong to someone else by now.
+    email_authoritative: bool
 
 
 def _challenge(verifier: str) -> str:
@@ -191,6 +197,11 @@ async def exchange_login_code(code: str, verifier: str, nonce: str) -> GoogleIde
         account_id=_text(claims, "sub"),
         email=email.lower() if fits else None,  # type: ignore[union-attr]
         email_verified=claims.get("email_verified") is True and fits,
+        email_authoritative=fits
+        and (
+            email.lower().endswith(GMAIL_DOMAINS)  # type: ignore[union-attr]
+            or (isinstance(claims.get("hd"), str) and bool(claims["hd"]))
+        ),
     )
 
 

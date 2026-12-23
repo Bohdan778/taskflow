@@ -92,7 +92,8 @@ async def authorize_google_login(request: Request):
                 "An account has this email but never confirmed it (code"
                 " account_not_confirmed), or signs in with another Google account"
                 " (code google_mismatch), or removed Google sign-in, which only"
-                " Settings adds again (code google_removed); Google gave no email it"
+                " Settings adds again (code google_removed), or has an email Google is"
+                " not the authority for (code google_link_from_settings); Google gave no email it"
                 " says the account owns (code google_email_unverified)"
             )
         },
@@ -129,6 +130,13 @@ async def finish_google_login(
             "An account with this email already exists, but its email was never confirmed."
             " Log in with the password, confirm the email, then add Google in Settings.",
             code="account_not_confirmed",
+        ) from exc
+    except service.LinkFromSettings as exc:
+        raise ApiError(
+            409,
+            "An account with this email already exists. Log in with the password,"
+            " then add Google in Settings.",
+            code="google_link_from_settings",
         ) from exc
     except service.GoogleRemoved as exc:
         raise ApiError(

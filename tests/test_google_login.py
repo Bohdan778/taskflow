@@ -227,6 +227,38 @@ async def test_an_account_whose_address_nobody_confirmed_is_not_linked(client, f
     assert await _links(db_engine) == []
 
 
+async def test_an_address_google_is_not_the_authority_for_is_linked_only_from_settings(
+    client, fake, sessions, db_engine
+):
+    """Google checked that address's mailbox once, maybe long ago; it may be
+    the TaskFlow user's by now."""
+    owner = await _password_user(client, email="ann@example.com")
+    await _verify(sessions, owner["id"])
+    fake.email = "ann@example.com"
+
+    r = await _sign_in(client, fake)
+
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "google_link_from_settings"
+    assert await _links(db_engine) == []
+    assert (await _link(client, fake, owner)).status_code == 200
+
+
+async def test_a_google_workspace_address_is_linked_by_email(client, fake, sessions):
+    owner = await _password_user(client, email="ann@example.com")
+    await _verify(sessions, owner["id"])
+    fake.email, fake.hosted_domain = "ann@example.com", "example.com"
+
+    r = await _sign_in(client, fake)
+
+    assert (await _me(client, r.json()["access_token"]))["id"] == owner["id"]
+
+
+async def test_a_new_user_signs_up_with_any_address_google_confirmed(client, fake):
+    fake.email = "ann@example.com"
+    assert (await _sign_in(client, fake)).status_code == 200
+
+
 async def test_an_unconfirmed_google_address_links_to_nobody(client, fake, sessions, db_engine):
     owner = await _password_user(client)
     await _verify(sessions, owner["id"])

@@ -19,7 +19,10 @@ alone:
   TaskFlow (#208): an address nobody confirmed may have been registered by
   someone else, who knows its password (AccountNotConfirmed). Nor once the
   user's Google sign-in was removed (GoogleRemoved): removing it must stop
-  that Google account, not last until its next sign-in;
+  that Google account, not last until its next sign-in. Nor unless Google
+  is the authority for the address, Gmail or Google Workspace
+  (LinkFromSettings): of another address Google checked the mailbox only
+  once, maybe years ago, and it may belong to the user by now;
 - a new one whose address nobody has makes a user without a password and
   with the address confirmed, if Google says the account owns it.
 
@@ -75,6 +78,11 @@ class GoogleEmailUnusable(Exception):
 
 class AccountNotConfirmed(Exception):
     """A user has the Google account's address, but never confirmed it."""
+
+
+class LinkFromSettings(Exception):
+    """A user has the address, of which Google is not the authority: the
+    user adds this Google account in Settings, after a login."""
 
 
 class GoogleRemoved(Exception):
@@ -212,6 +220,8 @@ async def _link_by_email(session: AsyncSession, who: google.GoogleIdentity) -> U
         raise AccountNotConfirmed
     if user.google_unlinked_at is not None:
         raise GoogleRemoved
+    if not who.email_authoritative:
+        raise LinkFromSettings
     try:
         added = await _insert_link(session, user.id, who)
     except AlreadyLinked as exc:
