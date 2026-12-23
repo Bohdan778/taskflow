@@ -11,12 +11,14 @@ import { api, snap } from "./helpers.ts"
 // origin the API takes as WEBAUTHN_ORIGIN (CI sets both, README "E2E").
 const PASSKEY_URL = process.env.E2E_PASSKEY_URL
 
+// The full Chromium in its new headless mode: the headless shell the other
+// scenarios run in refuses a passkey found without an email (CI installs
+// both). Top level, as a channel needs a worker of its own.
+test.use({ channel: "chromium" })
+
 test.describe("passkeys", () => {
   test.skip(!PASSKEY_URL, "needs E2E_PASSKEY_URL and the API's WEBAUTHN_ORIGIN")
-  // The full Chromium in its new headless mode: the headless shell the other
-  // scenarios run in refuses a passkey found without an email (CI installs
-  // both).
-  test.use({ storageState: { cookies: [], origins: [] }, channel: "chromium" })
+  test.use({ storageState: { cookies: [], origins: [] } })
 
   test("a user adds a passkey in Settings and signs in with it", async ({
     page,
