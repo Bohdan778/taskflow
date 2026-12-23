@@ -398,6 +398,21 @@ async def test_the_sign_in_start_counts_against_the_login_limit(client, fake, mo
     assert codes == [200, 200, 429]
 
 
+async def test_the_callback_counts_against_the_login_limit(client, fake, monkeypatch):
+    """One state with made-up codes, each a request to Google."""
+    from app.core.config import settings
+
+    started = await _start(client)
+    _, state = fake.consent(started["url"])
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_PER_IP", 2)
+    body = {"code": "4/made-up", "state": state, "binding": started["binding"]}
+    codes = [
+        (await client.post(f"{API}/auth/google/callback", json=body)).status_code for _ in range(3)
+    ]
+    assert codes == [400, 400, 429]
+
+
 # --- Settings: adding and removing Google -----------------------------------
 
 

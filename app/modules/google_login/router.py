@@ -99,18 +99,21 @@ async def authorize_google_login(request: Request):
         },
         502: _GOOGLE_DOWN,
         **_NOT_CONFIGURED,
+        **rate_limit.TOO_MANY_REQUESTS,
     },
 )
 async def finish_google_login(
-    payload: GoogleSignInCallback, session: AsyncSession = Depends(get_session)
+    payload: GoogleSignInCallback, request: Request, session: AsyncSession = Depends(get_session)
 ):
     """Finish signing in with the code and the state Google sent the browser
     back with, and the binding this browser kept (#209). The same token as a
     password login. A new Google account whose email has no TaskFlow account
     signs up; one whose email has an account confirmed with TaskFlow (#208)
-    is linked to it, and its owner gets an email. Not rate limited: the
-    state comes only from authorize, which is."""
+    is linked to it, and its owner gets an email. Counts against the client
+    address's login limit too: one state could otherwise be sent with any
+    number of made-up codes, each a request to Google (#236)."""
     _require_google()
+    await rate_limit.hit((rate_limit.login_per_ip(), rate_limit.client_ip(request)))
     try:
         access_token = await service.sign_in(
             session, code=payload.code, state=payload.state, binding=payload.binding
