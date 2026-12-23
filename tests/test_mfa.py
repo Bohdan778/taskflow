@@ -586,6 +586,22 @@ async def test_what_is_off_cannot_be_turned_off(client, user, key):
     assert r.json()["error"]["code"] == "mfa_not_enabled"
 
 
+async def test_wrong_codes_in_settings_count_in_the_database_too(client, user, key):
+    """With Redis down a token holder must still not guess codes without end."""
+    enabled = await _enable(client, user)
+    url = f"{API}/auth/mfa/backup-codes"
+    for _ in range(service.FAILURES_MAX):
+        r = await client.post(url, headers=user["headers"], json={"code": WRONG + "x"})
+        assert r.json()["error"]["code"] == "wrong_code"
+    r = await client.post(
+        url, headers=user["headers"], json={"code": _now_code(enabled["secret"], 1)}
+    )
+    assert r.status_code == 429
+    # And the login's count is the same one.
+    r = await _verify(client, await _pending(client), _now_code(enabled["secret"], 1))
+    assert r.status_code == 429
+
+
 async def test_codes_in_settings_are_limited_per_user(client, user, key, monkeypatch):
     enabled = await _enable(client, user)
     monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)

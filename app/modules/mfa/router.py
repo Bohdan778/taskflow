@@ -201,7 +201,10 @@ async def new_backup_codes(
     except service.WrongPassword as e:
         raise _wrong_password() from e
     except service.WrongCode as e:
+        await session.commit()  # the wrong code counts (#210)
         raise _wrong_code() from e
+    except service.TooManyFailures as e:
+        raise rate_limit.RateLimited(e.retry_after) from e
     except service.Unavailable as e:
         raise _unavailable() from e
     await session.commit()
@@ -236,7 +239,10 @@ async def disable(
     except service.WrongPassword as e:
         raise _wrong_password() from e
     except service.WrongCode as e:
+        await session.commit()  # the wrong code counts (#210)
         raise _wrong_code() from e
+    except service.TooManyFailures as e:
+        raise rate_limit.RateLimited(e.retry_after) from e
     except service.Unavailable as e:
         raise _unavailable() from e
     await session.commit()

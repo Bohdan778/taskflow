@@ -20,8 +20,9 @@ the step of the last code accepted is kept, and no code of it or of an
 earlier step works again. A backup code works once. Every use of a code
 locks the user's TwoFactor row, so two requests cannot use one code twice.
 Wrong codes are counted per pending login (ATTEMPTS_MAX, then it ends) and
-per user over all their pending logins (FAILURES_MAX within
-FAILURES_WINDOW), in the database, so the limit holds when Redis is down.
+per user over all their pending logins and the codes typed in Settings
+(FAILURES_MAX within FAILURES_WINDOW), in the database, so the limit holds
+when Redis is down.
 Whoever knows the password can make the owner wait that window, but not
 guess on.
 
@@ -324,7 +325,8 @@ async def new_backup_codes(
     session: AsyncSession, user: User, *, password: str | None, code: str | None
 ) -> list[str]:
     """New backup codes, confirmed with the password or a code; the old ones
-    stop working. Raises NotEnabled, WrongPassword, WrongCode or Unavailable."""
+    stop working. Raises NotEnabled, WrongPassword, WrongCode (the caller
+    commits, so it counts), TooManyFailures or Unavailable."""
     row = await _locked(session, user.id)
     if row is None or row.enabled_at is None:
         raise NotEnabled
@@ -337,7 +339,8 @@ async def disable(
 ) -> None:
     """Turn the second step off, confirmed with the password or a code
     (also a backup code, for a lost phone). The owner gets an email about
-    it. Raises NotEnabled, WrongPassword, WrongCode or Unavailable."""
+    it. Raises NotEnabled, WrongPassword, WrongCode (the caller commits, so
+    it counts), TooManyFailures or Unavailable."""
     row = await _locked(session, user.id)
     if row is None or row.enabled_at is None:
         raise NotEnabled
@@ -351,12 +354,34 @@ async def disable(
 async def _confirm(
     session: AsyncSession, user: User, row: TwoFactor, *, password: str | None, code: str | None
 ) -> None:
+    """A wrong code here counts as at login, in the database: with Redis
+    down a token holder must not guess codes without end."""
     if password is not None:
         if user.password_hash is None or not await verify_password(user.password_hash, password):
             raise WrongPassword
         return
-    if code is None or await _use_code(session, row, code, datetime.now(UTC)) is None:
+    now = datetime.now(UTC)
+    _check_failures(row, now)
+    if code is None or await _use_code(session, row, code, now) is None:
+        _count_failure(row, now)
         raise WrongCode
+
+
+def _check_failures(row: TwoFactor, now: datetime) -> None:
+    """Raise TooManyFailures while the user's wrong codes are at
+    FAILURES_MAX within FAILURES_WINDOW; start the count again once the
+    window is over."""
+    if row.failures_since is not None and row.failures_since <= now - FAILURES_WINDOW:
+        row.failures, row.failures_since = 0, None
+    if row.failures >= FAILURES_MAX:
+        assert row.failures_since is not None
+        ends = row.failures_since + FAILURES_WINDOW
+        raise TooManyFailures(max(int((ends - now).total_seconds()), 1))
+
+
+def _count_failure(row: TwoFactor, now: datetime) -> None:
+    row.failures += 1
+    row.failures_since = row.failures_since or now
 
 
 async def _use_code(session: AsyncSession, row: TwoFactor, code: str, now: datetime) -> str | None:
@@ -464,17 +489,11 @@ async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[Us
     ):
         await session.delete(pending)
         raise InvalidLogin
-    if row.failures_since is not None and row.failures_since <= now - FAILURES_WINDOW:
-        row.failures, row.failures_since = 0, None
-    if row.failures >= FAILURES_MAX:
-        assert row.failures_since is not None
-        ends = row.failures_since + FAILURES_WINDOW
-        raise TooManyFailures(max(int((ends - now).total_seconds()), 1))
+    _check_failures(row, now)
     used = await _use_code(session, row, code, now)
     if used is None:
         pending.attempts += 1
-        row.failures += 1
-        row.failures_since = row.failures_since or now
+        _count_failure(row, now)
         left = ATTEMPTS_MAX - pending.attempts
         if left <= 0:
             await session.delete(pending)
