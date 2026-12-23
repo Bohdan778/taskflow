@@ -447,6 +447,38 @@ async def test_a_password_user_removes_google(client, fake, user, db_engine):
     assert await _links(db_engine) == []
 
 
+async def test_a_removed_google_account_does_not_sign_in_again_by_its_email(
+    client, fake, sessions, db_engine
+):
+    """Removing Google must stop that Google account, not last until its next
+    sign-in links it again by the same address."""
+    owner = await _password_user(client)
+    await _verify(sessions, owner["id"])
+    assert (await _sign_in(client, fake)).status_code == 200  # linked by email
+
+    await client.delete(f"{API}/auth/google/link", headers=owner["headers"])
+    again = await _sign_in(client, fake)
+
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "google_removed"
+    assert await _links(db_engine) == []
+    # Settings adds it again, and from then on it signs in.
+    assert (await _link(client, fake, owner)).status_code == 200
+    assert (await _sign_in(client, fake)).status_code == 200
+
+
+async def test_google_removed_by_logging_out_everywhere_does_not_come_back_by_email(
+    client, fake, sessions
+):
+    owner = await _password_user(client)
+    await _verify(sessions, owner["id"])
+    await _sign_in(client, fake)
+
+    await client.post(f"{API}/auth/logout-all", headers=owner["headers"])
+
+    assert (await _sign_in(client, fake)).json()["error"]["code"] == "google_removed"
+
+
 async def test_a_user_without_a_password_cannot_remove_google(client, fake, db_engine):
     ann = await _google_user(client, fake)
 

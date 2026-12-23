@@ -50,6 +50,13 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
+    # When the user's Google sign-in was last removed (#209): by them in
+    # Settings, or by ending every session. Signing in with Google then no
+    # longer links that user by email: only Settings adds it again, after a
+    # login, so a removed Google account does not come back on its own.
+    google_unlinked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

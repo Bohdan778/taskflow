@@ -91,8 +91,9 @@ async def authorize_google_login(request: Request):
             "description": (
                 "An account has this email but never confirmed it (code"
                 " account_not_confirmed), or signs in with another Google account"
-                " (code google_mismatch); Google gave no email it says the account"
-                " owns (code google_email_unverified)"
+                " (code google_mismatch), or removed Google sign-in, which only"
+                " Settings adds again (code google_removed); Google gave no email it"
+                " says the account owns (code google_email_unverified)"
             )
         },
         502: _GOOGLE_DOWN,
@@ -128,6 +129,13 @@ async def finish_google_login(
             "An account with this email already exists, but its email was never confirmed."
             " Log in with the password, confirm the email, then add Google in Settings.",
             code="account_not_confirmed",
+        ) from exc
+    except service.GoogleRemoved as exc:
+        raise ApiError(
+            409,
+            "Google sign-in was removed from the account with this email."
+            " Log in with the password, then add Google again in Settings.",
+            code="google_removed",
         ) from exc
     except service.AccountHasOtherGoogle as exc:
         raise ApiError(

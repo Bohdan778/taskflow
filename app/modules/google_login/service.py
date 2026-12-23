@@ -17,7 +17,9 @@ alone:
 - a new one whose address belongs to a user is linked to that user only if
   Google says the account owns the address and the user confirmed it with
   TaskFlow (#208): an address nobody confirmed may have been registered by
-  someone else, who knows its password (AccountNotConfirmed);
+  someone else, who knows its password (AccountNotConfirmed). Nor once the
+  user's Google sign-in was removed (GoogleRemoved): removing it must stop
+  that Google account, not last until its next sign-in;
 - a new one whose address nobody has makes a user without a password and
   with the address confirmed, if Google says the account owns it.
 
@@ -35,7 +37,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,6 +75,11 @@ class GoogleEmailUnusable(Exception):
 
 class AccountNotConfirmed(Exception):
     """A user has the Google account's address, but never confirmed it."""
+
+
+class GoogleRemoved(Exception):
+    """The user with the address removed Google sign-in, or it was removed
+    when every session ended: only Settings adds it again."""
 
 
 class AccountHasOtherGoogle(Exception):
@@ -203,6 +210,8 @@ async def _link_by_email(session: AsyncSession, who: google.GoogleIdentity) -> U
             return user
     if user.email_verified_at is None:
         raise AccountNotConfirmed
+    if user.google_unlinked_at is not None:
+        raise GoogleRemoved
     try:
         added = await _insert_link(session, user.id, who)
     except AlreadyLinked as exc:
@@ -257,6 +266,14 @@ async def link(
     await user_service.hold_session(session, user.id, token_version)
     if await _insert_link(session, user.id, who):
         await mail_service.queue(session, user.id, MailKind.GOOGLE_LINKED)
+    # Added by the user themselves: signing in with Google links by email
+    # again from now on.
+    await session.execute(
+        update(User)
+        .where(User.id == user.id, User.google_unlinked_at.is_not(None))
+        .values(google_unlinked_at=None)
+        .execution_options(synchronize_session=False)
+    )
     login = await get(session, user.id)
     assert login is not None
     return login
@@ -278,7 +295,9 @@ async def unlink(session: AsyncSession, user: User) -> None:
         )
         .returning(GoogleLogin.user_id)
     )
-    if result.one_or_none() is None and await get(session, user.id) is not None:
+    if result.one_or_none() is not None:
+        await _mark_unlinked(session, user.id)
+    elif await get(session, user.id) is not None:
         raise LastSignInMethod
 
 
@@ -286,9 +305,22 @@ async def forget_after_sessions_end(session: AsyncSession, user_id: int) -> None
     """When every session of the user ends: unlink Google, unless the user
     has no password, for whom it is the only way in. Run after the password
     is changed in the same transaction."""
-    await session.execute(
-        delete(GoogleLogin).where(
+    result = await session.execute(
+        delete(GoogleLogin)
+        .where(
             GoogleLogin.user_id == user_id,
             exists().where(User.id == user_id, User.password_hash.is_not(None)),
         )
+        .returning(GoogleLogin.user_id)
+    )
+    if result.one_or_none() is not None:
+        await _mark_unlinked(session, user_id)
+
+
+async def _mark_unlinked(session: AsyncSession, user_id: int) -> None:
+    await session.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(google_unlinked_at=func.now())
+        .execution_options(synchronize_session=False)
     )
