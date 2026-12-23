@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import settings
+from app.core.database import BIGINT_MAX
 from app.modules.projects.models import Project
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.models import ScheduleEvent
@@ -219,6 +220,8 @@ def checked_telegram_user_id(
         # RecursionError: JSON nested too deep to read (#384).
         raise InvalidInitData from e
     if data.user is None:
+        raise InvalidInitData
+    if not 0 < data.user.id <= BIGINT_MAX:  # past BIGINT the lookup would be a 500 (#392)
         raise InvalidInitData
     if data.auth_date.tzinfo is None:  # an ISO date, not Telegram's Unix time (#384)
         raise InvalidInitData

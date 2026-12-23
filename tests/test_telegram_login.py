@@ -129,6 +129,20 @@ def test_auth_date_without_timezone_is_refused():
         check(sign(BOT_TOKEN, {**fields(), "auth_date": NAIVE_AUTH_DATE}))
 
 
+# telegram_accounts.telegram_user_id is a BIGINT.
+LARGEST_ID = 9_223_372_036_854_775_807
+
+
+@pytest.mark.parametrize("user_id", [LARGEST_ID + 1, 0, -1])
+def test_impossible_user_id_is_refused(user_id):
+    with pytest.raises(InvalidInitData):
+        check(sign(BOT_TOKEN, fields(user_id=user_id)))
+
+
+def test_largest_user_id_is_accepted():
+    assert check(sign(BOT_TOKEN, fields(user_id=LARGEST_ID))) == LARGEST_ID
+
+
 def test_max_age_setting_bounds(monkeypatch):
     from pydantic import ValidationError
 
@@ -201,6 +215,15 @@ async def test_signed_but_unreadable_gets_401(client, bot_configured):
 
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "invalid_init_data"
+
+
+async def test_user_id_past_bigint_gets_401(client, bot_configured):
+    largest = await client.post(URL, json={"init_data": _fresh(telegram_user_id=LARGEST_ID)})
+    past = await client.post(URL, json={"init_data": _fresh(telegram_user_id=LARGEST_ID + 1)})
+
+    assert largest.status_code == 403  # looked up, linked to no one
+    assert past.status_code == 401
+    assert past.json()["error"]["code"] == "invalid_init_data"
 
 
 async def test_max_age_is_the_setting(client, db_engine, user, bot_configured, monkeypatch):
