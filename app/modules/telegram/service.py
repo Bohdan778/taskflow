@@ -262,17 +262,19 @@ class Today:
 
 
 async def today(
-    session: AsyncSession, user_id: int, limit: int = 20, day: date | None = None
+    session: AsyncSession, user_id: int, now: datetime, limit: int = 20, day: date | None = None
 ) -> Today:
-    """The user's local day (`day`, or today): the first `limit` open tasks due
-    that day (local day [start, end)) by due time, then, in the room left, the
-    overdue ones (due before the start of the day), oldest first; tasks
-    without a due date are not included. The events that intersect the day.
+    """The user's local day (`day`, or that of `now`): the first `limit` open
+    tasks due that day (local day [start, end)) by due time, then, in the room
+    left, the overdue ones (due before the start of the day), oldest first;
+    tasks without a due date are not included. The events that intersect the
+    day. `now` is aware, in the user's zone (user_now).
 
     Two queries, each loading at most `limit` tasks, so a long backlog of
     overdue tasks neither hides today's tasks nor is loaded whole."""
-    zone = await _zone(session, user_id)
-    day = day or datetime.now(zone).date()
+    zone = now.tzinfo
+    assert isinstance(zone, ZoneInfo)
+    day = day or now.date()
     start = user_service.midnight(day, zone)
     end = user_service.midnight(day + timedelta(days=1), zone)
     due, due_total = await task_service.list_user_tasks(

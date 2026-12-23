@@ -19,7 +19,7 @@ from aiogram.methods import (
     SetMyShortDescription,
 )
 from aiogram.types import BotCommandScopeAllPrivateChats, InlineKeyboardMarkup, Update
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.notifications import channels
@@ -119,7 +119,7 @@ async def test_today_uses_user_timezone(sessions, kyiv_user):
         await s.commit()
 
     async with sessions() as s:
-        result = await service.today(s, uid)
+        result = await service.today(s, uid, await service.user_now(s, uid))
 
     assert result.day == day
     assert [t.id for t in result.tasks] == [early, in_progress, late, overdue]
@@ -135,7 +135,7 @@ async def test_today_lists_due_today_before_overdue_oldest_first(sessions, kyiv_
     due_early = await _task(sessions, uid, "early", due_at=_local(day, time(8)))
 
     async with sessions() as s:
-        result = await service.today(s, uid)
+        result = await service.today(s, uid, await service.user_now(s, uid))
 
     assert [t.id for t in result.tasks] == [due_early, due_late, old, newer]
     assert result.total_tasks == 4
@@ -152,12 +152,30 @@ async def test_today_loads_a_bounded_page_and_counts_the_rest(sessions, kyiv_use
     ]
 
     async with sessions() as s:
-        result = await service.today(s, uid, limit=5)
-        only_today = await service.today(s, uid, limit=2)
+        now = await service.user_now(s, uid)
+        result = await service.today(s, uid, now, limit=5)
+        only_today = await service.today(s, uid, now, limit=2)
 
     assert len(result.tasks) == 5 and [t.id for t in result.tasks[:2]] == due
     assert result.total_tasks == 9
     assert [t.id for t in only_today.tasks] == due and only_today.total_tasks == 9
+
+
+async def test_today_reply_reads_the_settings_once(sessions, db_engine, kyiv_user):
+    """Each query is a round trip to the database (#397)."""
+    queries: list[str] = []
+
+    def record(conn, cursor, statement, *args):
+        queries.append(statement)
+
+    event.listen(db_engine.sync_engine, "before_cursor_execute", record)
+    try:
+        async with sessions() as s:
+            await bot.today_reply(s, kyiv_user["id"])
+    finally:
+        event.remove(db_engine.sync_engine, "before_cursor_execute", record)
+
+    assert sum("FROM user_settings" in q for q in queries) == 1
 
 
 async def test_today_events(sessions, kyiv_user):
@@ -168,7 +186,7 @@ async def test_today_events(sessions, kyiv_user):
     await _event(sessions, uid, "tomorrow", _local(tomorrow, time(9)), _local(tomorrow, time(10)))
 
     async with sessions() as s:
-        result = await service.today(s, uid)
+        result = await service.today(s, uid, await service.user_now(s, uid))
 
     assert [e.id for e in result.events] == [today_id]
 

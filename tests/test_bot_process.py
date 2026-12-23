@@ -70,6 +70,31 @@ async def test_a_second_bot_process_stops_before_asking_telegram(db_engine, monk
     assert telegram.calls == []
 
 
+async def test_the_first_update_finds_a_database_connection_open(db_engine, monkeypatch):
+    """The lock keeps one connection for itself, so without another the first
+    command would wait for a new one, about a second on a hosted database (#397)."""
+    engine = create_async_engine(TEST_DATABASE_URL)
+    idle_at_first_poll: list[int] = []
+
+    class Telegram(FakeTelegram):
+        async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
+            if isinstance(method, GetUpdates):
+                idle_at_first_poll.append(engine.pool.checkedin())  # type: ignore[attr-defined]
+                raise asyncio.CancelledError
+            return await super().make_request(bot, method, timeout)
+
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", f"{BOT_ID}:test-token")
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_USERNAME", "taskflow_test_bot")
+    monkeypatch.setattr(bot_process, "create_bot_session", lambda **_: Telegram())
+    monkeypatch.setattr(bot_process, "make_engine", lambda **_: engine)
+
+    async with asyncio.timeout(10):
+        with pytest.raises(asyncio.CancelledError):
+            await bot_process.main()
+
+    assert idle_at_first_poll == [1]
+
+
 async def test_a_running_bot_publishes_its_profile_and_stops_when_its_lock_is_gone(
     db_engine, monkeypatch
 ):
