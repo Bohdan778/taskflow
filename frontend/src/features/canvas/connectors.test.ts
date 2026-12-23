@@ -471,6 +471,26 @@ describe("connectorSides", () => {
     ).toEqual({ source: "right", target: "top" })
   })
 
+  it("turns a free source toward a held target side", () => {
+    // The card's picked left side faces the box on its left: the box's
+    // free end takes its right side.
+    expect(
+      connectorSides(box(0, 0), box(300, 200), { source: null, target: "left" })
+    ).toEqual({ source: "right", target: "left" })
+  })
+
+  it("counts touching items as facing, and a tie in gaps goes across", () => {
+    // Edge to edge: the picked right side still faces the other item.
+    expect(
+      connectorSides(box(0, 0), box(100, 0), { source: "right", target: null })
+    ).toEqual({ source: "right", target: "left" })
+    // As far across as down: the line goes across.
+    expect(connectorSides(box(0, 0), box(150, 100), free)).toEqual({
+      source: "right",
+      target: "left",
+    })
+  })
+
   it("lets a picked side go once the line would turn back through its item", () => {
     // The line was started from the card's right side (the hook in #410):
     // with the rectangle below and to the left of it, the right side faces
