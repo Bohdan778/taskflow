@@ -1,6 +1,7 @@
 """Connections that wait in the API's pool while the database closes them
 (#406): Neon asleep, Postgres restarted."""
 
+import asyncio
 import time
 
 import pytest
@@ -57,6 +58,37 @@ async def test_connections_closed_while_idle_are_replaced(engine, db_engine, mon
     new = await _fill_pool(engine)
 
     assert not set(old) & set(new)
+
+
+async def test_connections_closed_a_moment_ago_are_replaced(engine, db_engine, pings):
+    # Postgres restarted under a busy API: nothing has idled long enough for
+    # a ping, but the driver has heard that its connections are closed.
+    async with engine.connect() as one, engine.connect() as two:
+        connections = [one, two]
+        old = [await c.scalar(text("SELECT pg_backend_pid()")) for c in connections]
+        drivers = [(await c.get_raw_connection()).driver_connection for c in connections]
+    await _close_from_the_database(db_engine, old)
+    async with asyncio.timeout(5):
+        while not all(d.is_closed() for d in drivers):
+            await asyncio.sleep(0.01)
+
+    new = await _fill_pool(engine)
+
+    assert not set(old) & set(new)
+    assert pings == []
+
+
+async def test_connections_that_died_without_a_word_are_replaced(engine, monkeypatch):
+    # The driver thinks they are open; only a ping finds out.
+    old = await _fill_pool(engine)
+
+    def lost(connection):
+        raise ConnectionResetError
+
+    monkeypatch.setattr(engine.dialect, "do_ping", lost)
+    _wait(monkeypatch, database.PING_AFTER_IDLE_SECONDS + 1)
+
+    assert not set(old) & set(await _fill_pool(engine))
 
 
 async def test_a_live_connection_is_kept_after_idling(engine, monkeypatch, pings):

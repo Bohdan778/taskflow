@@ -71,10 +71,12 @@ async def use_utc_session(connection: AsyncConnection) -> str:
 PING_AFTER_IDLE_SECONDS = 60
 
 
-def ping_idle_connections(engine: AsyncEngine) -> None:
-    """Check a connection that waited in the pool before it is used again,
-    and replace it if the database closed it meanwhile (#406): asleep, like
-    Neon, or restarted. Not pool_pre_ping, which checks every time: with
+def replace_closed_connections(engine: AsyncEngine) -> None:
+    """Replace a pooled connection that the database closed meanwhile, asleep
+    like Neon or restarted, before a request gets it (#406). Usually the
+    driver has heard of it, and asking the driver costs nothing. One that
+    waited long is pinged too: a connection can die without a word, say in a
+    router that forgot it. Not pool_pre_ping, which checks every time: with
     asyncpg that is three round trips, which doubled the time of a short
     request to a remote database."""
 
@@ -84,6 +86,9 @@ def ping_idle_connections(engine: AsyncEngine) -> None:
 
     @event.listens_for(engine.sync_engine, "checkout")
     def _taken(dbapi_connection: Any, record: ConnectionPoolEntry, proxy: Any) -> None:
+        driver = record.driver_connection
+        if driver is not None and driver.is_closed():
+            raise InvalidatePoolError
         idle_since = record.info.get("idle_since")  # None: just opened
         if idle_since is None or monotonic() - idle_since < PING_AFTER_IDLE_SECONDS:
             return
@@ -96,7 +101,7 @@ def ping_idle_connections(engine: AsyncEngine) -> None:
 
 
 engine = make_engine(echo=settings.ENV == "dev")
-ping_idle_connections(engine)
+replace_closed_connections(engine)
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
