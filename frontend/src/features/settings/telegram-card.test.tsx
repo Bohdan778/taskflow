@@ -13,6 +13,9 @@ import {
 
 const LINK = "https://t.me/taskflow_test_bot?start=one-time-token"
 
+const SIGN_IN_NOTE =
+  "The Telegram you connect can also sign in to your TaskFlow account, without your password, through the Mini App: TaskFlow opened inside Telegram. Connect only your own Telegram."
+
 type Status = {
   available: boolean
   linked: boolean
@@ -108,6 +111,38 @@ describe("Telegram card", () => {
     expect(
       within(region).queryByRole("button", { name: "Connect Telegram" })
     ).not.toBeInTheDocument()
+  })
+
+  // #383: a linked Telegram gets into the account (POST /auth/telegram), so
+  // the card says so before the user connects one, not only after.
+  it("says that a connected Telegram can sign in, before and after connecting", async () => {
+    const user = userEvent.setup()
+    const telegram = stubTelegram(notLinked)
+    const region = await renderSettings()
+    const connect = await within(region).findByRole("button", {
+      name: "Connect Telegram",
+    })
+    expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
+
+    await user.click(connect)
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+    expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
+
+    telegram.link("someone")
+    await within(region).findByText("Connected as @someone", undefined, {
+      timeout: 5000,
+    })
+    expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
+  })
+
+  it("says nothing of signing in when there is no bot to connect", async () => {
+    stubTelegram({ ...notLinked, available: false })
+    const region = await renderSettings()
+
+    await within(region).findByText(
+      "The Telegram bot is not set up on this server."
+    )
+    expect(within(region).queryByText(/sign in/i)).not.toBeInTheDocument()
   })
 
   it("gives a one-time link to open in Telegram", async () => {

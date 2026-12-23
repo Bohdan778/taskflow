@@ -100,21 +100,31 @@ export function TelegramCard() {
       <CardContent className="flex flex-col gap-3" aria-live="polite">
         <QueryState query={status} errorTitle="Could not load Telegram">
           {(data) =>
-            data.linked ? (
-              <Linked status={data} focusConnectRef={focusConnectRef} />
-            ) : !data.available ? (
+            !data.linked && !data.available ? (
               <p className="text-muted-foreground">
                 The Telegram bot is not set up on this server.
               </p>
             ) : (
-              <NotLinked
-                link={link}
-                expired={expired}
-                pending={create.isPending}
-                error={create.error}
-                onConnect={connect}
-                focusConnectRef={focusConnectRef}
-              />
+              <>
+                {/* What connecting allows, said before it is done (#383). */}
+                <p className="text-muted-foreground">
+                  The Telegram you connect can also sign in to your TaskFlow
+                  account, without your password, through the Mini App: TaskFlow
+                  opened inside Telegram. Connect only your own Telegram.
+                </p>
+                {data.linked ? (
+                  <Linked status={data} focusConnectRef={focusConnectRef} />
+                ) : (
+                  <NotLinked
+                    link={link}
+                    expired={expired}
+                    pending={create.isPending}
+                    error={create.error}
+                    onConnect={connect}
+                    focusConnectRef={focusConnectRef}
+                  />
+                )}
+              </>
             )
           }
         </QueryState>
