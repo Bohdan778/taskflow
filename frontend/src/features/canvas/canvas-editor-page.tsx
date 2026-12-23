@@ -1304,8 +1304,15 @@ function Placer({
  * selected or moved. Space's release takes it off, and the tool that was
  * on is there again with its cursor.
  */
-function SpaceHand({ scope }: { scope: RefObject<HTMLElement | null> }) {
-  return useSpaceHeld(scope, true) ? <HandLayer /> : null
+function SpaceHand({
+  scope,
+  on,
+}: {
+  scope: RefObject<HTMLElement | null>
+  /** Off in the view without editing (#227): a drag pans there anyway. */
+  on: boolean
+}) {
+  return useSpaceHeld(scope, on) ? <HandLayer /> : null
 }
 
 function HandLayer() {
@@ -5313,7 +5320,7 @@ function Editor({
                 }
               />
             )}
-            {!viewOnly && <SpaceHand scope={paneRef} />}
+            <SpaceHand scope={paneRef} on={!viewOnly} />
             {quick && (
               <ViewportPortal>
                 <QuickCreateField
