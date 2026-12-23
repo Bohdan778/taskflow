@@ -140,7 +140,7 @@ async def finish_google_login(
         raise ApiError(
             409,
             "An account with this email already exists, but its email was never confirmed."
-            " Log in with the password, confirm the email, then add Google in Settings.",
+            " Log in with the password, then add Google in Settings.",
             code="account_not_confirmed",
         ) from exc
     except service.LinkFromSettings as exc:
