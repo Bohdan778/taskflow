@@ -15,6 +15,7 @@ import {
   FormNotice,
   SubmitButton,
 } from "@/features/auth/form-parts"
+import { GoogleSignIn } from "@/features/auth/google-button"
 import { safeFrom } from "@/features/auth/guest-only"
 import { useMailEnabled } from "@/features/auth/mail"
 import { PasswordInput } from "@/features/auth/password-input"
@@ -166,6 +167,7 @@ export function LoginPage() {
             label="Log in"
             pendingLabel="Logging in…"
           />
+          <GoogleSignIn from={from} />
         </FieldGroup>
       </form>
     </AuthCard>

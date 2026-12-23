@@ -41,6 +41,7 @@ import {
   useChangePassword,
   useLogoutEverywhere,
 } from "@/features/settings/security-api"
+import { useSignInMethods } from "@/features/settings/sign-in-methods-api"
 import { ApiError, bodyFieldError, describeError } from "@/lib/api/errors"
 
 const WRONG_PASSWORD = "This is not your current password."
@@ -55,6 +56,9 @@ export function SecurityCard() {
   // A new form after a change: the fields start empty, not with the
   // passwords that were just sent.
   const [formKey, setFormKey] = useState(0)
+  // A user who signs in with Google only has no password to change (#209):
+  // Sign-in methods sets one. Until that is known, the form shows.
+  const noPassword = useSignInMethods().data?.password === false
 
   return (
     <Card role="region" aria-labelledby={titleId} className="max-w-2xl">
@@ -64,26 +68,32 @@ export function SecurityCard() {
         </CardTitle>
         <CardDescription>
           Changing the password logs you out on every other device and
-          disconnects Telegram and Google Calendar.
+          disconnects Telegram, Google Calendar and Google sign-in.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        <div className="flex flex-col gap-3">
-          <ChangePasswordForm
-            key={formKey}
-            focusOnMount={changed}
-            onSubmit={() => setChanged(false)}
-            onChanged={() => {
-              setFormKey((key) => key + 1)
-              setChanged(true)
-            }}
-          />
-          {/* Outside the form that is remounted after a change, so the live
-              region is already there when its text appears. */}
-          <p role="status" className="text-sm text-muted-foreground">
-            {changed && "Password changed. Other devices are logged out."}
+        {noPassword ? (
+          <p className="text-sm text-muted-foreground">
+            Your account has no password yet. Set one under Sign-in methods.
           </p>
-        </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <ChangePasswordForm
+              key={formKey}
+              focusOnMount={changed}
+              onSubmit={() => setChanged(false)}
+              onChanged={() => {
+                setFormKey((key) => key + 1)
+                setChanged(true)
+              }}
+            />
+            {/* Outside the form that is remounted after a change, so the live
+              region is already there when its text appears. */}
+            <p role="status" className="text-sm text-muted-foreground">
+              {changed && "Password changed. Other devices are logged out."}
+            </p>
+          </div>
+        )}
         <Separator />
         <LogoutEverywhere />
       </CardContent>
@@ -250,9 +260,10 @@ function LogoutEverywhere() {
           <AlertDialogHeader>
             <AlertDialogTitle>Log out of all devices?</AlertDialogTitle>
             <AlertDialogDescription>
-              Every device, this one included, will need your password to log in
-              again, and Telegram and Google Calendar will be disconnected. Your
-              password stays the same.
+              Every device, this one included, will need to log in again, and
+              Telegram and Google Calendar will be disconnected. If you have a
+              password, Google sign-in is removed too, and the password stays
+              the same.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {logout.error && (

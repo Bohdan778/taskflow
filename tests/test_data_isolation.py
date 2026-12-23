@@ -413,6 +413,10 @@ PUBLIC_PATHS = {
         "verify-email",
         "forgot-password",
         "reset-password",
+        # Signing in or up with Google (#209): who it is comes from Google.
+        "google/status",
+        "google/authorize",
+        "google/callback",
     )
 }
 

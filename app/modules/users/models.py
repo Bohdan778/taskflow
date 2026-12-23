@@ -37,7 +37,9 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(255))
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # None for a user who signed up with Google (#209) and set no password
+    # yet: a password login never succeeds then.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     # Raised by a password change and a logout everywhere (#237): access
     # tokens carry the version they were made with, and only the current one
     # authenticates.
@@ -46,6 +48,13 @@ class User(Base):
     # (#208); None until then. Users made before #208 start with None and are
     # not held up: only a forgotten password needs a confirmed address.
     email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    # When the user's Google sign-in was last removed (#209): by them in
+    # Settings, or by ending every session. Signing in with Google then no
+    # longer links that user by email: only Settings adds it again, after a
+    # login, so a removed Google account does not come back on its own.
+    google_unlinked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

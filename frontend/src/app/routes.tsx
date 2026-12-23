@@ -8,6 +8,7 @@ import { RouteErrorPage } from "@/components/route-error-page"
 import { LoadingState } from "@/components/states"
 import { GuestOnly } from "@/features/auth/guest-only"
 import { ForgotPasswordPage } from "@/features/auth/forgot-password-page"
+import { GoogleSignInCallbackPage } from "@/features/auth/google-sign-in-callback-page"
 import { LoginPage } from "@/features/auth/login-page"
 import { RegisterPage } from "@/features/auth/register-page"
 import { RequireAuth } from "@/features/auth/require-auth"
@@ -135,6 +136,13 @@ export const routes: RouteObject[] = [
         path: "/reset-password",
         element: <ResetPasswordPage />,
         handle: { title: "Set a new password" } satisfies RouteHandle,
+      },
+      // Where Google returns after a sign-in (#209): from the login page
+      // logged out, from Settings logged in, so neither wrapper.
+      {
+        path: "/login/google/callback",
+        element: <GoogleSignInCallbackPage />,
+        handle: { title: "Sign in with Google" } satisfies RouteHandle,
       },
       {
         element: <RequireAuth />,

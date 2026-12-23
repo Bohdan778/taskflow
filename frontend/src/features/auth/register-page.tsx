@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { AuthCard } from "@/features/auth/auth-card"
 import { FormErrorAlert, SubmitButton } from "@/features/auth/form-parts"
+import { GoogleSignIn } from "@/features/auth/google-button"
 import { safeFrom } from "@/features/auth/guest-only"
 import type { LoginState } from "@/features/auth/login-page"
 import { NewPasswordHelp } from "@/features/auth/new-password-help"
@@ -184,6 +185,7 @@ export function RegisterPage() {
             label="Create account"
             pendingLabel="Creating account…"
           />
+          <GoogleSignIn from={from} />
         </FieldGroup>
       </form>
     </AuthCard>

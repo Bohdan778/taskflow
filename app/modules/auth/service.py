@@ -5,8 +5,9 @@ here commits: the caller commits.
 
 Ending every session (a password change, logging out everywhere) also takes
 away what a stolen token could have set up beforehand (#313): the linked
-Telegram, a Telegram link not yet finished, and the connected Google
-Calendar, whose sync would send the user's schedule to whoever connected it.
+Telegram, a Telegram link not yet finished, the connected Google Calendar,
+whose sync would send the user's schedule to whoever connected it, and the
+Google account that signs in, if the user has a password (#209).
 After committing, the caller gives up the Google access (give_up_google).
 
 EmailTaken is the users module's exception and WeakPassword that of the
@@ -31,6 +32,7 @@ from app.core.security import (
 )
 from app.modules.auth import passwords
 from app.modules.auth.models import RevokedToken
+from app.modules.google_login import service as google_login
 from app.modules.integrations import service as integrations_service
 from app.modules.integrations.service import GoogleAccess
 from app.modules.mail import service as mail_service
@@ -56,6 +58,15 @@ class TelegramNotLinked(ValueError):
 
 class WrongPassword(ValueError):
     """The current password given for a change is not the user's."""
+
+
+class NoPassword(ValueError):
+    """The user signs in with Google only (#209): there is no password to
+    change; set one instead."""
+
+
+class HasPassword(ValueError):
+    """The user has a password already: change it instead of setting one."""
 
 
 class InvalidToken(ValueError):
@@ -130,8 +141,9 @@ async def reset_password(
 async def login(session: AsyncSession, email: str, password: str) -> str:
     """An access token for the user. Raises InvalidCredentials."""
     user = await user_service.get_by_email(session, email)
-    if user is None:
-        # As long as a wrong password takes, so the time does not tell (#254).
+    if user is None or user.password_hash is None:
+        # As long as a wrong password takes, so the time does not tell (#254),
+        # nor whether the account signs in with Google only (#209).
         await verify_password_of_nobody(password)
         raise InvalidCredentials
     if not await verify_password(user.password_hash, password):
@@ -202,7 +214,10 @@ async def change_password(
     Calendar are disconnected (#313). Returns a token for this device to go
     on with, and the Google access to give up after committing. Raises
     WrongPassword, WeakPassword (#207: the same rules as at registration,
-    judged only once the current password is right), or SessionEnded."""
+    judged only once the current password is right), SessionEnded, or
+    NoPassword for a user who signs in with Google only (#209)."""
+    if user.password_hash is None:
+        raise NoPassword
     if not await verify_password(user.password_hash, current):
         raise WrongPassword
     await passwords.check_new(new, user.email)
@@ -213,6 +228,36 @@ async def change_password(
     if user.email_verified_at is not None:  # an unconfirmed one may be a stranger's
         await mail_service.queue(session, user.id, MailKind.PASSWORD_CHANGED)
     return create_access_token(user.id, version), await _disconnect(session, user.id)
+
+
+async def set_password(session: AsyncSession, user: User, new: str) -> None:
+    """Give a password to a user who signs in with Google only (#209), so
+    they can also log in with their email. Sessions stay: nothing was taken
+    from the user. The owner hears of it, in case it was not them. Raises
+    WeakPassword (#207), HasPassword, also when another request set one
+    meanwhile, or SessionEnded if every session ended since the request's
+    token was checked (#313): a password must not outlive a logout."""
+    if user.password_hash is not None:
+        raise HasPassword
+    await passwords.check_new(new, user.email)
+    done = await session.scalar(
+        update(User)
+        .where(
+            User.id == user.id,
+            User.password_hash.is_(None),
+            User.token_version == user.token_version,
+        )
+        .values(password_hash=await hash_password(new))
+        .returning(User.id)
+        .execution_options(synchronize_session="fetch")
+    )
+    if done is None:
+        current = await session.scalar(select(User.token_version).where(User.id == user.id))
+        if current != user.token_version:
+            raise SessionEnded
+        raise HasPassword
+    if user.email_verified_at is not None:
+        await mail_service.queue(session, user.id, MailKind.PASSWORD_SET)
 
 
 async def logout_everywhere(session: AsyncSession, user: User) -> GoogleAccess | None:
@@ -238,8 +283,10 @@ async def give_up_google(session: AsyncSession, user_id: int, access: GoogleAcce
 
 async def _disconnect(session: AsyncSession, user_id: int) -> GoogleAccess | None:
     """Only after the token version went up: a request whose session was
-    ended meanwhile (SessionEnded) disconnects nothing."""
+    ended meanwhile (SessionEnded) disconnects nothing. Google sign-in goes
+    too, unless the user has no password (#209)."""
     await telegram_service.unlink(session, user_id)
+    await google_login.forget_after_sessions_end(session, user_id)
     return await integrations_service.forget_google(session, user_id)
 
 

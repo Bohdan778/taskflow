@@ -1,6 +1,7 @@
 import { GoogleCalendarCard } from "@/features/settings/google-calendar-card"
 import { RemindersCard } from "@/features/settings/reminders-card"
 import { SecurityCard } from "@/features/settings/security-card"
+import { SignInMethodsCard } from "@/features/settings/sign-in-methods-card"
 import { TelegramCard } from "@/features/settings/telegram-card"
 import { TimezoneCard } from "@/features/settings/timezone-card"
 import { WorkingHoursCard } from "@/features/settings/working-hours-card"
@@ -8,8 +9,8 @@ import { WorkingHoursCard } from "@/features/settings/working-hours-card"
 /**
  * Settings: the time zone (#183), the Telegram link (#30), the working
  * hours (#367) and the reminders that follow them (#169), the Google
- * account (#38), and the password and sessions (#237); profile and AI come
- * later.
+ * account (#38), the ways to sign in (#209), and the password and sessions
+ * (#237); profile and AI come later.
  */
 export function SettingsPage() {
   return (
@@ -20,6 +21,7 @@ export function SettingsPage() {
       <WorkingHoursCard />
       <RemindersCard />
       <GoogleCalendarCard />
+      <SignInMethodsCard />
       <SecurityCard />
     </main>
   )

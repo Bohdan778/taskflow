@@ -106,13 +106,13 @@ describe("Password and sessions card", () => {
     expect(within(region).getByLabelText("Current password")).toHaveFocus()
   })
 
-  it("says that a password change disconnects Telegram and Google Calendar", async () => {
+  it("says that a password change disconnects Telegram and Google", async () => {
     stubSecurity()
     const region = await renderSecurity()
 
     expect(
       within(region).getByText(
-        "Changing the password logs you out on every other device and disconnects Telegram and Google Calendar."
+        "Changing the password logs you out on every other device and disconnects Telegram, Google Calendar and Google sign-in."
       )
     ).toBeVisible()
     expect(within(region).queryByText(/stay connected/)).toBeNull()
@@ -131,7 +131,7 @@ describe("Password and sessions card", () => {
     })
 
     expect(dialog).toHaveAccessibleDescription(
-      "Every device, this one included, will need your password to log in again, and Telegram and Google Calendar will be disconnected. Your password stays the same."
+      "Every device, this one included, will need to log in again, and Telegram and Google Calendar will be disconnected. If you have a password, Google sign-in is removed too, and the password stays the same."
     )
   })
 

@@ -1,12 +1,15 @@
-"""A local stand-in for Google's OAuth server (#38) and the events of each
-account's primary calendar (#39), over real HTTP. It checks what Google
-checks: the client, the redirect address, that a code is used once, that the
-PKCE verifier fits the challenge it was asked with, and that a calendar
-request carries a live access token of the account."""
+"""A local stand-in for Google's OAuth server (#38), the events of each
+account's primary calendar (#39) and its keys for ID tokens (#209), over
+real HTTP. It checks what Google checks: the client, the redirect address,
+that a code is used once, that the PKCE verifier fits the challenge it was
+asked with, and that a calendar request carries a live access token of the
+account. Its ID tokens are signed with RS256, as Google's, with the key it
+lists at /certs, and carry the nonce the sign-in asked with."""
 
 import base64
 import hashlib
 import secrets
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,11 +18,18 @@ from urllib.parse import parse_qs, urlsplit
 import jwt
 from aiohttp import web
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 CLIENT_ID = "test-client.apps.googleusercontent.com"
 CLIENT_SECRET = "test-client-secret"
 REDIRECT_URI = "http://localhost:5173/settings/google-calendar/callback"
+LOGIN_REDIRECT_URI = "http://localhost:5173/login/google/callback"
 KEY = Fernet.generate_key().decode()  # CREDENTIALS_ENCRYPTION_KEY
+# The key the fake signs ID tokens with, and another nobody lists.
+SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+SIGNING_KID = "fake-key-1"
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+ISSUER = "https://accounts.google.com"
 
 
 @dataclass
@@ -30,8 +40,20 @@ class FakeGoogle:
     granted: str | None = None
     # Answer every request with this status and a page that is not JSON.
     broken: int | None = None
+    # Whether Google says the account owns the address (#209), and the
+    # Google Workspace domain of the account, if any.
+    email_verified: bool = True
+    hosted_domain: str | None = None
     # Fields to answer with instead of the right ones.
     odd: dict[str, object] = field(default_factory=dict)
+    # Claims of the ID token to put instead of the right ones (#209).
+    odd_claims: dict[str, object] = field(default_factory=dict)
+    # Sign the ID token with OTHER_KEY under SIGNING_KID (a forgery).
+    forge: bool = False
+    # How many times /certs was asked for, and its answer's status while it
+    # is down.
+    certs_served: int = 0
+    certs_broken: int | None = None
     codes: dict[str, dict[str, str]] = field(default_factory=dict)
     refresh_tokens: dict[str, str] = field(default_factory=dict)  # and whose they are
     revoked: set[str] = field(default_factory=set)
@@ -51,7 +73,7 @@ class FakeGoogle:
         Google sends the browser back with."""
         asked = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
         assert asked["client_id"] == CLIENT_ID
-        assert asked["redirect_uri"] == REDIRECT_URI
+        assert asked["redirect_uri"] in (REDIRECT_URI, LOGIN_REDIRECT_URI)
         assert asked["response_type"] == "code"
         assert asked["code_challenge_method"] == "S256"
         code = f"4/{secrets.token_urlsafe(16)}"
@@ -81,13 +103,25 @@ class FakeGoogle:
             or challenge != asked["code_challenge"]
         ):
             return web.json_response({"error": "invalid_grant"}, status=400)
-        claims = {"sub": self.account, **({"email": self.email} if self.email else {})}
+        now = int(time.time())
+        claims: dict[str, object] = {
+            "iss": ISSUER,
+            "aud": CLIENT_ID,
+            "sub": self.account,
+            "iat": now,
+            "exp": now + 3600,
+            **({"email": self.email, "email_verified": self.email_verified} if self.email else {}),
+            **({"nonce": asked["nonce"]} if "nonce" in asked else {}),
+            **({"hd": self.hosted_domain} if self.hosted_domain else {}),
+        }
+        claims = {k: v for k, v in (claims | self.odd_claims).items() if v is not None}
+        key = OTHER_KEY if self.forge else SIGNING_KEY
         answer = {
             "access_token": f"ya29.{secrets.token_urlsafe(8)}",
             "expires_in": 3599,
             "scope": asked["scope"] if self.granted is None else self.granted,
             "token_type": "Bearer",
-            "id_token": jwt.encode(claims, "k" * 32),
+            "id_token": jwt.encode(claims, key, algorithm="RS256", headers={"kid": SIGNING_KID}),
         }
         # Google gives a refresh token only for offline access, and surely
         # only when the consent page is shown.
@@ -95,6 +129,14 @@ class FakeGoogle:
             answer["refresh_token"] = f"1//{secrets.token_urlsafe(16)}"
             self.refresh_tokens[answer["refresh_token"]] = self.account
         return web.json_response(answer | self.odd)
+
+    async def certs(self, request: web.Request) -> web.Response:
+        self.certs_served += 1
+        if self.certs_broken:
+            return web.Response(status=self.certs_broken, text="<html>Sorry</html>")
+        public = jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING_KEY.public_key(), as_dict=True)
+        key = {**public, "kid": SIGNING_KID, "alg": "RS256", "use": "sig"}
+        return web.json_response({"keys": [key]}, headers={"Cache-Control": "public, max-age=3600"})
 
     async def revoke(self, request: web.Request) -> web.Response:
         if self.broken:
@@ -175,6 +217,7 @@ class FakeGoogle:
             [
                 web.post("/token", self.token),
                 web.post("/revoke", self.revoke),
+                web.get("/certs", self.certs),
                 web.post("/calendar/events", self.insert_event),
                 web.put("/calendar/events/{event_id}", self.update_event),
                 web.delete("/calendar/events/{event_id}", self.delete_event),

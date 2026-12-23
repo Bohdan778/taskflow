@@ -4,6 +4,7 @@ app/modules/<name>/models.py are imported from there."""
 
 from app.modules.auth.models import RevokedToken
 from app.modules.canvases.models import Canvas, CanvasConnector, CanvasItem, CanvasItemKind
+from app.modules.google_login.models import GoogleLogin
 from app.modules.habits.models import Habit, HabitLog
 from app.modules.integrations.models import CalendarSyncJob, Integration, IntegrationStatus
 from app.modules.mail.models import EmailToken, EmailTokenPurpose
@@ -23,6 +24,7 @@ __all__ = [
     "DEFAULT_TIMEZONE",
     "EmailToken",
     "EmailTokenPurpose",
+    "GoogleLogin",
     "Habit",
     "HabitLog",
     "Integration",
