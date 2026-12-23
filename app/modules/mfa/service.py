@@ -76,6 +76,8 @@ ATTEMPTS_MAX = 5  # wrong codes per pending login
 FAILURES_MAX = 10  # wrong codes per user within FAILURES_WINDOW
 FAILURES_WINDOW = timedelta(minutes=15)
 BACKUP_CODES = 10
+# How long a closed reminder to turn the second step on stays away (#404).
+REMINDER_PAUSE = timedelta(days=30)
 # Messages of the bot per user, over all their pending logins: the password
 # alone must not let anyone flood the owner until they tap (#391). Counted in
 # the database, as wrong codes are.
@@ -270,6 +272,25 @@ async def status(session: AsyncSession, user_id: int) -> Status:
             or 0
         )
     return Status(enabled=enabled_at is not None, enabled_at=enabled_at, backup_codes_left=left)
+
+
+def remind(user: User, *, enabled: bool, now: datetime | None = None) -> bool:
+    """Whether to suggest turning the second step on (#404): it is off, this
+    server can set it up, the user has a password for it to guard (a
+    Google-only user has none, and Google has its own second step), and
+    they have not closed the reminder within REMINDER_PAUSE. Only a hint:
+    nothing else depends on it."""
+    if enabled or not settings.CREDENTIALS_ENCRYPTION_KEY or user.password_hash is None:
+        return False
+    closed = user.mfa_reminder_dismissed_at
+    return closed is None or (now or datetime.now(UTC)) - closed >= REMINDER_PAUSE
+
+
+async def dismiss_reminder(session: AsyncSession, user: User) -> None:
+    """Close the reminder for REMINDER_PAUSE, on every device (#404)."""
+    await session.execute(
+        update(User).where(User.id == user.id).values(mfa_reminder_dismissed_at=func.now())
+    )
 
 
 async def is_enabled(session: AsyncSession, user_id: int) -> bool:

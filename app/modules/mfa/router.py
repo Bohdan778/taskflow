@@ -60,7 +60,19 @@ async def mfa_status(
         enabled=state.enabled,
         enabled_at=state.enabled_at,
         backup_codes_left=state.backup_codes_left,
+        reminder=service.remind(user, enabled=state.enabled),
     )
+
+
+@router.post("/reminder/dismiss", status_code=204, response_class=Response)
+async def dismiss_reminder(
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+):
+    """Close the reminder to turn two-step login on (#404): GET /auth/mfa
+    gives reminder false for 30 days, on every device. Changes nothing else;
+    closing it with two-step login on does no harm."""
+    await service.dismiss_reminder(session, user)
+    await session.commit()
 
 
 @router.post(
