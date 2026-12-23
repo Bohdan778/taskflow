@@ -413,14 +413,16 @@ async def test_wrong_codes_over_many_pending_logins_stop_the_user_for_a_while(
     assert r.status_code == 200, r.text
 
 
-async def test_a_right_code_starts_the_users_count_again(client, user, key, sessions):
+async def test_the_owners_login_does_not_start_the_users_count_again(client, user, key, sessions):
+    """Else each login of the owner would give whoever guesses with the
+    password a fresh FAILURES_MAX."""
     enabled = await _enable(client, user)
     token = await _pending(client)
     assert (await _verify(client, token, WRONG + "x")).status_code == 400
     assert (await _verify(client, token, _now_code(enabled["secret"], 1))).status_code == 200
     async with sessions() as s:
         row = await s.get(TwoFactor, user["id"])
-    assert row is not None and row.failures == 0 and row.failures_since is None
+    assert row is not None and row.failures == 1 and row.failures_since is not None
 
 
 async def test_a_pending_login_expires(client, user, key, sessions):

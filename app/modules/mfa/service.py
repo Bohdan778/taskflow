@@ -498,8 +498,10 @@ async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[Us
         if left <= 0:
             await session.delete(pending)
         raise WrongCode(attempts_left=max(left, 0))
+    # The user's count of wrong codes is not started again: the owner's
+    # own login would give whoever guesses with the password a fresh
+    # FAILURES_MAX. It ends with its window.
     await session.delete(pending)
-    row.failures, row.failures_since = 0, None
     if used == "backup":
         await _tell(session, user, MailKind.BACKUP_CODE_USED)
     return user, create_access_token(user.id, user.token_version)
