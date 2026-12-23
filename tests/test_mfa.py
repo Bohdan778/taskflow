@@ -487,6 +487,37 @@ async def test_the_login_counts_as_a_success_only_after_the_code(
     assert await rate_limit_redis.exists(known)
 
 
+async def test_a_missing_or_changed_key_is_no_wrong_code(client, user, key, sessions, monkeypatch):
+    """The server's fault: the user is told so, nothing is counted against
+    them, and a backup code or the password still works."""
+    from cryptography.fernet import Fernet
+
+    enabled = await _enable(client, user)
+    monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    token = await _pending(client)
+    for _ in range(service.ATTEMPTS_MAX + 1):
+        r = await _verify(client, token, _now_code(enabled["secret"], 1))
+        assert r.status_code == 503
+        assert r.json()["error"]["code"] == "mfa_unavailable"
+    async with sessions() as s:
+        row = await s.get(TwoFactor, user["id"])
+        pending = await s.scalar(select(TwoFactorLogin))
+    assert row is not None and row.failures == 0
+    assert pending is not None and pending.attempts == 0
+    assert (await _verify(client, token, enabled["codes"][0])).status_code == 200
+
+    r = await client.post(
+        f"{API}/auth/mfa/disable",
+        headers=user["headers"],
+        json={"code": _now_code(enabled["secret"], 1)},
+    )
+    assert r.json()["error"]["code"] == "mfa_unavailable"
+    r = await client.post(
+        f"{API}/auth/mfa/disable", headers=user["headers"], json={"password": PASSWORD}
+    )
+    assert r.status_code == 204
+
+
 # --- backup codes and turning it off ----------------------------------------------
 
 

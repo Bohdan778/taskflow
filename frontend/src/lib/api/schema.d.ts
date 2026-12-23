@@ -4440,6 +4440,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     disable_api_v1_auth_mfa_disable_post: {
@@ -4493,6 +4500,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     verify_api_v1_auth_mfa_verify_post: {
@@ -4537,6 +4551,13 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

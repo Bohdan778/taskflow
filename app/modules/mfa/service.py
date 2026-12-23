@@ -33,6 +33,7 @@ sessions, through the token version they keep."""
 import base64
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 from dataclasses import dataclass
@@ -73,9 +74,13 @@ _BACKUP_CODE = re.compile(rf"[{_BACKUP_ALPHABET}]{{{_BACKUP_LENGTH}}}")
 
 SessionEnded = user_service.SessionEnded
 
+logger = logging.getLogger(__name__)
+
 
 class Unavailable(Exception):
-    """This server has no CREDENTIALS_ENCRYPTION_KEY to keep secrets with."""
+    """This server has no CREDENTIALS_ENCRYPTION_KEY to keep secrets with,
+    or not the one a user's secret was encrypted with: no code of the app
+    can be checked. Nothing is counted against the user then."""
 
 
 class NoPassword(Exception):
@@ -319,7 +324,7 @@ async def new_backup_codes(
     session: AsyncSession, user: User, *, password: str | None, code: str | None
 ) -> list[str]:
     """New backup codes, confirmed with the password or a code; the old ones
-    stop working. Raises NotEnabled, WrongPassword or WrongCode."""
+    stop working. Raises NotEnabled, WrongPassword, WrongCode or Unavailable."""
     row = await _locked(session, user.id)
     if row is None or row.enabled_at is None:
         raise NotEnabled
@@ -332,7 +337,7 @@ async def disable(
 ) -> None:
     """Turn the second step off, confirmed with the password or a code
     (also a backup code, for a lost phone). The owner gets an email about
-    it. Raises NotEnabled, WrongPassword or WrongCode."""
+    it. Raises NotEnabled, WrongPassword, WrongCode or Unavailable."""
     row = await _locked(session, user.id)
     if row is None or row.enabled_at is None:
         raise NotEnabled
@@ -356,13 +361,22 @@ async def _confirm(
 
 async def _use_code(session: AsyncSession, row: TwoFactor, code: str, now: datetime) -> str | None:
     """Use up a code of the app or a backup code of the user whose row is
-    locked: "app" or "backup", or None when it is neither."""
+    locked: "app" or "backup", or None when it is neither. Raises
+    Unavailable when the secret does not decrypt: a missing or changed key
+    is the server's fault, not a wrong code, and must not use up the user's
+    attempts. Backup codes, passkeys, Google and the password (to turn it
+    off) still work then."""
     typed = _normalized(code)
     if _TOTP_CODE.fullmatch(typed):
         try:
             secret = decrypt(row.secret)
-        except DecryptionError:
-            return None
+        except DecryptionError as e:
+            logger.error(
+                "Two-step login secret of user %s does not decrypt:"
+                " CREDENTIALS_ENCRYPTION_KEY is missing or changed",
+                row.user_id,
+            )
+            raise Unavailable from e
         step = matching_step(secret, typed, now, row.last_step)
         if step is None:
             return None
@@ -424,7 +438,8 @@ async def start_login(session: AsyncSession, user: User) -> Pending:
 async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[User, str]:
     """The user of the pending login and an access token for them, given a code of their app or a
     backup code; the pending login is used up. Raises InvalidLogin,
-    TooManyFailures, or WrongCode, after which the caller commits."""
+    TooManyFailures, Unavailable, or WrongCode, after which the caller
+    commits."""
     token_hash = _hash(token)
     user_id = await session.scalar(
         select(TwoFactorLogin.user_id).where(TwoFactorLogin.token_hash == token_hash)

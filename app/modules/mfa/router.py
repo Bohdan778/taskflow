@@ -44,6 +44,25 @@ def _not_enabled() -> ApiError:
     return ApiError(409, "Two-step login is not turned on", code="mfa_not_enabled")
 
 
+def _unavailable() -> ApiError:
+    return ApiError(
+        503,
+        "Codes of the authenticator app cannot be checked on this server right now."
+        " Use a backup code, a passkey or Google.",
+        code="mfa_unavailable",
+    )
+
+
+_UNAVAILABLE: dict[int | str, dict[str, Any]] = {
+    503: {
+        "description": (
+            "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing"
+            " or changed (code mfa_unavailable). Nothing is counted."
+        )
+    }
+}
+
+
 def _session_ended() -> ApiError:
     return ApiError(401, "Invalid or expired token")
 
@@ -157,7 +176,12 @@ async def enable(
 @router.post(
     "/backup-codes",
     response_model=BackupCodes,
-    responses={**_WRONG_PASSWORD, **_NOT_ENABLED, **rate_limit.TOO_MANY_REQUESTS},
+    responses={
+        **_WRONG_PASSWORD,
+        **_NOT_ENABLED,
+        **_UNAVAILABLE,
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
 )
 async def new_backup_codes(
     data: MfaConfirm,
@@ -178,6 +202,8 @@ async def new_backup_codes(
         raise _wrong_password() from e
     except service.WrongCode as e:
         raise _wrong_code() from e
+    except service.Unavailable as e:
+        raise _unavailable() from e
     await session.commit()
     await rate_limit.clear(limit)
     return BackupCodes(backup_codes=codes)
@@ -187,7 +213,12 @@ async def new_backup_codes(
     "/disable",
     status_code=204,
     response_class=Response,
-    responses={**_WRONG_PASSWORD, **_NOT_ENABLED, **rate_limit.TOO_MANY_REQUESTS},
+    responses={
+        **_WRONG_PASSWORD,
+        **_NOT_ENABLED,
+        **_UNAVAILABLE,
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
 )
 async def disable(
     data: MfaConfirm,
@@ -206,6 +237,8 @@ async def disable(
         raise _wrong_password() from e
     except service.WrongCode as e:
         raise _wrong_code() from e
+    except service.Unavailable as e:
+        raise _unavailable() from e
     await session.commit()
     await rate_limit.clear(limit)
 
@@ -221,6 +254,7 @@ async def disable(
                 " again (code mfa_login_expired)"
             )
         },
+        **_UNAVAILABLE,
         **rate_limit.TOO_MANY_REQUESTS,
     },
 )
@@ -246,6 +280,8 @@ async def verify(data: MfaVerify, request: Request, session: AsyncSession = Depe
         ) from e
     except service.TooManyFailures as e:
         raise rate_limit.RateLimited(e.retry_after) from e
+    except service.Unavailable as e:
+        raise _unavailable() from e
     await session.commit()
     pair = f"{user.email.lower()} {ip}"
     await rate_limit.clear(

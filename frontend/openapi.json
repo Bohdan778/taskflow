@@ -1245,6 +1245,9 @@
           "409": {
             "description": "Two-step login is off (code mfa_not_enabled)"
           },
+          "503": {
+            "description": "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted."
+          },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
             "headers": {
@@ -1300,6 +1303,9 @@
           },
           "409": {
             "description": "Two-step login is off (code mfa_not_enabled)"
+          },
+          "503": {
+            "description": "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted."
           },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
@@ -1360,6 +1366,9 @@
           },
           "400": {
             "description": "The code is wrong or used (code wrong_code, details.attempts_left), or the pending login is unknown, expired or out of attempts: log in again (code mfa_login_expired)"
+          },
+          "503": {
+            "description": "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted."
           },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
