@@ -2,12 +2,18 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.modules.auth.schemas import GivenPassword
+
 
 class TelegramStatus(BaseModel):
     available: bool  # whether this server has a bot to link to
     linked: bool
     username: str | None  # the linked Telegram account's @username, if it has one
     linked_at: datetime | None
+
+
+class TelegramLinkRequest(BaseModel):
+    password: GivenPassword
 
 
 class TelegramLink(BaseModel):

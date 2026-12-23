@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import rate_limit
 from app.core.config import settings
 from app.core.database import get_session
 from app.core.dependencies import get_current_user
+from app.core.errors import ApiError
 from app.modules.telegram import service
-from app.modules.telegram.schemas import TelegramLink, TelegramStatus
+from app.modules.telegram.schemas import TelegramLink, TelegramLinkRequest, TelegramStatus
 from app.modules.users.models import User
 from app.modules.users.service import SessionEnded
 
@@ -32,25 +34,43 @@ async def read_telegram_status(
     "/link-token",
     response_model=TelegramLink,
     status_code=201,
-    responses={503: {"description": "This server has no Telegram bot configured"}},
+    responses={
+        400: {"description": "The password is wrong (code wrong_password)"},
+        409: {
+            "description": (
+                "The user signs in with Google only: set a password first (code no_password)"
+            )
+        },
+        503: {"description": "This server has no Telegram bot configured"},
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
 )
 async def create_telegram_link(
+    data: TelegramLinkRequest,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """A one-time link that opens the bot in Telegram and links the account
     there (its /start). It works once, until expires_at (10 minutes by
-    default), and asking for a new one makes the earlier one stop working."""
+    default), and asking for a new one makes the earlier one stop working.
+    The linked Telegram signs in without the password, so making the link
+    takes it (#401); a wrong one counts as a guess at it, as a password
+    change does (#236)."""
     if not settings.telegram_enabled:
         raise HTTPException(status_code=503, detail="Telegram bot is not configured")
+    limit = (rate_limit.password_change_per_user(), str(current_user.id))
+    await rate_limit.hit(limit)
     try:
-        token, expires_at = await service.create_link_token(
-            session, current_user.id, token_version=current_user.token_version
-        )
+        token, expires_at = await service.start_link(session, current_user, data.password)
+    except service.NoPassword as e:
+        raise ApiError(409, "Set a password first", code="no_password") from e
+    except service.WrongPassword as e:
+        raise ApiError(400, "The password is incorrect", code="wrong_password") from e
     except SessionEnded as e:
         # The same 401 as a token get_current_user turns away (#313).
         raise HTTPException(status_code=401, detail="Invalid or expired token") from e
     await session.commit()
+    await rate_limit.clear(limit)
     return TelegramLink(
         url=f"https://t.me/{settings.TELEGRAM_BOT_USERNAME}?start={token}",
         expires_at=expires_at,

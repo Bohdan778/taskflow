@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import settings
 from app.core.database import BIGINT_MAX
+from app.core.security import verify_password
 from app.modules.projects.models import Project
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.models import ScheduleEvent
@@ -57,6 +58,14 @@ BOT_POLLING_LOCK = 175
 _TOKEN_BYTES = 32
 
 
+class WrongPassword(ValueError):
+    """The password given to link a Telegram is not the user's."""
+
+
+class NoPassword(ValueError):
+    """The user signs in with Google only: a password has to be set first."""
+
+
 class LinkResult(enum.StrEnum):
     LINKED = "linked"
     MOVED = "moved"  # linked here, and unlinked from the user it had before
@@ -78,6 +87,18 @@ def _hash(token: str) -> str:
 def link_lifetime() -> timedelta:
     """How long a link token works, from when it is made."""
     return timedelta(minutes=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES)
+
+
+async def start_link(session: AsyncSession, user: User, password: str) -> tuple[str, datetime]:
+    """create_link_token for a user who gave their password: the Telegram
+    linked with it signs in without one, so a stolen session token alone
+    must not get there (#401). Raises NoPassword, WrongPassword or
+    SessionEnded; the user's earlier link then still works. Does not commit."""
+    if user.password_hash is None:
+        raise NoPassword
+    if not await verify_password(user.password_hash, password):
+        raise WrongPassword
+    return await create_link_token(session, user.id, token_version=user.token_version)
 
 
 async def create_link_token(
