@@ -231,6 +231,16 @@ async def test_an_answer_made_on_another_site_is_refused(client, user):
     assert await _passkeys(client, user["headers"]) == []
 
 
+async def test_a_sign_in_made_on_another_site_is_refused(client, user):
+    authenticator = await _add(client, user["headers"])
+
+    other_rp = await _login(client, authenticator, rp_id="evil.example")
+    other_origin = await _login(client, authenticator, origin="https://localhost.evil.example")
+
+    assert (other_rp.status_code, _code(other_rp)) == (400, "passkey_refused")
+    assert (other_origin.status_code, _code(other_origin)) == (400, "passkey_refused")
+
+
 async def test_a_passkey_made_without_verifying_the_user_is_refused(client, user):
     authenticator = Authenticator()
     started = await _start_adding(client, user["headers"])
