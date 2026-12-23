@@ -1378,10 +1378,24 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
   await dragBox(0, 170, ["top", "bottom"])
   // Back on the left, the picked right side holds again.
   await dragBox(-200, 0, ["right", "left"])
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
 
-  // The line's data still has the side that was picked.
-  type Saved = { connectors: { data: { source_side: string | null } }[] }
-  const saved = await api<Saved>(`/canvases/${canvas.id}`, { token: auth })
-  expect(saved.connectors[0].data.source_side).toBe("right")
+  // The box's last place is saved (its middle 400 canvas px left of the
+  // card's: x = 430 - 400 - 100), and the line's data still has the side
+  // that was picked.
+  type Saved = {
+    items: { client_id: string; x: number }[]
+    connectors: { data: { source_side: string | null } }[]
+  }
+  const saved = () => api<Saved>(`/canvases/${canvas.id}`, { token: auth })
+  await expect
+    .poll(async () => {
+      const x = (await saved()).items.find((i) => i.client_id === box)!.x
+      return Math.abs(x - -70) < 16
+    })
+    .toBe(true)
+  expect((await saved()).connectors[0].data.source_side).toBe("right")
+  // After a reload the line meets the same sides.
+  await page.reload()
+  await expect(line).toHaveCount(1)
+  await expect.poll(sides).toEqual(["right", "left"])
 })
