@@ -54,7 +54,9 @@ def _verifier(state: str, user_id: int) -> str:
         started = json.loads(decrypt_state(state, ttl=STATE_LIFETIME))
     except DecryptionError as exc:
         raise InvalidState from exc
-    if started["user_id"] != user_id:
+    # A state with a purpose is a Google sign-in's (#209), of the same key:
+    # it connects no calendar, though it names a user and a verifier too.
+    if "purpose" in started or started["user_id"] != user_id:
         raise InvalidState
     return started["verifier"]
 

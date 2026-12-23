@@ -358,6 +358,18 @@ async def test_a_calendar_state_is_no_sign_in_state(client, fake, user):
     assert r.status_code == 400
 
 
+async def test_a_sign_in_state_connects_no_calendar(client, fake, user):
+    started = await _start(client, user["headers"], "/auth/google/link/authorize")
+    code, state = fake.consent(started["url"])
+
+    r = await client.post(
+        f"{API}/integrations/google-calendar/callback",
+        headers=user["headers"],
+        json={"code": code, "state": state},
+    )
+    assert r.status_code == 400
+
+
 async def test_a_link_state_does_not_sign_in(client, fake, user):
     started = await _start(client, user["headers"], "/auth/google/link/authorize")
     code, state = fake.consent(started["url"])
@@ -739,3 +751,13 @@ def test_the_login_state_says_its_purpose(google_configured):
     # A state of the same key without a purpose is refused, not a crash.
     with pytest.raises(service.InvalidState):
         service._open(encrypt_state(json.dumps({"user_id": None})), "b", service.LOGIN, None)
+
+
+def test_the_calendar_refuses_a_state_with_a_purpose(google_configured):
+    """Defence in depth: Google would refuse the code anyway, as the
+    redirect address differs."""
+    from app.modules.integrations import service as calendar
+
+    state = encrypt_state(json.dumps({"purpose": "link", "user_id": 1, "verifier": "v"}))
+    with pytest.raises(calendar.InvalidState):
+        calendar._verifier(state, 1)
