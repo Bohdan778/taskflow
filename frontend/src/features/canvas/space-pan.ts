@@ -55,7 +55,9 @@ function pressedBySpace(target: EventTarget | null): boolean {
 /**
  * Follows Space for the canvas `scope`: `onHeld(true)` when it goes down
  * there (the canvas, an item, the tool bar, or the page with nothing
- * focused), `onHeld(false)` when it comes up or the window loses the
+ * focused) or with the pointer over the canvas, whatever has the focus
+ * (a button in the Tasks panel, a link in the header), as in Figma and
+ * Miro; `onHeld(false)` when it comes up or the window loses the
  * focus (Alt+Tab: its release would never come). Space in a text field
  * or in a dialog over the canvas, with Ctrl, Alt or Cmd, or while the left
  * button is already down (a stroke being drawn) is left alone.
@@ -76,17 +78,17 @@ export function watchSpace(
   let panned = false
   // The left button is down (followed on the window).
   let button = false
+  // The pointer is over the canvas (its last move was there).
+  let over = false
 
   const inScope = (target: EventTarget | null) => {
     if (target === document.body || target === document.documentElement) {
       return true
     }
     const element = elementOf(target)
-    return (
-      !!element &&
-      scope.contains(element) &&
-      !element.closest('[role="dialog"], [role="alertdialog"]')
-    )
+    if (!element) return false
+    if (element.closest('[role="dialog"], [role="alertdialog"]')) return false
+    return over || scope.contains(element)
   }
 
   const letGo = () => {
@@ -129,6 +131,11 @@ export function watchSpace(
   // with no button down says so.
   const onPointerMove = (event: PointerEvent) => {
     if ((event.buttons & 1) === 0) button = false
+    over = event.target instanceof Node && scope.contains(event.target)
+  }
+  // Out of the window.
+  const onPointerOut = (event: PointerEvent) => {
+    if (event.relatedTarget === null) over = false
   }
   const onBlur = () => {
     button = false
@@ -147,6 +154,7 @@ export function watchSpace(
     capture: true,
     passive: true,
   })
+  window.addEventListener("pointerout", onPointerOut, true)
   window.addEventListener("blur", onBlur)
   document.addEventListener("visibilitychange", onHidden)
   return () => {
@@ -156,6 +164,7 @@ export function watchSpace(
     window.removeEventListener("pointerup", onPointerUp, true)
     window.removeEventListener("pointercancel", onPointerUp, true)
     window.removeEventListener("pointermove", onPointerMove, true)
+    window.removeEventListener("pointerout", onPointerOut, true)
     window.removeEventListener("blur", onBlur)
     document.removeEventListener("visibilitychange", onHidden)
   }

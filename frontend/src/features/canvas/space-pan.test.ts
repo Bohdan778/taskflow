@@ -120,6 +120,32 @@ describe("watchSpace", () => {
     expect(held).toEqual([])
   })
 
+  it("holds with the pointer over the canvas, whatever outside it has the focus", () => {
+    const outside = document.createElement("button")
+    const outsideField = document.createElement("input")
+    document.body.append(outside, outsideField)
+    scope.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))
+
+    // A text field outside still types.
+    outsideField.dispatchEvent(key("keydown"))
+    expect(held).toEqual([])
+    outside.dispatchEvent(key("keydown"))
+    expect(held).toEqual([true])
+    outside.dispatchEvent(key("keyup"))
+
+    // The pointer gone off the canvas, or out of the window: no hand.
+    outside.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))
+    outside.dispatchEvent(key("keydown"))
+    scope.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }))
+    scope.dispatchEvent(
+      new PointerEvent("pointerout", { bubbles: true, relatedTarget: null })
+    )
+    outside.dispatchEvent(key("keydown"))
+    expect(held).toEqual([true, false])
+    outside.remove()
+    outsideField.remove()
+  })
+
   it("lets a focused button keep Space unless the canvas was dragged", () => {
     // A press of Space alone still clicks the button (keyboard use).
     const down = key("keydown")
