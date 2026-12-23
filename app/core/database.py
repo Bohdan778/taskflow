@@ -1,7 +1,8 @@
+from time import monotonic
 from typing import Any
 
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError, InvalidatePoolError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import ConnectionPoolEntry
 
 from app.core.config import settings
 
@@ -63,7 +65,38 @@ async def use_utc_session(connection: AsyncConnection) -> str:
     return str(zone)
 
 
+# A pooled connection that waited this long is checked before a request gets
+# it. Shorter than what hosted databases allow an idle one (Neon sleeps after
+# 5 minutes).
+PING_AFTER_IDLE_SECONDS = 60
+
+
+def ping_idle_connections(engine: AsyncEngine) -> None:
+    """Check a connection that waited in the pool before it is used again,
+    and replace it if the database closed it meanwhile (#406): asleep, like
+    Neon, or restarted. Not pool_pre_ping, which checks every time: with
+    asyncpg that is three round trips, which doubled the time of a short
+    request to a remote database."""
+
+    @event.listens_for(engine.sync_engine, "checkin")
+    def _returned(dbapi_connection: Any, record: ConnectionPoolEntry) -> None:
+        record.info["idle_since"] = monotonic()
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def _taken(dbapi_connection: Any, record: ConnectionPoolEntry, proxy: Any) -> None:
+        idle_since = record.info.get("idle_since")  # None: just opened
+        if idle_since is None or monotonic() - idle_since < PING_AFTER_IDLE_SECONDS:
+            return
+        try:
+            engine.dialect.do_ping(dbapi_connection)
+        except (engine.dialect.loaded_dbapi.Error, OSError) as e:
+            # The pool drops every connection it opened before now, and
+            # opens a new one for this request.
+            raise InvalidatePoolError from e
+
+
 engine = make_engine(echo=settings.ENV == "dev")
+ping_idle_connections(engine)
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
