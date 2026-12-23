@@ -761,3 +761,47 @@ def test_the_calendar_refuses_a_state_with_a_purpose(google_configured):
     state = encrypt_state(json.dumps({"purpose": "link", "user_id": 1, "verifier": "v"}))
     with pytest.raises(calendar.InvalidState):
         calendar._verifier(state, 1)
+
+
+async def _reset_token(sessions, user_id: int) -> str:
+    from app.modules.mail import service as mail_service
+    from app.modules.mail.models import EmailTokenPurpose
+
+    async with sessions() as s:
+        user = await s.get(User, user_id)
+        token = await mail_service.issue_token(s, user, EmailTokenPurpose.RESET_PASSWORD)
+        await s.commit()
+    return token
+
+
+async def test_a_password_reset_removes_google(client, fake, user, sessions, db_engine):
+    """Whoever resets may be the owner taking the account back (#313)."""
+    await _link(client, fake, user)
+    token = await _reset_token(sessions, user["id"])
+
+    r = await client.post(
+        f"{API}/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD}
+    )
+
+    assert r.status_code == 204, r.text
+    assert await _links(db_engine) == []
+
+
+async def test_a_google_user_who_resets_a_password_keeps_the_password_not_google(
+    client, fake, sessions, db_engine
+):
+    """Forgot password gives a Google-only user a password, and ends every
+    session: Google sign-in goes, as Settings adds it back."""
+    ann = await _google_user(client, fake)
+    token = await _reset_token(sessions, ann["id"])
+
+    await client.post(
+        f"{API}/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD}
+    )
+
+    assert await _links(db_engine) == []
+    login = await client.post(
+        f"{API}/auth/login", json={"email": "ann@gmail.com", "password": NEW_PASSWORD}
+    )
+    assert login.status_code == 200
+    assert (await _sign_in(client, fake)).json()["error"]["code"] == "google_removed"
