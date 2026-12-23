@@ -90,6 +90,9 @@ export function fieldErrorsFrom(
   return errors
 }
 
+/** Under the field when a password the user confirms with is not theirs. */
+export const WRONG_PASSWORD = "This is not your password."
+
 /** A message for the whole form, for failures that are not about one field. */
 export function formErrorFrom(error: unknown): string {
   if (error instanceof NetworkError) return error.message

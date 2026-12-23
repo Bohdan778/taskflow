@@ -2,7 +2,6 @@ import { ExternalLinkIcon, SendIcon } from "lucide-react"
 import { type RefObject, useEffect, useId, useRef, useState } from "react"
 
 import { QueryState } from "@/components/query-state"
-import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Card,
@@ -11,29 +10,22 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Spinner } from "@/components/ui/spinner"
+import { formErrorFrom } from "@/features/auth/validation"
+import { ConfirmPasswordForm } from "@/features/settings/confirm-password-form"
 import {
   DisconnectButton,
   useFocusAfterDisconnect,
 } from "@/features/settings/disconnect-button"
+import { useSignInMethods } from "@/features/settings/sign-in-methods-api"
 import {
-  type TelegramLink,
+  type ActiveLink,
   type TelegramStatus,
   useCreateTelegramLink,
   useTelegramStatus,
   useUnlinkTelegram,
 } from "@/features/settings/telegram-api"
+import { ApiError } from "@/lib/api"
 import { describeError } from "@/lib/api/errors"
-
-/**
- * A link and when it stops working, on performance.now(): the monotonic
- * clock setTimeout also runs on, which setting the system clock (NTP
- * correcting one that ran ahead) does not move. Its lifetime is
- * counted from when it was asked for (the server's lifetime starts before it
- * answers, so the card never outlives the token), not the server's
- * expires_at, which a clock that is off would read wrong (#158).
- */
-type ActiveLink = TelegramLink & { deadline: number }
 
 /** "N minutes" left until `deadline`, at least 1. */
 function minutesLeft(deadline: number): string {
@@ -45,23 +37,27 @@ function minutesLeft(deadline: number): string {
 }
 
 /**
- * Linking the user's Telegram (#30). Connect Telegram asks for a one-time
- * link to the bot; the user opens it, presses Start, and the bot links the
+ * Linking the user's Telegram (#30). Connect Telegram asks for the password
+ * (#401), then for a one-time link to the bot; the user opens it, presses Start, and the bot links the
  * account. Meanwhile the card asks for the status every few seconds and
  * shows the account once it is linked. The link is dropped when it expires.
  */
 export function TelegramCard() {
   const titleId = useId()
+  const [asking, setAsking] = useState(false)
   const [link, setLink] = useState<ActiveLink | null>(null)
   const [expired, setExpired] = useState(false)
   const status = useTelegramStatus({ waiting: link !== null })
-  const create = useCreateTelegramLink()
-  // Set when Disconnect is confirmed: the Connect button that replaces the
-  // Disconnect one takes focus, which would otherwise fall to <body>.
+  const noPassword = useSignInMethods().data?.password === false
+  // Set when Disconnect is confirmed, or the password step is left: the
+  // Connect button that comes instead takes focus, which would otherwise
+  // fall to <body>.
   const focusConnectRef = useRef(false)
 
   // The bot linked the account: the link has done its work.
   if (link && status.data?.linked) setLink(null)
+  // Linked from another tab meanwhile.
+  if (asking && status.data?.linked) setAsking(false)
 
   useEffect(() => {
     if (!link) return
@@ -77,11 +73,7 @@ export function TelegramCard() {
 
   const connect = () => {
     setExpired(false)
-    const askedAt = performance.now()
-    create.mutate(undefined, {
-      onSuccess: (data) =>
-        setLink({ ...data, deadline: askedAt + data.expires_in * 1000 }),
-    })
+    setAsking(true)
   }
 
   return (
@@ -117,12 +109,23 @@ export function TelegramCard() {
                 )}
                 {data.linked ? (
                   <Linked status={data} focusConnectRef={focusConnectRef} />
+                ) : asking ? (
+                  <PasswordStep
+                    onLink={(made) => {
+                      setAsking(false)
+                      setLink(made)
+                    }}
+                    onCancel={() => {
+                      focusConnectRef.current = true
+                      setAsking(false)
+                    }}
+                  />
+                ) : link ? (
+                  <OpenLink link={link} />
                 ) : (
                   <NotLinked
-                    link={link}
                     expired={expired}
-                    pending={create.isPending}
-                    error={create.error}
+                    noPassword={noPassword}
                     onConnect={connect}
                     focusConnectRef={focusConnectRef}
                   />
@@ -136,63 +139,87 @@ export function TelegramCard() {
   )
 }
 
+function linkErrorText(error: Error): string {
+  // A 429 says how long to wait; the rest, what the server said.
+  return error instanceof ApiError && error.status === 429
+    ? formErrorFrom(error)
+    : describeError(error)
+}
+
+function PasswordStep({
+  onLink,
+  onCancel,
+}: {
+  onLink: (link: ActiveLink) => void
+  onCancel: () => void
+}) {
+  return (
+    <ConfirmPasswordForm
+      id="telegram_password"
+      confirm={useCreateTelegramLink()}
+      submitLabel="Get link"
+      errorText={linkErrorText}
+      onConfirmed={onLink}
+      onCancel={onCancel}
+    />
+  )
+}
+
+function OpenLink({ link }: { link: ActiveLink }) {
+  // It comes in place of the password form, which had the focus.
+  const open = useRef<HTMLAnchorElement>(null)
+  useEffect(() => open.current?.focus(), [])
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {/* A link, not a button: it opens Telegram (a new tab or the app). */}
+      <a
+        ref={open}
+        href={link.url}
+        target="_blank"
+        rel="noreferrer"
+        className={buttonVariants()}
+      >
+        <SendIcon data-icon="inline-start" aria-hidden="true" />
+        Open Telegram
+        <ExternalLinkIcon data-icon="inline-end" aria-hidden="true" />
+      </a>
+      <p className="text-muted-foreground">
+        Press Start in the chat with the bot. The link works once, for{" "}
+        <MinutesLeft deadline={link.deadline} />.
+      </p>
+    </div>
+  )
+}
+
 function NotLinked({
-  link,
   expired,
-  pending,
-  error,
+  noPassword,
   onConnect,
   focusConnectRef,
 }: {
-  link: ActiveLink | null
   expired: boolean
-  pending: boolean
-  error: Error | null
+  noPassword: boolean
   onConnect(): void
   focusConnectRef: RefObject<boolean>
 }) {
   const connectButton = useFocusAfterDisconnect(focusConnectRef)
 
-  if (link) {
+  if (noPassword) {
     return (
-      <div className="flex flex-col items-start gap-2">
-        {/* A link, not a button: it opens Telegram (a new tab or the app). */}
-        <a
-          href={link.url}
-          target="_blank"
-          rel="noreferrer"
-          className={buttonVariants()}
-        >
-          <SendIcon data-icon="inline-start" aria-hidden="true" />
-          Open Telegram
-          <ExternalLinkIcon data-icon="inline-end" aria-hidden="true" />
-        </a>
-        <p className="text-muted-foreground">
-          Press Start in the chat with the bot. The link works once, for{" "}
-          <MinutesLeft deadline={link.deadline} />.
-        </p>
-      </div>
+      <p className="text-muted-foreground">
+        Your account has no password yet. The Telegram you connect can sign in
+        without it, so set one under Sign-in methods first.
+      </p>
     )
   }
   return (
     <div className="flex flex-col items-start gap-2">
-      {error && (
-        <Alert variant="destructive">
-          <AlertTitle>{describeError(error)}</AlertTitle>
-        </Alert>
-      )}
       {expired && (
         <p className="text-muted-foreground">
           The link expired. Connect again.
         </p>
       )}
-      <Button
-        ref={connectButton}
-        onClick={onConnect}
-        disabled={pending}
-        focusableWhenDisabled
-      >
-        {pending && <Spinner data-icon="inline-start" aria-hidden="true" />}
+      <Button ref={connectButton} onClick={onConnect}>
         Connect Telegram
       </Button>
     </div>

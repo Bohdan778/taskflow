@@ -21,7 +21,11 @@ import { Spinner } from "@/components/ui/spinner"
 import { FormErrorAlert } from "@/features/auth/form-parts"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
-import { formErrorFrom } from "@/features/auth/validation"
+import { formErrorFrom, WRONG_PASSWORD } from "@/features/auth/validation"
+import {
+  ConfirmPasswordForm,
+  StepActions,
+} from "@/features/settings/confirm-password-form"
 import {
   type MfaConfirm,
   type MfaSetup,
@@ -42,7 +46,6 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
 })
 
-const WRONG_PASSWORD = "This is not your password."
 const WRONG_CODE = "This code is incorrect or was already used."
 
 function validateCode(value: string): string | null {
@@ -208,30 +211,6 @@ export function TwoFactorCard() {
   )
 }
 
-function Actions({
-  pending,
-  label,
-  pendingLabel,
-  onCancel,
-}: {
-  pending: boolean
-  label: string
-  pendingLabel: string
-  onCancel: () => void
-}) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button type="submit" disabled={pending} focusableWhenDisabled>
-        {pending && <Spinner data-icon="inline-start" aria-hidden="true" />}
-        {pending ? pendingLabel : label}
-      </Button>
-      <Button type="button" variant="ghost" onClick={onCancel}>
-        Cancel
-      </Button>
-    </div>
-  )
-}
-
 function PasswordStep({
   onCancel,
   onStarted,
@@ -239,51 +218,14 @@ function PasswordStep({
   onCancel: () => void
   onStarted: (setup: MfaSetup) => void
 }) {
-  const form = useAuthForm({
-    mfa_password: (value: string) => (value ? null : "Enter your password."),
-  })
-  const [formError, setFormError] = useState<string | null>(null)
-  const start = useStartMfaSetup()
-
-  function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    setFormError(null)
-    if (!form.validateAll()) return
-    start.mutate(form.values.mfa_password, {
-      onSuccess: onStarted,
-      onError(error) {
-        if (error instanceof ApiError && error.code === "wrong_password") {
-          form.showErrors({ mfa_password: WRONG_PASSWORD })
-          return
-        }
-        setFormError(formErrorFrom(error))
-      },
-    })
-  }
-
   return (
-    <form onSubmit={onSubmit} noValidate aria-label="Confirm your password">
-      <FieldGroup className="gap-3 sm:max-w-sm">
-        <FormErrorAlert message={formError} />
-        <Field data-invalid={!!form.errors.mfa_password || undefined}>
-          <FieldLabel htmlFor="mfa_password">Your password</FieldLabel>
-          <PasswordInput
-            autoFocus
-            autoComplete="current-password"
-            {...form.field("mfa_password")}
-          />
-          <FieldError id="mfa_password-error">
-            {form.errors.mfa_password}
-          </FieldError>
-        </Field>
-        <Actions
-          pending={start.isPending}
-          label="Continue"
-          pendingLabel="Checking…"
-          onCancel={onCancel}
-        />
-      </FieldGroup>
-    </form>
+    <ConfirmPasswordForm
+      id="mfa_password"
+      confirm={useStartMfaSetup()}
+      submitLabel="Continue"
+      onConfirmed={onStarted}
+      onCancel={onCancel}
+    />
   )
 }
 
@@ -363,7 +305,7 @@ function ScanStep({
           />
           <FieldError id="mfa_code-error">{form.errors.mfa_code}</FieldError>
         </Field>
-        <Actions
+        <StepActions
           pending={enable.isPending}
           label="Turn on"
           pendingLabel="Turning on…"
@@ -551,7 +493,7 @@ function ConfirmForm({
             {byCode ? "Use the password instead" : "Use a code instead"}
           </Button>
         </div>
-        <Actions
+        <StepActions
           pending={pending}
           label={action === "disable" ? "Turn off" : "Make new codes"}
           pendingLabel={action === "disable" ? "Turning off…" : "Making…"}

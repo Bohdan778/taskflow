@@ -3767,8 +3767,18 @@
           "telegram"
         ],
         "summary": "Create Telegram Link",
-        "description": "A one-time link that opens the bot in Telegram and links the account\nthere (its /start). It works once, until expires_at (10 minutes by\ndefault), and asking for a new one makes the earlier one stop working.",
+        "description": "A one-time link that opens the bot in Telegram and links the account\nthere (its /start). It works once, until expires_at (10 minutes by\ndefault), and asking for a new one makes the earlier one stop working.\nThe linked Telegram signs in without the password, so making the link\ntakes it (#401); a wrong one counts as a guess at it, as a password\nchange does (#236).",
         "operationId": "create_telegram_link_api_v1_telegram_link_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -3780,8 +3790,34 @@
               }
             }
           },
+          "400": {
+            "description": "The password is wrong (code wrong_password)"
+          },
+          "409": {
+            "description": "The user signs in with Google only: set a password first (code no_password)"
+          },
           "503": {
             "description": "This server has no Telegram bot configured"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8367,6 +8403,20 @@
           "expires_in"
         ],
         "title": "TelegramLink"
+      },
+      "TelegramLinkRequest": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "TelegramLinkRequest"
       },
       "TelegramLogin": {
         "properties": {

@@ -1293,6 +1293,9 @@ export interface paths {
          * @description A one-time link that opens the bot in Telegram and links the account
          *     there (its /start). It works once, until expires_at (10 minutes by
          *     default), and asking for a new one makes the earlier one stop working.
+         *     The linked Telegram signs in without the password, so making the link
+         *     takes it (#401); a wrong one counts as a guess at it, as a password
+         *     change does (#236).
          */
         post: operations["create_telegram_link_api_v1_telegram_link_token_post"];
         delete?: never;
@@ -3085,6 +3088,11 @@ export interface components {
             expires_at: string;
             /** Expires In */
             expires_in: number;
+        };
+        /** TelegramLinkRequest */
+        TelegramLinkRequest: {
+            /** Password */
+            password: string;
         };
         /**
          * TelegramLogin
@@ -5966,7 +5974,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramLinkRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -5976,6 +5988,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TelegramLink"];
                 };
+            };
+            /** @description The password is wrong (code wrong_password) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The user signs in with Google only: set a password first (code no_password) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description This server has no Telegram bot configured */
             503: {
