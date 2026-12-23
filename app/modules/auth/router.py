@@ -214,6 +214,8 @@ async def set_password(
         raise ApiError(
             409, "This account has a password already: change it instead", code="has_password"
         ) from e
+    except auth_service.SessionEnded as e:
+        raise _session_ended() from e
     except auth_service.WeakPassword as e:
         raise _weak_password("new_password", e) from e
     await session.commit()

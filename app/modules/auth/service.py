@@ -234,19 +234,27 @@ async def set_password(session: AsyncSession, user: User, new: str) -> None:
     """Give a password to a user who signs in with Google only (#209), so
     they can also log in with their email. Sessions stay: nothing was taken
     from the user. The owner hears of it, in case it was not them. Raises
-    WeakPassword (#207), or HasPassword, also when another request set one
-    meanwhile."""
+    WeakPassword (#207), HasPassword, also when another request set one
+    meanwhile, or SessionEnded if every session ended since the request's
+    token was checked (#313): a password must not outlive a logout."""
     if user.password_hash is not None:
         raise HasPassword
     await passwords.check_new(new, user.email)
     done = await session.scalar(
         update(User)
-        .where(User.id == user.id, User.password_hash.is_(None))
+        .where(
+            User.id == user.id,
+            User.password_hash.is_(None),
+            User.token_version == user.token_version,
+        )
         .values(password_hash=await hash_password(new))
         .returning(User.id)
         .execution_options(synchronize_session="fetch")
     )
     if done is None:
+        current = await session.scalar(select(User.token_version).where(User.id == user.id))
+        if current != user.token_version:
+            raise SessionEnded
         raise HasPassword
     if user.email_verified_at is not None:
         await mail_service.queue(session, user.id, MailKind.PASSWORD_SET)

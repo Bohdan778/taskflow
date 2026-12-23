@@ -520,6 +520,37 @@ async def test_a_google_user_sets_a_password_then_logs_in_with_it_and_can_remove
     ).status_code == 204
 
 
+async def test_a_password_is_not_set_once_every_session_ended_meanwhile(
+    client, fake, db_engine, monkeypatch
+):
+    """Log out everywhere lands after the request's token was checked: the
+    password is not set (#313), or it would outlive the logout."""
+    from app.modules.auth import passwords
+
+    ann = await _google_user(client, fake)
+    check = passwords.check_new
+
+    async def logout_meanwhile(password, email):
+        async with db_engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE users SET token_version = token_version + 1 WHERE id = :id"),
+                {"id": ann["id"]},
+            )
+        await check(password, email)
+
+    monkeypatch.setattr(passwords, "check_new", logout_meanwhile)
+    r = await client.post(
+        f"{API}/auth/set-password", headers=ann["headers"], json={"new_password": NEW_PASSWORD}
+    )
+
+    assert r.status_code == 401
+    async with db_engine.connect() as conn:
+        stored = await conn.scalar(
+            text("SELECT password_hash FROM users WHERE id = :id"), {"id": ann["id"]}
+        )
+    assert stored is None
+
+
 async def test_setting_a_password_over_one_is_refused(client, user):
     r = await client.post(
         f"{API}/auth/set-password", headers=user["headers"], json={"new_password": NEW_PASSWORD}
