@@ -18,6 +18,8 @@ from app.core.config import settings
 INT_MAX = 2**31 - 1
 # Primary keys are INTEGER, so larger ids can never exist: cap ids with ID_MAX.
 ID_MAX = INT_MAX
+# The same limit for a BIGINT column (Telegram ids).
+BIGINT_MAX = 2**63 - 1
 
 # Every session runs in UTC, whatever the server's TimeZone (#189): SQL that
 # turns a timestamptz into a date or a time without a zone (::date,
