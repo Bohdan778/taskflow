@@ -1329,10 +1329,6 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
     await line.getAttribute("data-source-side"),
     await line.getAttribute("data-target-side"),
   ]
-  const middleOf = async (locator: Locator) => {
-    const b = (await locator.boundingBox())!
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-  }
 
   // The box left of the card: the picked right side faces it.
   await expect.poll(sides).toEqual(["right", "left"])
@@ -1344,7 +1340,7 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
    * only on the drop.
    */
   const dragBox = async (dx: number, dy: number, expected: string[]) => {
-    const pointer = await middleOf(boxNode)
+    const pointer = await middle(boxNode)
     await page.keyboard.down("Alt")
     await page.mouse.move(pointer.x, pointer.y)
     await page.mouse.down()
@@ -1352,8 +1348,8 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
     await page.mouse.move(pointer.x, pointer.y)
     pointer.x += 3
     await page.mouse.move(pointer.x, pointer.y)
-    const now = await middleOf(boxNode)
-    const goal = await middleOf(cardNode)
+    const now = await middle(boxNode)
+    const goal = await middle(cardNode)
     // The box ends well inside the pane: near an edge the view would pan.
     const at = { x: goal.x + dx, y: goal.y + dy }
     expect(at.x - 100).toBeGreaterThan(pane.x + 40)
