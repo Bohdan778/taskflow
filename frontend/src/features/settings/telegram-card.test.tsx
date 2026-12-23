@@ -13,6 +13,9 @@ import {
 
 const LINK = "https://t.me/taskflow_test_bot?start=one-time-token"
 
+const SIGN_IN_NOTE =
+  "The Telegram you connect can also sign in to your TaskFlow account, without your password, through the Mini App: TaskFlow opened inside Telegram. Connect only your own Telegram."
+
 type Status = {
   available: boolean
   linked: boolean
@@ -110,6 +113,43 @@ describe("Telegram card", () => {
     ).not.toBeInTheDocument()
   })
 
+  // #383: a linked Telegram gets into the account (POST /auth/telegram), so
+  // the card says so before the user connects one, not only after.
+  it("says that a connected Telegram can sign in, before and after connecting", async () => {
+    const user = userEvent.setup()
+    const telegram = stubTelegram(notLinked)
+    const region = await renderSettings()
+    const connect = await within(region).findByRole("button", {
+      name: "Connect Telegram",
+    })
+    expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
+
+    await user.click(connect)
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+    expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
+
+    telegram.link("someone")
+    await within(region).findByText("Connected as @someone", undefined, {
+      timeout: 5000,
+    })
+    expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
+  })
+
+  // Without a bot the server refuses POST /auth/telegram (503), linked or not.
+  it.each([
+    ["not linked", notLinked, "The Telegram bot is not set up on this server."],
+    ["linked earlier", linked("someone"), "Connected as @someone"],
+  ])(
+    "says nothing of signing in without a bot, %s",
+    async (_, status, text) => {
+      stubTelegram({ ...status, available: false })
+      const region = await renderSettings()
+
+      await within(region).findByText(text)
+      expect(within(region).queryByText(/sign in/i)).not.toBeInTheDocument()
+    }
+  )
+
   it("gives a one-time link to open in Telegram", async () => {
     const user = userEvent.setup()
     const { calls } = stubTelegram(notLinked)
@@ -172,6 +212,9 @@ describe("Telegram card", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Disconnect Telegram?",
     })
+    expect(dialog).toHaveTextContent(
+      "This Telegram will no longer sign in to your account."
+    )
     expect(calls).not.toContain("DELETE")
     await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
 
