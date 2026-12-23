@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import { expect, test } from "@playwright/test"
+import { expect, test, type CDPSession, type Page } from "@playwright/test"
 
 import { api, snap } from "./helpers.ts"
 
@@ -15,6 +15,61 @@ const PASSKEY_URL = process.env.E2E_PASSKEY_URL
 // scenarios run in refuses a passkey found without an email (CI installs
 // both). Top level, as a channel needs a worker of its own.
 test.use({ channel: "chromium" })
+
+type Authenticator = { cdp: CDPSession; id: string }
+
+/** A virtual authenticator on the page's current renderer, as a phone's or
+ * password manager's: it answers at once, the user verified. */
+async function addAuthenticator(page: Page): Promise<Authenticator> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("WebAuthn.enable")
+  const { authenticatorId } = await cdp.send(
+    "WebAuthn.addVirtualAuthenticator",
+    {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    }
+  )
+  return { cdp, id: authenticatorId }
+}
+
+/** The one passkey the authenticator holds, with its private key. */
+async function onlyPasskey(authenticator: Authenticator) {
+  const { credentials } = await authenticator.cdp.send(
+    "WebAuthn.getCredentials",
+    { authenticatorId: authenticator.id }
+  )
+  expect(credentials).toHaveLength(1)
+  return credentials[0]
+}
+
+/** The same authenticator if it is still there, or a new one holding the
+ * same passkey. */
+async function keepAuthenticator(
+  page: Page,
+  authenticator: Authenticator,
+  passkey: Awaited<ReturnType<typeof onlyPasskey>>
+): Promise<Authenticator> {
+  try {
+    await authenticator.cdp.send("WebAuthn.getCredentials", {
+      authenticatorId: authenticator.id,
+    })
+    return authenticator
+  } catch {
+    const fresh = await addAuthenticator(page)
+    await fresh.cdp.send("WebAuthn.addCredential", {
+      authenticatorId: fresh.id,
+      credential: passkey,
+    })
+    return fresh
+  }
+}
 
 test.describe("passkeys", () => {
   test.skip(!PASSKEY_URL, "needs E2E_PASSKEY_URL and the API's WEBAUTHN_ORIGIN")
@@ -54,22 +109,6 @@ test.describe("passkeys", () => {
         )
       }
     `)
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send("WebAuthn.enable")
-    const { authenticatorId } = await cdp.send(
-      "WebAuthn.addVirtualAuthenticator",
-      {
-        options: {
-          protocol: "ctap2",
-          transport: "internal",
-          hasResidentKey: true,
-          hasUserVerification: true,
-          isUserVerified: true,
-          automaticPresenceSimulation: true,
-        },
-      }
-    )
-
     await page.goto(`${PASSKEY_URL}/login`)
     await page.getByLabel("Email").fill(user.email)
     await page.getByLabel("Password", { exact: true }).fill(user.password)
@@ -79,6 +118,7 @@ test.describe("passkeys", () => {
     ).toBeVisible()
 
     await page.goto(`${PASSKEY_URL}/settings`)
+    let authenticator = await addAuthenticator(page)
     const card = page.getByRole("region", { name: "Sign-in methods" })
     await card.getByLabel("Name (optional)").fill("Virtual key")
     await card.getByRole("button", { name: "Add a passkey" }).click()
@@ -89,6 +129,8 @@ test.describe("passkeys", () => {
       card.getByRole("list", { name: "Your passkeys" }).getByText("Virtual key")
     ).toBeVisible()
     await snap(page, testInfo, "settings-passkeys")
+    const passkey = await onlyPasskey(authenticator)
+    expect(passkey.isResidentCredential).toBe(true)
 
     await page.getByRole("button", { name: /Account menu/ }).click()
     await page.getByRole("menuitem", { name: "Log out" }).click()
@@ -97,13 +139,11 @@ test.describe("passkeys", () => {
     ).toBeVisible()
     await snap(page, testInfo, "login-passkey")
 
-    const { credentials } = await cdp.send("WebAuthn.getCredentials", {
-      authenticatorId,
-    })
-    console.log(
-      `webauthn authenticator holds ${credentials.length} passkey(s), resident: ${credentials.map((c) => c.isResidentCredential).join(",")}`
-    )
-    expect(credentials).toHaveLength(1)
+    // The page's renderer can change with a navigation, and the virtual
+    // authenticator goes with the old one: the same passkey on a new one
+    // then stands for the user's password manager.
+    authenticator = await keepAuthenticator(page, authenticator, passkey)
+    console.log(`webauthn authenticator ${authenticator.id} before the sign-in`)
 
     // No email and no password: the browser finds the account's passkey.
     await page.getByRole("button", { name: "Sign in with a passkey" }).click()
