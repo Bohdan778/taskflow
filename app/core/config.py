@@ -42,6 +42,14 @@ def _is_local_host(host: str | None) -> bool:
     return address.is_loopback or address.is_unspecified
 
 
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
 def _derived_addresses(domain: str | None) -> tuple[str, str]:
     """CORS_ORIGINS and GOOGLE_REDIRECT_URI when they are not set."""
     if domain:
@@ -337,6 +345,11 @@ class Settings(BaseSettings):
         v = v.strip().lower()  # WEBAUTHN_RP_ID= means unset
         if v and (":" in v or not _DOMAIN_PATTERN.fullmatch(v)):
             raise ValueError("must be a domain without a port, like taskflow.example.com")
+        # Browsers refuse an IP address as the relying party id. One derived
+        # from APP_URL on 127.0.0.1 is let through: the app starts, and only
+        # passkeys do not work there (README, "Passkeys").
+        if v and _is_ip(v):
+            raise ValueError("must be a domain, not an IP address: browsers refuse that")
         return v
 
     @field_validator("CREDENTIALS_ENCRYPTION_KEY")

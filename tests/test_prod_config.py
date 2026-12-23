@@ -387,7 +387,9 @@ def test_a_relying_party_id_the_origin_is_not_under_is_refused(rp_id):
     _refused("WEBAUTHN_RP_ID must be the host", WEBAUTHN_RP_ID=rp_id)
 
 
-@pytest.mark.parametrize("rp_id", ["example.com:443", "https://example.com", "exa mple.com"])
+@pytest.mark.parametrize(
+    "rp_id", ["example.com:443", "https://example.com", "exa mple.com", "203.0.113.7"]
+)
 def test_a_relying_party_id_must_be_a_bare_domain(rp_id):
     _refused("WEBAUTHN_RP_ID", WEBAUTHN_RP_ID=rp_id)
 
@@ -409,3 +411,10 @@ def test_prod_refuses_a_local_webauthn_origin():
         WEBAUTHN_ORIGIN="http://localhost:5173",
         WEBAUTHN_RP_ID="localhost",
     )
+
+
+def test_a_relying_party_id_derived_from_an_ip_lets_the_app_start():
+    """Local e2e runs on 127.0.0.1: passkeys just do not work there."""
+    dev = _settings(APP_URL="http://127.0.0.1:4173")
+
+    assert dev.WEBAUTHN_RP_ID == "127.0.0.1"
