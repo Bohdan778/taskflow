@@ -109,6 +109,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/set-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Password
+         * @description Give a password to a user who signs in with Google only (#209), so
+         *     that they can log in with the email too, and remove Google later. The
+         *     rules of registration apply (#207). Sessions stay; the owner gets an
+         *     email about it. Limited per user as a password change (#236).
+         */
+        post: operations["set_password_api_v1_auth_set_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -264,6 +287,161 @@ export interface paths {
          */
         post: operations["reset_password_api_v1_auth_reset_password_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Google Login Status
+         * @description Whether this server signs in with Google (#209): without it the app
+         *     shows no Google button.
+         */
+        get: operations["google_login_status_api_v1_auth_google_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize Google Login
+         * @description Start signing in, or up, with Google (#209): Google's page and the
+         *     binding this browser keeps for the callback. Google sends the browser
+         *     back to GOOGLE_LOGIN_REDIRECT_URI within 10 minutes. Counts against the
+         *     client address's login limit, as a password login does (#236).
+         */
+        post: operations["authorize_google_login_api_v1_auth_google_authorize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Google Login
+         * @description Finish signing in with the code and the state Google sent the browser
+         *     back with, and the binding this browser kept (#209). The same token as a
+         *     password login. A new Google account whose email has no TaskFlow account
+         *     signs up; one whose email has an account confirmed with TaskFlow (#208)
+         *     is linked to it, and its owner gets an email. Not rate limited: the
+         *     state comes only from authorize, which is.
+         */
+        post: operations["finish_google_login_api_v1_auth_google_callback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sign-in-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Sign In Methods
+         * @description Whether the user has a password, and the Google account that signs
+         *     them in, if any (#209).
+         */
+        get: operations["read_sign_in_methods_api_v1_auth_sign_in_methods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/link/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize Google Link
+         * @description From Settings: start adding a Google account to sign in with (#209).
+         *     Google returns to the same page as a sign-in. Counts against the user's
+         *     limit for connecting Google, the calendar's too (#236).
+         */
+        post: operations["authorize_google_link_api_v1_auth_google_link_authorize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/link/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Google Link
+         * @description Finish adding the Google account: only the user who started, in the
+         *     same browser, and once. The owner gets an email about it.
+         */
+        post: operations["finish_google_link_api_v1_auth_google_link_callback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Google
+         * @description Stop the Google account from signing in (#209); nothing to do when
+         *     none is linked. Refused while the user has no password, so the account
+         *     keeps a way in.
+         */
+        delete: operations["unlink_google_api_v1_auth_google_link_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1499,6 +1677,16 @@ export interface components {
              */
             end_time: string;
         };
+        /** GoogleAccountRead */
+        GoogleAccountRead: {
+            /** Email */
+            email: string | null;
+            /**
+             * Linked At
+             * Format: date-time
+             */
+            linked_at: string;
+        };
         /** GoogleAuthorization */
         GoogleAuthorization: {
             /** Url */
@@ -1527,6 +1715,31 @@ export interface components {
             code: string;
             /** State */
             state: string;
+        };
+        /** GoogleLoginStatus */
+        GoogleLoginStatus: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
+         * GoogleSignInCallback
+         * @description What Google added to the address it sent the browser back to, and
+         *     the binding this browser kept.
+         */
+        GoogleSignInCallback: {
+            /** Code */
+            code: string;
+            /** State */
+            state: string;
+            /** Binding */
+            binding: string;
+        };
+        /** GoogleStart */
+        GoogleStart: {
+            /** Url */
+            url: string;
+            /** Binding */
+            binding: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1911,6 +2124,14 @@ export interface components {
              */
             email: string;
         };
+        /**
+         * PasswordSet
+         * @description A first password for a user who signs in with Google only (#209).
+         */
+        PasswordSet: {
+            /** New Password */
+            new_password: string;
+        };
         /** PreviewRect */
         PreviewRect: {
             kind: components["schemas"]["CanvasItemKind"];
@@ -2195,6 +2416,17 @@ export interface components {
              */
             z: number;
             data?: components["schemas"]["ShapeData"];
+        };
+        /**
+         * SignInMethods
+         * @description How the user can sign in (Settings → Sign-in methods).
+         */
+        SignInMethods: {
+            /** Password */
+            password: boolean;
+            google: components["schemas"]["GoogleAccountRead"] | null;
+            /** Google Available */
+            google_available: boolean;
         };
         /**
          * StreakUnit
@@ -2848,6 +3080,59 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The user signs in with Google only: set a password instead (code no_password) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_password_api_v1_auth_set_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The user has a password already: change it (code has_password) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email */
             422: {
                 headers: {
@@ -3075,6 +3360,263 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    google_login_status_api_v1_auth_google_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleLoginStatus"];
+                };
+            };
+        };
+    };
+    authorize_google_login_api_v1_auth_google_authorize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStart"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no Google client configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_google_login_api_v1_auth_google_callback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignInCallback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            /** @description The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An account has this email but never confirmed it (code account_not_confirmed), or signs in with another Google account (code google_mismatch); Google gave no email it says the account owns (code google_email_unverified) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Google did not answer as expected */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no Google client configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_sign_in_methods_api_v1_auth_sign_in_methods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethods"];
+                };
+            };
+        };
+    };
+    authorize_google_link_api_v1_auth_google_link_authorize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStart"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no Google client configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_google_link_api_v1_auth_google_link_callback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignInCallback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethods"];
+                };
+            };
+            /** @description The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This Google account signs in to another user (code google_taken), or this user has a Google account already (code google_already_linked) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Google did not answer as expected */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no Google client configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unlink_google_api_v1_auth_google_link_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The user has no password: set one first (code last_sign_in_method) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

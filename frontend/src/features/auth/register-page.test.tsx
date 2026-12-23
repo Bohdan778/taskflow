@@ -138,7 +138,7 @@ describe("RegisterPage", () => {
       screen.getByText("The password must not contain your email.")
     ).toBeInTheDocument()
     expect(password()).toHaveFocus()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(requestsTo(fetchMock, "/api/v1/auth/register")).toHaveLength(0)
   })
 
   it("does not send passwords that differ, and says so by the repeat", async () => {
@@ -151,7 +151,7 @@ describe("RegisterPage", () => {
     expect(repeat()).toHaveAttribute("aria-invalid", "true")
     expect(repeat()).toHaveAccessibleDescription("The passwords differ.")
     expect(repeat()).toHaveFocus()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(requestsTo(fetchMock, "/api/v1/auth/register")).toHaveLength(0)
   })
 
   it("asks for the repeat when it is empty", async () => {
@@ -161,7 +161,7 @@ describe("RegisterPage", () => {
     await fillAndSubmit("ann@example.com", "long-enough", "")
 
     expect(screen.getByText("Repeat the password.")).toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(requestsTo(fetchMock, "/api/v1/auth/register")).toHaveLength(0)
   })
 
   it("clears the repeat's error once the passwords match", async () => {
@@ -237,7 +237,7 @@ describe("RegisterPage", () => {
     expect(screen.getByText("Use at least 8 characters.")).toBeInTheDocument()
     expect(password()).toHaveAttribute("aria-invalid", "true")
     expect(password()).toHaveFocus()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(requestsTo(fetchMock, "/api/v1/auth/register")).toHaveLength(0)
   })
 
   it("creates the account, logs in and lands on the dashboard", async () => {

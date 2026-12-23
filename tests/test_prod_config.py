@@ -22,6 +22,7 @@ def no_settings_from_the_environment(monkeypatch):
         "CORS_ORIGINS",
         "DOMAIN",
         "GOOGLE_REDIRECT_URI",
+        "GOOGLE_LOGIN_REDIRECT_URI",
         "PASSWORD_HASH_WORKERS",
         "APP_URL",
         "SMTP_HOST",
@@ -56,6 +57,7 @@ def test_prod_starts_with_a_complete_configuration():
     assert prod.GOOGLE_REDIRECT_URI == (
         "https://taskflow.example.com/settings/google-calendar/callback"
     )
+    assert prod.GOOGLE_LOGIN_REDIRECT_URI == "https://taskflow.example.com/login/google/callback"
 
 
 def test_explicit_cors_and_redirect_win_over_domain():
@@ -128,6 +130,25 @@ def test_prod_refuses_a_plain_http_google_redirect():
     )
 
 
+def test_prod_refuses_a_plain_http_or_local_google_login_redirect():
+    """The page Google sends its sign-in code to (#209)."""
+    _refused(
+        "GOOGLE_LOGIN_REDIRECT_URI must use https://",
+        GOOGLE_LOGIN_REDIRECT_URI="http://taskflow.example.com/login/google/callback",
+    )
+    _refused(
+        "GOOGLE_LOGIN_REDIRECT_URI must not point to localhost",
+        GOOGLE_LOGIN_REDIRECT_URI="http://localhost:5173/login/google/callback",
+    )
+
+
+def test_the_google_login_redirect_is_local_without_domain_and_blank_is_unset():
+    local = _settings(GOOGLE_LOGIN_REDIRECT_URI=" ")
+    assert local.GOOGLE_LOGIN_REDIRECT_URI == "http://localhost:5173/login/google/callback"
+    with pytest.raises(ValidationError, match="GOOGLE_LOGIN_REDIRECT_URI"):
+        _settings(GOOGLE_LOGIN_REDIRECT_URI="taskflow.example.com/login/google/callback")
+
+
 def test_only_an_hmac_jwt_algorithm_is_accepted():
     """SECRET_KEY can only sign with HMAC: any other value fails at start,
     in every environment, not at the first login (#241)."""
@@ -179,6 +200,7 @@ def test_a_missing_domain_is_one_problem_not_three():
     assert "DOMAIN is required" in message
     assert "CORS_ORIGINS must not" not in message
     assert "GOOGLE_REDIRECT_URI must not" not in message
+    assert "GOOGLE_LOGIN_REDIRECT_URI must not" not in message
     assert "APP_URL must not" not in message
 
 

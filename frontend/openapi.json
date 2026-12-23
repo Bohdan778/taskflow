@@ -202,6 +202,62 @@
           "400": {
             "description": "The current password is wrong (error code wrong_password)"
           },
+          "409": {
+            "description": "The user signs in with Google only: set a password instead (code no_password)"
+          },
+          "422": {
+            "description": "Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/set-password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Set Password",
+        "description": "Give a password to a user who signs in with Google only (#209), so\nthat they can log in with the email too, and remove Google later. The\nrules of registration apply (#207). Sessions stay; the owner gets an\nemail about it. Limited per user as a password change (#236).",
+        "operationId": "set_password_api_v1_auth_set_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The user has a password already: change it (code has_password)"
+          },
           "422": {
             "description": "Validation failed. A new password that is common, has leaked or holds the email (#207) has error code weak_password, and its detail's type is password_common, password_breached or password_contains_email",
             "content": {
@@ -447,6 +503,266 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/auth/google/status": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Google Login Status",
+        "description": "Whether this server signs in with Google (#209): without it the app\nshows no Google button.",
+        "operationId": "google_login_status_api_v1_auth_google_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleLoginStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google/authorize": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Authorize Google Login",
+        "description": "Start signing in, or up, with Google (#209): Google's page and the\nbinding this browser keeps for the callback. Google sends the browser\nback to GOOGLE_LOGIN_REDIRECT_URI within 10 minutes. Counts against the\nclient address's login limit, as a password login does (#236).",
+        "operationId": "authorize_google_login_api_v1_auth_google_authorize_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleStart"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no Google client configured"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google/callback": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish Google Login",
+        "description": "Finish signing in with the code and the state Google sent the browser\nback with, and the binding this browser kept (#209). The same token as a\npassword login. A new Google account whose email has no TaskFlow account\nsigns up; one whose email has an account confirmed with TaskFlow (#208)\nis linked to it, and its owner gets an email. Not rate limited: the\nstate comes only from authorize, which is.",
+        "operationId": "finish_google_login_api_v1_auth_google_callback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in)"
+          },
+          "409": {
+            "description": "An account has this email but never confirmed it (code account_not_confirmed), or signs in with another Google account (code google_mismatch); Google gave no email it says the account owns (code google_email_unverified)"
+          },
+          "502": {
+            "description": "Google did not answer as expected"
+          },
+          "503": {
+            "description": "This server has no Google client configured"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sign-in-methods": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Read Sign In Methods",
+        "description": "Whether the user has a password, and the Google account that signs\nthem in, if any (#209).",
+        "operationId": "read_sign_in_methods_api_v1_auth_sign_in_methods_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/google/link/authorize": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Authorize Google Link",
+        "description": "From Settings: start adding a Google account to sign in with (#209).\nGoogle returns to the same page as a sign-in. Counts against the user's\nlimit for connecting Google, the calendar's too (#236).",
+        "operationId": "authorize_google_link_api_v1_auth_google_link_authorize_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleStart"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no Google client configured"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/google/link/callback": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish Google Link",
+        "description": "Finish adding the Google account: only the user who started, in the\nsame browser, and once. The owner gets an email about it.",
+        "operationId": "finish_google_link_api_v1_auth_google_link_callback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in)"
+          },
+          "409": {
+            "description": "This Google account signs in to another user (code google_taken), or this user has a Google account already (code google_already_linked)"
+          },
+          "502": {
+            "description": "Google did not answer as expected"
+          },
+          "503": {
+            "description": "This server has no Google client configured"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/google/link": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Unlink Google",
+        "description": "Stop the Google account from signing in (#209); nothing to do when\nnone is linked. Refused while the user has no password, so the account\nkeeps a way in.",
+        "operationId": "unlink_google_api_v1_auth_google_link_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The user has no password: set one first (code last_sign_in_method)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/users/me": {
@@ -4378,6 +4694,32 @@
         ],
         "title": "FreeSlot"
       },
+      "GoogleAccountRead": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Linked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "linked_at"
+        ],
+        "title": "GoogleAccountRead"
+      },
       "GoogleAuthorization": {
         "properties": {
           "url": {
@@ -4487,6 +4829,67 @@
         ],
         "title": "GoogleCallback",
         "description": "What Google added to the address it sent the browser back to."
+      },
+      "GoogleLoginStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "GoogleLoginStatus"
+      },
+      "GoogleSignInCallback": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "State"
+          },
+          "binding": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Binding"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "state",
+          "binding"
+        ],
+        "title": "GoogleSignInCallback",
+        "description": "What Google added to the address it sent the browser back to, and\nthe binding this browser kept."
+      },
+      "GoogleStart": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "binding": {
+            "type": "string",
+            "title": "Binding"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "binding"
+        ],
+        "title": "GoogleStart"
       },
       "HTTPValidationError": {
         "properties": {
@@ -5518,6 +5921,22 @@
         ],
         "title": "PasswordResetRequest"
       },
+      "PasswordSet": {
+        "properties": {
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "title": "PasswordSet",
+        "description": "A first password for a user who signs in with Google only (#209)."
+      },
       "PreviewRect": {
         "properties": {
           "kind": {
@@ -6227,6 +6646,36 @@
         ],
         "title": "ShapeItemCreate",
         "description": "A shape (#223), as big as the user drew it. Like a note, it has no\ntask or project, and a project section it lies in changes nothing."
+      },
+      "SignInMethods": {
+        "properties": {
+          "password": {
+            "type": "boolean",
+            "title": "Password"
+          },
+          "google": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleAccountRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "google_available": {
+            "type": "boolean",
+            "title": "Google Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password",
+          "google",
+          "google_available"
+        ],
+        "title": "SignInMethods",
+        "description": "How the user can sign in (Settings → Sign-in methods)."
       },
       "StreakUnit": {
         "type": "string",
