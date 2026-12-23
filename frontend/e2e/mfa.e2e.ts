@@ -52,7 +52,7 @@ test.describe("two-step login", () => {
     await page.goto("/settings")
     const card = page.getByRole("region", { name: /Two-step login/ })
     await card.getByRole("button", { name: "Turn on" }).click()
-    await card.getByLabel("Your password").fill(user.password)
+    await card.getByLabel("Your password", { exact: true }).fill(user.password)
     await card.getByRole("button", { name: "Continue" }).click()
     await expect(
       card.getByRole("img", { name: "QR code for your authenticator app" })
