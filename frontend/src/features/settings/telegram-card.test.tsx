@@ -13,6 +13,8 @@ import {
 
 const LINK = "https://t.me/taskflow_test_bot?start=one-time-token"
 
+const PASSWORD = "tram-violet-36"
+
 const SIGN_IN_NOTE =
   "The Telegram you connect can also sign in to your TaskFlow account, without your password, through the Mini App: TaskFlow opened inside Telegram. Connect only your own Telegram."
 
@@ -94,6 +96,22 @@ function linkNote(region: HTMLElement) {
   )
 }
 
+type User = ReturnType<typeof userEvent.setup>
+
+/** Presses Connect Telegram; gives the password field that opens. */
+async function pressConnect(user: User, region: HTMLElement) {
+  await user.click(
+    await within(region).findByRole("button", { name: "Connect Telegram" })
+  )
+  return within(region).findByLabelText("Your password")
+}
+
+/** Connect Telegram, the password, Get link. */
+async function askForLink(user: User, region: HTMLElement) {
+  await user.type(await pressConnect(user, region), PASSWORD)
+  await user.click(within(region).getByRole("button", { name: "Get link" }))
+}
+
 afterEach(() => {
   vi.useRealTimers()
 })
@@ -119,12 +137,10 @@ describe("Telegram card", () => {
     const user = userEvent.setup()
     const telegram = stubTelegram(notLinked)
     const region = await renderSettings()
-    const connect = await within(region).findByRole("button", {
-      name: "Connect Telegram",
-    })
+    await within(region).findByRole("button", { name: "Connect Telegram" })
     expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
 
-    await user.click(connect)
+    await askForLink(user, region)
     await within(region).findByRole("link", { name: /Open Telegram/ })
     expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
 
@@ -150,14 +166,156 @@ describe("Telegram card", () => {
     }
   )
 
+  // #401: a session left open on a shared computer, or a stolen token, must
+  // not be enough to connect a Telegram that signs in without the password.
+  it("asks for the password before making a link", async () => {
+    const user = userEvent.setup()
+    const { calls, fetchMock } = stubTelegram(notLinked)
+    const region = await renderSettings()
+
+    const field = await pressConnect(user, region)
+    expect(field).toHaveFocus()
+    expect(field).toHaveAttribute("autocomplete", "current-password")
+    await user.click(within(region).getByRole("button", { name: "Get link" }))
+    expect(
+      await within(region).findByText("Enter your password.")
+    ).toBeInTheDocument()
+    expect(calls).not.toContain("POST")
+
+    let body: unknown
+    const post = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (request: Request) => {
+      if (request.method === "POST") body = await request.clone().json()
+      return post(request)
+    })
+    await user.type(field, `${PASSWORD}{Enter}`)
+
+    // The form went: focus goes to what took its place, not to <body>.
+    const open = await within(region).findByRole("link", {
+      name: /Open Telegram/,
+    })
+    expect(open).toHaveFocus()
+    expect(body).toEqual({ password: PASSWORD })
+  })
+
+  it("does not keep the password once the link is made", async () => {
+    const user = userEvent.setup()
+    stubTelegram(notLinked)
+    const { queryClient } = renderApp("/settings", { token: "tok" })
+    const region = await screen.findByRole("region", { name: "Telegram" })
+
+    await askForLink(user, region)
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    const kept = () =>
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state.variables)
+    await waitFor(() => expect(kept()).not.toContain(PASSWORD))
+  })
+
+  it("says when the password is wrong", async () => {
+    const user = userEvent.setup()
+    stubTelegram(notLinked, {
+      "POST /api/v1/telegram/link-token": () =>
+        apiError(400, "wrong_password", "The password is incorrect"),
+    })
+    const region = await renderSettings()
+
+    await askForLink(user, region)
+
+    expect(
+      await within(region).findByText("This is not your password.")
+    ).toBeInTheDocument()
+    expect(within(region).getByLabelText("Your password")).toHaveFocus()
+  })
+
+  it("says how long to wait after too many wrong passwords", async () => {
+    const user = userEvent.setup()
+    stubTelegram(notLinked, {
+      "POST /api/v1/telegram/link-token": () =>
+        json(429, {
+          error: {
+            code: "too_many_requests",
+            message: "Too many attempts",
+            details: { retry_after: 600 },
+          },
+        }),
+    })
+    const region = await renderSettings()
+
+    await askForLink(user, region)
+
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "Too many attempts. Try again in 10 minutes."
+    )
+  })
+
+  it("asks a user without a password to set one", async () => {
+    stubTelegram(notLinked, {
+      "GET /api/v1/auth/sign-in-methods": () =>
+        json(200, { password: false, google: null, passkeys: [] }),
+    })
+    const region = await renderSettings()
+
+    expect(
+      await within(region).findByText(/set one under Sign-in methods first/)
+    ).toBeInTheDocument()
+    expect(
+      within(region).queryByRole("button", { name: "Connect Telegram" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("still asks when sign-in methods fail to load", async () => {
+    const user = userEvent.setup()
+    stubTelegram(notLinked, {
+      "GET /api/v1/auth/sign-in-methods": () =>
+        apiError(500, "internal_error", "Internal server error"),
+      "POST /api/v1/telegram/link-token": () =>
+        apiError(409, "no_password", "Set a password first"),
+    })
+    const region = await renderSettings()
+
+    await askForLink(user, region)
+
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "Set a password first"
+    )
+  })
+
+  it("goes back on Cancel", async () => {
+    const user = userEvent.setup()
+    const { calls } = stubTelegram(notLinked)
+    const region = await renderSettings()
+    await pressConnect(user, region)
+
+    await user.click(within(region).getByRole("button", { name: "Cancel" }))
+
+    expect(
+      within(region).getByRole("button", { name: "Connect Telegram" })
+    ).toHaveFocus()
+    expect(calls).not.toContain("POST")
+  })
+
+  it("asks again, with an empty field, once the link has expired", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stubTelegram(notLinked)
+    const region = await renderSettings()
+    await askForLink(user, region)
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000 + 1000))
+
+    expect(await pressConnect(user, region)).toHaveValue("")
+  })
+
   it("gives a one-time link to open in Telegram", async () => {
     const user = userEvent.setup()
     const { calls } = stubTelegram(notLinked)
     const region = await renderSettings()
 
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
 
     const open = await within(region).findByRole("link", {
       name: /Open Telegram/,
@@ -173,9 +331,7 @@ describe("Telegram card", () => {
     const user = userEvent.setup()
     const telegram = stubTelegram(notLinked)
     const region = await renderSettings()
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
     await within(region).findByRole("link", { name: /Open Telegram/ })
 
     // The user presses Start in Telegram; the card asks again on its own.
@@ -227,6 +383,25 @@ describe("Telegram card", () => {
     expect(calls).toContain("DELETE")
   })
 
+  // A Google-only user who linked before #401: no Connect button to focus.
+  it("moves focus to the note when a user without a password disconnects", async () => {
+    const user = userEvent.setup()
+    stubTelegram(linked("someone"), {
+      "GET /api/v1/auth/sign-in-methods": () =>
+        json(200, { password: false, google: null, passkeys: [] }),
+    })
+    const region = await renderSettings()
+
+    await user.click(
+      await within(region).findByRole("button", { name: "Disconnect" })
+    )
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+
+    const note = await within(card()).findByText(/has no password yet/)
+    await waitFor(() => expect(note).toHaveFocus())
+  })
+
   it("says why a link could not be made", async () => {
     const user = userEvent.setup()
     stubTelegram(notLinked, {
@@ -235,9 +410,7 @@ describe("Telegram card", () => {
     })
     const region = await renderSettings()
 
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
 
     expect(await within(region).findByRole("alert")).toHaveTextContent(
       "Telegram bot is not configured"
@@ -249,9 +422,7 @@ describe("Telegram card", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const { calls } = stubTelegram(notLinked)
     const region = await renderSettings()
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
     await within(region).findByRole("link", { name: /Open Telegram/ })
 
     await act(() => vi.advanceTimersByTimeAsync(10 * 60_000 + 1000))
@@ -281,9 +452,7 @@ describe("Telegram card", () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       stubTelegram(notLinked, {}, { skew })
       const region = await renderSettings()
-      await user.click(
-        await within(region).findByRole("button", { name: "Connect Telegram" })
-      )
+      await askForLink(user, region)
       await within(region).findByRole("link", { name: /Open Telegram/ })
       expect(linkNote(region)).toHaveTextContent("works once, for 10 minutes.")
 
@@ -317,9 +486,7 @@ describe("Telegram card", () => {
       },
     })
     const region = await renderSettings()
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
     await act(() => vi.advanceTimersByTimeAsync(30_000))
     await within(region).findByRole("link", { name: /Open Telegram/ })
 
@@ -339,9 +506,7 @@ describe("Telegram card", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     stubTelegram(notLinked)
     const region = await renderSettings()
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
     await within(region).findByRole("link", { name: /Open Telegram/ })
 
     vi.setSystemTime(Date.now() - 20 * 60_000)
@@ -355,9 +520,7 @@ describe("Telegram card", () => {
     const user = userEvent.setup()
     stubTelegram(notLinked)
     const region = await renderSettings()
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
     const minutes = await within(region).findByText("10 minutes")
     expect(minutes.closest("[aria-live]")).toHaveAttribute("aria-live", "off")
   })
@@ -367,9 +530,7 @@ describe("Telegram card", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     stubTelegram(notLinked)
     const region = await renderSettings()
-    await user.click(
-      await within(region).findByRole("button", { name: "Connect Telegram" })
-    )
+    await askForLink(user, region)
     await within(region).findByRole("link", { name: /Open Telegram/ })
 
     await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))

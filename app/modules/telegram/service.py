@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import settings
 from app.core.database import BIGINT_MAX
+from app.core.security import verify_password
 from app.modules.projects.models import Project
 from app.modules.schedule import service as schedule_service
 from app.modules.schedule.models import ScheduleEvent
@@ -57,6 +58,14 @@ BOT_POLLING_LOCK = 175
 _TOKEN_BYTES = 32
 
 
+class WrongPassword(ValueError):
+    """The password given to link a Telegram is not the user's."""
+
+
+class NoPassword(ValueError):
+    """The user signs in with Google only: a password has to be set first."""
+
+
 class LinkResult(enum.StrEnum):
     LINKED = "linked"
     MOVED = "moved"  # linked here, and unlinked from the user it had before
@@ -78,6 +87,18 @@ def _hash(token: str) -> str:
 def link_lifetime() -> timedelta:
     """How long a link token works, from when it is made."""
     return timedelta(minutes=settings.TELEGRAM_LINK_TOKEN_TTL_MINUTES)
+
+
+async def start_link(session: AsyncSession, user: User, password: str) -> tuple[str, datetime]:
+    """create_link_token for a user who gave their password: the Telegram
+    linked with it signs in without one, so a stolen session token alone
+    must not get there (#401). Raises NoPassword, WrongPassword or
+    SessionEnded; the user's earlier link then still works. Does not commit."""
+    if user.password_hash is None:
+        raise NoPassword
+    if not await verify_password(user.password_hash, password):
+        raise WrongPassword
+    return await create_link_token(session, user.id, token_version=user.token_version)
 
 
 async def create_link_token(
@@ -111,8 +132,14 @@ async def link_account(
     chat_id: int,
     username: str | None,
 ) -> LinkOutcome:
-    """Link the Telegram user to the token's user, using the token up.
+    """Link the Telegram user to the token's user, using the token up. The
+    owner gets an email about it (#401), if their address is confirmed.
     Does not commit."""
+    # Here, not at the top: mail.service imports notifications, which import
+    # the bot, which imports this module.
+    from app.modules.mail import service as mail_service
+    from app.modules.mail.messages import MailKind
+
     user_id = await session.scalar(
         delete(TelegramLinkToken)
         .where(
@@ -148,8 +175,14 @@ async def link_account(
         .values(user_id=user_id, **values)
         .on_conflict_do_update(index_elements=[TelegramAccount.user_id], set_=values)
     )
-    email = await session.scalar(select(User.email).where(User.id == user_id))
-    return LinkOutcome(LinkResult.MOVED if moved_from is not None else LinkResult.LINKED, email)
+    owner = (
+        await session.execute(select(User.email, User.email_verified_at).where(User.id == user_id))
+    ).one()
+    if owner.email_verified_at is not None:  # an unconfirmed one may be a stranger's
+        await mail_service.queue(session, user_id, MailKind.TELEGRAM_LINKED)
+    return LinkOutcome(
+        LinkResult.MOVED if moved_from is not None else LinkResult.LINKED, owner.email
+    )
 
 
 async def try_lock_polling(connection: AsyncConnection, bot_id: int) -> bool:

@@ -10,8 +10,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import settings
+from app.modules.mail.messages import MailKind, build
 from app.modules.telegram import bot, service
 from app.modules.telegram.service import LinkResult
+from app.modules.users.models import User
+from app.modules.users.service import SessionEnded
 from tests.telegram_fake import feed, message_update
 
 
@@ -282,6 +285,7 @@ async def test_two_users_link_one_telegram_at_once(sessions, db_engine, user, ot
 # --- API -------------------------------------------------------------------
 
 URL = "/api/v1/telegram"
+PASSWORD = "tram-violet-36"  # of the users in conftest.py
 
 
 @pytest.fixture
@@ -302,8 +306,18 @@ def _token_from(url: str) -> str:
     return url.removeprefix(prefix)
 
 
+async def _ask_link(client, user, password: str = PASSWORD):
+    return await client.post(
+        f"{URL}/link-token", headers=user["headers"], json={"password": password}
+    )
+
+
+async def _tokens(db_engine) -> list:
+    return await _sql(db_engine, "SELECT token_hash FROM telegram_link_tokens")
+
+
 async def test_link_token_url_and_expiry(client, db_engine, user, bot_configured):
-    r = await client.post(f"{URL}/link-token", headers=user["headers"])
+    r = await _ask_link(client, user)
 
     assert r.status_code == 201, r.text
     body = r.json()
@@ -319,11 +333,107 @@ async def test_link_token_url_and_expiry(client, db_engine, user, bot_configured
 
 
 async def test_link_token_503_when_bot_not_configured(client, db_engine, user, bot_not_configured):
-    r = await client.post(f"{URL}/link-token", headers=user["headers"])
+    r = await _ask_link(client, user)
 
     assert r.status_code == 503, r.text
     assert r.json()["error"]["message"] == "Telegram bot is not configured"
     assert await _sql(db_engine, "SELECT token_hash FROM telegram_link_tokens") == []
+
+
+async def test_link_token_needs_the_password(client, db_engine, user, bot_configured):
+    # #401: a stolen session token alone links nothing.
+    r = await client.post(f"{URL}/link-token", headers=user["headers"])
+    assert r.status_code == 422, r.text
+
+    r = await _ask_link(client, user, "wrong-password")
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "wrong_password"
+    assert await _tokens(db_engine) == []
+
+
+async def test_a_wrong_password_keeps_the_earlier_link(client, sessions, user, bot_configured):
+    token = await _token(sessions, user["id"])
+
+    assert (await _ask_link(client, user, "wrong-password")).status_code == 400
+
+    assert await _link(sessions, token) == LinkResult.LINKED
+
+
+async def test_a_user_without_a_password_sets_one_first(client, db_engine, user, bot_configured):
+    await _sql(db_engine, "UPDATE users SET password_hash = NULL WHERE id = :id", id=user["id"])
+
+    r = await _ask_link(client, user)
+
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "no_password"
+    assert await _tokens(db_engine) == []
+
+
+async def test_link_token_password_tries_are_limited(
+    client, db_engine, user, bot_configured, monkeypatch
+):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PASSWORD_CHANGE_PER_USER", 2)
+    for _ in range(2):
+        assert (await _ask_link(client, user, "wrong-password")).status_code == 400
+
+    assert (await _ask_link(client, user)).status_code == 429
+    assert await _tokens(db_engine) == []
+    # One limit for every place that asks for the password.
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        headers=user["headers"],
+        json={"current_password": PASSWORD, "new_password": "marble-heron-lantern-58"},
+    )
+    assert r.status_code == 429, r.text
+
+
+async def test_the_right_password_clears_the_limit(client, user, bot_configured, monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PASSWORD_CHANGE_PER_USER", 2)
+
+    answers = [
+        (await _ask_link(client, user, password)).status_code
+        for password in ("wrong-password", PASSWORD) * 2
+    ]
+
+    assert answers == [400, 201, 400, 201]
+
+
+async def test_no_link_when_sessions_end_meanwhile(sessions, db_engine, user):
+    async with sessions() as s:
+        stale = await s.get(User, user["id"])
+        await _sql(
+            db_engine,
+            "UPDATE users SET token_version = token_version + 1 WHERE id = :id",
+            id=user["id"],
+        )
+        with pytest.raises(SessionEnded):
+            await service.start_link(s, stale, PASSWORD)
+        await s.rollback()
+    assert await _tokens(db_engine) == []
+
+
+async def test_a_session_ended_meanwhile_is_a_401(
+    client, db_engine, user, bot_configured, monkeypatch
+):
+    # Log out of all devices lands while the password is being checked.
+    verify = service.verify_password
+
+    async def slow_verify(*args) -> bool:
+        await _sql(
+            db_engine,
+            "UPDATE users SET token_version = token_version + 1 WHERE id = :id",
+            id=user["id"],
+        )
+        return await verify(*args)
+
+    monkeypatch.setattr(service, "verify_password", slow_verify)
+
+    r = await _ask_link(client, user)
+
+    assert r.status_code == 401, r.text
+    assert await _tokens(db_engine) == []
 
 
 async def test_status_not_linked(client, user, bot_configured):
@@ -340,7 +450,7 @@ async def test_status_says_unavailable_without_bot(client, user, bot_not_configu
 
 
 async def test_status_after_link(client, sessions, user, bot_configured):
-    r = await client.post(f"{URL}/link-token", headers=user["headers"])
+    r = await _ask_link(client, user)
     await _link(sessions, _token_from(r.json()["url"]), username="someone")
 
     body = (await client.get(URL, headers=user["headers"])).json()
@@ -380,6 +490,89 @@ async def test_requires_auth(client, method, path):
     r = await client.request(method, path)
 
     assert r.status_code == 401, r.text
+
+
+# --- the email to the owner (#401) -------------------------------------------
+
+
+async def _confirm_email(db_engine, *users) -> None:
+    for u in users:
+        await _sql(
+            db_engine, "UPDATE users SET email_verified_at = now() WHERE id = :id", id=u["id"]
+        )
+
+
+async def _emailed(db_engine) -> list[int]:
+    """Whom an email about a linked Telegram is stored for, in order."""
+    rows = await _sql(
+        db_engine,
+        "SELECT user_id FROM notifications WHERE type = 'email.telegram_linked' ORDER BY id",
+    )
+    return [r.user_id for r in rows]
+
+
+async def test_the_owner_hears_of_a_linked_telegram(sessions, db_engine, user, mail_server):
+    await _confirm_email(db_engine, user)
+    token = await _token(sessions, user["id"])
+    assert await _emailed(db_engine) == []  # nothing is linked yet
+
+    await _link(sessions, token)
+
+    assert await _emailed(db_engine) == [user["id"]]
+
+
+async def test_the_owner_hears_of_a_replaced_telegram(sessions, db_engine, user, mail_server):
+    await _confirm_email(db_engine, user)
+    await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=777)
+
+    await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=888)
+
+    assert await _emailed(db_engine) == [user["id"]] * 2
+
+
+async def test_a_moved_telegram_tells_its_new_account(
+    sessions, db_engine, user, other_user, mail_server
+):
+    await _link(sessions, await _token(sessions, user["id"]))
+    await _confirm_email(db_engine, user, other_user)
+
+    assert await _link(sessions, await _token(sessions, other_user["id"])) == LinkResult.MOVED
+
+    assert await _emailed(db_engine) == [other_user["id"]]
+
+
+async def test_an_unconfirmed_address_hears_nothing(sessions, db_engine, user, mail_server):
+    assert await _link(sessions, await _token(sessions, user["id"])) == LinkResult.LINKED
+
+    assert await _emailed(db_engine) == []
+
+
+async def test_an_expired_link_sends_nothing(sessions, db_engine, user, mail_server):
+    await _confirm_email(db_engine, user)
+    token = await _token(sessions, user["id"])
+    await _sql(db_engine, "UPDATE telegram_link_tokens SET expires_at = now()")
+
+    assert await _link(sessions, token) == LinkResult.INVALID
+
+    assert await _emailed(db_engine) == []
+
+
+async def test_linking_works_without_emails(sessions, db_engine, user):
+    await _confirm_email(db_engine, user)
+
+    assert await _link(sessions, await _token(sessions, user["id"])) == LinkResult.LINKED
+
+    assert await _emailed(db_engine) == []
+
+
+def test_the_telegram_email_says_how_to_undo_it():
+    message = build(MailKind.TELEGRAM_LINKED, "user@example.com")
+
+    assert message["Subject"] == "Telegram was connected to your TaskFlow account"
+    text_ = message.get_content()
+    assert "A Telegram account can now sign in" in text_
+    assert f"{settings.APP_URL}/forgot-password" in text_
+    assert "disconnects Telegram" in text_
 
 
 # --- bot -------------------------------------------------------------------

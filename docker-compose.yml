@@ -125,6 +125,10 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_FORCE_IPV4: ${TELEGRAM_FORCE_IPV4:-false}
+      # The bot stores the email about a newly linked Telegram (#401), and
+      # only when it knows of a mail server; the worker sends it. As for the
+      # API: when .env sets SMTP_HOST.
+      SMTP_HOST: ${SMTP_HOST:+mailpit}
     depends_on:
       postgres:
         condition: service_healthy

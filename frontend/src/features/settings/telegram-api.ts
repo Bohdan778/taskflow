@@ -27,12 +27,27 @@ export function useTelegramStatus({ waiting }: { waiting: boolean }) {
   })
 }
 
-/** A one-time link to the bot (POST /telegram/link-token). */
+/**
+ * A link and when it stops working, on performance.now(): the monotonic
+ * clock setTimeout also runs on, which setting the system clock (NTP
+ * correcting one that ran ahead) does not move. Its lifetime is
+ * counted from when it was asked for (the server's lifetime starts before it
+ * answers, so the card never outlives the token), not the server's
+ * expires_at, which a clock that is off would read wrong (#158).
+ */
+export type ActiveLink = TelegramLink & { deadline: number }
+
+/** A one-time link to the bot, for the user's password (#401). */
 export function useCreateTelegramLink() {
   return useMutation({
-    mutationFn: async () => {
-      const { data } = await api.POST("/api/v1/telegram/link-token")
-      return data!
+    // Not the default 5 minutes: the cache would keep the password.
+    gcTime: 0,
+    mutationFn: async (password: string): Promise<ActiveLink> => {
+      const askedAt = performance.now()
+      const { data } = await api.POST("/api/v1/telegram/link-token", {
+        body: { password },
+      })
+      return { ...data!, deadline: askedAt + data!.expires_in * 1000 }
     },
   })
 }

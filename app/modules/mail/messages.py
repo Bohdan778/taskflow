@@ -22,6 +22,8 @@ class MailKind(enum.StrEnum):
     PASSWORD_SET = "email.password_set"
     # A passkey now signs in to the account (#211).
     PASSKEY_ADDED = "email.passkey_added"
+    # A Telegram account now signs in to the account (#401).
+    TELEGRAM_LINKED = "email.telegram_linked"
     # The second step of the login (#210): turned on, turned off, and a
     # backup code used to sign in.
     TWO_FACTOR_ENABLED = "email.two_factor_enabled"
@@ -89,6 +91,18 @@ def _body(kind: MailKind, token: str | None) -> tuple[str, str]:
             "If it was you, there is nothing to do. If not, set a new password at once"
             f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
             "Setting it logs out every device and removes every passkey.\n",
+        )
+    if kind is MailKind.TELEGRAM_LINKED:
+        # Its username is left out: whoever linked it chose that text.
+        return (
+            "Telegram was connected to your TaskFlow account",
+            "Hi,\n\n"
+            "A Telegram account can now sign in to your TaskFlow account, without the"
+            " password, and use it through the TaskFlow bot. You can see which one in"
+            " Settings, under Telegram.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
+            "Setting it logs out every device and disconnects Telegram.\n",
         )
     if kind is MailKind.TWO_FACTOR_ENABLED:
         return (

@@ -37,6 +37,7 @@ _SEND_WITHIN = {
     MailKind.GOOGLE_LINKED: timedelta(days=1),
     MailKind.PASSWORD_SET: timedelta(days=1),
     MailKind.PASSKEY_ADDED: timedelta(days=1),
+    MailKind.TELEGRAM_LINKED: timedelta(days=1),
     MailKind.TWO_FACTOR_ENABLED: timedelta(days=1),
     MailKind.TWO_FACTOR_DISABLED: timedelta(days=1),
     MailKind.BACKUP_CODE_USED: timedelta(days=1),
