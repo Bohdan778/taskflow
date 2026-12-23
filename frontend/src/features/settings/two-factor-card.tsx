@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/card"
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -19,15 +18,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { FormErrorAlert } from "@/features/auth/form-parts"
-import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
-import { formErrorFrom, WRONG_PASSWORD } from "@/features/auth/validation"
+import { formErrorFrom } from "@/features/auth/validation"
 import {
   ConfirmPasswordForm,
   StepActions,
 } from "@/features/settings/confirm-password-form"
+import { MfaConfirmForm } from "@/features/settings/mfa-confirm-form"
 import {
-  type MfaConfirm,
   type MfaSetup,
   useDisableMfa,
   useEnableMfa,
@@ -45,8 +43,6 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   month: "short",
   year: "numeric",
 })
-
-const WRONG_CODE = "This code is incorrect or was already used."
 
 function validateCode(value: string): string | null {
   const typed = value.replace(/[\s-]/g, "")
@@ -198,7 +194,8 @@ export function TwoFactorCard() {
         <CardDescription>
           After the password, logging in also asks for a code from an
           authenticator app on your phone, such as Google Authenticator, Authy
-          or 1Password. Passkeys and Google sign-in do not ask for it.
+          or 1Password. Passkeys and Google sign-in do not ask for it, so adding
+          a passkey or Google takes your password or a code.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -375,131 +372,41 @@ function BackupCodesList({
   )
 }
 
-function ConfirmStep(props: {
-  action: "disable" | "codes"
-  onCancel: () => void
-  onDisabled: () => void
-  onCodes: (codes: string[]) => void
-}) {
-  const [byCode, setByCode] = useState(false)
-  // A new form for the other way, so the field starts empty.
-  return (
-    <ConfirmForm
-      key={String(byCode)}
-      {...props}
-      byCode={byCode}
-      onSwitch={() => setByCode((on) => !on)}
-    />
-  )
-}
-
-function ConfirmForm({
+function ConfirmStep({
   action,
-  byCode,
-  onSwitch,
   onCancel,
   onDisabled,
   onCodes,
 }: {
   action: "disable" | "codes"
-  byCode: boolean
-  onSwitch: () => void
   onCancel: () => void
   onDisabled: () => void
   onCodes: (codes: string[]) => void
 }) {
-  const form = useAuthForm({
-    mfa_confirm: (value: string) =>
-      value.trim() ? null : byCode ? "Enter a code." : "Enter your password.",
-  })
-  const [formError, setFormError] = useState<string | null>(null)
   const disable = useDisableMfa()
   const renew = useNewBackupCodes()
-  const pending = disable.isPending || renew.isPending
-
-  function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    setFormError(null)
-    if (!form.validateAll()) return
-    const value = form.values.mfa_confirm
-    const body: MfaConfirm = byCode
-      ? { code: value.trim() }
-      : { password: value }
-    const onError = (error: Error) => {
-      if (error instanceof ApiError && error.code === "wrong_password") {
-        form.showErrors({ mfa_confirm: WRONG_PASSWORD })
-        return
-      }
-      if (error instanceof ApiError && error.code === "wrong_code") {
-        form.showErrors({ mfa_confirm: WRONG_CODE })
-        return
-      }
-      setFormError(formErrorFrom(error))
-    }
-    if (action === "disable") {
-      disable.mutate(body, { onSuccess: onDisabled, onError })
-    } else {
-      renew.mutate(body, { onSuccess: onCodes, onError })
-    }
-  }
-
-  const label = byCode ? "Code from the app, or a backup code" : "Your password"
   return (
-    <form
-      onSubmit={onSubmit}
-      noValidate
-      aria-label={
+    <MfaConfirmForm
+      id="mfa_confirm"
+      label={
         action === "disable"
           ? "Turn off two-step login"
           : "Make new backup codes"
       }
-    >
-      <FieldGroup className="gap-3 sm:max-w-sm">
-        <FormErrorAlert message={formError} />
-        <Field data-invalid={!!form.errors.mfa_confirm || undefined}>
-          <FieldLabel htmlFor="mfa_confirm">{label}</FieldLabel>
-          {byCode ? (
-            <Input
-              type="text"
-              autoFocus
-              autoComplete="one-time-code"
-              autoCapitalize="off"
-              spellCheck={false}
-              {...form.field("mfa_confirm")}
-            />
-          ) : (
-            <PasswordInput
-              autoFocus
-              autoComplete="current-password"
-              {...form.field("mfa_confirm")}
-            />
-          )}
-          {action === "codes" && (
-            <FieldDescription>
-              The old backup codes stop working.
-            </FieldDescription>
-          )}
-          <FieldError id="mfa_confirm-error">
-            {form.errors.mfa_confirm}
-          </FieldError>
-        </Field>
-        <div>
-          <Button
-            type="button"
-            variant="link"
-            className="px-0"
-            onClick={onSwitch}
-          >
-            {byCode ? "Use the password instead" : "Use a code instead"}
-          </Button>
-        </div>
-        <StepActions
-          pending={pending}
-          label={action === "disable" ? "Turn off" : "Make new codes"}
-          pendingLabel={action === "disable" ? "Turning off…" : "Making…"}
-          onCancel={onCancel}
-        />
-      </FieldGroup>
-    </form>
+      description={
+        action === "codes" ? "The old backup codes stop working." : undefined
+      }
+      submitLabel={action === "disable" ? "Turn off" : "Make new codes"}
+      pendingLabel={action === "disable" ? "Turning off…" : "Making…"}
+      pending={disable.isPending || renew.isPending}
+      confirm={(body, onError) => {
+        if (action === "disable") {
+          disable.mutate(body, { onSuccess: onDisabled, onError })
+        } else {
+          renew.mutate(body, { onSuccess: onCodes, onError })
+        }
+      }}
+      onCancel={onCancel}
+    />
   )
 }

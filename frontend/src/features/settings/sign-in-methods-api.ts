@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { creationOptions, registrationJson } from "@/features/auth/passkeys"
+import type { MfaConfirm } from "@/features/settings/mfa-api"
 import { api, type components } from "@/lib/api"
 
 export type SignInMethods = components["schemas"]["SignInMethods"]
@@ -59,16 +60,24 @@ export function useSetPassword() {
 
 /**
  * Adds a passkey (#211): the server's options, the browser's dialog, and the
- * passkey it made, under `name`. Gives null when the user closed the dialog.
- * The browser's errors (an InvalidStateError when this device has one of the
- * account's passkeys already) reach onError as DOMExceptions.
+ * passkey it made, under `name`. With two-step login on, the options take
+ * `confirm`, the password or a code (#395). Gives null when the user closed
+ * the dialog. The browser's errors (an InvalidStateError when this device
+ * has one of the account's passkeys already) reach onError as DOMExceptions.
  */
 export function useAddPasskey() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (name: string): Promise<Passkey | null> => {
+    mutationFn: async ({
+      name,
+      confirm,
+    }: {
+      name: string
+      confirm?: MfaConfirm
+    }): Promise<Passkey | null> => {
       const { data: started } = await api.POST(
-        "/api/v1/auth/passkeys/register/options"
+        "/api/v1/auth/passkeys/register/options",
+        confirm ? { body: confirm } : {}
       )
       let credential: Credential | null
       try {

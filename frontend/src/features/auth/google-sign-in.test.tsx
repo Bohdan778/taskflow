@@ -282,6 +282,54 @@ describe("Sign-in methods", () => {
     })
   })
 
+  it("with two-step login on, asks for a code before adding Google (#395)", async () => {
+    const fetchMock = stubSettings({
+      "GET /api/v1/auth/sign-in-methods": () =>
+        json(200, {
+          password: true,
+          google: null,
+          google_available: true,
+          passkeys: [],
+        }),
+      "GET /api/v1/auth/mfa": () =>
+        json(200, {
+          available: true,
+          enabled: true,
+          enabled_at: "2026-12-23T10:00:00Z",
+          backup_codes_left: 10,
+        }),
+      "POST /api/v1/auth/google/link/authorize": () =>
+        json(200, { url: GOOGLE_PAGE, binding: "bind-4" }),
+    })
+    renderApp("/settings", { token: "tok" })
+    const card = await screen.findByRole("region", { name: "Sign-in methods" })
+    const user = userEvent.setup()
+    await screen.findByText("On")
+
+    await user.click(
+      await within(card).findByRole("button", { name: "Add Google" })
+    )
+    const form = within(card).getByRole("form", {
+      name: "Confirm adding Google",
+    })
+    await user.click(
+      within(form).getByRole("button", { name: "Use a code instead" })
+    )
+    // A new form for the code, so the field starts empty.
+    await user.type(
+      within(card).getByLabelText("Code from the app, or a backup code"),
+      "abcde-fghjk"
+    )
+    await user.click(within(card).getByRole("button", { name: "Add Google" }))
+
+    await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(GOOGLE_PAGE))
+    const [sent] = requestsTo(
+      fetchMock,
+      "POST /api/v1/auth/google/link/authorize"
+    )
+    expect(await sent.json()).toEqual({ code: "abcde-fghjk" })
+  })
+
   it("removes Google from a user with a password, after asking", async () => {
     let methods = { ...googleOnly, password: true }
     const fetchMock = stubSettings({

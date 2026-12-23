@@ -36,6 +36,11 @@ import {
   DisconnectButton,
   useFocusAfterDisconnect,
 } from "@/features/settings/disconnect-button"
+import { useMfaStatus } from "@/features/settings/mfa-api"
+import {
+  MfaConfirmForm,
+  needsConfirmation,
+} from "@/features/settings/mfa-confirm-form"
 import { PasskeysMethod } from "@/features/settings/passkeys-method"
 import {
   type SignInMethods,
@@ -219,6 +224,8 @@ function GoogleMethod({
   const addButton = useFocusAfterDisconnect(focusAddRef)
   const add = useStartGoogleSignIn("link")
   const remove = useRemoveGoogle()
+  const mfaOn = useMfaStatus().data?.enabled === true
+  const [confirming, setConfirming] = useState(false)
   const onlyWayIn = !methods.password && methods.passkeys.length === 0
 
   return (
@@ -256,24 +263,57 @@ function GoogleMethod({
           <p className="text-sm text-muted-foreground">
             Add a Google account to sign in with it instead of the password.
           </p>
-          {add.isError && (
+          {add.isError && !confirming && (
             <Alert variant="destructive">
               <AlertTitle>{describeError(add.error)}</AlertTitle>
             </Alert>
           )}
-          <Button
-            ref={addButton}
-            variant="outline"
-            disabled={add.isPending}
-            onClick={() => add.mutate({})}
-          >
-            {add.isPending ? (
-              <Spinner data-icon="inline-start" aria-hidden="true" />
-            ) : (
-              <GoogleLogo />
-            )}
-            Add Google
-          </Button>
+          {confirming ? (
+            <MfaConfirmForm
+              id="google_confirm"
+              label="Confirm adding Google"
+              intro="Two-step login is on, so adding Google takes your password or a code. Google then signs you in without the code."
+              submitLabel="Add Google"
+              pendingLabel="Opening Google…"
+              pending={add.isPending}
+              confirm={(confirm, onError) =>
+                add.mutate({ confirm }, { onError })
+              }
+              onCancel={() => {
+                add.reset()
+                setConfirming(false)
+              }}
+            />
+          ) : (
+            <Button
+              ref={addButton}
+              variant="outline"
+              disabled={add.isPending}
+              onClick={() => {
+                // With two-step login on, the password or a code first (#395).
+                if (mfaOn) {
+                  add.reset()
+                  setConfirming(true)
+                  return
+                }
+                add.mutate(
+                  {},
+                  {
+                    onError: (error) => {
+                      if (needsConfirmation(error)) setConfirming(true)
+                    },
+                  }
+                )
+              }}
+            >
+              {add.isPending ? (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              ) : (
+                <GoogleLogo />
+              )}
+              Add Google
+            </Button>
+          )}
         </>
       )}
       <p role="status" className="text-sm text-muted-foreground">

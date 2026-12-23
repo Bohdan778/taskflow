@@ -439,6 +439,150 @@ describe("Passkeys in Settings", () => {
     ).toBeInTheDocument()
   })
 
+  const addOptions = () =>
+    json(200, {
+      ceremony: "cer-add",
+      options: {
+        challenge: "AQID",
+        user: { id: "BAU", name: "ann@example.com" },
+      },
+    })
+  const mfaOn = () =>
+    json(200, {
+      available: true,
+      enabled: true,
+      enabled_at: "2026-12-23T10:00:00Z",
+      backup_codes_left: 10,
+    })
+
+  it("with two-step login on, asks for the password before adding (#395)", async () => {
+    let methods = withPassword
+    credentials.create.mockResolvedValue(created())
+    const fetchMock = stubSettings({
+      "GET /api/v1/auth/sign-in-methods": () => json(200, methods),
+      "GET /api/v1/auth/mfa": mfaOn,
+      "POST /api/v1/auth/passkeys/register/options": addOptions,
+      "POST /api/v1/auth/passkeys/register": () => {
+        methods = { ...methods, passkeys: [passkey] }
+        return json(201, passkey)
+      },
+    })
+    renderApp("/settings", { token: "tok" })
+    const card = await screen.findByRole("region", { name: "Sign-in methods" })
+    const user = userEvent.setup()
+    // The badge of the two-step login card: its status has come.
+    await screen.findByText("On")
+
+    await user.type(
+      await within(card).findByLabelText("Name (optional)"),
+      "Work laptop"
+    )
+    await user.click(
+      within(card).getByRole("button", { name: "Add a passkey" })
+    )
+    const form = within(card).getByRole("form", {
+      name: "Confirm adding a passkey",
+    })
+    expect(
+      requestsTo(fetchMock, "POST /api/v1/auth/passkeys/register/options")
+    ).toHaveLength(0)
+    await user.type(within(form).getByLabelText("Your password"), "secret")
+    await user.click(
+      within(form).getByRole("button", { name: "Add a passkey" })
+    )
+
+    expect(
+      await within(card).findByText(
+        "Work laptop added. You can sign in with it now."
+      )
+    ).toBeInTheDocument()
+    const [options] = requestsTo(
+      fetchMock,
+      "POST /api/v1/auth/passkeys/register/options"
+    )
+    expect(await options.json()).toEqual({ password: "secret" })
+    expect(
+      within(card).queryByRole("form", { name: "Confirm adding a passkey" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("says a wrong code under the field, once", async () => {
+    stubSettings({
+      "GET /api/v1/auth/sign-in-methods": () => json(200, withPassword),
+      "GET /api/v1/auth/mfa": mfaOn,
+      "POST /api/v1/auth/passkeys/register/options": () =>
+        apiError(
+          400,
+          "wrong_code",
+          "The code is incorrect or was already used"
+        ),
+    })
+    renderApp("/settings", { token: "tok" })
+    const card = await screen.findByRole("region", { name: "Sign-in methods" })
+    const user = userEvent.setup()
+    await screen.findByText("On")
+
+    await user.click(
+      await within(card).findByRole("button", { name: "Add a passkey" })
+    )
+    const form = within(card).getByRole("form", {
+      name: "Confirm adding a passkey",
+    })
+    await user.click(
+      within(form).getByRole("button", { name: "Use a code instead" })
+    )
+    await user.type(
+      within(card).getByLabelText("Code from the app, or a backup code"),
+      "123456"
+    )
+    await user.click(
+      within(card).getByRole("button", { name: "Add a passkey" })
+    )
+
+    expect(
+      await within(card).findByText(
+        "This code is incorrect or was already used."
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(card).getAllByText(/incorrect or was already used/)
+    ).toHaveLength(1)
+    expect(credentials.create).not.toHaveBeenCalled()
+  })
+
+  it("asks for the password when the server says two-step login is on", async () => {
+    // GET /auth/mfa failed, or two-step login was turned on elsewhere.
+    let asked = 0
+    credentials.create.mockResolvedValue(null)
+    stubSettings({
+      "GET /api/v1/auth/sign-in-methods": () => json(200, withPassword),
+      "POST /api/v1/auth/passkeys/register/options": () =>
+        ++asked === 1
+          ? apiError(403, "mfa_confirmation_required", "Confirm first")
+          : addOptions(),
+    })
+    renderApp("/settings", { token: "tok" })
+    const card = await screen.findByRole("region", { name: "Sign-in methods" })
+    const user = userEvent.setup()
+
+    await user.click(
+      await within(card).findByRole("button", { name: "Add a passkey" })
+    )
+    const form = await within(card).findByRole("form", {
+      name: "Confirm adding a passkey",
+    })
+    expect(within(card).queryByRole("alert")).not.toBeInTheDocument()
+    await user.type(within(form).getByLabelText("Your password"), "secret")
+    await user.click(
+      within(form).getByRole("button", { name: "Add a passkey" })
+    )
+    // The user closed the browser's dialog: back to the plain button.
+    expect(
+      await within(card).findByRole("form", { name: "Add a passkey" })
+    ).toBeInTheDocument()
+    expect(asked).toBe(2)
+  })
+
   it("removes a passkey after asking", async () => {
     let methods = { ...withPassword, passkeys: [passkey] }
     const fetchMock = stubSettings({
