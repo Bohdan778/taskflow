@@ -84,9 +84,9 @@ function PageLoading() {
 }
 
 /**
- * Frontend routes from spec 8.2. /login, /register and /forgot-password are
- * for logged-out users, the pages that emails link to for anyone; every
- * other screen needs a login and shows inside the app layout.
+ * Frontend routes from spec 8.2. /login and /register are for logged-out
+ * users, the pages that emails and the bot link to for anyone; every other
+ * screen needs a login and shows inside the app layout.
  * The pathless root route names the browser tab after the page (each route's
  * handle.title) and catches errors thrown outside that layout.
  */
@@ -118,15 +118,15 @@ export const routes: RouteObject[] = [
             element: <RegisterPage />,
             handle: { title: "Register" } satisfies RouteHandle,
           },
-          {
-            path: "/forgot-password",
-            element: <ForgotPasswordPage />,
-            handle: { title: "Forgot password" } satisfies RouteHandle,
-          },
         ],
       },
-      // The links of emails (#208): they work logged in or not, in any
-      // browser, so neither GuestOnly nor RequireAuth wraps them.
+      // The links of emails (#208) and of the bot (#391): they work logged in
+      // or not, in any browser, so neither GuestOnly nor RequireAuth wraps them.
+      {
+        path: "/forgot-password",
+        element: <ForgotPasswordPage />,
+        handle: { title: "Forgot password" } satisfies RouteHandle,
+      },
       {
         path: "/verify-email",
         element: <VerifyEmailPage />,

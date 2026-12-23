@@ -60,6 +60,17 @@ describe("Forgot password", () => {
     )
   })
 
+  // The bot (#391) and the security emails send the owner here, maybe in a
+  // browser where they are logged in.
+  it("opens when logged in too", async () => {
+    stubApi({ "GET /api/v1/users/me": () => json(200, testUser) })
+    const { router } = renderApp("/forgot-password", { token: "t" })
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Forgot password" })
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/forgot-password")
+  })
+
   it("says the same whether or not the account exists", async () => {
     const fetchMock = stubApi({ "POST /api/v1/auth/forgot-password": accepted })
     renderApp("/forgot-password")
