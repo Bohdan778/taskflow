@@ -27,10 +27,14 @@ function isOver(error: unknown): error is ApiError {
  */
 export function TelegramApproval({
   token,
+  paused,
   onExpired,
   onDenied,
 }: {
   token: string
+  /** A code is being checked: it uses the login up before its answer comes,
+   * and a question in between would hear "expired". */
+  paused: boolean
   onExpired: () => void
   onDenied: () => void
 }) {
@@ -57,7 +61,7 @@ export function TelegramApproval({
 
   const answer = useQuery({
     queryKey: ["mfa-telegram", token],
-    enabled: ask.isSuccess,
+    enabled: ask.isSuccess && !paused,
     queryFn: async ({ signal }) => {
       const { data } = await api.POST("/api/v1/auth/mfa/telegram/status", {
         body: { mfa_token: token },
@@ -79,7 +83,7 @@ export function TelegramApproval({
     answer.data && "access_token" in answer.data
       ? answer.data.access_token
       : null
-  const over = isOver(answer.error) ? answer.error.code : null
+  const over = !paused && isOver(answer.error) ? answer.error.code : null
 
   const finish = useEffectEvent(() => {
     // GuestOnly sees the token and sends the user on.

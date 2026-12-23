@@ -146,6 +146,7 @@ export function MfaStep({
         {telegram && (
           <TelegramApproval
             token={token}
+            paused={verify.isPending || verify.isSuccess}
             onExpired={onExpired}
             onDenied={onDenied}
           />

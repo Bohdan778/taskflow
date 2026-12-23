@@ -375,6 +375,40 @@ describe("Confirming a login in Telegram (#391)", () => {
     })
   })
 
+  it("does not call the login expired while its code is being checked", async () => {
+    // The server used the login up for the code, and has not answered yet.
+    let answer: (response: Response) => void = () => {}
+    let used = false
+    let polled = 0
+    stubApi({
+      "POST /api/v1/auth/login": () => pending(true),
+      "GET /api/v1/users/me": () => json(200, testUser),
+      [ASK]: asked,
+      [STATUS]: async () => {
+        polled++
+        // The answer to a question sent before the code comes after it.
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        return used ? apiError(400, "mfa_login_expired", "x") : waiting()
+      },
+      [VERIFY]: () => {
+        used = true
+        return new Promise<Response>((resolve) => (answer = resolve))
+      },
+    })
+    const user = await logInWithPassword(fakeTimerUser())
+    await user.click(button()!)
+    await waitFor(() => expect(polled).toBe(1))
+    await user.type(codeField(), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Two-step login" })
+    ).toBeInTheDocument()
+    await act(async () => answer(token()))
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+  })
+
   it("stops asking after Back to login", async () => {
     const { count } = stubTelegram(asked)
     const user = await logInWithPassword(fakeTimerUser())
