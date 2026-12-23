@@ -404,6 +404,97 @@ export function facingSide(
   return dy >= 0 ? "bottom" : "top"
 }
 
+type Rect = { x: number; y: number; width: number; height: number }
+
+const OPPOSITE: Record<Side, Side> = {
+  top: "bottom",
+  right: "left",
+  bottom: "top",
+  left: "right",
+}
+
+/** Whether `to` lies wholly beyond `side` of `from`, clear of it. */
+function faces(from: Rect, side: Side, to: Rect): boolean {
+  switch (side) {
+    case "right":
+      return to.x >= from.x + from.width
+    case "left":
+      return to.x + to.width <= from.x
+    case "bottom":
+      return to.y >= from.y + from.height
+    case "top":
+      return to.y + to.height <= from.y
+  }
+}
+
+/**
+ * The sides a line meets its two items on, as they lie now (#410), so it
+ * follows them as they move and never turns back under one of them (the
+ * items are drawn over the lines).
+ *
+ * - A side picked when the line was made (a drag from that handle) holds
+ *   while the other item lies wholly beyond it. Once it does not, the line
+ *   would leave that side, turn back and run under its own item: the side
+ *   lets go, and the end goes where a free one would. The data keeps the
+ *   picked side, so it holds again once the items are back.
+ * - A free end facing a held one takes the side opposite it, toward it.
+ * - Two free ends take the sides across the widest gap between the items:
+ *   a wide item with another right above it meets it at its top, though
+ *   their middles are farther apart across than down. Items that overlap
+ *   go by their middles (facingSide).
+ */
+export function connectorSides(
+  source: Rect,
+  target: Rect,
+  picked: { source: Side | null; target: Side | null }
+): { source: Side; target: Side } {
+  const held = {
+    source:
+      picked.source !== null && faces(source, picked.source, target)
+        ? picked.source
+        : null,
+    target:
+      picked.target !== null && faces(target, picked.target, source)
+        ? picked.target
+        : null,
+  }
+  if (held.source !== null && held.target !== null)
+    return { source: held.source, target: held.target }
+  if (held.source !== null)
+    return { source: held.source, target: OPPOSITE[held.source] }
+  if (held.target !== null)
+    return { source: OPPOSITE[held.target], target: held.target }
+
+  const gapX = Math.max(
+    target.x - (source.x + source.width),
+    source.x - (target.x + target.width)
+  )
+  const gapY = Math.max(
+    target.y - (source.y + source.height),
+    source.y - (target.y + target.height)
+  )
+  if (gapX < 0 && gapY < 0) {
+    return {
+      source: facingSide(source, target),
+      target: facingSide(target, source),
+    }
+  }
+  const middle = (r: Rect) => ({
+    x: r.x + r.width / 2,
+    y: r.y + r.height / 2,
+  })
+  const a = middle(source)
+  const b = middle(target)
+  if (gapX >= gapY) {
+    return b.x >= a.x
+      ? { source: "right", target: "left" }
+      : { source: "left", target: "right" }
+  }
+  return b.y >= a.y
+    ? { source: "bottom", target: "top" }
+    : { source: "top", target: "bottom" }
+}
+
 /** How near a stroke's line a point counts as on it, in canvas pixels. */
 const STROKE_REACH = 6
 

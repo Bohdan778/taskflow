@@ -189,7 +189,7 @@ import {
   changeConnector,
   CONNECTOR_COLORS,
   connectorsOf,
-  facingSide,
+  connectorSides,
   itemUnder,
   LABEL_MAX,
   removeConnectors,
@@ -2667,32 +2667,53 @@ function Editor({
     [tasksById]
   )
 
-  const edges = useMemo<ConnectorEdge[]>(
-    () =>
-      lines.map((line) => {
-        const source = itemById.get(line.source)!
-        const target = itemById.get(line.target)!
-        return {
-          id: line.clientId,
-          type: "connector",
-          source: line.source,
-          target: line.target,
-          // A line without its sides (none picked) meets each item on the
-          // side that faces the other one, as the items lie now.
-          sourceHandle:
-            line.data.source_side ??
-            facingSide(shownRect(source), shownRect(target)),
-          targetHandle:
-            line.data.target_side ??
-            facingSide(shownRect(target), shownRect(source)),
-          selected: !viewOnly && selectedLines.has(line.clientId),
-          hidden: hidden.has(line.source) || hidden.has(line.target),
-          ariaLabel: `Line from ${nameOf(source)} to ${nameOf(target)}${line.data.label ? `: ${line.data.label}` : ""}`,
-          data: { line: line.data },
-        }
-      }),
-    [lines, itemById, selectedLines, hidden, nameOf, viewOnly]
+  // The items as they lie, by client_id: a line's ends go by the cards'
+  // shown heights, not the saved ones.
+  const laidById = useMemo(
+    () => new Map(laid.map((i) => [i.clientId, i])),
+    [laid]
   )
+  // The sides each line meets its items on (#410), as they lie now: with
+  // a dragged or resized item where the pointer has it, so the line moves
+  // to the side that faces the other item while it is dragged, without a
+  // hook or a loop under either of them. As one string, "right left" per
+  // line, so the edges below are made again only when a side changes, not
+  // on every move of the pointer.
+  const lineSides = useMemo(() => {
+    const rectOf = (clientId: string) => {
+      const item = laidById.get(clientId)!
+      return shownRect({ ...item, ...live[clientId] } as Item)
+    }
+    return lines
+      .map((line) => {
+        const sides = connectorSides(rectOf(line.source), rectOf(line.target), {
+          source: line.data.source_side ?? null,
+          target: line.data.target_side ?? null,
+        })
+        return `${sides.source} ${sides.target}`
+      })
+      .join("|")
+  }, [lines, laidById, live])
+  const edges = useMemo<ConnectorEdge[]>(() => {
+    const sides = lineSides.split("|")
+    return lines.map((line, i) => {
+      const source = itemById.get(line.source)!
+      const target = itemById.get(line.target)!
+      const [sourceSide, targetSide] = sides[i].split(" ") as [Side, Side]
+      return {
+        id: line.clientId,
+        type: "connector",
+        source: line.source,
+        target: line.target,
+        sourceHandle: sourceSide,
+        targetHandle: targetSide,
+        selected: !viewOnly && selectedLines.has(line.clientId),
+        hidden: hidden.has(line.source) || hidden.has(line.target),
+        ariaLabel: `Line from ${nameOf(source)} to ${nameOf(target)}${line.data.label ? `: ${line.data.label}` : ""}`,
+        data: { line: line.data },
+      }
+    })
+  }, [lines, lineSides, itemById, selectedLines, hidden, nameOf, viewOnly])
 
   // The canvas as a list (#226, spec 6.10): the Outline, and the order Tab
   // goes in. Both from the items as saved, so a drag does not redo them.
