@@ -413,10 +413,6 @@ async def remove(session: AsyncSession, user: User, passkey_id: int) -> None:
     await session.delete(passkey)
 
 
-async def has_passkey(session: AsyncSession, user_id: int) -> bool:
-    return bool(await session.scalar(select(exists().where(Passkey.user_id == user_id))))
-
-
 async def forget_after_sessions_end(session: AsyncSession, user_id: int) -> None:
     """When every session of the user ends: remove every passkey, unless the
     user has no password. Run after the password is changed in the same
