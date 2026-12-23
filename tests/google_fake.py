@@ -50,8 +50,10 @@ class FakeGoogle:
     odd_claims: dict[str, object] = field(default_factory=dict)
     # Sign the ID token with OTHER_KEY under SIGNING_KID (a forgery).
     forge: bool = False
-    # How many times /certs was asked for.
+    # How many times /certs was asked for, and its answer's status while it
+    # is down.
     certs_served: int = 0
+    certs_broken: int | None = None
     codes: dict[str, dict[str, str]] = field(default_factory=dict)
     refresh_tokens: dict[str, str] = field(default_factory=dict)  # and whose they are
     revoked: set[str] = field(default_factory=set)
@@ -130,6 +132,8 @@ class FakeGoogle:
 
     async def certs(self, request: web.Request) -> web.Response:
         self.certs_served += 1
+        if self.certs_broken:
+            return web.Response(status=self.certs_broken, text="<html>Sorry</html>")
         public = jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING_KEY.public_key(), as_dict=True)
         key = {**public, "kid": SIGNING_KID, "alg": "RS256", "use": "sig"}
         return web.json_response({"keys": [key]}, headers={"Cache-Control": "public, max-age=3600"})

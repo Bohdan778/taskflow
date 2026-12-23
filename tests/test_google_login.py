@@ -413,6 +413,26 @@ async def test_googles_keys_are_fetched_once_and_kept(client, fake):
     assert fake.certs_served == 1
 
 
+async def test_kept_keys_serve_on_while_google_lists_none(client, fake, monkeypatch):
+    """Google's certs endpoint is down once the kept keys are stale: they
+    serve on, and the next try waits a minute, not every sign-in."""
+    await _google_user(client, fake)
+    monkeypatch.setattr(google, "_keys_expire", 0.0)
+    monkeypatch.setattr(google, "_keys_fetched", 0.0)
+    fake.certs_broken = 503
+
+    first = await _sign_in(client, fake)
+    second = await _sign_in(client, fake)
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert fake.certs_served == 2  # the first fetch, and one failed try
+
+
+async def test_without_any_keys_a_certs_outage_is_a_502(client, fake):
+    fake.certs_broken = 503
+    assert (await _sign_in(client, fake)).status_code == 502
+
+
 async def test_a_key_google_does_not_list_is_refused(fake):
     now = int(time.time())
     claims = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": "1", "iat": now}

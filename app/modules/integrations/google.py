@@ -238,24 +238,37 @@ def _same(a: str, b: str) -> bool:
 # Google's signing keys by id, until `expires` (time.monotonic()): kept as
 # long as Google's Cache-Control allows, fetched again for a key id not
 # among them, but at most once every _REFETCH_AFTER seconds, so made-up key
-# ids cannot make the API hammer Google. Two sign-ins at once may both
+# ids cannot make the API hammer Google. If Google's keys cannot be had,
+# the ones kept serve on for up to _STALE_GRACE after they expired (Google
+# lists a key for days after it stops signing with it), and the next try is
+# _REFETCH_AFTER later, not at every sign-in. Two sign-ins at once may both
 # fetch them: harmless, and no lock to tie to one event loop.
 _keys: dict[str, Any] = {}
 _keys_expire = 0.0
 _keys_fetched = 0.0
+_keys_usable_until = 0.0
 _REFETCH_AFTER = 60.0
 _DEFAULT_KEYS_LIFETIME = 3600.0
+_STALE_GRACE = 24 * 3600.0
 
 
 async def _signing_key(kid: str) -> Any:
-    global _keys, _keys_expire, _keys_fetched
+    global _keys, _keys_expire, _keys_fetched, _keys_usable_until
     now = time.monotonic()
     stale = now >= _keys_expire
     unknown = kid not in _keys and now - _keys_fetched >= _REFETCH_AFTER
     if stale or unknown:
-        keys, lifetime = await _fetch_keys()
-        _keys, _keys_fetched = keys, time.monotonic()
-        _keys_expire = _keys_fetched + lifetime
+        try:
+            keys, lifetime = await _fetch_keys()
+        except GoogleError:
+            _keys_fetched = now
+            if not _keys or now >= _keys_usable_until:
+                raise
+            _keys_expire = now + _REFETCH_AFTER
+        else:
+            _keys, _keys_fetched = keys, time.monotonic()
+            _keys_expire = _keys_fetched + lifetime
+            _keys_usable_until = _keys_expire + _STALE_GRACE
     key = _keys.get(kid)
     if key is None:
         raise InvalidIdToken("id_token: signed with a key Google does not list")
@@ -284,8 +297,8 @@ async def _fetch_keys() -> tuple[dict[str, Any], float]:
 
 def forget_keys() -> None:
     """For tests: the next ID token fetches Google's keys again."""
-    global _keys, _keys_expire, _keys_fetched
-    _keys, _keys_expire, _keys_fetched = {}, 0.0, 0.0
+    global _keys, _keys_expire, _keys_fetched, _keys_usable_until
+    _keys, _keys_expire, _keys_fetched, _keys_usable_until = {}, 0.0, 0.0, 0.0
 
 
 async def revoke(refresh_token: str) -> None:
