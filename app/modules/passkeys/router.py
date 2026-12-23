@@ -1,6 +1,6 @@
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
@@ -8,6 +8,8 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.auth.schemas import Token
+from app.modules.mfa import confirmation
+from app.modules.mfa.schemas import MfaNewWayIn
 from app.modules.passkeys import service
 from app.modules.passkeys.schemas import (
     PasskeyLogin,
@@ -61,17 +63,22 @@ async def list_passkeys(
     "/register/options",
     response_model=PasskeyStart,
     responses={
+        **confirmation.NEW_WAY_IN,
         409: {"description": "The user has the most passkeys allowed (code too_many_passkeys)"},
-        **rate_limit.TOO_MANY_REQUESTS,
     },
 )
 async def start_registration(
-    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    data: Annotated[MfaNewWayIn | None, Body()] = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
 ):
     """Start adding a passkey (#211): the options for
     navigator.credentials.create and the ceremony to bring back within 5
-    minutes. Counts against the user's limit for adding passkeys."""
+    minutes. Counts against the user's limit for adding passkeys. With
+    two-step login on, takes the password or a code (#395): a passkey signs
+    in without the code, so a stolen token alone must not add one."""
     await rate_limit.hit((rate_limit.passkey_register_per_user(), str(user.id)))
+    await confirmation.confirm_new_way_in(session, user, data)
     try:
         started = await service.start_registration(session, user)
     except service.TooManyPasskeys as exc:

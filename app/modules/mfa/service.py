@@ -131,6 +131,10 @@ class WrongCode(Exception):
         self.attempts_left = attempts_left
 
 
+class ConfirmationRequired(Exception):
+    """Two-step login is on, and the step takes the password or a code."""
+
+
 class InvalidLogin(Exception):
     """The pending login is unknown, expired, out of attempts, or ended
     with every session; or its user turned the second step off meanwhile."""
@@ -381,6 +385,23 @@ async def disable(
     await session.execute(delete(BackupCode).where(BackupCode.user_id == user.id))
     await session.delete(row)
     await _tell(session, user, MailKind.TWO_FACTOR_DISABLED)
+
+
+async def confirm_new_way_in(
+    session: AsyncSession, user: User, *, password: str | None, code: str | None
+) -> None:
+    """Before adding a way in that skips the code, a passkey or a Google
+    account (#395): with the second step on, the password or a code (a
+    backup code too), as to turn it off, so that a stolen token alone adds
+    no way past it. With it off nothing is asked, and what was given is not
+    checked. Raises ConfirmationRequired, WrongPassword, WrongCode (the
+    caller commits, so it counts), TooManyFailures or Unavailable."""
+    row = await _locked(session, user.id)
+    if row is None or row.enabled_at is None:
+        return
+    if password is None and code is None:
+        raise ConfirmationRequired
+    await _confirm(session, user, row, password=password, code=code)
 
 
 async def _confirm(

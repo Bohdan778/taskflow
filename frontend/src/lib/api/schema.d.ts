@@ -399,7 +399,9 @@ export interface paths {
          * Authorize Google Link
          * @description From Settings: start adding a Google account to sign in with (#209).
          *     Google returns to the same page as a sign-in. Counts against the user's
-         *     limit for connecting Google, the calendar's too (#236).
+         *     limit for connecting Google, the calendar's too (#236). With two-step
+         *     login on, takes the password or a code (#395): Google signs in without
+         *     the code, so a stolen token alone must not add the thief's account.
          */
         post: operations["authorize_google_link_api_v1_auth_google_link_authorize_post"];
         delete?: never;
@@ -484,7 +486,9 @@ export interface paths {
          * Start Registration
          * @description Start adding a passkey (#211): the options for
          *     navigator.credentials.create and the ceremony to bring back within 5
-         *     minutes. Counts against the user's limit for adding passkeys.
+         *     minutes. Counts against the user's limit for adding passkeys. With
+         *     two-step login on, takes the password or a code (#395): a passkey signs
+         *     in without the code, so a stolen token alone must not add one.
          */
         post: operations["start_registration_api_v1_auth_passkeys_register_options_post"];
         delete?: never;
@@ -2392,6 +2396,18 @@ export interface components {
             /** Code */
             code: string;
         };
+        /**
+         * MfaNewWayIn
+         * @description Before adding a passkey or a Google account with two-step login on
+         *     (#395): the password, or a code of the app or a backup code. At most
+         *     one; with it off, neither is needed.
+         */
+        MfaNewWayIn: {
+            /** Password */
+            password?: string | null;
+            /** Code */
+            code?: string | null;
+        };
         /** MfaPendingLogin */
         MfaPendingLogin: {
             /** Mfa Token */
@@ -3995,7 +4011,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MfaNewWayIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4006,6 +4026,29 @@ export interface operations {
                     "application/json": components["schemas"]["GoogleStart"];
                 };
             };
+            /** @description The password is wrong (code wrong_password) or the code (wrong_code) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Two-step login is on: send the password or a code of the app, or a backup code (code mfa_confirmation_required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
             /** @description Too many attempts: wait the seconds in the Retry-After header */
             429: {
                 headers: {
@@ -4014,7 +4057,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description This server has no Google client configured */
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4136,7 +4179,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MfaNewWayIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4147,6 +4194,20 @@ export interface operations {
                     "application/json": components["schemas"]["PasskeyStart"];
                 };
             };
+            /** @description The password is wrong (code wrong_password) or the code (wrong_code) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Two-step login is on: send the password or a code of the app, or a backup code (code mfa_confirmation_required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The user has the most passkeys allowed (code too_many_passkeys) */
             409: {
                 headers: {
@@ -4154,10 +4215,26 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
             /** @description Too many attempts: wait the seconds in the Retry-After header */
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

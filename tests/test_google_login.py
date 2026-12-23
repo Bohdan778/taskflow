@@ -490,8 +490,13 @@ async def test_the_callback_counts_against_the_login_limit(client, fake, monkeyp
 # --- Settings: adding and removing Google -----------------------------------
 
 
-async def _link(client, fake, user, **change):
-    started = await _start(client, user["headers"], "/auth/google/link/authorize")
+async def _link(client, fake, user, start=None, **change):
+    """Start from Settings, agree on Google's page, and come back. `start`
+    is the body of the start: the password or a code with two-step login
+    on (#395)."""
+    r = await client.post(f"{API}/auth/google/link/authorize", headers=user["headers"], json=start)
+    assert r.status_code == 200, r.text
+    started = r.json()
     code, state = fake.consent(started["url"])
     body = {"code": code, "state": state, "binding": started["binding"]} | change
     return await client.post(f"{API}/auth/google/link/callback", headers=user["headers"], json=body)

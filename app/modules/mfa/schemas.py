@@ -56,6 +56,21 @@ class MfaConfirm(BaseModel):
         return self
 
 
+class MfaNewWayIn(BaseModel):
+    """Before adding a passkey or a Google account with two-step login on
+    (#395): the password, or a code of the app or a backup code. At most
+    one; with it off, neither is needed."""
+
+    password: GivenPassword | None = None
+    code: Code | None = None
+
+    @model_validator(mode="after")
+    def _at_most_one(self) -> "MfaNewWayIn":
+        if self.password is not None and self.code is not None:
+            raise ValueError("give either password or code, not both")
+        return self
+
+
 class MfaRequired(BaseModel):
     """The password was right; the login finishes with POST /auth/mfa/verify
     and a code, within expires_in seconds, or, where `telegram` says so, with

@@ -9,7 +9,7 @@ from app.core.database import get_session
 from app.core.dependencies import get_current_user
 from app.core.errors import ApiError
 from app.modules.auth.schemas import Token
-from app.modules.mfa import service
+from app.modules.mfa import confirmation, service
 from app.modules.mfa.schemas import (
     BackupCodes,
     MfaConfirm,
@@ -27,44 +27,18 @@ from app.modules.users.models import User
 
 router = APIRouter(prefix="/auth/mfa", tags=["auth"])
 
-_WRONG_PASSWORD: dict[int | str, dict[str, Any]] = {
-    400: {"description": "The password is wrong (code wrong_password) or the code (wrong_code)"}
-}
 _NOT_ENABLED: dict[int | str, dict[str, Any]] = {
     409: {"description": "Two-step login is off (code mfa_not_enabled)"}
 }
-
-
-def _wrong_password() -> ApiError:
-    return ApiError(400, "The password is incorrect", code="wrong_password")
-
-
-def _wrong_code(attempts_left: int | None = None) -> ApiError:
-    details = None if attempts_left is None else {"attempts_left": attempts_left}
-    return ApiError(400, "The code is incorrect or was already used", details, code="wrong_code")
+_WRONG_PASSWORD = confirmation.WRONG_PASSWORD
+_UNAVAILABLE = confirmation.UNAVAILABLE
+_wrong_password = confirmation.wrong_password
+_wrong_code = confirmation.wrong_code
+_unavailable = confirmation.unavailable
 
 
 def _not_enabled() -> ApiError:
     return ApiError(409, "Two-step login is not turned on", code="mfa_not_enabled")
-
-
-def _unavailable() -> ApiError:
-    return ApiError(
-        503,
-        "Codes of the authenticator app cannot be checked on this server right now."
-        " Use a backup code, a passkey or Google.",
-        code="mfa_unavailable",
-    )
-
-
-_UNAVAILABLE: dict[int | str, dict[str, Any]] = {
-    503: {
-        "description": (
-            "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing"
-            " or changed (code mfa_unavailable). Nothing is counted."
-        )
-    }
-}
 
 
 def _session_ended() -> ApiError:
@@ -72,14 +46,7 @@ def _session_ended() -> ApiError:
 
 
 def _confirm_limits(user: User, data: MfaConfirm) -> tuple[rate_limit.Rule, str]:
-    """A password counts as a guess at it, as a password change does
-    (#236); a code against the user's own limit of codes."""
-    rule = (
-        rate_limit.password_change_per_user()
-        if data.password is not None
-        else rate_limit.mfa_code_per_user()
-    )
-    return rule, str(user.id)
+    return confirmation.limits(user, data.password)
 
 
 @router.get("", response_model=MfaStatus)

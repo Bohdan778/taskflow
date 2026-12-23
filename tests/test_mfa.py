@@ -670,10 +670,117 @@ async def test_google_does_not_link_by_email_to_an_account_with_two_step_login(
     r = await _sign_in(client, fake)
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "google_link_from_settings"
-    # Added from Settings by the user, Google then signs in without the code.
-    assert (await _link(client, fake, owner)).status_code == 200
+    # Added from Settings by the user, with the password (#395), Google then
+    # signs in without the code.
+    r = await _link(client, fake, owner, start={"password": PASSWORD})
+    assert r.status_code == 200, r.text
     r = await _sign_in(client, fake)
     assert "access_token" in r.json()
+
+
+# --- adding a way in that skips the code (#395) -----------------------------------
+
+PASSKEY_START = f"{API}/auth/passkeys/register/options"
+GOOGLE_START = f"{API}/auth/google/link/authorize"
+STARTS = pytest.mark.parametrize("url", [PASSKEY_START, GOOGLE_START], ids=["passkey", "google"])
+
+
+@STARTS
+async def test_with_it_on_a_token_alone_adds_no_way_in(client, user, key, google_configured, url):
+    """A stolen token must not add the thief's passkey or Google account:
+    those sign in without the code."""
+    await _enable(client, user)
+    for body in (None, {}):
+        r = await client.post(url, headers=user["headers"], json=body)
+        assert r.status_code == 403, r.text
+        assert r.json()["error"]["code"] == "mfa_confirmation_required"
+
+
+@STARTS
+async def test_with_it_on_the_password_or_a_code_adds_one(
+    client, user, key, google_configured, url
+):
+    enabled = await _enable(client, user)
+    for body in (
+        {"password": PASSWORD},
+        {"code": _now_code(enabled["secret"], 1)},
+        {"code": enabled["codes"][0]},
+    ):
+        r = await client.post(url, headers=user["headers"], json=body)
+        assert r.status_code == 200, (body, r.text)
+
+
+@STARTS
+async def test_a_wrong_password_or_code_adds_none(client, user, key, google_configured, url):
+    enabled = await _enable(client, user)
+    r = await client.post(url, headers=user["headers"], json={"password": "wrong-password"})
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "wrong_password")
+    r = await client.post(url, headers=user["headers"], json={"code": WRONG + "x"})
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "wrong_code")
+    both = {"password": PASSWORD, "code": enabled["codes"][0]}
+    assert (await client.post(url, headers=user["headers"], json=both)).status_code == 422
+
+
+@STARTS
+async def test_a_backup_code_that_confirms_is_used_up(client, user, key, google_configured, url):
+    enabled = await _enable(client, user)
+    body = {"code": enabled["codes"][3]}
+    assert (await client.post(url, headers=user["headers"], json=body)).status_code == 200
+    r = await client.post(url, headers=user["headers"], json=body)
+    assert r.json()["error"]["code"] == "wrong_code"
+    assert (await _verify(client, await _pending(client), enabled["codes"][3])).status_code == 400
+
+
+@STARTS
+async def test_wrong_codes_here_count_with_those_of_the_login(
+    client, user, key, google_configured, url
+):
+    enabled = await _enable(client, user)
+    for _ in range(service.FAILURES_MAX):
+        r = await client.post(url, headers=user["headers"], json={"code": WRONG + "x"})
+        assert r.json()["error"]["code"] == "wrong_code"
+    good = {"code": _now_code(enabled["secret"], 1)}
+    assert (await client.post(url, headers=user["headers"], json=good)).status_code == 429
+    r = await _verify(client, await _pending(client), _now_code(enabled["secret"], 1))
+    assert r.status_code == 429
+
+
+@STARTS
+async def test_codes_here_are_limited_per_user(
+    client, user, key, google_configured, url, monkeypatch
+):
+    enabled = await _enable(client, user)
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_MFA_CODE_PER_USER", 2)
+    for _ in range(2):
+        r = await client.post(url, headers=user["headers"], json={"code": WRONG + "x"})
+        assert r.status_code == 400
+    good = {"code": _now_code(enabled["secret"], 1)}
+    assert (await client.post(url, headers=user["headers"], json=good)).status_code == 429
+
+
+@STARTS
+async def test_with_it_off_nothing_more_is_asked(client, user, key, google_configured, url):
+    assert (await client.post(url, headers=user["headers"])).status_code == 200
+    # A password sent anyway is not checked: nothing is turned on to confirm.
+    r = await client.post(url, headers=user["headers"], json={"password": "wrong-password"})
+    assert r.status_code == 200, r.text
+
+
+async def test_a_passkey_confirmed_with_the_password_signs_in_without_the_code(client, user, key):
+    from tests.passkey_fake import Authenticator
+    from tests.test_passkeys import _finish_adding
+    from tests.test_passkeys import _login as passkey_login
+
+    await _enable(client, user)
+    r = await client.post(PASSKEY_START, headers=user["headers"], json={"password": PASSWORD})
+    started = r.json()
+    authenticator = Authenticator()
+    r = await _finish_adding(
+        client, user["headers"], started, authenticator.create(started["options"])
+    )
+    assert r.status_code == 201, r.text
+    assert "access_token" in (await passkey_login(client, authenticator)).json()
 
 
 # --- at the same moment --------------------------------------------------------------
