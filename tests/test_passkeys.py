@@ -506,11 +506,28 @@ async def test_a_password_change_removes_the_passkeys(client, user, db_engine):
     assert await _count(db_engine) == 0
 
 
-async def test_logging_out_everywhere_keeps_the_passkeys_of_a_user_without_a_password(
+async def test_logging_out_everywhere_removes_the_passkeys_while_google_is_left(
+    client, fake, db_engine
+):
+    """A passkey added with a stolen token must not outlive the logout of a
+    user without a password either: Google sign-in still lets them in."""
+    ann = await _google_user(client, fake)
+    authenticator = await _add(client, ann["headers"])
+
+    await client.post(f"{API}/auth/logout-all", headers=ann["headers"])
+
+    assert await _count(db_engine) == 0
+    assert (await _login(client, authenticator)).status_code == 401
+    methods = await client.get(f"{API}/auth/sign-in-methods", headers=ann["headers"])
+    assert methods.status_code == 401  # the session ended; Google signs in again
+
+
+async def test_logging_out_everywhere_keeps_the_passkeys_when_they_are_the_only_way_in(
     client, fake, db_engine
 ):
     ann = await _google_user(client, fake)
     authenticator = await _add(client, ann["headers"])
+    await client.delete(f"{API}/auth/google/link", headers=ann["headers"])
 
     await client.post(f"{API}/auth/logout-all", headers=ann["headers"])
 

@@ -112,7 +112,7 @@ describe("Password and sessions card", () => {
 
     expect(
       within(region).getByText(
-        "Changing the password logs you out on every other device and disconnects Telegram, Google Calendar and Google sign-in."
+        "Changing the password logs you out on every other device and disconnects Telegram, Google Calendar, Google sign-in and passkeys."
       )
     ).toBeVisible()
     expect(within(region).queryByText(/stay connected/)).toBeNull()
@@ -131,7 +131,7 @@ describe("Password and sessions card", () => {
     })
 
     expect(dialog).toHaveAccessibleDescription(
-      "Every device, this one included, will need to log in again, and Telegram and Google Calendar will be disconnected. If you have a password, Google sign-in is removed too, and the password stays the same."
+      "Every device, this one included, will need to log in again, and Telegram and Google Calendar will be disconnected. If you have a password, Google sign-in is removed too, and the password stays the same. Passkeys are removed unless they are your only way to sign in."
     )
   })
 

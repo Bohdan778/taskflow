@@ -22,10 +22,10 @@ Rules around them:
   Both lock the user's row first, so two removals at once cannot leave the
   account without a way in;
 - ending every session (a password change or reset, logging out
-  everywhere) removes every passkey of a user who has a password: a stolen
-  token may have added the thief's (forget_after_sessions_end, as #313
-  does for Telegram and the calendar). A user without a password keeps
-  them, as for many it is the only way in;
+  everywhere) removes every passkey while the user keeps another way in, a
+  password or Google sign-in: a stolen token may have added the thief's
+  (forget_after_sessions_end, as #313 does for Telegram and the calendar).
+  A user with passkeys only keeps them, as they are the only way in;
 - a passkey whose signature counter went back is refused: a copy of it may
   be in use. Synced passkeys keep the counter at 0 and are not judged by it.
 """
@@ -414,12 +414,14 @@ async def remove(session: AsyncSession, user: User, passkey_id: int) -> None:
 
 
 async def forget_after_sessions_end(session: AsyncSession, user_id: int) -> None:
-    """When every session of the user ends: remove every passkey, unless the
-    user has no password. Run after the password is changed in the same
+    """When every session of the user ends: remove every passkey, unless no
+    other way in is left, neither a password nor Google sign-in. Run after
+    the password is changed and Google sign-in handled, in the same
     transaction, which holds the user's row."""
     await session.execute(
         delete(Passkey).where(
             Passkey.user_id == user_id,
-            exists().where(User.id == user_id, User.password_hash.is_not(None)),
+            exists().where(User.id == user_id, User.password_hash.is_not(None))
+            | exists().where(GoogleLogin.user_id == user_id),
         )
     )
