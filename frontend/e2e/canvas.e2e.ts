@@ -363,8 +363,9 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   // Where the canvas and its view stand when the pen goes down. The start
   // below is compared on screen, so either one moving between the press
   // and the read would move the line with it: before #356 the canvas, opened
-  // empty, fitted its view to the rectangle a moment after it was drawn,
-  // and the start came out 112.5 px off now and then (#369).
+  // empty, fitted its view to its items (the rectangle and this stroke) once
+  // the stroke was in, and the start came out 112.5 px off now and then
+  // (#369).
   const pressedOn = await paneBox(page)
   const pressedIn = await view(page)
   await wave(middleX - 300, middleY - 140)
