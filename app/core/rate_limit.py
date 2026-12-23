@@ -172,6 +172,16 @@ def passkey_register_per_user() -> Rule:
     )
 
 
+def mfa_code_per_user() -> Rule:
+    """Codes of the authenticator app or backup codes a signed-in user types
+    in Settings (#210): turning two-step login on or off, new backup codes."""
+    return Rule(
+        "mfa-code-user",
+        settings.RATE_LIMIT_MFA_CODE_PER_USER,
+        settings.RATE_LIMIT_PASSWORD_CHANGE_WINDOW_MINUTES * 60,
+    )
+
+
 class RateLimited(ApiError):
     def __init__(self, retry_after: int):
         minutes = -(-retry_after // 60)  # rounded up

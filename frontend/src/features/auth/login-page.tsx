@@ -19,6 +19,7 @@ import { GoogleSignIn } from "@/features/auth/google-button"
 import { useGoogleSignInEnabled } from "@/features/auth/google-sign-in"
 import { safeFrom } from "@/features/auth/guest-only"
 import { useMailEnabled } from "@/features/auth/mail"
+import { MfaStep } from "@/features/auth/mfa-step"
 import { PasskeySignIn } from "@/features/auth/passkey-sign-in"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
@@ -73,14 +74,23 @@ export function LoginPage() {
     { email: prefill }
   )
   const [formError, setFormError] = useState<string | null>(null)
+  // The token of a login waiting for its second step (#210).
+  const [pending, setPending] = useState<string | null>(null)
+  const [mfaExpired, setMfaExpired] = useState(false)
 
   const login = useMutation({
     mutationFn: async (body: components["schemas"]["UserLogin"]) => {
       const { data } = await api.POST("/api/v1/auth/login", { body })
       return data!
     },
-    // GuestOnly sees the token and sends the user on.
-    onSuccess: (data) => tokenStore.setToken(data.access_token),
+    onSuccess(data) {
+      if ("mfa_token" in data) {
+        setPending(data.mfa_token)
+        return
+      }
+      // GuestOnly sees the token and sends the user on.
+      tokenStore.setToken(data.access_token)
+    },
     onError(error) {
       if (error instanceof ApiError && error.status === 401) {
         setFormError("Incorrect email or password.")
@@ -98,6 +108,7 @@ export function LoginPage() {
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     setFormError(null)
+    setMfaExpired(false)
     if (!form.validateAll()) return
     login.mutate({
       email: form.values.email.trim(),
@@ -105,13 +116,35 @@ export function LoginPage() {
     })
   }
 
-  const notice = registered
-    ? "Your account was created. Log in to continue."
-    : passwordReset
-      ? "Your password was changed, and every device was logged out. Log in with the new password."
-      : expired
-        ? "Your session has expired. Log in again."
-        : null
+  const notice = mfaExpired
+    ? "This login has expired. Log in again."
+    : registered
+      ? "Your account was created. Log in to continue."
+      : passwordReset
+        ? "Your password was changed, and every device was logged out. Log in with the new password."
+        : expired
+          ? "Your session has expired. Log in again."
+          : null
+
+  if (pending) {
+    const back = (expired: boolean) => {
+      setPending(null)
+      setMfaExpired(expired)
+      login.reset()
+    }
+    return (
+      <AuthCard
+        title="Two-step login"
+        description="Your password is right. Confirm it is you with a code."
+      >
+        <MfaStep
+          token={pending}
+          onExpired={() => back(true)}
+          onCancel={() => back(false)}
+        />
+      </AuthCard>
+    )
+  }
 
   return (
     <AuthCard

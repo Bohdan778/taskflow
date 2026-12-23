@@ -4,6 +4,7 @@ import { SecurityCard } from "@/features/settings/security-card"
 import { SignInMethodsCard } from "@/features/settings/sign-in-methods-card"
 import { TelegramCard } from "@/features/settings/telegram-card"
 import { TimezoneCard } from "@/features/settings/timezone-card"
+import { TwoFactorCard } from "@/features/settings/two-factor-card"
 import { WorkingHoursCard } from "@/features/settings/working-hours-card"
 
 /**
@@ -23,6 +24,7 @@ export function SettingsPage() {
       <GoogleCalendarCard />
       <SignInMethodsCard />
       <SecurityCard />
+      <TwoFactorCard />
     </main>
   )
 }

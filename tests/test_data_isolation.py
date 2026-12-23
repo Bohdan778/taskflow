@@ -431,6 +431,8 @@ PUBLIC_PATHS = {
         # Signing in with a passkey (#211): who it is comes from its signature.
         "passkeys/login/options",
         "passkeys/login",
+        # The second step of a login (#210): the pending login's token says who.
+        "mfa/verify",
     )
 }
 

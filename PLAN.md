@@ -10,7 +10,7 @@
 - **Далі:** основна черга — Canvas. Етап 0 зроблено ([#249](https://github.com/Bohdan778/taskflow/issues/249), [#214](https://github.com/Bohdan778/taskflow/issues/214), спайк [#213](https://github.com/Bohdan778/taskflow/issues/213): React Flow підходить, звіт [docs/canvas/spike-213.md](docs/canvas/spike-213.md)), етап A: [#215](https://github.com/Bohdan778/taskflow/issues/215) і [#216](https://github.com/Bohdan778/taskflow/issues/216) зроблено, наступна [#217](https://github.com/Bohdan778/taskflow/issues/217).
 - **Дві черги паралельно:**
   - **Основна черга** (Богдан): Canvas → хвости security review → AI → вхід і акаунт → хост і деплой.
-  - **Черга Артема** (Telegram, tsiakartem-sys): [#204](https://github.com/Bohdan778/taskflow/issues/204), [#175](https://github.com/Bohdan778/taskflow/issues/175), [#199](https://github.com/Bohdan778/taskflow/issues/199).
+  - **Черга Артема** (Telegram, tsiakartem-sys): [#204](https://github.com/Bohdan778/taskflow/issues/204), [#175](https://github.com/Bohdan778/taskflow/issues/175), [#199](https://github.com/Bohdan778/taskflow/issues/199), [#391](https://github.com/Bohdan778/taskflow/issues/391) (підтвердження входу через бота, друга частина #210).
 
 ## Принципи виконання
 
@@ -91,7 +91,7 @@
   - [ ] **43.** [#328](https://github.com/Bohdan778/taskflow/issues/328) Посилити автентифікацію після security review: блокування входу чужими спробами, `POST /auth/logout` на сервері, перехешування Argon2, довший `SECRET_KEY`, окремий ключ для OAuth state, прибрати `REFRESH_TOKEN_EXPIRE_DAYS`. Першою в етапі: ті самі файли auth, що в [#207](https://github.com/Bohdan778/taskflow/issues/207), [#208](https://github.com/Bohdan778/taskflow/issues/208). Пункт про 409 при реєстрації вирішується разом з [#208](https://github.com/Bohdan778/taskflow/issues/208)
   - [ ] **44.** [#207](https://github.com/Bohdan778/taskflow/issues/207) Складність пароля, злиті паролі, повтор пароля. Пов'язано з [#237](https://github.com/Bohdan778/taskflow/issues/237)
   - [ ] **45.** [#208](https://github.com/Bohdan778/taskflow/issues/208) Листи: підтвердження пошти, «Забули пароль?». Після [#207](https://github.com/Bohdan778/taskflow/issues/207) і [#251](https://github.com/Bohdan778/taskflow/issues/251); локально Mailpit, для production потрібен домен ([#244](https://github.com/Bohdan778/taskflow/issues/244))
-  - [ ] **46.** [#210](https://github.com/Bohdan778/taskflow/issues/210) 2FA (TOTP, резервні коди, підтвердження через Telegram). Після [#208](https://github.com/Bohdan778/taskflow/issues/208) і [#236](https://github.com/Bohdan778/taskflow/issues/236); частину з Telegram узгодити з Артемом
+  - [ ] **46.** [#210](https://github.com/Bohdan778/taskflow/issues/210) 2FA (TOTP, резервні коди). Після [#208](https://github.com/Bohdan778/taskflow/issues/208) і [#236](https://github.com/Bohdan778/taskflow/issues/236); підтвердження через Telegram винесене в [#391](https://github.com/Bohdan778/taskflow/issues/391) (черга Артема)
   - [ ] **47.** [#209](https://github.com/Bohdan778/taskflow/issues/209) «Увійти через Google». Після [#208](https://github.com/Bohdan778/taskflow/issues/208); для всіх користувачів — після [#206](https://github.com/Bohdan778/taskflow/issues/206)
   - [ ] **48.** [#211](https://github.com/Bohdan778/taskflow/issues/211) Passkeys. Після [#210](https://github.com/Bohdan778/taskflow/issues/210) і HTTPS ([#244](https://github.com/Bohdan778/taskflow/issues/244))
 - **Етап 7. Phase 7b: хост і деплой** (мітка `phase-7b-host-deploy`) — у самому кінці, коли буде куплено сервер. Усе з 7a готове, тож етап можна почати будь-коли. Пункти [#330](https://github.com/Bohdan778/taskflow/issues/330) (хвости security review для сервера) розкладено по [#243](https://github.com/Bohdan778/taskflow/issues/243), [#244](https://github.com/Bohdan778/taskflow/issues/244), [#245](https://github.com/Bohdan778/taskflow/issues/245), [#246](https://github.com/Bohdan778/taskflow/issues/246) нижче; [#330](https://github.com/Bohdan778/taskflow/issues/330) закривається разом з ними
@@ -114,6 +114,7 @@
 - [x] **T4.** [#201](https://github.com/Bohdan778/taskflow/issues/201) Звички в боті, на тих самих функціях сервісу, що й вкладка Today ([#263](https://github.com/Bohdan778/taskflow/issues/263))
 - [ ] **T5.** [#204](https://github.com/Bohdan778/taskflow/issues/204) Mini App. Лишилось чекати HTTPS на сервері ([#244](https://github.com/Bohdan778/taskflow/issues/244))
 - [ ] **T6.** [#175](https://github.com/Bohdan778/taskflow/issues/175) Офіційний бот. Код зроблено (PR [#196](https://github.com/Bohdan778/taskflow/issues/196)), сервіс `bot` є в `docker-compose.prod.yml` ([#234](https://github.com/Bohdan778/taskflow/issues/234)). Лишилось: бот у `@BotFather` і токени (ручні кроки), перевірка і закриття після [#243](https://github.com/Bohdan778/taskflow/issues/243) і [#244](https://github.com/Bohdan778/taskflow/issues/244)
+- [ ] **T7.** [#391](https://github.com/Bohdan778/taskflow/issues/391) Підтвердження входу через бота «Це ви входите? [Так] [Ні]», друга частина [#210](https://github.com/Bohdan778/taskflow/issues/210). Після #210
 - [#199](https://github.com/Bohdan778/taskflow/issues/199) закривається, коли закрито [#204](https://github.com/Bohdan778/taskflow/issues/204) ([#200](https://github.com/Bohdan778/taskflow/issues/200)–[#203](https://github.com/Bohdan778/taskflow/issues/203) уже закриті)
 
 ### Де черги чекають одна на одну
@@ -122,7 +123,7 @@
 |---|---|---|
 | [#175](https://github.com/Bohdan778/taskflow/issues/175) (Артем) | [#243](https://github.com/Bohdan778/taskflow/issues/243), [#244](https://github.com/Bohdan778/taskflow/issues/244) (основна) | Постійна робота бота потребує сервера; prod-compose ([#234](https://github.com/Bohdan778/taskflow/issues/234)) уже є |
 | [#204](https://github.com/Bohdan778/taskflow/issues/204) (Артем) | [#244](https://github.com/Bohdan778/taskflow/issues/244) (основна) | Mini App працює лише за HTTPS |
-| [#210](https://github.com/Bohdan778/taskflow/issues/210) (основна) | — | Використовує прив'язку Telegram ([#30](https://github.com/Bohdan778/taskflow/issues/30), готова); підтвердження через бота узгодити з Артемом |
+| [#391](https://github.com/Bohdan778/taskflow/issues/391) (Артем) | [#210](https://github.com/Bohdan778/taskflow/issues/210) (основна) | Підтвердження входу через бота завершує вхід, що чекає на другий крок з #210; Mini App ([#204](https://github.com/Bohdan778/taskflow/issues/204)) з увімкненою 2FA теж отримує `mfa_required` |
 | [#328](https://github.com/Bohdan778/taskflow/issues/328) (основна) | — | `POST /auth/logout` на сервері: якщо зачепить Telegram, як «Вийти скрізь» у [#313](https://github.com/Bohdan778/taskflow/issues/313), попередити Артема перед PR |
 
 Етап 7 (хост) можна підняти будь-коли, коли буде сервер: уся Phase 7a готова. Тоді бот і Mini App стануть доступні людям раніше за Canvas і AI.

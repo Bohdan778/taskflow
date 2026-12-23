@@ -22,6 +22,11 @@ class MailKind(enum.StrEnum):
     PASSWORD_SET = "email.password_set"
     # A passkey now signs in to the account (#211).
     PASSKEY_ADDED = "email.passkey_added"
+    # The second step of the login (#210): turned on, turned off, and a
+    # backup code used to sign in.
+    TWO_FACTOR_ENABLED = "email.two_factor_enabled"
+    TWO_FACTOR_DISABLED = "email.two_factor_disabled"
+    BACKUP_CODE_USED = "email.backup_code_used"
 
 
 VERIFY_PATH = "/verify-email"
@@ -84,6 +89,37 @@ def _body(kind: MailKind, token: str | None) -> tuple[str, str]:
             "If it was you, there is nothing to do. If not, set a new password at once"
             f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
             "Setting it logs out every device and removes every passkey.\n",
+        )
+    if kind is MailKind.TWO_FACTOR_ENABLED:
+        return (
+            "Two-step login was turned on for your TaskFlow account",
+            "Hi,\n\n"
+            "Logging in to your TaskFlow account with the password now also asks for a"
+            " code from your authenticator app. Keep the backup codes you saw in a safe"
+            " place: each signs in once if you lose your phone.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
+            "Then turn two-step login off in Settings, under Security, with that password.\n",
+        )
+    if kind is MailKind.TWO_FACTOR_DISABLED:
+        return (
+            "Two-step login was turned off for your TaskFlow account",
+            "Hi,\n\n"
+            "Logging in to your TaskFlow account no longer asks for a code from your"
+            " authenticator app: the password alone logs in. You can turn it on again"
+            " in Settings, under Security.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n",
+        )
+    if kind is MailKind.BACKUP_CODE_USED:
+        return (
+            "A backup code signed in to your TaskFlow account",
+            "Hi,\n\n"
+            "Someone logged in to your TaskFlow account with the password and one of"
+            " your backup codes. That code no longer works. You can see how many are"
+            " left, and make new ones, in Settings, under Security.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n",
         )
     if kind is MailKind.PASSWORD_SET:
         return (

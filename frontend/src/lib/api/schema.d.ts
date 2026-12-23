@@ -48,7 +48,9 @@ export interface paths {
          *     that count again, and strangers' guesses keep counting through the
          *     window. Once a limit is reached even the right password waits, and an
          *     unknown email is counted the same way, so the 429 does not tell whether
-         *     it is registered.
+         *     it is registered. A user with two-step login on (#210) gets no token
+         *     yet but an mfa_token for POST /auth/mfa/verify, and the login counts as
+         *     a success only there.
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -72,7 +74,8 @@ export interface paths {
          *     Telegram signs with the bot's token, made at most
          *     TELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to
          *     that Telegram in Settings. Every attempt counts against the client
-         *     address's login limit, the password login's too (#236).
+         *     address's login limit, the password login's too (#236). A user with
+         *     two-step login on (#210) gets an mfa_token, as at the password login.
          */
         post: operations["telegram_login_api_v1_auth_telegram_post"];
         delete?: never;
@@ -577,6 +580,138 @@ export interface paths {
          *     key, which only they can delete there.
          */
         delete: operations["remove_passkey_api_v1_auth_passkeys__passkey_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mfa Status
+         * @description Whether two-step login is on (#210) and how many backup codes are left.
+         */
+        get: operations["mfa_status_api_v1_auth_mfa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Setup
+         * @description Start setting up an authenticator app (#210): a new secret, as text
+         *     and as the otpauth:// address for its QR code. Takes the password, so a
+         *     stolen token alone cannot set up the thief's app; counted as a password
+         *     change (#236). Nothing changes at login until POST /auth/mfa/enable.
+         */
+        post: operations["start_setup_api_v1_auth_mfa_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable
+         * @description Turn two-step login on with a code the app shows (#210). The answer
+         *     holds the backup codes, shown this once. The owner gets an email.
+         */
+        post: operations["enable_api_v1_auth_mfa_enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/backup-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Backup Codes
+         * @description New backup codes (#210), confirmed with the password or a code; the
+         *     old ones stop working.
+         */
+        post: operations["new_backup_codes_api_v1_auth_mfa_backup_codes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable
+         * @description Turn two-step login off (#210), confirmed with the password or a
+         *     code, a backup code too. The owner gets an email.
+         */
+        post: operations["disable_api_v1_auth_mfa_disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify
+         * @description The second step of a login (#210): the mfa_token of the login's
+         *     answer and a code of the app, or a backup code. A pending login takes
+         *     a few wrong codes, and a user a few more over all their pending logins
+         *     within a window, counted in the database; each attempt also counts
+         *     against the client address's login limit (#236). Only now does the
+         *     login count as a success: the count of the email at this address starts
+         *     again and the address is remembered as the owner's (#328).
+         */
+        post: operations["verify_api_v1_auth_mfa_verify_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1425,6 +1560,14 @@ export interface components {
             created_at: string;
         };
         /**
+         * BackupCodes
+         * @description Shown once: only their hashes are kept.
+         */
+        BackupCodes: {
+            /** Backup Codes */
+            backup_codes: string[];
+        };
+        /**
          * BoardColumn
          * @description A Kanban column: its first cards in board order and its task count.
          */
@@ -2182,6 +2325,75 @@ export interface components {
         MailStatus: {
             /** Enabled */
             enabled: boolean;
+        };
+        /**
+         * MfaConfirm
+         * @description The password, or a code of the app or a backup code: exactly one.
+         */
+        MfaConfirm: {
+            /** Password */
+            password?: string | null;
+            /** Code */
+            code?: string | null;
+        };
+        /** MfaEnable */
+        MfaEnable: {
+            /** Code */
+            code: string;
+        };
+        /**
+         * MfaRequired
+         * @description The password was right; the login finishes with POST /auth/mfa/verify
+         *     and a code, within expires_in seconds.
+         */
+        MfaRequired: {
+            /**
+             * Mfa Required
+             * @default true
+             * @constant
+             */
+            mfa_required: true;
+            /** Mfa Token */
+            mfa_token: string;
+            /** Expires In */
+            expires_in: number;
+        };
+        /**
+         * MfaSetup
+         * @description The secret for the app, as text and as the address its QR code holds.
+         */
+        MfaSetup: {
+            /** Secret */
+            secret: string;
+            /** Otpauth Uri */
+            otpauth_uri: string;
+        };
+        /** MfaSetupStart */
+        MfaSetupStart: {
+            /** Password */
+            password: string;
+        };
+        /**
+         * MfaStatus
+         * @description Whether the second step is on (#210), and whether this server can
+         *     set it up at all (it needs CREDENTIALS_ENCRYPTION_KEY).
+         */
+        MfaStatus: {
+            /** Available */
+            available: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Enabled At */
+            enabled_at: string | null;
+            /** Backup Codes Left */
+            backup_codes_left: number;
+        };
+        /** MfaVerify */
+        MfaVerify: {
+            /** Mfa Token */
+            mfa_token: string;
+            /** Code */
+            code: string;
         };
         /**
          * NoteData
@@ -3149,7 +3361,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Token"];
+                    "application/json": components["schemas"]["Token"] | components["schemas"]["MfaRequired"];
                 };
             };
             /** @description Validation Error */
@@ -3190,7 +3402,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Token"];
+                    "application/json": components["schemas"]["Token"] | components["schemas"]["MfaRequired"];
                 };
             };
             /** @description initData is not Telegram's or too old (code invalid_init_data) */
@@ -4035,6 +4247,320 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    mfa_status_api_v1_auth_mfa_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatus"];
+                };
+            };
+        };
+    };
+    start_setup_api_v1_auth_mfa_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaSetupStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaSetup"];
+                };
+            };
+            /** @description The password is wrong (code wrong_password) or the code (wrong_code) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Two-step login is on already (code mfa_enabled), or the user has no password, signing in with Google only (code no_password) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server cannot keep the secret (code mfa_unavailable) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    enable_api_v1_auth_mfa_enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaEnable"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCodes"];
+                };
+            };
+            /** @description The code is wrong (code wrong_code), or no setup is under way: none started, or it expired (code mfa_setup_expired) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Two-step login is on already (code mfa_enabled) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    new_backup_codes_api_v1_auth_mfa_backup_codes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCodes"];
+                };
+            };
+            /** @description The password is wrong (code wrong_password) or the code (wrong_code) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Two-step login is off (code mfa_not_enabled) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    disable_api_v1_auth_mfa_disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The password is wrong (code wrong_password) or the code (wrong_code) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Two-step login is off (code mfa_not_enabled) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verify_api_v1_auth_mfa_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaVerify"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            /** @description The code is wrong or used (code wrong_code, details.attempts_left), or the pending login is unknown, expired or out of attempts: log in again (code mfa_login_expired) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

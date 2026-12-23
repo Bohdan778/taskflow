@@ -191,6 +191,13 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt
+      # Two-step login (#210) keeps each app's secret encrypted with this key:
+      # a fresh one per run, for this runner's database only.
+      - name: Make a key for stored credentials
+        run: |
+          key=$(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+          echo "::add-mask::$key"
+          echo "CREDENTIALS_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - name: Migrate the database
         run: alembic upgrade head
       # The mail server and the worker that sends the emails (#208), with

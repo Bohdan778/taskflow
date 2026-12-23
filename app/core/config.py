@@ -189,6 +189,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_PASSKEY_START_PER_IP: int = Field(default=60, gt=0)
     RATE_LIMIT_PASSKEY_REGISTER_PER_USER: int = Field(default=20, gt=0)
     RATE_LIMIT_PASSKEY_REGISTER_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Codes of the authenticator app typed in Settings (#210), per user, in
+    # the password-change window. The second step of a login has limits of
+    # its own, kept in the database (app/modules/mfa/service.py).
+    RATE_LIMIT_MFA_CODE_PER_USER: int = Field(default=10, gt=0)
     # All the files attached to one user's tasks together, in bytes (#241):
     # 20 files of 10 MB per task with no cap on tasks would let one account
     # fill the database disk and every backup with it.

@@ -40,7 +40,9 @@ async function registerAndLogin(body: Credentials): Promise<string | null> {
   await api.POST("/api/v1/auth/register", { body })
   try {
     const { data } = await api.POST("/api/v1/auth/login", { body })
-    return data!.access_token
+    // A new account has no second step (#210); were it asked for anyway,
+    // the user finishes on the login page.
+    return "access_token" in data! ? data.access_token : null
   } catch {
     return null
   }

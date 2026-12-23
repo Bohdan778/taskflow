@@ -8,6 +8,7 @@ from app.modules.google_login.models import GoogleLogin
 from app.modules.habits.models import Habit, HabitLog
 from app.modules.integrations.models import CalendarSyncJob, Integration, IntegrationStatus
 from app.modules.mail.models import EmailToken, EmailTokenPurpose
+from app.modules.mfa.models import BackupCode, TwoFactor, TwoFactorLogin
 from app.modules.notifications.models import Notification, NotificationStatus
 from app.modules.passkeys.models import Passkey, PasskeyCeremony, PasskeyUser
 from app.modules.projects.models import Project, ProjectStatus
@@ -17,6 +18,7 @@ from app.modules.telegram.models import TelegramAccount, TelegramLinkToken
 from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
 __all__ = [
+    "BackupCode",
     "Canvas",
     "CanvasConnector",
     "CanvasItem",
@@ -45,6 +47,8 @@ __all__ = [
     "TaskStatusHistory",
     "TelegramAccount",
     "TelegramLinkToken",
+    "TwoFactor",
+    "TwoFactorLogin",
     "User",
     "UserSettings",
 ]
