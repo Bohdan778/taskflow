@@ -6,7 +6,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import AiogramError
 
 from app.modules.telegram.bot import HTML, login_request_reply
 from app.modules.telegram.network import make_bot
@@ -33,7 +33,7 @@ async def send_login_request(request: "TelegramRequest") -> None:
             await bot.send_message(
                 request.chat_id, reply.text, parse_mode=HTML, reply_markup=reply.markup
             )
-    except (TelegramAPIError, TimeoutError) as e:
+    except (AiogramError, TimeoutError) as e:
         # The class only: the error's text can hold the bot token.
         logger.warning("Telegram did not take a login request: %s", type(e).__name__)
         raise TelegramUnavailable from None

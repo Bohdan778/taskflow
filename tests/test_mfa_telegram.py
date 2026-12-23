@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError
+from aiogram.exceptions import ClientDecodeError, TelegramForbiddenError, TelegramNetworkError
 from aiogram.methods import EditMessageReplyMarkup, EditMessageText
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -509,9 +509,11 @@ async def test_the_message_goes_to_the_linked_chat(monkeypatch):
     [
         lambda method: TelegramForbiddenError(method, "Forbidden: bot was blocked by the user"),
         lambda method: TelegramNetworkError(method, "https://x/bot42:test-token/sendMessage"),
+        # A gateway's HTML page instead of Telegram's JSON.
+        lambda method: ClientDecodeError("Failed to decode object", ValueError("x"), "<html>"),
         None,  # no answer at all
     ],
-    ids=["blocked", "network", "silent"],
+    ids=["blocked", "network", "not json", "silent"],
 )
 async def test_a_message_telegram_does_not_take(monkeypatch, caplog, error):
     monkeypatch.setattr(login_request, "SEND_TIMEOUT", 0.05)
