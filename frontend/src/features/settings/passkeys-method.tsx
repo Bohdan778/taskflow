@@ -136,6 +136,7 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
       {supported && confirming ? (
         <MfaConfirmForm
           id="passkey_confirm"
+          codeDescription="A backup code is used up even if you then cancel adding."
           label="Confirm adding a passkey"
           intro="Two-step login is on, so adding a passkey takes your password or a code. The passkey then signs you in without the code."
           submitLabel="Add a passkey"

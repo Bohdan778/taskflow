@@ -531,6 +531,12 @@ describe("Passkeys in Settings", () => {
     await user.click(
       within(form).getByRole("button", { name: "Use a code instead" })
     )
+    // Taken before the browser's dialog: closing it does not give it back.
+    expect(
+      within(card).getByText(
+        "A backup code is used up even if you then cancel adding."
+      )
+    ).toBeInTheDocument()
     await user.type(
       within(card).getByLabelText("Code from the app, or a backup code"),
       "123456"

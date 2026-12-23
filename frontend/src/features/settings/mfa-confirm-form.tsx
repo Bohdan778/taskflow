@@ -32,6 +32,8 @@ type Props = {
   label: string
   intro?: ReactNode
   description?: ReactNode
+  /** Under the field while it takes a code. */
+  codeDescription?: ReactNode
   submitLabel: string
   pendingLabel: string
   pending: boolean
@@ -65,6 +67,7 @@ function Form({
   label,
   intro,
   description,
+  codeDescription,
   submitLabel,
   pendingLabel,
   pending,
@@ -134,6 +137,9 @@ function Form({
             />
           )}
           {description && <FieldDescription>{description}</FieldDescription>}
+          {byCode && codeDescription && (
+            <FieldDescription>{codeDescription}</FieldDescription>
+          )}
           <FieldError id={`${id}-error`}>{form.errors[id]}</FieldError>
         </Field>
         <div>

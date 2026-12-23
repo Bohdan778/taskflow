@@ -271,6 +271,7 @@ function GoogleMethod({
           {confirming ? (
             <MfaConfirmForm
               id="google_confirm"
+              codeDescription="A backup code is used up even if you then cancel adding."
               label="Confirm adding Google"
               intro="Two-step login is on, so adding Google takes your password or a code. Google then signs you in without the code."
               submitLabel="Add Google"
