@@ -4,6 +4,7 @@ codes, turning it off, and how it meets Google sign-in, passkeys and the
 Telegram Mini App. Codes are made with RFC 6238 from the secret the API
 gives, as an authenticator app makes them."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -672,3 +673,40 @@ async def test_google_does_not_link_by_email_to_an_account_with_two_step_login(
     assert (await _link(client, fake, owner)).status_code == 200
     r = await _sign_in(client, fake)
     assert "access_token" in r.json()
+
+
+# --- at the same moment --------------------------------------------------------------
+
+
+async def test_one_code_sent_twice_at_once_logs_in_once(client, user, key):
+    """Two pending logins, the same code at the same moment: the user's row
+    lock lets one through, and the other finds the code used."""
+    enabled = await _enable(client, user)
+    tokens = [await _pending(client) for _ in range(2)]
+    code = _now_code(enabled["secret"], 1)
+    results = await asyncio.gather(*(_verify(client, t, code) for t in tokens))
+    assert sorted(r.status_code for r in results) == [200, 400], [r.text for r in results]
+    assert [r.json()["error"]["code"] for r in results if r.status_code == 400] == ["wrong_code"]
+
+
+async def test_one_pending_login_finishes_once_at_once(client, user, key):
+    enabled = await _enable(client, user)
+    token = await _pending(client)
+    results = await asyncio.gather(*(_verify(client, token, c) for c in enabled["codes"][:2]))
+    assert sorted(r.status_code for r in results) == [200, 400], [r.text for r in results]
+    assert [r.json()["error"]["code"] for r in results if r.status_code == 400] == [
+        "mfa_login_expired"
+    ]
+
+
+async def test_turning_it_off_while_a_login_finishes_breaks_nothing(client, user, key):
+    enabled = await _enable(client, user)
+    token = await _pending(client)
+    verify, disable = await asyncio.gather(
+        _verify(client, token, enabled["codes"][0]),
+        client.post(
+            f"{API}/auth/mfa/disable", headers=user["headers"], json={"password": PASSWORD}
+        ),
+    )
+    assert disable.status_code == 204, disable.text
+    assert verify.status_code in (200, 400), verify.text
