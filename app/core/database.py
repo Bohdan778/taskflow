@@ -1,7 +1,8 @@
+from time import monotonic
 from typing import Any
 
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError, InvalidatePoolError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import ConnectionPoolEntry
 
 from app.core.config import settings
 
@@ -63,7 +65,43 @@ async def use_utc_session(connection: AsyncConnection) -> str:
     return str(zone)
 
 
+# A pooled connection that waited this long is checked before a request gets
+# it. Shorter than what hosted databases allow an idle one (Neon sleeps after
+# 5 minutes).
+PING_AFTER_IDLE_SECONDS = 60
+
+
+def replace_closed_connections(engine: AsyncEngine) -> None:
+    """Replace a pooled connection that the database closed meanwhile, asleep
+    like Neon or restarted, before a request gets it (#406). Usually the
+    driver has heard of it, and asking the driver costs nothing. One that
+    waited long is pinged too: a connection can die without a word, say in a
+    router that forgot it. Not pool_pre_ping, which checks every time: with
+    asyncpg that is three round trips, which doubled the time of a short
+    request to a remote database."""
+
+    @event.listens_for(engine.sync_engine, "checkin")
+    def _returned(dbapi_connection: Any, record: ConnectionPoolEntry) -> None:
+        record.info["idle_since"] = monotonic()
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def _taken(dbapi_connection: Any, record: ConnectionPoolEntry, proxy: Any) -> None:
+        driver = record.driver_connection
+        if driver is not None and driver.is_closed():
+            raise InvalidatePoolError
+        idle_since = record.info.get("idle_since")  # None: just opened
+        if idle_since is None or monotonic() - idle_since < PING_AFTER_IDLE_SECONDS:
+            return
+        try:
+            engine.dialect.do_ping(dbapi_connection)
+        except (engine.dialect.loaded_dbapi.Error, OSError) as e:
+            # The pool drops every connection it opened before now, and
+            # opens a new one for this request.
+            raise InvalidatePoolError from e
+
+
 engine = make_engine(echo=settings.ENV == "dev")
+replace_closed_connections(engine)
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
