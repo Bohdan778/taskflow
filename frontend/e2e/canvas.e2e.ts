@@ -360,10 +360,20 @@ test("pencil strokes are drawn, restyled and erased whole", async ({
   // swapped the layers would go to the old tool.
   await page.keyboard.press("p")
   await expect(page.getByTestId("pen-layer")).toBeVisible()
+  // Where the canvas and its view stand when the pen goes down. The start
+  // below is compared on screen, so either one moving between the press
+  // and the read would move the line with it: before #356 the canvas, opened
+  // empty, fitted its view to the rectangle a moment after it was drawn,
+  // and the start came out 112.5 px off now and then (#369).
+  const pressedOn = await paneBox(page)
+  const pressedIn = await view(page)
   await wave(middleX - 300, middleY - 140)
   await expect(
     page.getByRole("group", { name: "Drawing, medium" })
   ).toHaveCount(1)
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  expect(await paneBox(page), "canvas box after the stroke").toEqual(pressedOn)
+  expect(await view(page), "view after the stroke").toEqual(pressedIn)
   // The line lies where the pointer went: its start is where the press was.
   const start = await onStroke(
     page.getByRole("group", { name: "Drawing, medium" }),
