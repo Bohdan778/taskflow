@@ -70,6 +70,10 @@ async def main() -> None:
                     f"A bot process for @{settings.TELEGRAM_BOT_USERNAME} is already running "
                     "on this database. Run one process per bot token."
                 )
+            # `lock` keeps its connection, so open one more for the first
+            # update: on a hosted database that takes about a second (#397).
+            async with engine.connect():
+                pass
             dispatcher = create_dispatcher(async_sessionmaker(engine, expire_on_commit=False))
             # The / menu and the texts about the bot; a failure is logged, not fatal.
             await publish_commands(bot)
