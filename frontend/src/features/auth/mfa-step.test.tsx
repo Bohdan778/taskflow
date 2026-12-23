@@ -82,6 +82,20 @@ describe("Two-step login (#210)", () => {
     expect(sent).toEqual([{ mfa_token: "pending-tok", code: "123456" }])
   })
 
+  it("takes a code with a space, as some apps show it", async () => {
+    const sent = stub(() =>
+      json(200, { access_token: "tok", token_type: "bearer" })
+    )
+    const user = await logInWithPassword()
+
+    await user.click(codeField())
+    await user.paste("123 456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+    expect(sent).toEqual([{ mfa_token: "pending-tok", code: "123 456" }])
+  })
+
   it("checks the code's shape before sending it", async () => {
     const sent = stub(() =>
       json(200, { access_token: "tok", token_type: "bearer" })

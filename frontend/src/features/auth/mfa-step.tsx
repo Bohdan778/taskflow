@@ -122,7 +122,7 @@ export function MfaStep({
             inputMode={backup ? "text" : "numeric"}
             autoCapitalize="off"
             spellCheck={false}
-            maxLength={backup ? 16 : 6}
+            maxLength={backup ? 16 : 7}
             {...form.field("code", { hintId: "code-hint" })}
           />
           <FieldDescription id="code-hint">
