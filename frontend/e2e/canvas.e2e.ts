@@ -1097,18 +1097,30 @@ test("Space and the left button move the view under Select and the pen", async (
   await expect(rectangle).toBeVisible()
   const tools = page.getByRole("toolbar", { name: "Tools" })
   const hand = page.getByTestId("hand-layer")
-  const cursor = () =>
-    hand.evaluate(
-      (el) =>
+  const minimap = page.getByRole("button", { name: "Minimap", exact: true })
+  const scrollTop = () =>
+    page.evaluate(
+      () =>
         (
           globalThis as unknown as {
-            getComputedStyle(e: unknown): { cursor: string }
+            document: { scrollingElement: { scrollTop: number } }
           }
-        ).getComputedStyle(el).cursor
+        ).document.scrollingElement.scrollTop
     )
 
-  for (const name of ["Select", "Pen"]) {
+  // Where the focus is while Space is held: on the canvas (the usual
+  // case, where the page must not scroll), and on a button whose press
+  // would show (Space's release after a drag must not press it).
+  const runs = [
+    ["Select", "canvas"],
+    ["Pen", "minimap button"],
+  ] as const
+  for (const [name, focus] of runs) {
     await tools.getByRole("button", { name, exact: true }).click()
+    if (focus === "canvas") await page.locator(".canvas-editor").focus()
+    else await minimap.focus()
+    const minimapShown = await minimap.getAttribute("aria-pressed")
+    const scrolled = await scrollTop()
     // The drag starts on the rectangle: with Select it would move it.
     const from = await middle(rectangle)
     await page.mouse.move(from.x, from.y)
@@ -1116,14 +1128,14 @@ test("Space and the left button move the view under Select and the pen", async (
 
     await page.keyboard.down("Space")
     await expect(hand).toBeVisible()
-    expect(await cursor(), `${name}: Space held`).toBe("grab")
+    await expect(hand, `${name}: Space held`).toHaveCSS("cursor", "grab")
     await page.mouse.down()
-    expect(await cursor(), `${name}: dragging`).toBe("grabbing")
+    await expect(hand, `${name}: dragging`).toHaveCSS("cursor", "grabbing")
     for (let step = 1; step <= 8; step++) {
       await page.mouse.move(from.x + step * 10, from.y + step * 5)
     }
     await page.mouse.up()
-    expect(await cursor(), `${name}: let go`).toBe("grab")
+    await expect(hand, `${name}: let go`).toHaveCSS("cursor", "grab")
     await page.keyboard.up("Space")
     await expect(hand).toHaveCount(0)
 
@@ -1131,10 +1143,17 @@ test("Space and the left button move the view under Select and the pen", async (
     expect(moved.x - start.x, `${name}: Space drag`).toBeCloseTo(80, 0)
     expect(moved.y - start.y, `${name}: Space drag`).toBeCloseTo(40, 0)
     expect(moved.zoom).toBe(start.zoom)
-    // The tool is the same, and nothing got selected or drawn.
+    // The rectangle went with the view, not on its own.
+    const to = await middle(rectangle)
+    expect(to.x - from.x, `${name}: rectangle`).toBeCloseTo(80, 0)
+    expect(to.y - from.y, `${name}: rectangle`).toBeCloseTo(40, 0)
+    // The tool is the same, the focused button was not pressed, the page
+    // did not scroll, and nothing got selected or drawn.
     await expect(
       tools.getByRole("button", { name, exact: true })
     ).toHaveAttribute("aria-pressed", "true")
+    await expect(minimap).toHaveAttribute("aria-pressed", minimapShown!)
+    expect(await scrollTop(), `${name}: page scroll`).toBe(scrolled)
     await expect(page.getByText(/selected$/)).toHaveCount(0)
     await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(0)
   }
@@ -1164,7 +1183,9 @@ test("Space and the left button move the view under Select and the pen", async (
   ).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(0)
 
-  // The server has only the rectangle, where it was.
+  // The server has only the rectangle, where it was, once nothing waits
+  // to be saved.
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
   const kept = await api<{ items: { kind: string; x: number; y: number }[] }>(
     `/canvases/${canvas.id}`,
     { token: auth }
