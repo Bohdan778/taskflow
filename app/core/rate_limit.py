@@ -154,6 +154,24 @@ def password_reset_per_ip() -> Rule:
     )
 
 
+def passkey_start_per_ip() -> Rule:
+    """Passkey ceremonies started from one address (#211)."""
+    return Rule(
+        "passkey-start-ip",
+        settings.RATE_LIMIT_PASSKEY_START_PER_IP,
+        settings.RATE_LIMIT_LOGIN_WINDOW_MINUTES * 60,
+    )
+
+
+def passkey_register_per_user() -> Rule:
+    """Passkeys a user starts adding (#211)."""
+    return Rule(
+        "passkey-register-user",
+        settings.RATE_LIMIT_PASSKEY_REGISTER_PER_USER,
+        settings.RATE_LIMIT_PASSKEY_REGISTER_WINDOW_MINUTES * 60,
+    )
+
+
 class RateLimited(ApiError):
     def __init__(self, retry_after: int):
         minutes = -(-retry_after // 60)  # rounded up

@@ -1,13 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import {
+  creationOptions,
+  registrationJson,
+} from "@/features/auth/passkeys"
 import { api, type components } from "@/lib/api"
 
 export type SignInMethods = components["schemas"]["SignInMethods"]
+export type Passkey = components["schemas"]["PasskeyRead"]
 
 export const signInMethodsQueryKey = ["auth", "sign-in-methods"] as const
 
-/** Whether the user has a password, and the Google account that signs
- * them in (#209). */
+/** Whether the user has a password, the Google account that signs them
+ * in (#209), and their passkeys (#211). */
 export function useSignInMethods() {
   return useQuery({
     queryKey: signInMethodsQueryKey,
@@ -49,6 +54,75 @@ export function useSetPassword() {
       queryClient.setQueryData<SignInMethods>(
         signInMethodsQueryKey,
         (before) => (before ? { ...before, password: true } : before)
+      )
+      void queryClient.invalidateQueries({ queryKey: signInMethodsQueryKey })
+    },
+  })
+}
+
+/**
+ * Adds a passkey (#211): the server's options, the browser's dialog, and the
+ * passkey it made, under `name`. Gives null when the user closed the dialog.
+ * The browser's errors (an InvalidStateError when this device has one of the
+ * account's passkeys already) reach onError as DOMExceptions.
+ */
+export function useAddPasskey() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (name: string): Promise<Passkey | null> => {
+      const { data: started } = await api.POST(
+        "/api/v1/auth/passkeys/register/options"
+      )
+      let credential: Credential | null
+      try {
+        credential = await navigator.credentials.create({
+          publicKey: creationOptions(started!.options),
+        })
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "NotAllowedError") {
+          return null
+        }
+        throw error
+      }
+      if (!(credential instanceof PublicKeyCredential)) return null
+      const { data } = await api.POST("/api/v1/auth/passkeys/register", {
+        body: {
+          ceremony: started!.ceremony,
+          credential: registrationJson(credential),
+          name: name.trim() || null,
+        },
+      })
+      return data!
+    },
+    onSuccess: (added) => {
+      if (!added) return
+      queryClient.setQueryData<SignInMethods>(
+        signInMethodsQueryKey,
+        (before) =>
+          before ? { ...before, passkeys: [...before.passkeys, added] } : before
+      )
+      void queryClient.invalidateQueries({ queryKey: signInMethodsQueryKey })
+    },
+  })
+}
+
+/** Stops a passkey from signing in; refused while it is the only way in. */
+export function useRemovePasskey() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await api.DELETE("/api/v1/auth/passkeys/{passkey_id}", {
+        params: { path: { passkey_id: id } },
+      })
+      return id
+    },
+    onSuccess: (id) => {
+      queryClient.setQueryData<SignInMethods>(
+        signInMethodsQueryKey,
+        (before) =>
+          before
+            ? { ...before, passkeys: before.passkeys.filter((p) => p.id !== id) }
+            : before
       )
       void queryClient.invalidateQueries({ queryKey: signInMethodsQueryKey })
     },

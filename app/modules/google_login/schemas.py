@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.modules.passkeys.schemas import PasskeyRead
+
 
 class GoogleLoginStatus(BaseModel):
     enabled: bool  # whether this server can sign in with Google
@@ -34,3 +36,4 @@ class SignInMethods(BaseModel):
     password: bool
     google: GoogleAccountRead | None
     google_available: bool  # whether this server can link a Google account
+    passkeys: list[PasskeyRead]  # oldest first (#211)

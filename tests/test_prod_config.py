@@ -28,6 +28,8 @@ def no_settings_from_the_environment(monkeypatch):
         "SMTP_HOST",
         "SMTP_SECURITY",
         "MAIL_FROM",
+        "WEBAUTHN_ORIGIN",
+        "WEBAUTHN_RP_ID",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -348,3 +350,62 @@ def test_env_example_lists_the_production_variables():
 
 def test_env_files_are_ignored_by_git():
     assert ".env" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
+# --- passkeys (#211) ---------------------------------------------------------
+
+
+def test_passkeys_follow_domain():
+    prod = _prod()
+
+    assert prod.WEBAUTHN_ORIGIN == "https://taskflow.example.com"
+    assert prod.WEBAUTHN_RP_ID == "taskflow.example.com"
+
+
+def test_passkeys_on_localhost_without_domain():
+    dev = _settings(CORS_ORIGINS="", APP_URL="")
+
+    assert dev.WEBAUTHN_ORIGIN == "http://localhost:5173"
+    assert dev.WEBAUTHN_RP_ID == "localhost"
+
+
+def test_passkeys_follow_app_url_without_its_path():
+    dev = _settings(APP_URL="https://app.example.com:8443/taskflow/")
+
+    assert dev.WEBAUTHN_ORIGIN == "https://app.example.com:8443"
+    assert dev.WEBAUTHN_RP_ID == "app.example.com"
+
+
+def test_a_relying_party_id_may_be_a_domain_the_origin_is_under():
+    prod = _prod(WEBAUTHN_RP_ID="example.com")
+
+    assert prod.WEBAUTHN_RP_ID == "example.com"
+
+
+@pytest.mark.parametrize("rp_id", ["other.com", "ample.com", "app.taskflow.example.com"])
+def test_a_relying_party_id_the_origin_is_not_under_is_refused(rp_id):
+    _refused("WEBAUTHN_RP_ID must be the host", WEBAUTHN_RP_ID=rp_id)
+
+
+@pytest.mark.parametrize("rp_id", ["example.com:443", "https://example.com", "exa mple.com"])
+def test_a_relying_party_id_must_be_a_bare_domain(rp_id):
+    _refused("WEBAUTHN_RP_ID", WEBAUTHN_RP_ID=rp_id)
+
+
+@pytest.mark.parametrize(
+    "origin", ["taskflow.example.com", "https://taskflow.example.com/login", "ftp://x.example.com"]
+)
+def test_a_webauthn_origin_must_be_an_origin(origin):
+    _refused("WEBAUTHN_ORIGIN", WEBAUTHN_ORIGIN=origin)
+
+
+def test_prod_refuses_a_plain_http_webauthn_origin():
+    _refused("WEBAUTHN_ORIGIN must use https://", WEBAUTHN_ORIGIN="http://taskflow.example.com")
+
+
+def test_prod_refuses_a_local_webauthn_origin():
+    _refused(
+        "WEBAUTHN_ORIGIN must not point to localhost",
+        WEBAUTHN_ORIGIN="http://localhost:5173",
+        WEBAUTHN_RP_ID="localhost",
+    )

@@ -59,6 +59,12 @@ def _derived_app_url(domain: str | None) -> str:
     return f"https://{domain}" if domain else APP_URL_DEFAULT
 
 
+def _origin_of(url: str) -> str:
+    """The origin of an address: scheme and host, and the port if any."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}".lower()
+
+
 def _origin_is_local(origin: str) -> bool:
     try:
         return _is_local_host(urlsplit(origin).hostname)
@@ -117,6 +123,16 @@ class Settings(BaseSettings):
     # Unset: /login/google/callback on https://DOMAIN, or on
     # http://localhost:5173 without DOMAIN.
     GOOGLE_LOGIN_REDIRECT_URI: str = ""
+    # Passkeys (#211, WebAuthn). The origin is the address of the site that
+    # asks for a passkey, scheme and host (and port); the browser signs it
+    # into every answer, and an answer made on another site is refused.
+    # Unset: the origin of APP_URL. The relying party id is the domain a
+    # passkey belongs to: the origin's host, or a domain it is under. A
+    # passkey added for one id works only on sites of that id. Unset: the
+    # origin's host. Browsers allow passkeys only on https, and on
+    # http://localhost for development.
+    WEBAUTHN_ORIGIN: str = ""
+    WEBAUTHN_RP_ID: str = ""
     # Rate limits (#236, app/core/rate_limit.py), counted in Redis per window.
     # Over a limit the API answers 429 with Retry-After. If Redis is down the
     # limits are skipped, so an outage does not lock everyone out.
@@ -158,6 +174,13 @@ class Settings(BaseSettings):
     RATE_LIMIT_PASSWORD_RESET_PER_EMAIL: int = Field(default=3, gt=0)
     RATE_LIMIT_PASSWORD_RESET_PER_IP: int = Field(default=20, gt=0)
     RATE_LIMIT_MAIL_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Passkeys (#211): ceremonies started per client address, in the login
+    # window. The login page starts one each time it opens, so the browser
+    # can offer a passkey in the email field; finishing a sign-in counts
+    # against RATE_LIMIT_LOGIN_PER_IP too. And passkeys added per user.
+    RATE_LIMIT_PASSKEY_START_PER_IP: int = Field(default=60, gt=0)
+    RATE_LIMIT_PASSKEY_REGISTER_PER_USER: int = Field(default=20, gt=0)
+    RATE_LIMIT_PASSKEY_REGISTER_WINDOW_MINUTES: int = Field(default=60, gt=0)
     # All the files attached to one user's tasks together, in bytes (#241):
     # 20 files of 10 MB per task with no cap on tasks would let one account
     # fill the database disk and every backup with it.
@@ -295,6 +318,27 @@ class Settings(BaseSettings):
             raise ValueError("must start with 'http://' or 'https://'")
         return v
 
+    @field_validator("WEBAUTHN_ORIGIN")
+    @classmethod
+    def _webauthn_origin(cls, v: str) -> str:
+        v = v.strip()  # WEBAUTHN_ORIGIN= means unset
+        if not v:
+            return v
+        parts = urlsplit(v)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be an origin, like https://taskflow.example.com")
+        if parts.path.strip("/") or parts.query or parts.fragment or parts.username:
+            raise ValueError("must be an origin only: scheme, host and port, no path")
+        return _origin_of(v)
+
+    @field_validator("WEBAUTHN_RP_ID")
+    @classmethod
+    def _webauthn_rp_id(cls, v: str) -> str:
+        v = v.strip().lower()  # WEBAUTHN_RP_ID= means unset
+        if v and (":" in v or not _DOMAIN_PATTERN.fullmatch(v)):
+            raise ValueError("must be a domain without a port, like taskflow.example.com")
+        return v
+
     @field_validator("CREDENTIALS_ENCRYPTION_KEY")
     @classmethod
     def _fernet_key(cls, v: str | None) -> str | None:
@@ -314,6 +358,15 @@ class Settings(BaseSettings):
             self.DOMAIN
         )
         self.APP_URL = self.APP_URL or _derived_app_url(self.DOMAIN)
+        self.WEBAUTHN_ORIGIN = self.WEBAUTHN_ORIGIN or _origin_of(self.APP_URL)
+        origin_host = (urlsplit(self.WEBAUTHN_ORIGIN).hostname or "").lower()
+        self.WEBAUTHN_RP_ID = self.WEBAUTHN_RP_ID or origin_host
+        if not (
+            origin_host == self.WEBAUTHN_RP_ID or origin_host.endswith("." + self.WEBAUTHN_RP_ID)
+        ):
+            raise ValueError(
+                "WEBAUTHN_RP_ID must be the host of WEBAUTHN_ORIGIN or a domain it is under"
+            )
         host = self.DOMAIN.partition(":")[0] if self.DOMAIN else "localhost"
         self.MAIL_FROM = self.MAIL_FROM.strip() or f"TaskFlow <noreply@{host}>"
         _, address = parseaddr(self.MAIL_FROM)
@@ -378,6 +431,14 @@ class Settings(BaseSettings):
             problems.append("APP_URL must not point to localhost")
         if self.APP_URL.startswith("http://") and not _origin_is_local(self.APP_URL):
             problems.append("APP_URL must use https://")
+        if (
+            domain_ok or self.WEBAUTHN_ORIGIN != _origin_of(_derived_app_url(self.DOMAIN))
+        ) and _origin_is_local(self.WEBAUTHN_ORIGIN):
+            problems.append("WEBAUTHN_ORIGIN must not point to localhost")
+        if self.WEBAUTHN_ORIGIN.startswith("http://") and not _origin_is_local(
+            self.WEBAUTHN_ORIGIN
+        ):
+            problems.append("WEBAUTHN_ORIGIN must use https://")
         if self.SMTP_HOST and self.SMTP_SECURITY == "none":
             # The password and every link would cross the network in plain text.
             problems.append("SMTP_SECURITY=none is for a local test server only")
