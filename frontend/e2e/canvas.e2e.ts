@@ -1292,20 +1292,37 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
       },
     },
   })
-  // A view at half size with room all around the card, so the box can be
-  // dragged to each side of it without leaving the screen.
-  await page.addInitScript((id) => {
-    localStorage.setItem(
-      `taskflow.canvas-viewport.${id}`,
-      JSON.stringify({ x: 450, y: 250, zoom: 0.5 })
-    )
-  }, canvas.id)
   page.on("pageerror", (error) => console.log(`page error: ${error.message}`))
   await page.goto(`/canvas/${canvas.id}`)
+  // A view at half size with the card's middle (430, 256 on the canvas) in
+  // the middle of the pane, so the box can be dragged to each side of it
+  // and stays clear of the pane's edges, where React Flow pans the view.
+  const pane = await paneBox(page)
+  // The first open fits the items: let that end first, so it does not
+  // store its own view over this one.
+  await expect(
+    page.getByRole("group", { name: "Rectangle: Box" })
+  ).toBeVisible()
+  await page.waitForTimeout(500)
+  await page.evaluate(
+    ({ id, view }) =>
+      localStorage.setItem(
+        `taskflow.canvas-viewport.${id}`,
+        JSON.stringify(view)
+      ),
+    {
+      id: canvas.id,
+      view: { x: pane.width / 2 - 215, y: pane.height / 2 - 128, zoom: 0.5 },
+    }
+  )
+  await page.reload()
   const cardNode = page.getByRole("article", { name: title })
   const boxNode = page.getByRole("group", { name: "Rectangle: Box" })
   await expect(cardNode).toBeVisible()
   await expect(boxNode).toBeVisible()
+  // The view is the one set above: the card's middle is the pane's.
+  const centre = await middle(cardNode)
+  expect(Math.abs(centre.x - (pane.x + pane.width / 2))).toBeLessThan(40)
   const line = page.locator(".react-flow__edge .canvas-connector")
   await expect(line).toHaveCount(1)
   const sides = async () => [
@@ -1337,6 +1354,12 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
     await page.mouse.move(pointer.x, pointer.y)
     const now = await middleOf(boxNode)
     const goal = await middleOf(cardNode)
+    // The box ends well inside the pane: near an edge the view would pan.
+    const at = { x: goal.x + dx, y: goal.y + dy }
+    expect(at.x - 100).toBeGreaterThan(pane.x + 40)
+    expect(at.x + 100).toBeLessThan(pane.x + pane.width - 40)
+    expect(at.y - 60).toBeGreaterThan(pane.y + 40)
+    expect(at.y + 60).toBeLessThan(pane.y + pane.height - 40)
     await page.mouse.move(
       pointer.x + (goal.x + dx - now.x),
       pointer.y + (goal.y + dy - now.y),
@@ -1353,12 +1376,12 @@ test("a line moves to the facing sides while an item is dragged around (#410)", 
   await dragBox(0, -150, ["bottom", "top"])
   // Right of the card, where the picked side made a hook (#410): the box's
   // left side meets the card's right one.
-  await dragBox(250, 0, ["left", "right"])
+  await dragBox(200, 0, ["left", "right"])
   await snap(page, testInfo, "canvas-line-sides")
   // Below it.
   await dragBox(0, 170, ["top", "bottom"])
   // Back on the left, the picked right side holds again.
-  await dragBox(-250, 0, ["right", "left"])
+  await dragBox(-200, 0, ["right", "left"])
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
 
   // The line's data still has the side that was picked.
