@@ -13,17 +13,27 @@ import { api, ApiError } from "@/lib/api"
 
 /**
  * Opened from the link of a confirmation email (#208): confirms the address
- * with the link's token, whether or not someone is logged in here. The
- * token is sent once, though StrictMode runs the effect twice, since it
- * works once. The address bar then loses it.
+ * with the link's token, whether or not someone is logged in here.
  */
 export function VerifyEmailPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { token: session } = useSession()
-  const [token] = useState(() => tokenFromHash(location.hash))
-  const sent = useRef(false)
+  // The token being confirmed. A newer link opened in the same tab changes
+  // only the hash, which does not load the page again: its token is
+  // confirmed in turn. Each is sent once (StrictMode runs the effect twice),
+  // then the address loses it, since it works once.
+  const [token, setToken] = useState(() => tokenFromHash(location.hash))
+  const [hashSeen, setHashSeen] = useState(location.hash)
+  const { pathname, search, hash } = location
+  if (hash && hash !== hashSeen) {
+    // Set while rendering, not in an effect: React renders again at once.
+    setHashSeen(hash)
+    const fresh = tokenFromHash(hash)
+    if (fresh !== null) setToken(fresh)
+  }
+  const sent = useRef<string | null>(null)
 
   const verify = useMutation({
     mutationFn: async (value: string) => {
@@ -35,15 +45,12 @@ export function VerifyEmailPage() {
   const { mutate } = verify
 
   useEffect(() => {
-    if (token === null || sent.current) return
-    sent.current = true
-    mutate(token)
-    // The token is used up: keep it out of the history entry.
-    void navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true }
-    )
-  }, [token, mutate, navigate, location.pathname, location.search])
+    if (token !== null && sent.current !== token) {
+      sent.current = token
+      mutate(token)
+    }
+    if (hash) void navigate({ pathname, search }, { replace: true })
+  }, [token, hash, pathname, search, mutate, navigate])
 
   const invalid =
     token === null ||

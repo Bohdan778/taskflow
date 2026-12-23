@@ -38,7 +38,11 @@ export function ResetPasswordPage() {
   const navigate = useNavigate()
   // Read once, then dropped from the address: the link works for a while,
   // and the history entry must not keep it.
-  const [token] = useState(() => tokenFromHash(location.hash))
+  // The token of the link. A newer link opened in the same tab changes only
+  // the hash, which does not load the page again: its token replaces the
+  // one the form had. The address then loses it.
+  const [token, setToken] = useState(() => tokenFromHash(location.hash))
+  const [hashSeen, setHashSeen] = useState(location.hash)
   const { pathname, search, hash } = location
   useEffect(() => {
     if (hash) void navigate({ pathname, search }, { replace: true })
@@ -57,6 +61,15 @@ export function ResetPasswordPage() {
   const [formError, setFormError] = useState<string | null>(
     token === null ? LINK_INVALID : null
   )
+  if (hash && hash !== hashSeen) {
+    // Set while rendering, not in an effect: React renders again at once.
+    setHashSeen(hash)
+    const fresh = tokenFromHash(hash)
+    if (fresh !== null && fresh !== token) {
+      setToken(fresh)
+      setFormError(null)
+    }
+  }
 
   const reset = useMutation({
     mutationFn: async (new_password: string) => {

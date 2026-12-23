@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -133,6 +133,19 @@ describe("Set a new password", () => {
     })
   })
 
+  it("takes the token of a newer link opened in the same tab", async () => {
+    const fetchMock = stubApi({ "POST /api/v1/auth/reset-password": noContent })
+    const { router } = renderApp("/reset-password#token=first")
+    await screen.findByRole("heading", { name: "Set a new password" })
+    await act(() => router.navigate("/reset-password#token=second"))
+    await fill("marble heron lantern")
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"))
+    expect(await bodyOf(fetchMock, "/reset-password")).toEqual({
+      token: "second",
+      new_password: "marble heron lantern",
+    })
+  })
+
   it("drops the token from the address at once", async () => {
     stubApi({})
     const { router } = renderApp("/reset-password#token=abc123")
@@ -215,6 +228,34 @@ describe("Confirm email", () => {
     expect(await bodyOf(fetchMock, "/verify-email")).toEqual({ token: "tok-1" })
     expect(router.state.location.hash).toBe("")
     expect(screen.getByRole("link", { name: "Log in" })).toBeInTheDocument()
+  })
+
+  it("confirms a newer link opened in the same tab", async () => {
+    const tokens: string[] = []
+    stubApi({
+      "POST /api/v1/auth/verify-email": async (request) => {
+        const { token } = (await request.json()) as { token: string }
+        tokens.push(token)
+        return token === "old"
+          ? apiError(
+              400,
+              "invalid_token",
+              "This link is invalid or has expired"
+            )
+          : noContent()
+      },
+    })
+    const { router } = renderApp("/verify-email#token=old")
+    expect(
+      await screen.findByText(/This link is invalid or has expired/)
+    ).toBeInTheDocument()
+
+    // Only the hash changes: the page is not loaded again.
+    await act(() => router.navigate("/verify-email#token=new"))
+    expect(
+      await screen.findByText("Your email is confirmed. Thank you!")
+    ).toBeInTheDocument()
+    expect(tokens).toEqual(["old", "new"])
   })
 
   it("leads back into the app when logged in", async () => {
