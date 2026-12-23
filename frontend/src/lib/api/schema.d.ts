@@ -351,8 +351,9 @@ export interface paths {
          *     back with, and the binding this browser kept (#209). The same token as a
          *     password login. A new Google account whose email has no TaskFlow account
          *     signs up; one whose email has an account confirmed with TaskFlow (#208)
-         *     is linked to it, and its owner gets an email. Not rate limited: the
-         *     state comes only from authorize, which is.
+         *     is linked to it, and its owner gets an email. Counts against the client
+         *     address's login limit too: one state could otherwise be sent with any
+         *     number of made-up codes, each a request to Google (#236).
          */
         post: operations["finish_google_login_api_v1_auth_google_callback_post"];
         delete?: never;
@@ -3440,14 +3441,14 @@ export interface operations {
                     "application/json": components["schemas"]["Token"];
                 };
             };
-            /** @description The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in) */
+            /** @description The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in); Google's ID token is not one made for this sign-in (error code invalid_google_token) */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description An account has this email but never confirmed it (code account_not_confirmed), or signs in with another Google account (code google_mismatch); Google gave no email it says the account owns (code google_email_unverified) */
+            /** @description An account has this email but never confirmed it (code account_not_confirmed), or signs in with another Google account (code google_mismatch), or removed Google sign-in, which only Settings adds again (code google_removed), or has an email Google is not the authority for (code google_link_from_settings); Google gave no email it says the account owns (code google_email_unverified) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3462,6 +3463,14 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Google did not answer as expected */
             502: {
@@ -3556,7 +3565,7 @@ export interface operations {
                     "application/json": components["schemas"]["SignInMethods"];
                 };
             };
-            /** @description The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in) */
+            /** @description The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in); Google's ID token is not one made for this sign-in (error code invalid_google_token) */
             400: {
                 headers: {
                     [name: string]: unknown;

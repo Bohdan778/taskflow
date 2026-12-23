@@ -568,7 +568,7 @@
           "auth"
         ],
         "summary": "Finish Google Login",
-        "description": "Finish signing in with the code and the state Google sent the browser\nback with, and the binding this browser kept (#209). The same token as a\npassword login. A new Google account whose email has no TaskFlow account\nsigns up; one whose email has an account confirmed with TaskFlow (#208)\nis linked to it, and its owner gets an email. Not rate limited: the\nstate comes only from authorize, which is.",
+        "description": "Finish signing in with the code and the state Google sent the browser\nback with, and the binding this browser kept (#209). The same token as a\npassword login. A new Google account whose email has no TaskFlow account\nsigns up; one whose email has an account confirmed with TaskFlow (#208)\nis linked to it, and its owner gets an email. Counts against the client\naddress's login limit too: one state could otherwise be sent with any\nnumber of made-up codes, each a request to Google (#236).",
         "operationId": "finish_google_login_api_v1_auth_google_callback_post",
         "requestBody": {
           "content": {
@@ -592,16 +592,26 @@
             }
           },
           "400": {
-            "description": "The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in)"
+            "description": "The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in); Google's ID token is not one made for this sign-in (error code invalid_google_token)"
           },
           "409": {
-            "description": "An account has this email but never confirmed it (code account_not_confirmed), or signs in with another Google account (code google_mismatch); Google gave no email it says the account owns (code google_email_unverified)"
+            "description": "An account has this email but never confirmed it (code account_not_confirmed), or signs in with another Google account (code google_mismatch), or removed Google sign-in, which only Settings adds again (code google_removed), or has an email Google is not the authority for (code google_link_from_settings); Google gave no email it says the account owns (code google_email_unverified)"
           },
           "502": {
             "description": "Google did not answer as expected"
           },
           "503": {
             "description": "This server has no Google client configured"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -713,7 +723,7 @@
             }
           },
           "400": {
-            "description": "The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in)"
+            "description": "The sign-in expired, was already used, or was started in another browser or by another user (error code invalid_google_sign_in); Google's ID token is not one made for this sign-in (error code invalid_google_token)"
           },
           "409": {
             "description": "This Google account signs in to another user (code google_taken), or this user has a Google account already (code google_already_linked)"
