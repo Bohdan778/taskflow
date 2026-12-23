@@ -213,9 +213,12 @@ def checked_telegram_user_id(init_data: str, *, bot_token: str, now: datetime) -
     Raises InvalidInitData otherwise, with no word on which check failed."""
     try:
         data = safe_parse_webapp_init_data(bot_token, init_data)
-    except (ValueError, ValidationError) as e:
+    except (ValueError, ValidationError, RecursionError) as e:
+        # RecursionError: JSON nested too deep to read (#384).
         raise InvalidInitData from e
     if data.user is None:
+        raise InvalidInitData
+    if data.auth_date.tzinfo is None:  # an ISO date, not Telegram's Unix time (#384)
         raise InvalidInitData
     age = now - data.auth_date
     if age > timedelta(minutes=settings.TELEGRAM_INIT_DATA_MAX_AGE_MINUTES):

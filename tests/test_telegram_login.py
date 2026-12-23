@@ -104,6 +104,22 @@ def test_malformed_is_refused(init_data):
         check(init_data)
 
 
+def test_too_deeply_nested_user_is_refused():
+    # Far past the depth any Python version's json reads (RecursionError).
+    nested = '{"id": 777, "first_name": "Ann", "x": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    with pytest.raises(InvalidInitData):
+        check(sign(BOT_TOKEN, fields(user=nested)))
+
+
+# The library also reads auth_date as an ISO date; this one is NOW, no timezone.
+NAIVE_AUTH_DATE = "2026-12-22T12:00:00"
+
+
+def test_auth_date_without_timezone_is_refused():
+    with pytest.raises(InvalidInitData):
+        check(sign(BOT_TOKEN, {**fields(), "auth_date": NAIVE_AUTH_DATE}))
+
+
 def test_max_age_setting_bounds():
     from pydantic import ValidationError
 
@@ -166,6 +182,15 @@ async def test_forged_signature_gets_401(client, db_engine, user, bot_configured
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "invalid_init_data"
     assert "access_token" not in r.text
+
+
+async def test_signed_but_unreadable_gets_401(client, bot_configured):
+    signed = sign(BOT_TOKEN, {**fields(), "auth_date": NAIVE_AUTH_DATE})
+
+    r = await client.post(URL, json={"init_data": signed})
+
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "invalid_init_data"
 
 
 async def test_not_linked_gets_403(client, db_engine, user, bot_configured):
