@@ -160,7 +160,8 @@ async def _new_ceremony(
             user_id=user_id,
             user_handle=user_handle,
             token_version=token_version,
-            expires_at=datetime.now(UTC) + CEREMONY_LIFETIME,
+            # The database's clock, as the checks use: not the app's.
+            expires_at=func.now() + CEREMONY_LIFETIME,
         )
     )
     return ceremony
