@@ -20,6 +20,7 @@ from app.modules.habits.router import router as habits_router
 from app.modules.health import logging as health_logging
 from app.modules.health.router import router as health_router
 from app.modules.integrations.router import router as integrations_router
+from app.modules.passkeys.router import router as passkeys_router
 from app.modules.projects.router import router as projects_router
 from app.modules.schedule.router import router as schedule_router
 from app.modules.tasks.router import router as tasks_router
@@ -88,6 +89,7 @@ api_v1 = APIRouter(prefix="/api/v1")
 for _router in (
     auth_router,
     google_login_router,
+    passkeys_router,
     users_router,
     habits_router,
     tasks_router,

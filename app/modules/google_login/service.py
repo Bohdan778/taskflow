@@ -26,7 +26,8 @@ alone:
 - a new one whose address nobody has makes a user without a password and
   with the address confirmed, if Google says the account owns it.
 
-A user without a password cannot unlink Google (LastSignInMethod), and
+A user without a password or a passkey (#211) cannot unlink Google
+(LastSignInMethod), and
 ending every session (a password change or reset, logging out everywhere)
 unlinks Google from a user who has a password: a stolen token may have
 linked the thief's Google account (forget_after_sessions_end, as #313 does
@@ -50,6 +51,7 @@ from app.modules.google_login.models import GoogleLogin
 from app.modules.integrations import google
 from app.modules.mail import service as mail_service
 from app.modules.mail.messages import MailKind
+from app.modules.passkeys.models import Passkey
 from app.modules.users import service as user_service
 from app.modules.users.models import User
 
@@ -104,7 +106,8 @@ class AlreadyLinked(Exception):
 
 
 class LastSignInMethod(Exception):
-    """The user has no password: without Google they could not sign in."""
+    """The user has no password and no passkey: without Google they could
+    not sign in."""
 
 
 @dataclass(frozen=True)
@@ -307,13 +310,16 @@ async def get(session: AsyncSession, user_id: int) -> GoogleLogin | None:
 
 async def unlink(session: AsyncSession, user: User) -> None:
     """Stop the user's Google account from signing in. Raises
-    LastSignInMethod if the user has no password. A password set meanwhile
-    by another request counts: the check is in the same statement."""
+    LastSignInMethod if the user has neither a password nor a passkey
+    (#211). The user's row is locked first: a passkey removed at the same
+    moment waits, and then counts this removal (and the other way round)."""
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update())
     result = await session.execute(
         delete(GoogleLogin)
         .where(
             GoogleLogin.user_id == user.id,
-            exists().where(User.id == user.id, User.password_hash.is_not(None)),
+            exists().where(User.id == user.id, User.password_hash.is_not(None))
+            | exists().where(Passkey.user_id == user.id),
         )
         .returning(GoogleLogin.user_id)
     )

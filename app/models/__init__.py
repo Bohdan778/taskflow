@@ -9,6 +9,7 @@ from app.modules.habits.models import Habit, HabitLog
 from app.modules.integrations.models import CalendarSyncJob, Integration, IntegrationStatus
 from app.modules.mail.models import EmailToken, EmailTokenPurpose
 from app.modules.notifications.models import Notification, NotificationStatus
+from app.modules.passkeys.models import Passkey, PasskeyCeremony, PasskeyUser
 from app.modules.projects.models import Project, ProjectStatus
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks.models import Task, TaskAttachment, TaskStatus, TaskStatusHistory
@@ -31,6 +32,9 @@ __all__ = [
     "IntegrationStatus",
     "Notification",
     "NotificationStatus",
+    "Passkey",
+    "PasskeyCeremony",
+    "PasskeyUser",
     "Project",
     "ProjectStatus",
     "RevokedToken",

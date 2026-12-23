@@ -20,6 +20,8 @@ class MailKind(enum.StrEnum):
     # account, and an account that had no password got one.
     GOOGLE_LINKED = "email.google_linked"
     PASSWORD_SET = "email.password_set"
+    # A passkey now signs in to the account (#211).
+    PASSKEY_ADDED = "email.passkey_added"
 
 
 VERIFY_PATH = "/verify-email"
@@ -73,6 +75,16 @@ def _body(kind: MailKind, token: str | None) -> tuple[str, str]:
             f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
             "Setting it logs out every device and removes the Google sign-in.\n",
         )
+    if kind is MailKind.PASSKEY_ADDED:
+        return (
+            "A passkey was added to your TaskFlow account",
+            "Hi,\n\n"
+            "A passkey can now sign in to your TaskFlow account, without the password."
+            " You can see your passkeys in Settings, under Sign-in methods.\n\n"
+            "If it was you, there is nothing to do. If not, set a new password at once"
+            f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n"
+            "Setting it logs out every device and removes every passkey.\n",
+        )
     if kind is MailKind.PASSWORD_SET:
         return (
             "A password was set for your TaskFlow account",
@@ -86,8 +98,8 @@ def _body(kind: MailKind, token: str | None) -> tuple[str, str]:
         "Your TaskFlow password was changed",
         "Hi,\n\n"
         "The password of your TaskFlow account was just changed. Every device"
-        " that was logged in was logged out, and Telegram, Google Calendar and"
-        " Google sign-in were disconnected.\n\n"
+        " that was logged in was logged out, and Telegram, Google Calendar,"
+        " Google sign-in and passkeys were disconnected.\n\n"
         "If it was you, there is nothing to do. If not, set a new password at once"
         f" with Forgot password on the login page: {settings.APP_URL}/forgot-password\n",
     )

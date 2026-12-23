@@ -28,6 +28,7 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.main import app
+from tests.passkey_fake import Authenticator
 
 API = "/api/v1"
 MISSING_ID = 999_999
@@ -41,6 +42,7 @@ OWNER_VIEWS = (
     "/habits",
     "/analytics/overview",
     "/canvases",
+    "/auth/passkeys",
 )
 
 
@@ -98,7 +100,15 @@ async def _seed(client, headers, label):
         "height": 96,
     }
     await _post(client, headers, f"/canvases/{canvas['id']}/changes", {"items": {"create": [card]}})
+    started = await _post(client, headers, "/auth/passkeys/register/options", None)
+    passkey = await _post(
+        client,
+        headers,
+        "/auth/passkeys/register",
+        {"ceremony": started["ceremony"], "credential": Authenticator().create(started["options"])},
+    )
     return {
+        "passkey": passkey["id"],
         "canvas": canvas["id"],
         "project": project["id"],
         "task": task["id"],
@@ -187,6 +197,7 @@ FOREIGN_REQUESTS = [
     ("POST", "/canvases/{id}/duplicate", "canvas", None),
     ("POST", "/canvases/{id}/changes", "canvas", {"items": {"delete": [1]}}),
     ("POST", "/canvases/{id}/changes", "canvas", {"connectors": {"delete": [1]}}),
+    ("DELETE", "/auth/passkeys/{id}", "passkey", None),
 ]
 
 
@@ -417,6 +428,9 @@ PUBLIC_PATHS = {
         "google/status",
         "google/authorize",
         "google/callback",
+        # Signing in with a passkey (#211): who it is comes from its signature.
+        "passkeys/login/options",
+        "passkeys/login",
     )
 }
 

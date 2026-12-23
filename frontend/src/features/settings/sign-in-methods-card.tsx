@@ -36,6 +36,7 @@ import {
   DisconnectButton,
   useFocusAfterDisconnect,
 } from "@/features/settings/disconnect-button"
+import { PasskeysMethod } from "@/features/settings/passkeys-method"
 import {
   type SignInMethods,
   useRemoveGoogle,
@@ -54,8 +55,8 @@ function linkedJustNow(state: unknown): boolean {
 
 /**
  * How the user signs in (#209): the password, which a user who signed up
- * with Google can set here, and the Google account, which can be added or
- * removed, but not removed while it is the only way in.
+ * with Google can set here, the Google account, and passkeys (#211), which
+ * can be added or removed, but not removed while one is the only way in.
  */
 export function SignInMethodsCard() {
   const titleId = useId()
@@ -69,8 +70,8 @@ export function SignInMethodsCard() {
           Sign-in methods
         </CardTitle>
         <CardDescription>
-          Log in with your email and password, with Google, or both. Signing in
-          with Google does not connect Google Calendar.
+          Log in with your email and password, with Google, or with a passkey.
+          Signing in with Google does not connect Google Calendar.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -87,6 +88,8 @@ export function SignInMethodsCard() {
                   />
                 </>
               )}
+              <Separator />
+              <PasskeysMethod methods={data} />
             </>
           )}
         </QueryState>
@@ -153,8 +156,7 @@ function SetPasswordForm({ onSet }: { onSet: () => void }) {
       className="flex flex-col gap-3"
     >
       <p className="text-sm text-muted-foreground">
-        Your account has no password: you sign in with Google. Set one to log in
-        with your email too.
+        Your account has no password. Set one to log in with your email too.
       </p>
       <FieldGroup className="gap-3 sm:max-w-sm">
         <FormErrorAlert message={formError} />
@@ -217,7 +219,7 @@ function GoogleMethod({
   const addButton = useFocusAfterDisconnect(focusAddRef)
   const add = useStartGoogleSignIn("link")
   const remove = useRemoveGoogle()
-  const onlyWayIn = !methods.password
+  const onlyWayIn = !methods.password && methods.passkeys.length === 0
 
   return (
     <div className="flex flex-col items-start gap-3">
@@ -233,13 +235,17 @@ function GoogleMethod({
           </p>
           {onlyWayIn ? (
             <p className="text-sm text-muted-foreground">
-              Google is your only way to sign in. Set a password before you
-              remove it.
+              Google is your only way to sign in. Set a password or add a
+              passkey before you remove it.
             </p>
           ) : (
             <DisconnectButton
               service="Google sign-in"
-              description="This Google account will no longer sign you in. Your password still logs in."
+              description={
+                methods.password
+                  ? "This Google account will no longer sign you in. Your password still logs in."
+                  : "This Google account will no longer sign you in. Your passkeys still sign in."
+              }
               disconnect={remove}
               focusConnectRef={focusAddRef}
             />

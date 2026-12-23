@@ -36,6 +36,7 @@ _SEND_WITHIN = {
     MailKind.PASSWORD_CHANGED: timedelta(days=1),
     MailKind.GOOGLE_LINKED: timedelta(days=1),
     MailKind.PASSWORD_SET: timedelta(days=1),
+    MailKind.PASSKEY_ADDED: timedelta(days=1),
 }
 PURPOSE_OF = {
     MailKind.VERIFY_EMAIL: EmailTokenPurpose.VERIFY_EMAIL,

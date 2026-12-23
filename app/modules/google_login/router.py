@@ -18,6 +18,8 @@ from app.modules.google_login.schemas import (
     GoogleStart,
     SignInMethods,
 )
+from app.modules.passkeys import service as passkeys
+from app.modules.passkeys.schemas import PasskeyRead
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -60,11 +62,14 @@ def _google_down() -> HTTPException:
     return HTTPException(status_code=502, detail="Google did not answer as expected. Try again.")
 
 
-def _methods(user: User, login: GoogleLogin | None) -> SignInMethods:
+async def _methods(session: AsyncSession, user: User, login: GoogleLogin | None) -> SignInMethods:
     return SignInMethods(
         password=user.password_hash is not None,
         google=GoogleAccountRead(email=login.email, linked_at=login.linked_at) if login else None,
         google_available=settings.google_enabled,
+        passkeys=[
+            PasskeyRead.model_validate(p) for p in await passkeys.list_passkeys(session, user.id)
+        ],
     )
 
 
@@ -175,9 +180,9 @@ async def finish_google_login(
 async def read_sign_in_methods(
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ):
-    """Whether the user has a password, and the Google account that signs
-    them in, if any (#209)."""
-    return _methods(user, await service.get(session, user.id))
+    """Whether the user has a password, the Google account that signs them
+    in, if any (#209), and their passkeys (#211)."""
+    return await _methods(session, user, await service.get(session, user.id))
 
 
 @router.post(
@@ -249,7 +254,7 @@ async def finish_google_link(
     except service.GoogleError as exc:
         raise _google_down() from exc
     await session.commit()
-    return _methods(user, login)
+    return await _methods(session, user, login)
 
 
 @router.delete(
@@ -257,21 +262,26 @@ async def finish_google_link(
     status_code=204,
     response_class=Response,
     responses={
-        409: {"description": "The user has no password: set one first (code last_sign_in_method)"}
+        409: {
+            "description": (
+                "The user has no password and no passkey: set or add one first"
+                " (code last_sign_in_method)"
+            )
+        }
     },
 )
 async def unlink_google(
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ):
     """Stop the Google account from signing in (#209); nothing to do when
-    none is linked. Refused while the user has no password, so the account
-    keeps a way in."""
+    none is linked. Refused while the user has no password and no passkey
+    (#211), so the account keeps a way in."""
     try:
         await service.unlink(session, user)
     except service.LastSignInMethod as exc:
         raise ApiError(
             409,
-            "Set a password first: without Google you could not sign in.",
+            "Set a password or add a passkey first: without Google you could not sign in.",
             code="last_sign_in_method",
         ) from exc
     await session.commit()

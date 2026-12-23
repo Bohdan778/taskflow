@@ -275,8 +275,9 @@ describe("LoginPage", () => {
 
     await screen.findByRole("heading", { level: 1, name: "Login" })
     // "username" marks the sign-in identifier, so password managers pair it
-    // with the saved password (Chrome's recommendation for login forms).
-    expect(email()).toHaveAttribute("autocomplete", "username")
+    // with the saved password (Chrome's recommendation for login forms);
+    // "webauthn" offers passkeys among the suggestions too (#211).
+    expect(email()).toHaveAttribute("autocomplete", "username webauthn")
     expect(password()).toHaveAttribute("autocomplete", "current-password")
   })
 

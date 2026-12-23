@@ -632,7 +632,7 @@
           "auth"
         ],
         "summary": "Read Sign In Methods",
-        "description": "Whether the user has a password, and the Google account that signs\nthem in, if any (#209).",
+        "description": "Whether the user has a password, the Google account that signs them\nin, if any (#209), and their passkeys (#211).",
         "operationId": "read_sign_in_methods_api_v1_auth_sign_in_methods_get",
         "responses": {
           "200": {
@@ -758,14 +758,14 @@
           "auth"
         ],
         "summary": "Unlink Google",
-        "description": "Stop the Google account from signing in (#209); nothing to do when\nnone is linked. Refused while the user has no password, so the account\nkeeps a way in.",
+        "description": "Stop the Google account from signing in (#209); nothing to do when\nnone is linked. Refused while the user has no password and no passkey\n(#211), so the account keeps a way in.",
         "operationId": "unlink_google_api_v1_auth_google_link_delete",
         "responses": {
           "204": {
             "description": "Successful Response"
           },
           "409": {
-            "description": "The user has no password: set one first (code last_sign_in_method)"
+            "description": "The user has no password and no passkey: set or add one first (code last_sign_in_method)"
           }
         },
         "security": [
@@ -773,6 +773,269 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/auth/passkeys": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "List Passkeys",
+        "description": "The user's passkeys, oldest first (#211).",
+        "operationId": "list_passkeys_api_v1_auth_passkeys_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Passkeys Api V1 Auth Passkeys Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/register/options": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start Registration",
+        "description": "Start adding a passkey (#211): the options for\nnavigator.credentials.create and the ceremony to bring back within 5\nminutes. Counts against the user's limit for adding passkeys.",
+        "operationId": "start_registration_api_v1_auth_passkeys_register_options_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyStart"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user has the most passkeys allowed (code too_many_passkeys)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/register": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish Registration",
+        "description": "Add the passkey the browser made for the ceremony (#211): only for\nthe user who started it, once, and while their session lasts. The owner\ngets an email about it.",
+        "operationId": "finish_registration_api_v1_auth_passkeys_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The ceremony expired, was already used, or is another user's (code invalid_passkey_ceremony): start again; The passkey's answer does not hold up: not signed by it, made on another site, or without verifying the user (code passkey_refused)"
+          },
+          "409": {
+            "description": "This passkey was added already (code passkey_taken), or the user has the most passkeys allowed (code too_many_passkeys)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/passkeys/login/options": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start Login",
+        "description": "Start signing in with a passkey (#211): the options for\nnavigator.credentials.get, for any passkey of this site, and the\nceremony to bring back within 5 minutes. The login page asks for them\nwhen it opens, so that the browser offers passkeys in the email field.\nCounts against the client address's limit for starting passkey\nceremonies.",
+        "operationId": "start_login_api_v1_auth_passkeys_login_options_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyStart"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish Login",
+        "description": "Sign in with the passkey that answered the ceremony (#211): the same\ntoken as a password login. The user was verified on the device, so it\ncounts as two factors. Counts against the client address's login limit,\nas a password login does (#236).",
+        "operationId": "finish_login_api_v1_auth_passkeys_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The ceremony expired, was already used, or is another user's (code invalid_passkey_ceremony): start again; The passkey's answer does not hold up: not signed by it, made on another site, or without verifying the user (code passkey_refused)"
+          },
+          "401": {
+            "description": "No account has this passkey: it was removed, or added on another site (code unknown_passkey)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/{passkey_id}": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Remove Passkey",
+        "description": "Stop the passkey from signing in (#211). Refused while it is the\nuser's only way in. The passkey stays in the user's password manager or\nkey, which only they can delete there.",
+        "operationId": "remove_passkey_api_v1_auth_passkeys__passkey_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "passkey_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Passkey Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The user has no passkey with this id"
+          },
+          "409": {
+            "description": "It is the user's only way in: no password, Google sign-in or other passkey (code last_sign_in_method)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users/me": {
@@ -5874,6 +6137,122 @@
         "title": "NoteItemCreate",
         "description": "A note (#222). It has no task or project; in a project section it\nchanges nothing (spec 6.5)."
       },
+      "PasskeyLogin": {
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Ceremony"
+          },
+          "credential": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Credential"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "title": "PasskeyLogin"
+      },
+      "PasskeyRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "backed_up": {
+            "type": "boolean",
+            "title": "Backed Up"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "backed_up"
+        ],
+        "title": "PasskeyRead"
+      },
+      "PasskeyRegistration": {
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Ceremony"
+          },
+          "credential": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Credential"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "title": "PasskeyRegistration"
+      },
+      "PasskeyStart": {
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "title": "Ceremony"
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ceremony",
+          "options"
+        ],
+        "title": "PasskeyStart"
+      },
       "PasswordChange": {
         "properties": {
           "current_password": {
@@ -6676,13 +7055,21 @@
           "google_available": {
             "type": "boolean",
             "title": "Google Available"
+          },
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/PasskeyRead"
+            },
+            "type": "array",
+            "title": "Passkeys"
           }
         },
         "type": "object",
         "required": [
           "password",
           "google",
-          "google_available"
+          "google_available",
+          "passkeys"
         ],
         "title": "SignInMethods",
         "description": "How the user can sign in (Settings → Sign-in methods)."

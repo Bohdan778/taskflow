@@ -16,8 +16,10 @@ import {
   SubmitButton,
 } from "@/features/auth/form-parts"
 import { GoogleSignIn } from "@/features/auth/google-button"
+import { useGoogleSignInEnabled } from "@/features/auth/google-sign-in"
 import { safeFrom } from "@/features/auth/guest-only"
 import { useMailEnabled } from "@/features/auth/mail"
+import { PasskeySignIn } from "@/features/auth/passkey-sign-in"
 import { PasswordInput } from "@/features/auth/password-input"
 import { useAuthForm } from "@/features/auth/use-auth-form"
 import {
@@ -65,6 +67,7 @@ export function LoginPage() {
     passwordReset,
   } = loginStateFrom(location.state)
   const mailEnabled = useMailEnabled()
+  const googleEnabled = useGoogleSignInEnabled()
   const form = useAuthForm(
     { email: validateEmail, password: validateLoginPassword },
     { email: prefill }
@@ -135,7 +138,8 @@ export function LoginPage() {
             <FieldLabel htmlFor="email">Email</FieldLabel>
             <Input
               type="email"
-              autoComplete="username"
+              // "webauthn": the browser offers passkeys among the suggestions (#211).
+              autoComplete="username webauthn"
               {...form.field("email")}
             />
             <FieldError id="email-error">{form.errors.email}</FieldError>
@@ -168,6 +172,7 @@ export function LoginPage() {
             pendingLabel="Logging in…"
           />
           <GoogleSignIn from={from} />
+          <PasskeySignIn separator={!googleEnabled} />
         </FieldGroup>
       </form>
     </AuthCard>

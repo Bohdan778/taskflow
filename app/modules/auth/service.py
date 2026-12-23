@@ -7,7 +7,8 @@ Ending every session (a password change, logging out everywhere) also takes
 away what a stolen token could have set up beforehand (#313): the linked
 Telegram, a Telegram link not yet finished, the connected Google Calendar,
 whose sync would send the user's schedule to whoever connected it, and the
-Google account that signs in, if the user has a password (#209).
+Google account that signs in, if the user has a password (#209), and the
+passkeys, if a password or Google sign-in is left (#211).
 After committing, the caller gives up the Google access (give_up_google).
 
 EmailTaken is the users module's exception and WeakPassword that of the
@@ -37,6 +38,7 @@ from app.modules.integrations import service as integrations_service
 from app.modules.integrations.service import GoogleAccess
 from app.modules.mail import service as mail_service
 from app.modules.mail.messages import MailKind
+from app.modules.passkeys import service as passkeys
 from app.modules.telegram import service as telegram_service
 from app.modules.users import service as user_service
 from app.modules.users.models import User
@@ -284,9 +286,11 @@ async def give_up_google(session: AsyncSession, user_id: int, access: GoogleAcce
 async def _disconnect(session: AsyncSession, user_id: int) -> GoogleAccess | None:
     """Only after the token version went up: a request whose session was
     ended meanwhile (SessionEnded) disconnects nothing. Google sign-in goes
-    too, unless the user has no password (#209)."""
+    too, unless the user has no password (#209), and then the passkeys,
+    unless no password or Google sign-in is left (#211)."""
     await telegram_service.unlink(session, user_id)
     await google_login.forget_after_sessions_end(session, user_id)
+    await passkeys.forget_after_sessions_end(session, user_id)
     return await integrations_service.forget_google(session, user_id)
 
 
