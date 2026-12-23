@@ -132,8 +132,14 @@ async def link_account(
     chat_id: int,
     username: str | None,
 ) -> LinkOutcome:
-    """Link the Telegram user to the token's user, using the token up.
+    """Link the Telegram user to the token's user, using the token up. The
+    owner gets an email about it (#401), if their address is confirmed.
     Does not commit."""
+    # Here, not at the top: mail.service imports notifications, which import
+    # the bot, which imports this module.
+    from app.modules.mail import service as mail_service
+    from app.modules.mail.messages import MailKind
+
     user_id = await session.scalar(
         delete(TelegramLinkToken)
         .where(
@@ -169,8 +175,14 @@ async def link_account(
         .values(user_id=user_id, **values)
         .on_conflict_do_update(index_elements=[TelegramAccount.user_id], set_=values)
     )
-    email = await session.scalar(select(User.email).where(User.id == user_id))
-    return LinkOutcome(LinkResult.MOVED if moved_from is not None else LinkResult.LINKED, email)
+    owner = (
+        await session.execute(select(User.email, User.email_verified_at).where(User.id == user_id))
+    ).one()
+    if owner.email_verified_at is not None:  # an unconfirmed one may be a stranger's
+        await mail_service.queue(session, user_id, MailKind.TELEGRAM_LINKED)
+    return LinkOutcome(
+        LinkResult.MOVED if moved_from is not None else LinkResult.LINKED, owner.email
+    )
 
 
 async def try_lock_polling(connection: AsyncConnection, bot_id: int) -> bool:

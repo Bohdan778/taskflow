@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import settings
+from app.modules.mail.messages import MailKind, build
 from app.modules.telegram import bot, service
 from app.modules.telegram.service import LinkResult
 from app.modules.users.models import User
@@ -467,6 +468,89 @@ async def test_requires_auth(client, method, path):
     r = await client.request(method, path)
 
     assert r.status_code == 401, r.text
+
+
+# --- the email to the owner (#401) -------------------------------------------
+
+
+async def _confirm_email(db_engine, *users) -> None:
+    for u in users:
+        await _sql(
+            db_engine, "UPDATE users SET email_verified_at = now() WHERE id = :id", id=u["id"]
+        )
+
+
+async def _emailed(db_engine) -> list[int]:
+    """Whom an email about a linked Telegram is stored for, in order."""
+    rows = await _sql(
+        db_engine,
+        "SELECT user_id FROM notifications WHERE type = 'email.telegram_linked' ORDER BY id",
+    )
+    return [r.user_id for r in rows]
+
+
+async def test_the_owner_hears_of_a_linked_telegram(sessions, db_engine, user, mail_server):
+    await _confirm_email(db_engine, user)
+    token = await _token(sessions, user["id"])
+    assert await _emailed(db_engine) == []  # nothing is linked yet
+
+    await _link(sessions, token)
+
+    assert await _emailed(db_engine) == [user["id"]]
+
+
+async def test_the_owner_hears_of_a_replaced_telegram(sessions, db_engine, user, mail_server):
+    await _confirm_email(db_engine, user)
+    await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=777)
+
+    await _link(sessions, await _token(sessions, user["id"]), telegram_user_id=888)
+
+    assert await _emailed(db_engine) == [user["id"]] * 2
+
+
+async def test_a_moved_telegram_tells_its_new_account(
+    sessions, db_engine, user, other_user, mail_server
+):
+    await _link(sessions, await _token(sessions, user["id"]))
+    await _confirm_email(db_engine, user, other_user)
+
+    assert await _link(sessions, await _token(sessions, other_user["id"])) == LinkResult.MOVED
+
+    assert await _emailed(db_engine) == [other_user["id"]]
+
+
+async def test_an_unconfirmed_address_hears_nothing(sessions, db_engine, user, mail_server):
+    assert await _link(sessions, await _token(sessions, user["id"])) == LinkResult.LINKED
+
+    assert await _emailed(db_engine) == []
+
+
+async def test_an_expired_link_sends_nothing(sessions, db_engine, user, mail_server):
+    await _confirm_email(db_engine, user)
+    token = await _token(sessions, user["id"])
+    await _sql(db_engine, "UPDATE telegram_link_tokens SET expires_at = now()")
+
+    assert await _link(sessions, token) == LinkResult.INVALID
+
+    assert await _emailed(db_engine) == []
+
+
+async def test_linking_works_without_emails(sessions, db_engine, user):
+    await _confirm_email(db_engine, user)
+
+    assert await _link(sessions, await _token(sessions, user["id"])) == LinkResult.LINKED
+
+    assert await _emailed(db_engine) == []
+
+
+def test_the_telegram_email_says_how_to_undo_it():
+    message = build(MailKind.TELEGRAM_LINKED, "user@example.com")
+
+    assert message["Subject"] == "Telegram was connected to your TaskFlow account"
+    text_ = message.get_content()
+    assert "A Telegram account can now sign in" in text_
+    assert f"{settings.APP_URL}/forgot-password" in text_
+    assert "disconnects Telegram" in text_
 
 
 # --- bot -------------------------------------------------------------------
