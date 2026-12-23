@@ -361,6 +361,7 @@ import {
   readViewport,
   storeViewport,
 } from "@/features/canvas/viewport"
+import { panWithLeft, useSpaceHeld } from "@/features/canvas/space-pan"
 import { useViewGestures } from "@/features/canvas/view-gestures"
 import {
   useBoardTasks,
@@ -1292,6 +1293,48 @@ function Placer({
         {hint}
       </p>
     </div>
+  )
+}
+
+/**
+ * While Space is held on the canvas (#408): a hand over it, above the
+ * tools' layers and the items, under React Flow's panels. The left button
+ * drags the view there (panWithLeft), the wheel and the middle button do
+ * as under a tool (passViewGestures); nothing under it is drawn, erased,
+ * selected or moved. Space's release takes it off, and the tool that was
+ * on is there again with its cursor.
+ */
+function SpaceHand({
+  scope,
+  on,
+}: {
+  scope: RefObject<HTMLElement | null>
+  /** Off in the view without editing (#227): a drag pans there anyway. */
+  on: boolean
+}) {
+  return useSpaceHeld(scope, on) ? <HandLayer /> : null
+}
+
+function HandLayer() {
+  const box = useRef<HTMLDivElement>(null)
+  const [grabbing, setGrabbing] = useState(false)
+  useViewGestures(box)
+  useEffect(() => {
+    const element = box.current
+    return element ? panWithLeft(element, setGrabbing) : undefined
+  }, [])
+  return (
+    <div
+      ref={box}
+      data-testid="hand-layer"
+      aria-hidden="true"
+      // As FrameDrawer: above the nodes (4), under React Flow's panels (5);
+      // after the tools' layers, so over them.
+      className={cn(
+        "absolute inset-0 z-[4] touch-none select-none",
+        grabbing ? "cursor-grabbing" : "cursor-grab"
+      )}
+    />
   )
 }
 
@@ -5194,6 +5237,10 @@ function Editor({
             panOnDrag={viewOnly ? true : [1]}
             selectionKeyCode={null}
             multiSelectionKeyCode="Shift"
+            // Space + the left button pans under every tool (#408), with
+            // SpaceHand: React Flow's own Space pans only on the empty pane,
+            // and a card pressed would still move.
+            panActivationKeyCode={null}
             // React Flow would listen on the whole page: a key pressed in the
             // task's details or the panel would take cards off behind them.
             // onKeyDown on the pane handles Delete and Backspace instead.
@@ -5273,6 +5320,7 @@ function Editor({
                 }
               />
             )}
+            <SpaceHand scope={paneRef} on={!viewOnly} />
             {quick && (
               <ViewportPortal>
                 <QuickCreateField

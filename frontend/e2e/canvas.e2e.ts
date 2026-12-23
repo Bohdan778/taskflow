@@ -1063,6 +1063,142 @@ test("the wheel and the middle button move the view under every tool", async ({
   await snap(page, testInfo, "canvas-view-under-tools")
 })
 
+test("Space and the left button move the view under Select and the pen", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E Space pan", testInfo) },
+    token: auth,
+  })
+  // One item from the start, as above: the first item drawn on an empty
+  // canvas would move the view.
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: {
+      items: {
+        create: [
+          {
+            client_id: crypto.randomUUID(),
+            kind: "shape",
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 100,
+            z: 1,
+            data: { shape: "rectangle", text: "" },
+          },
+        ],
+      },
+    },
+  })
+  await page.goto(`/canvas/${canvas.id}`)
+  const rectangle = page.getByRole("group", { name: "Rectangle" })
+  await expect(rectangle).toBeVisible()
+  const tools = page.getByRole("toolbar", { name: "Tools" })
+  const hand = page.getByTestId("hand-layer")
+  const minimap = page.getByRole("button", { name: "Minimap", exact: true })
+  const scrollTop = () =>
+    page.evaluate(
+      () =>
+        (
+          globalThis as unknown as {
+            document: { scrollingElement: { scrollTop: number } }
+          }
+        ).document.scrollingElement.scrollTop
+    )
+
+  // Where the focus is while Space is held: on the canvas (the usual
+  // case, where the page must not scroll), and on a button whose press
+  // would show (Space's release after a drag must not press it).
+  const runs = [
+    ["Select", "canvas"],
+    ["Pen", "minimap button"],
+  ] as const
+  for (const [name, focus] of runs) {
+    await tools.getByRole("button", { name, exact: true }).click()
+    if (focus === "canvas") await page.locator(".canvas-editor").focus()
+    else await minimap.focus()
+    const minimapShown = await minimap.getAttribute("aria-pressed")
+    const scrolled = await scrollTop()
+    // The drag starts on the rectangle: with Select it would move it.
+    const from = await middle(rectangle)
+    await page.mouse.move(from.x, from.y)
+    const start = await view(page)
+
+    await page.keyboard.down("Space")
+    await expect(hand).toBeVisible()
+    await expect(hand, `${name}: Space held`).toHaveCSS("cursor", "grab")
+    await page.mouse.down()
+    await expect(hand, `${name}: dragging`).toHaveCSS("cursor", "grabbing")
+    for (let step = 1; step <= 8; step++) {
+      await page.mouse.move(from.x + step * 10, from.y + step * 5)
+    }
+    await page.mouse.up()
+    await expect(hand, `${name}: let go`).toHaveCSS("cursor", "grab")
+    await page.keyboard.up("Space")
+    await expect(hand).toHaveCount(0)
+
+    const moved = await view(page)
+    expect(moved.x - start.x, `${name}: Space drag`).toBeCloseTo(80, 0)
+    expect(moved.y - start.y, `${name}: Space drag`).toBeCloseTo(40, 0)
+    expect(moved.zoom).toBe(start.zoom)
+    // The rectangle went with the view, not on its own.
+    const to = await middle(rectangle)
+    expect(to.x - from.x, `${name}: rectangle`).toBeCloseTo(80, 0)
+    expect(to.y - from.y, `${name}: rectangle`).toBeCloseTo(40, 0)
+    // The tool is the same, the focused button was not pressed, the page
+    // did not scroll, and nothing got selected or drawn.
+    await expect(
+      tools.getByRole("button", { name, exact: true })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect(minimap).toHaveAttribute("aria-pressed", minimapShown!)
+    expect(await scrollTop(), `${name}: page scroll`).toBe(scrolled)
+    await expect(page.getByText(/selected$/)).toHaveCount(0)
+    await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(0)
+  }
+
+  // Space let go mid-drag with the pen: the view stops following the
+  // pointer, and the rest of the press draws nothing.
+  const from = await middle(rectangle)
+  await page.mouse.move(from.x, from.y)
+  const start = await view(page)
+  await page.keyboard.down("Space")
+  await expect(hand).toBeVisible()
+  await page.mouse.down()
+  for (let step = 1; step <= 4; step++) {
+    await page.mouse.move(from.x + step * 10, from.y)
+  }
+  await page.keyboard.up("Space")
+  await expect(hand).toHaveCount(0)
+  for (let step = 5; step <= 8; step++) {
+    await page.mouse.move(from.x + step * 10, from.y + step * 5)
+  }
+  await page.mouse.up()
+  const moved = await view(page)
+  expect(moved.x - start.x, "pen: Space let go mid-drag").toBeCloseTo(40, 0)
+  expect(moved.y - start.y, "pen: Space let go mid-drag").toBeCloseTo(0, 0)
+  await expect(
+    tools.getByRole("button", { name: "Pen", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(0)
+
+  // The server has only the rectangle, where it was, once nothing waits
+  // to be saved.
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  const kept = await api<{ items: { kind: string; x: number; y: number }[] }>(
+    `/canvases/${canvas.id}`,
+    { token: auth }
+  )
+  expect(kept.items.map((i) => [i.kind, i.x, i.y])).toEqual([["shape", 0, 0]])
+
+  // The hand, for the screenshots in both themes.
+  await page.keyboard.down("Space")
+  await expect(hand).toBeVisible()
+  await snap(page, testInfo, "canvas-space-pan")
+  await page.keyboard.up("Space")
+})
+
 test("a canvas opened empty keeps its view when the first item is drawn", async ({
   page,
 }, testInfo) => {
