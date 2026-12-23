@@ -78,8 +78,9 @@ async def start_registration(
     two-step login on, takes the password or a code (#395): a passkey signs
     in without the code, so a stolen token alone must not add one."""
     await rate_limit.hit((rate_limit.passkey_register_per_user(), str(user.id)))
-    await confirmation.confirm_new_way_in(session, user, data)
     try:
+        await service.check_room(session, user.id)
+        await confirmation.confirm_new_way_in(session, user, data)
         started = await service.start_registration(session, user)
     except service.TooManyPasskeys as exc:
         raise _too_many() from exc

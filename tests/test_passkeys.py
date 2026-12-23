@@ -606,3 +606,20 @@ async def test_a_passkey_added_after_every_session_ended_keeps_the_user_handle(c
 
     assert unb64(started["options"]["user"]["id"]) == first.user_handle
     assert started["options"]["excludeCredentials"] == []
+
+
+async def test_at_the_most_passkeys_no_code_is_asked_for_nothing(client, user, monkeypatch):
+    """With two-step login on (#395), the limit is said before the password
+    or a code is taken: a code used up for a 409 would be lost."""
+    from tests.google_fake import KEY
+    from tests.test_mfa import _enable, _pending, _verify
+
+    monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", KEY)
+    enabled = await _enable(client, user)
+    monkeypatch.setattr(service, "MAX_PASSKEYS", 0)
+    url = f"{API}/auth/passkeys/register/options"
+    r = await client.post(url, headers=user["headers"], json={"code": enabled["codes"][5]})
+    assert r.json()["error"]["code"] == "too_many_passkeys"
+    r = await client.post(url, headers=user["headers"])
+    assert r.json()["error"]["code"] == "too_many_passkeys"
+    assert (await _verify(client, await _pending(client), enabled["codes"][5])).status_code == 200
