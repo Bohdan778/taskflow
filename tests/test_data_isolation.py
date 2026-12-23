@@ -406,6 +406,8 @@ PUBLIC_PATHS = {
     for name in (
         "register",
         "login",
+        # Sign-ins take no token: the Mini App's (#204) proves who it is by initData.
+        "telegram",
         # Opened from an email's link, maybe in another browser (#208).
         "mail-status",
         "verify-email",

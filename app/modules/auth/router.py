@@ -15,6 +15,7 @@ from app.modules.auth.schemas import (
     PasswordChange,
     PasswordReset,
     PasswordResetRequest,
+    TelegramLogin,
     Token,
     UserCreate,
     UserLogin,
@@ -93,6 +94,42 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
         (rate_limit.login_per_email_and_ip(), pair),
         remember=(rate_limit.login_known_pair(), pair),
     )
+    return Token(access_token=access_token)
+
+
+@router.post(
+    "/telegram",
+    response_model=Token,
+    responses={
+        401: {"description": "initData is not Telegram's or too old (code invalid_init_data)"},
+        403: {"description": "This Telegram is linked to no account (code telegram_not_linked)"},
+        503: {"description": "This server has no Telegram bot configured"},
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
+)
+async def telegram_login(
+    data: TelegramLogin, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Sign in from the Telegram Mini App (#204) with its initData, which
+    Telegram signs with the bot's token, made at most
+    TELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to
+    that Telegram in Settings. Every attempt counts against the client
+    address's login limit, the password login's too (#236)."""
+    if not settings.telegram_enabled:
+        raise HTTPException(status_code=503, detail="Telegram bot is not configured")
+    await rate_limit.hit((rate_limit.login_per_ip(), rate_limit.client_ip(request)))
+    try:
+        access_token = await auth_service.telegram_login(session, data.init_data)
+    except auth_service.InvalidInitData as e:
+        raise ApiError(
+            401, "Telegram sign-in data is invalid or expired", code="invalid_init_data"
+        ) from e
+    except auth_service.TelegramNotLinked as e:
+        raise ApiError(
+            403,
+            "This Telegram account is not linked to TaskFlow. Link it in Settings → Telegram.",
+            code="telegram_not_linked",
+        ) from e
     return Token(access_token=access_token)
 
 
