@@ -208,6 +208,16 @@ async def _user_handle(session: AsyncSession, user_id: int) -> bytes:
     return handle
 
 
+async def check_room(session: AsyncSession, user_id: int) -> None:
+    """Raise TooManyPasskeys when the user has MAX_PASSKEYS: said before
+    the password or a code is asked for (#395)."""
+    count = await session.scalar(
+        select(func.count()).select_from(Passkey).where(Passkey.user_id == user_id)
+    )
+    if (count or 0) >= MAX_PASSKEYS:
+        raise TooManyPasskeys
+
+
 async def start_registration(session: AsyncSession, user: User) -> Started:
     """Options to add a passkey to this user. The passkeys the user has are
     listed, so a device that keeps one of them says so instead of adding

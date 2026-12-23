@@ -18,6 +18,11 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { isAlreadyOnDevice, passkeysSupported } from "@/features/auth/passkeys"
+import { useMfaStatus } from "@/features/settings/mfa-api"
+import {
+  MfaConfirmForm,
+  needsConfirmation,
+} from "@/features/settings/mfa-confirm-form"
 import {
   type Passkey,
   type SignInMethods,
@@ -66,6 +71,8 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
   const [name, setName] = useState("")
   const [added, setAdded] = useState<string | null>(null)
   const add = useAddPasskey()
+  const mfaOn = useMfaStatus().data?.enabled === true
+  const [confirming, setConfirming] = useState(false)
   const supported = passkeysSupported()
   const otherWayIn = methods.password || methods.google !== null
   // A removed passkey's row goes with its dialog, and focus would fall to
@@ -79,16 +86,31 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
     addButton.current?.focus()
   }, [count])
 
+  function onAdded(passkey: Passkey | null) {
+    setConfirming(false)
+    if (!passkey) return
+    setName("")
+    setAdded(`${passkey.name} added. You can sign in with it now.`)
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     setAdded(null)
-    add.mutate(name, {
-      onSuccess: (passkey) => {
-        if (!passkey) return
-        setName("")
-        setAdded(`${passkey.name} added. You can sign in with it now.`)
-      },
-    })
+    // With two-step login on, the password or a code first (#395).
+    if (mfaOn) {
+      add.reset()
+      setConfirming(true)
+      return
+    }
+    add.mutate(
+      { name },
+      {
+        onSuccess: onAdded,
+        onError: (error) => {
+          if (needsConfirmation(error)) setConfirming(true)
+        },
+      }
+    )
   }
 
   return (
@@ -111,7 +133,27 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
           ))}
         </ul>
       )}
-      {supported ? (
+      {supported && confirming ? (
+        <MfaConfirmForm
+          id="passkey_confirm"
+          codeDescription="A backup code is used up even if you then cancel adding."
+          label="Confirm adding a passkey"
+          intro="Two-step login is on, so adding a passkey takes your password or a code. The passkey then signs you in without the code."
+          submitLabel="Add a passkey"
+          pendingLabel="Adding…"
+          pending={add.isPending}
+          confirm={(confirm, onError) =>
+            add.mutate({ name, confirm }, { onSuccess: onAdded, onError })
+          }
+          // The browser's errors, and the server's after the check, show
+          // below as without two-step login.
+          onOtherError={() => setConfirming(false)}
+          onCancel={() => {
+            add.reset()
+            setConfirming(false)
+          }}
+        />
+      ) : supported ? (
         <form
           onSubmit={onSubmit}
           aria-label="Add a passkey"
@@ -147,7 +189,7 @@ export function PasskeysMethod({ methods }: { methods: SignInMethods }) {
           This browser cannot make passkeys.
         </p>
       )}
-      {add.isError && (
+      {add.isError && !confirming && (
         <Alert variant="destructive">
           <AlertTitle>{addError(add.error)}</AlertTitle>
         </Alert>

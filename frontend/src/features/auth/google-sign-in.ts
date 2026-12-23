@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
-import { api } from "@/lib/api"
+import { api, type components } from "@/lib/api"
 import { leaveTo } from "@/lib/leave-to"
 
 export const googleStatusQueryKey = ["auth", "google-status"] as const
@@ -88,11 +88,20 @@ export function forgetGoogleSignIn() {
  */
 export function useStartGoogleSignIn(purpose: GooglePurpose) {
   return useMutation({
-    mutationFn: async (options: { from?: string | null } = {}) => {
+    mutationFn: async (
+      options: {
+        from?: string | null
+        /** Adding from Settings with two-step login on (#395). */
+        confirm?: components["schemas"]["MfaNewWayIn"]
+      } = {}
+    ) => {
       const { data } =
         purpose === "login"
           ? await api.POST("/api/v1/auth/google/authorize")
-          : await api.POST("/api/v1/auth/google/link/authorize")
+          : await api.POST(
+              "/api/v1/auth/google/link/authorize",
+              options.confirm ? { body: options.confirm } : {}
+            )
       keep({
         purpose,
         binding: data!.binding,

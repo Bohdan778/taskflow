@@ -1,6 +1,6 @@
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rate_limit
@@ -18,6 +18,8 @@ from app.modules.google_login.schemas import (
     GoogleStart,
     SignInMethods,
 )
+from app.modules.mfa import confirmation
+from app.modules.mfa.schemas import MfaNewWayIn
 from app.modules.passkeys import service as passkeys
 from app.modules.passkeys.schemas import PasskeyRead
 from app.modules.users.models import User
@@ -188,14 +190,30 @@ async def read_sign_in_methods(
 @router.post(
     "/google/link/authorize",
     response_model=GoogleStart,
-    responses={**_NOT_CONFIGURED, **rate_limit.TOO_MANY_REQUESTS},
+    responses={
+        **confirmation.NEW_WAY_IN,
+        503: {
+            "description": (
+                "This server has no Google client configured, or cannot read the app's"
+                " secret to check a code (code mfa_unavailable)"
+            )
+        },
+    },
 )
-async def authorize_google_link(user: User = Depends(get_current_user)):
+async def authorize_google_link(
+    data: Annotated[MfaNewWayIn | None, Body()] = None,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
     """From Settings: start adding a Google account to sign in with (#209).
     Google returns to the same page as a sign-in. Counts against the user's
-    limit for connecting Google, the calendar's too (#236)."""
+    limit for connecting Google, the calendar's too (#236). With two-step
+    login on, takes the password or a code (#395): Google signs in without
+    the code, so a stolen token alone must not add the thief's account."""
     _require_google()
     await rate_limit.hit((rate_limit.google_per_user(), str(user.id)))
+    await confirmation.confirm_new_way_in(session, user, data)
+    await session.commit()  # a backup code that confirmed is used up
     started = service.start(service.LINK, user.id)
     return GoogleStart(url=started.url, binding=started.binding)
 

@@ -675,8 +675,25 @@
           "auth"
         ],
         "summary": "Authorize Google Link",
-        "description": "From Settings: start adding a Google account to sign in with (#209).\nGoogle returns to the same page as a sign-in. Counts against the user's\nlimit for connecting Google, the calendar's too (#236).",
+        "description": "From Settings: start adding a Google account to sign in with (#209).\nGoogle returns to the same page as a sign-in. Counts against the user's\nlimit for connecting Google, the calendar's too (#236). With two-step\nlogin on, takes the password or a code (#395): Google signs in without\nthe code, so a stolen token alone must not add the thief's account.",
         "operationId": "authorize_google_link_api_v1_auth_google_link_authorize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MfaNewWayIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -688,8 +705,14 @@
               }
             }
           },
+          "400": {
+            "description": "The password is wrong (code wrong_password) or the code (wrong_code)"
+          },
+          "403": {
+            "description": "Two-step login is on: send the password or a code of the app, or a backup code (code mfa_confirmation_required)"
+          },
           "503": {
-            "description": "This server has no Google client configured"
+            "description": "This server has no Google client configured, or cannot read the app's secret to check a code (code mfa_unavailable)"
           },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
@@ -697,6 +720,16 @@
               "Retry-After": {
                 "schema": {
                   "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -828,8 +861,25 @@
           "auth"
         ],
         "summary": "Start Registration",
-        "description": "Start adding a passkey (#211): the options for\nnavigator.credentials.create and the ceremony to bring back within 5\nminutes. Counts against the user's limit for adding passkeys.",
+        "description": "Start adding a passkey (#211): the options for\nnavigator.credentials.create and the ceremony to bring back within 5\nminutes. Counts against the user's limit for adding passkeys. With\ntwo-step login on, takes the password or a code (#395): a passkey signs\nin without the code, so a stolen token alone must not add one.",
         "operationId": "start_registration_api_v1_auth_passkeys_register_options_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MfaNewWayIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -841,8 +891,14 @@
               }
             }
           },
-          "409": {
-            "description": "The user has the most passkeys allowed (code too_many_passkeys)"
+          "400": {
+            "description": "The password is wrong (code wrong_password) or the code (wrong_code)"
+          },
+          "403": {
+            "description": "Two-step login is on: send the password or a code of the app, or a backup code (code mfa_confirmation_required)"
+          },
+          "503": {
+            "description": "The server cannot read the app's secret: CREDENTIALS_ENCRYPTION_KEY is missing or changed (code mfa_unavailable). Nothing is counted."
           },
           "429": {
             "description": "Too many attempts: wait the seconds in the Retry-After header",
@@ -850,6 +906,19 @@
               "Retry-After": {
                 "schema": {
                   "type": "integer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user has the most passkeys allowed (code too_many_passkeys)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -6591,6 +6660,38 @@
           "code"
         ],
         "title": "MfaEnable"
+      },
+      "MfaNewWayIn": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "title": "MfaNewWayIn",
+        "description": "Before adding a passkey or a Google account with two-step login on\n(#395): the password, or a code of the app or a backup code. At most\none; with it off, neither is needed."
       },
       "MfaPendingLogin": {
         "properties": {
