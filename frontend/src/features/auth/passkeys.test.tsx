@@ -223,6 +223,87 @@ describe("Sign in with a passkey", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows nothing when the email field's request cannot start", async () => {
+    conditional = true
+    const fetchMock = stubApi({
+      "POST /api/v1/auth/passkeys/login/options": () =>
+        apiError(429, "rate_limited", "Too many requests."),
+      "GET /api/v1/auth/google/status": () => json(200, { enabled: false }),
+    })
+    renderApp("/login")
+
+    await waitFor(() =>
+      expect(
+        requestsTo(fetchMock, "POST /api/v1/auth/passkeys/login/options")
+      ).toHaveLength(1)
+    )
+    await screen.findByRole("button", { name: "Sign in with a passkey" })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(credentials.get).not.toHaveBeenCalled()
+  })
+
+  it("the button closes the email field's request before opening its own", async () => {
+    conditional = true
+    credentials.get.mockImplementation(
+      ({ signal, mediation }: { signal: AbortSignal; mediation: string }) =>
+        mediation === "conditional"
+          ? new Promise((_, reject) =>
+              signal.addEventListener("abort", () =>
+                reject(new DOMException("aborted", "AbortError"))
+              )
+            )
+          : Promise.resolve(asserted())
+    )
+    stubApi({
+      "POST /api/v1/auth/passkeys/login/options": loginOptions,
+      "POST /api/v1/auth/passkeys/login": () =>
+        json(200, { access_token: "tok-button", token_type: "bearer" }),
+      "GET /api/v1/auth/google/status": () => json(200, { enabled: false }),
+      "GET /api/v1/users/me": () => json(200, testUser),
+    })
+    renderApp("/login")
+    await waitFor(() => expect(credentials.get).toHaveBeenCalledTimes(1))
+    const autofillSignal: AbortSignal = credentials.get.mock.calls[0][0].signal
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign in with a passkey" })
+    )
+
+    await waitFor(() => expect(tokenStore.getToken()).toBe("tok-button"))
+    expect(autofillSignal.aborted).toBe(true)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("tells the password manager about a passkey no account has", async () => {
+    const signalUnknownCredential = vi.fn(async () => {})
+    vi.stubGlobal(
+      "PublicKeyCredential",
+      Object.assign(FakeCredential, {
+        isConditionalMediationAvailable: async () => false,
+        signalUnknownCredential,
+      })
+    )
+    credentials.get.mockResolvedValue(asserted())
+    stubApi({
+      "POST /api/v1/auth/passkeys/login/options": loginOptions,
+      "POST /api/v1/auth/passkeys/login": () =>
+        apiError(401, "unknown_passkey", "This passkey does not sign in."),
+      "GET /api/v1/auth/google/status": () => json(200, { enabled: false }),
+    })
+    renderApp("/login")
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign in with a passkey" })
+    )
+
+    await waitFor(() =>
+      expect(signalUnknownCredential).toHaveBeenCalledWith({
+        rpId: "localhost",
+        credentialId: "Y3JlZA",
+      })
+    )
+  })
+
   it("is not offered in a browser without passkeys", async () => {
     vi.stubGlobal("PublicKeyCredential", undefined)
     stubApi({

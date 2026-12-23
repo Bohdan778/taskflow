@@ -1,4 +1,4 @@
-import { api, type components } from "@/lib/api"
+import { api, ApiError, type components } from "@/lib/api"
 
 /**
  * Passkeys in the browser (#211): turning the server's options, whose binary
@@ -155,14 +155,37 @@ export async function startPasskeyLogin(signal?: AbortSignal) {
 }
 
 /**
+ * Tells the password manager that this site no longer knows the passkey,
+ * so it stops offering it (Chrome 132+, Safari 26; elsewhere nothing).
+ */
+async function forgetUnknown(rpId: unknown, credentialId: string) {
+  const signal = (
+    PublicKeyCredential as unknown as {
+      signalUnknownCredential?: (options: {
+        rpId: string
+        credentialId: string
+      }) => Promise<void>
+    }
+  ).signalUnknownCredential
+  if (typeof signal !== "function" || typeof rpId !== "string") return
+  try {
+    await signal.call(PublicKeyCredential, { rpId, credentialId })
+  } catch {
+    // Only a hint to the password manager.
+  }
+}
+
+/**
  * Signs in with a passkey: asks the browser for one and sends its answer.
  * With "conditional" the browser waits until the user picks a passkey from
- * the email field's suggestions, until `signal` aborts it. Gives the access
- * token, or null when the user picked none.
+ * the email field's suggestions, until `signal` aborts it. `onPicked` runs
+ * once the user picked one, before its answer goes to the server. Gives the
+ * access token, or null when the user picked none.
  */
 export async function signInWithPasskey(
   mediation: "conditional" | "optional",
-  signal: AbortSignal
+  signal: AbortSignal,
+  onPicked?: () => void
 ): Promise<string | null> {
   const started = await startPasskeyLogin(signal)
   let credential: Credential | null
@@ -177,12 +200,20 @@ export async function signInWithPasskey(
     throw error
   }
   if (!(credential instanceof PublicKeyCredential)) return null
-  const { data } = await api.POST("/api/v1/auth/passkeys/login", {
-    body: {
-      ceremony: started.ceremony,
-      credential: authenticationJson(credential),
-    },
-    signal,
-  })
-  return data!.access_token
+  onPicked?.()
+  try {
+    const { data } = await api.POST("/api/v1/auth/passkeys/login", {
+      body: {
+        ceremony: started.ceremony,
+        credential: authenticationJson(credential),
+      },
+      signal,
+    })
+    return data!.access_token
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "unknown_passkey") {
+      await forgetUnknown(started.options.rpId, credential.id)
+    }
+    throw error
+  }
 }

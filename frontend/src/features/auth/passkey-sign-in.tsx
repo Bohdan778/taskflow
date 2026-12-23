@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { FormErrorAlert } from "@/features/auth/form-parts"
 import {
   autofillSupported,
+  isCancelled,
   passkeysSupported,
   signInWithPasskey,
 } from "@/features/auth/passkeys"
@@ -56,51 +57,70 @@ export function PasskeySignIn({ separator }: { separator: boolean }) {
   const [supported] = useState(passkeysSupported)
   const [error, setError] = useState<string | null>(null)
   const autofill = useRef<AbortController | null>(null)
+  const renew = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const buttonRequest = useRef<AbortController | null>(null)
   const [round, setRound] = useState(0)
 
   // The email field's suggestions: one request waits until the user picks a
   // passkey there, the button aborts it, and it is made again afterwards.
+  // It is the browser's offer, not the user's ask: until a passkey is picked
+  // its failures (offline, a limit) show nothing.
   useEffect(() => {
     if (!supported) return
     const controller = new AbortController()
     autofill.current = controller
-    let renew: ReturnType<typeof setTimeout> | undefined
+    let picked = false
     void (async () => {
       if (!(await autofillSupported()) || controller.signal.aborted) return
-      renew = setTimeout(() => {
+      renew.current = setTimeout(() => {
         controller.abort()
         setRound((n) => n + 1)
       }, AUTOFILL_RENEW_MS)
       try {
-        const token = await signInWithPasskey("conditional", controller.signal)
+        const token = await signInWithPasskey(
+          "conditional",
+          controller.signal,
+          () => {
+            // A sign-in under way is not cut off by the renewal.
+            picked = true
+            clearTimeout(renew.current)
+          }
+        )
         if (token) tokenStore.setToken(token)
       } catch (caught) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || !picked) return
         setError(messageFor(caught))
         // After a passkey the server refused, the field offers passkeys again.
-        // Not after a failure with no passkey picked (offline, a limit), which
-        // would only repeat at once.
         if (caught instanceof ApiError && AFTER_A_PICK.has(caught.code)) {
           setRound((n) => n + 1)
         }
       }
     })()
     return () => {
-      clearTimeout(renew)
+      clearTimeout(renew.current)
       controller.abort()
     }
   }, [supported, round])
 
+  // Leaving the page closes the browser's dialog of the button too.
+  useEffect(() => () => buttonRequest.current?.abort(), [])
+
   const button = useMutation({
     mutationFn: async () => {
+      clearTimeout(renew.current)
       autofill.current?.abort()
-      return signInWithPasskey("optional", new AbortController().signal)
+      const controller = new AbortController()
+      buttonRequest.current = controller
+      return signInWithPasskey("optional", controller.signal)
     },
     onMutate: () => setError(null),
     onSuccess: (token) => {
       if (token) tokenStore.setToken(token)
     },
-    onError: (caught) => setError(messageFor(caught)),
+    onError: (caught) => {
+      if (isCancelled(caught)) return
+      setError(messageFor(caught))
+    },
     onSettled: () => setRound((n) => n + 1),
   })
 
