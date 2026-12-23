@@ -135,15 +135,20 @@ describe("Telegram card", () => {
     expect(within(region).getByText(SIGN_IN_NOTE)).toBeInTheDocument()
   })
 
-  it("says nothing of signing in when there is no bot to connect", async () => {
-    stubTelegram({ ...notLinked, available: false })
-    const region = await renderSettings()
+  // Without a bot the server refuses POST /auth/telegram (503), linked or not.
+  it.each([
+    ["not linked", notLinked, "The Telegram bot is not set up on this server."],
+    ["linked earlier", linked("someone"), "Connected as @someone"],
+  ])(
+    "says nothing of signing in without a bot, %s",
+    async (_, status, text) => {
+      stubTelegram({ ...status, available: false })
+      const region = await renderSettings()
 
-    await within(region).findByText(
-      "The Telegram bot is not set up on this server."
-    )
-    expect(within(region).queryByText(/sign in/i)).not.toBeInTheDocument()
-  })
+      await within(region).findByText(text)
+      expect(within(region).queryByText(/sign in/i)).not.toBeInTheDocument()
+    }
+  )
 
   it("gives a one-time link to open in Telegram", async () => {
     const user = userEvent.setup()

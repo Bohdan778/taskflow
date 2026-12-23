@@ -107,11 +107,14 @@ export function TelegramCard() {
             ) : (
               <>
                 {/* What connecting allows, said before it is done (#383). */}
-                <p className="text-muted-foreground">
-                  The Telegram you connect can also sign in to your TaskFlow
-                  account, without your password, through the Mini App: TaskFlow
-                  opened inside Telegram. Connect only your own Telegram.
-                </p>
+                {data.available && (
+                  <p className="text-muted-foreground">
+                    The Telegram you connect can also sign in to your TaskFlow
+                    account, without your password, through the Mini App:
+                    TaskFlow opened inside Telegram. Connect only your own
+                    Telegram.
+                  </p>
+                )}
                 {data.linked ? (
                   <Linked status={data} focusConnectRef={focusConnectRef} />
                 ) : (
