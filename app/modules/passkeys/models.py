@@ -31,8 +31,8 @@ class Passkey(Base):
 
     Found at a login by the credential id the browser sends, and checked
     against the user handle, the id the browser gave the passkey for this
-    user: the same for every passkey of the user, and random, so it tells
-    nothing about the account."""
+    user: the user's PasskeyUser handle, the same for all their passkeys, and
+    random, so it tells nothing about the account."""
 
     __tablename__ = "passkeys"
     __table_args__ = (
@@ -76,6 +76,27 @@ class Passkey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
+class PasskeyUser(Base):
+    """The user handle of a user's passkeys (#211): random, made with the
+    first passkey and kept for good, also when every passkey is removed. A
+    password manager keeps one passkey per site and user handle: a passkey
+    added again on the same device then replaces the one the server no
+    longer knows, instead of leaving it among the suggestions."""
+
+    __tablename__ = "passkey_users"
+    __table_args__ = (
+        CheckConstraint(
+            f"octet_length(user_handle) BETWEEN 1 AND {USER_HANDLE_MAX}",
+            name="ck_passkey_users_user_handle_length",
+        ),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_handle: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+
+
 class PasskeyCeremony(Base):
     """A challenge the server gave the browser for one passkey ceremony:
     adding a passkey (register, for the user who asked) or signing in with
@@ -100,7 +121,7 @@ class PasskeyCeremony(Base):
     purpose: Mapped[str] = mapped_column(String(16))
     challenge: Mapped[bytes] = mapped_column(LargeBinary)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # Of the passkey being added: the user's, or a new random one.
+    # Of the passkey being added: the user's (PasskeyUser).
     user_handle: Mapped[bytes | None] = mapped_column(LargeBinary)
     # The token version the user asked with: a passkey must not be added
     # after every session ended (#313).

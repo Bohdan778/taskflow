@@ -1,7 +1,7 @@
-"""passkeys, passkey_ceremonies
+"""passkeys, passkey_users, passkey_ceremonies
 
-For #211: the passkeys that sign users in, and the challenges of passkey
-ceremonies under way. Two new tables, no data to carry over. Downgrading
+For #211: the passkeys that sign users in, each user's passkey user
+handle, and the challenges of passkey ceremonies under way. Three new tables, no data to carry over. Downgrading
 drops them: the passkeys stay in the users' password managers, but no
 longer sign in, and users log in with their password or Google.
 
@@ -65,6 +65,18 @@ def upgrade() -> None:
     )
     op.create_index("ix_passkeys_user_id", "passkeys", ["user_id"], unique=False)
     op.create_table(
+        "passkey_users",
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("user_handle", sa.LargeBinary(), nullable=False),
+        sa.CheckConstraint(
+            "octet_length(user_handle) BETWEEN 1 AND 64",
+            name="ck_passkey_users_user_handle_length",
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("user_id"),
+        sa.UniqueConstraint("user_handle"),
+    )
+    op.create_table(
         "passkey_ceremonies",
         sa.Column("id_hash", sa.String(length=64), nullable=False),
         sa.Column("purpose", sa.String(length=16), nullable=False),
@@ -92,5 +104,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index("ix_passkey_ceremonies_expires_at", table_name="passkey_ceremonies")
     op.drop_table("passkey_ceremonies")
+    op.drop_table("passkey_users")
     op.drop_index("ix_passkeys_user_id", table_name="passkeys")
     op.drop_table("passkeys")

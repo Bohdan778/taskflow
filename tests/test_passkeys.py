@@ -563,3 +563,19 @@ async def test_adding_counts_against_the_users_limit(client, user, monkeypatch):
     codes = [(await client.post(path, headers=user["headers"])).status_code for _ in range(2)]
 
     assert codes == [200, 429]
+
+
+async def test_a_passkey_added_after_every_session_ended_keeps_the_user_handle(client, user):
+    """A password manager then replaces the passkey the server removed with
+    the new one, instead of offering both."""
+    first = await _add(client, user["headers"])
+    await client.post(f"{API}/auth/logout-all", headers=user["headers"])
+    login = await client.post(
+        f"{API}/auth/login", json={"email": user["email"], "password": user["password"]}
+    )
+    fresh = _headers(login.json()["access_token"])
+
+    started = await _start_adding(client, fresh)
+
+    assert unb64(started["options"]["user"]["id"]) == first.user_handle
+    assert started["options"]["excludeCredentials"] == []

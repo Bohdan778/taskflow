@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, exists, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn import (
@@ -68,6 +69,7 @@ from app.modules.passkeys.models import (
     PUBLIC_KEY_MAX,
     Passkey,
     PasskeyCeremony,
+    PasskeyUser,
 )
 from app.modules.users import service as user_service
 from app.modules.users.models import User
@@ -191,11 +193,18 @@ def _options(options: Any) -> dict[str, Any]:
 
 
 async def _user_handle(session: AsyncSession, user_id: int) -> bytes:
-    """The handle of the user's passkeys, or a new random one for a first."""
-    handle = await session.scalar(
-        select(Passkey.user_handle).where(Passkey.user_id == user_id).limit(1)
+    """The user's handle, made random with their first passkey and kept for
+    good (PasskeyUser). Two first passkeys at the same moment get the same."""
+    await session.execute(
+        insert(PasskeyUser)
+        .values(user_id=user_id, user_handle=secrets.token_bytes(32))
+        .on_conflict_do_nothing(index_elements=[PasskeyUser.user_id])
     )
-    return handle if handle is not None else secrets.token_bytes(32)
+    handle = await session.scalar(
+        select(PasskeyUser.user_handle).where(PasskeyUser.user_id == user_id)
+    )
+    assert handle is not None
+    return handle
 
 
 async def start_registration(session: AsyncSession, user: User) -> Started:
