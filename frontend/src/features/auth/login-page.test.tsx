@@ -50,7 +50,10 @@ describe("LoginPage", () => {
     expect(screen.getByText("Enter your password.")).toBeInTheDocument()
     expect(email()).toHaveAttribute("aria-invalid", "true")
     expect(email()).toHaveFocus()
-    expect(fetchMock).not.toHaveBeenCalled()
+    // Only the question whether Forgot password can be offered (#208).
+    expect(
+      fetchMock.mock.calls.filter(([request]) => request.method !== "GET")
+    ).toEqual([])
   })
 
   it("moves focus to the field only once it shows its error", async () => {
@@ -116,7 +119,9 @@ describe("LoginPage", () => {
     ).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/")
     expect(tokenStore.getToken()).toBe("tok")
-    const loginRequest = fetchMock.mock.calls[0]![0]
+    const loginRequest = fetchMock.mock.calls.find(([request]) =>
+      request.url.endsWith("/auth/login")
+    )![0]
     expect(await loginRequest.json()).toEqual({
       email: "ann@example.com",
       password: "secret",

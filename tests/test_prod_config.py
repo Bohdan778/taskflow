@@ -18,7 +18,16 @@ ROOT = Path(__file__).resolve().parent.parent
 def no_settings_from_the_environment(monkeypatch):
     # conftest sets CORS_ORIGINS for the app under test; these tests build
     # Settings from their own values only.
-    for name in ("CORS_ORIGINS", "DOMAIN", "GOOGLE_REDIRECT_URI", "PASSWORD_HASH_WORKERS"):
+    for name in (
+        "CORS_ORIGINS",
+        "DOMAIN",
+        "GOOGLE_REDIRECT_URI",
+        "PASSWORD_HASH_WORKERS",
+        "APP_URL",
+        "SMTP_HOST",
+        "SMTP_SECURITY",
+        "MAIL_FROM",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -170,6 +179,7 @@ def test_a_missing_domain_is_one_problem_not_three():
     assert "DOMAIN is required" in message
     assert "CORS_ORIGINS must not" not in message
     assert "GOOGLE_REDIRECT_URI must not" not in message
+    assert "APP_URL must not" not in message
 
 
 def test_local_addresses_set_by_hand_are_named_even_without_domain():
@@ -254,6 +264,56 @@ def test_only_config_reads_the_environment():
     ]
 
     assert readers == []
+
+
+# --- emails (#208) ------------------------------------------------------------
+
+
+def test_the_links_in_emails_follow_domain():
+    assert _prod().APP_URL == "https://taskflow.example.com"
+    assert _settings().APP_URL == "http://localhost:5173"
+    assert _settings(APP_URL="https://app.example.com/").APP_URL == "https://app.example.com"
+
+
+def test_prod_refuses_local_or_plain_http_links_in_emails():
+    _refused("APP_URL must not point to localhost", APP_URL="http://localhost:5173")
+    _refused("APP_URL must use https://", APP_URL="http://taskflow.example.com")
+
+
+def test_prod_refuses_smtp_without_encryption():
+    _refused("SMTP_SECURITY=none", SMTP_HOST="smtp.example.com", SMTP_SECURITY="none")
+    assert _prod(SMTP_HOST="smtp.example.com").mail_enabled
+
+
+def test_mail_comes_from_domain_unless_set():
+    assert _prod().MAIL_FROM == "TaskFlow <noreply@taskflow.example.com>"
+    assert _settings(DOMAIN="t.example.com:8443").MAIL_FROM == "TaskFlow <noreply@t.example.com>"
+    assert _settings().MAIL_FROM == "TaskFlow <noreply@localhost>"
+    assert _settings(MAIL_FROM="Me <me@example.com>").MAIL_FROM == "Me <me@example.com>"
+
+
+def test_smtp_steps_stay_under_the_send_timeout():
+    """Four steps of SMTP_TIMEOUT_SECONDS fit in SEND_TIMEOUT, which fails a
+    send for good instead of retrying it."""
+    from app.modules.notifications.service import SEND_TIMEOUT
+
+    with pytest.raises(ValidationError, match="SMTP_TIMEOUT_SECONDS"):
+        _settings(SMTP_TIMEOUT_SECONDS=30)
+    assert 4 * Settings.model_fields["SMTP_TIMEOUT_SECONDS"].metadata[-1].le <= (
+        SEND_TIMEOUT.total_seconds()
+    )
+
+
+def test_mail_is_off_without_a_host():
+    assert not _settings().mail_enabled
+    assert not _settings(SMTP_HOST=" ").mail_enabled
+    assert _settings(SMTP_HOST="localhost", SMTP_SECURITY="none").mail_enabled
+
+
+@pytest.mark.parametrize("sender", ["TaskFlow", "TaskFlow <@example.com>", "a@b\r\nBcc: x@y"])
+def test_mail_from_must_be_an_address(sender):
+    with pytest.raises(ValidationError, match="MAIL_FROM"):
+        _settings(MAIL_FROM=sender)
 
 
 def test_env_example_lists_the_production_variables():

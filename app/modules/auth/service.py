@@ -1,6 +1,7 @@
 """Registration, login (by password, or from the Telegram Mini App),
-password changes, logging out on one device and logging out everywhere.
-Nothing here commits: the caller commits.
+password changes, logging out on one device and logging out everywhere,
+confirming the email and resetting a forgotten password (#208). Nothing
+here commits: the caller commits.
 
 Ending every session (a password change, logging out everywhere) also takes
 away what a stolen token could have set up beforehand (#313): the linked
@@ -32,6 +33,8 @@ from app.modules.auth import passwords
 from app.modules.auth.models import RevokedToken
 from app.modules.integrations import service as integrations_service
 from app.modules.integrations.service import GoogleAccess
+from app.modules.mail import service as mail_service
+from app.modules.mail.messages import MailKind
 from app.modules.telegram import service as telegram_service
 from app.modules.users import service as user_service
 from app.modules.users.models import User
@@ -55,16 +58,73 @@ class WrongPassword(ValueError):
     """The current password given for a change is not the user's."""
 
 
+class InvalidToken(ValueError):
+    """The token of an email's link is wrong, used, replaced or expired."""
+
+
 # Another request ended the user's sessions after this one's token was
 # checked: the token no longer authenticates, so nothing is changed.
 SessionEnded = user_service.SessionEnded
 
 
 async def register(session: AsyncSession, email: str, password: str) -> User:
-    """Add a user with a hashed password and default settings.
-    Raises WeakPassword (#207), or EmailTaken."""
+    """Add a user with a hashed password and default settings, and queue the
+    email that confirms the address (#208). Raises WeakPassword (#207), or
+    EmailTaken."""
     await passwords.check_new(password, email)
-    return await user_service.register_user(session, email, await hash_password(password))
+    user = await user_service.register_user(session, email, await hash_password(password))
+    await mail_service.queue(session, user.id, MailKind.VERIFY_EMAIL)
+    return user
+
+
+async def resend_verification(session: AsyncSession, user: User) -> None:
+    """Queue the confirmation email again, unless the address is confirmed
+    (#208). The newest email's link replaces the older ones."""
+    if user.email_verified_at is None:
+        await mail_service.queue(session, user.id, MailKind.VERIFY_EMAIL)
+
+
+async def verify_email(session: AsyncSession, token: str) -> None:
+    """Confirm the address the token was sent to (#208). Raises InvalidToken."""
+    if not await mail_service.verify_email(session, token):
+        raise InvalidToken
+
+
+async def request_password_reset(session: AsyncSession, email: str) -> None:
+    """Queue a reset link for the account with this email, if there is one
+    and its address is confirmed (#208): an address nobody confirmed may be
+    a stranger's, who would get the account. The caller answers the same
+    either way, so the answer does not tell who is registered."""
+    user = await user_service.get_by_email(session, email)
+    if user is not None and user.email_verified_at is not None:
+        await mail_service.queue(session, user.id, MailKind.RESET_PASSWORD)
+
+
+async def reset_password(
+    session: AsyncSession, token: str, new: str
+) -> tuple[int, GoogleAccess | None]:
+    """Set a new password from a reset link (#208), using the token up, and
+    end every session of the user as a password change does (#237, #313):
+    whoever reset it may be the owner taking the account back. Queues the
+    "password changed" email. Returns the user's id and the Google access to
+    give up after committing. Raises InvalidToken, or WeakPassword (#207:
+    the rules of registration; the token then stays, so the user can try
+    another)."""
+    user = await mail_service.find_reset_token(session, token)
+    if user is None:
+        raise InvalidToken
+    await passwords.check_new(new, user.email)
+    # Not from the version some request authenticated with, as in a change:
+    # whatever sessions there are now, they all end.
+    await session.execute(
+        update(User)
+        .where(User.id == user.id)
+        .values(token_version=User.token_version + 1, password_hash=await hash_password(new))
+        .execution_options(synchronize_session=False)
+    )
+    await mail_service.forget_reset_tokens(session, user.id)
+    await mail_service.queue(session, user.id, MailKind.PASSWORD_CHANGED)
+    return user.id, await _disconnect(session, user.id)
 
 
 async def login(session: AsyncSession, email: str, password: str) -> str:
@@ -147,6 +207,11 @@ async def change_password(
         raise WrongPassword
     await passwords.check_new(new, user.email)
     version = await _new_token_version(session, user, password_hash=await hash_password(new))
+    # An older reset link must not undo the change, and the owner hears of it
+    # in case it was not them (#208).
+    await mail_service.forget_reset_tokens(session, user.id)
+    if user.email_verified_at is not None:  # an unconfirmed one may be a stranger's
+        await mail_service.queue(session, user.id, MailKind.PASSWORD_CHANGED)
     return create_access_token(user.id, version), await _disconnect(session, user.id)
 
 

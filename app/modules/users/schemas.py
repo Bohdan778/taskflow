@@ -49,6 +49,9 @@ class UserRead(BaseModel):
 
     id: int
     email: EmailStr
+    # When the address was confirmed by the link of an email (#208), or null:
+    # the app then asks to confirm it, and a forgotten password cannot be reset.
+    email_verified_at: datetime | None
     created_at: datetime
 
 

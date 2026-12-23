@@ -42,6 +42,12 @@ class User(Base):
     # tokens carry the version they were made with, and only the current one
     # authenticates.
     token_version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # When the owner of the address opened the link of a confirmation email
+    # (#208); None until then. Users made before #208 start with None and are
+    # not held up: only a forgotten password needs a confirmed address.
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

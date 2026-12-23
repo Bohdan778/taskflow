@@ -41,3 +41,24 @@ class PasswordChange(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+# The token of an email's link (#208): 43 characters; capped against huge bodies.
+LinkToken = Annotated[str, Field(min_length=1, max_length=256)]
+
+
+class EmailVerification(BaseModel):
+    token: LinkToken
+
+
+class PasswordResetRequest(BaseModel):
+    email: Email
+
+
+class PasswordReset(BaseModel):
+    token: LinkToken
+    new_password: NewPassword
+
+
+class MailStatus(BaseModel):
+    enabled: bool

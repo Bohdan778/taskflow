@@ -7,15 +7,18 @@ import { NotFoundPage } from "@/components/not-found-page"
 import { RouteErrorPage } from "@/components/route-error-page"
 import { LoadingState } from "@/components/states"
 import { GuestOnly } from "@/features/auth/guest-only"
+import { ForgotPasswordPage } from "@/features/auth/forgot-password-page"
 import { LoginPage } from "@/features/auth/login-page"
 import { RegisterPage } from "@/features/auth/register-page"
 import { RequireAuth } from "@/features/auth/require-auth"
+import { ResetPasswordPage } from "@/features/auth/reset-password-page"
+import { VerifyEmailPage } from "@/features/auth/verify-email-page"
 
 /**
  * Each page after login is a chunk of its own (#148), loaded the first time
  * its route matches, so a heavy library such as Recharts on /analytics no
  * longer comes with every page. A route takes its page as
- * `lazy: page(pages.x)`. /login and /register stay in the main chunk: they
+ * `lazy: page(pages.x)`. The pages before login stay in the main chunk: they
  * are small, and the first screen of a logged-out visitor shows at once.
  */
 const pages = {
@@ -80,8 +83,9 @@ function PageLoading() {
 }
 
 /**
- * Frontend routes from spec 8.2. /login and /register are for logged-out
- * users; every other screen needs a login and shows inside the app layout.
+ * Frontend routes from spec 8.2. /login, /register and /forgot-password are
+ * for logged-out users, the pages that emails link to for anyone; every
+ * other screen needs a login and shows inside the app layout.
  * The pathless root route names the browser tab after the page (each route's
  * handle.title) and catches errors thrown outside that layout.
  */
@@ -113,7 +117,24 @@ export const routes: RouteObject[] = [
             element: <RegisterPage />,
             handle: { title: "Register" } satisfies RouteHandle,
           },
+          {
+            path: "/forgot-password",
+            element: <ForgotPasswordPage />,
+            handle: { title: "Forgot password" } satisfies RouteHandle,
+          },
         ],
+      },
+      // The links of emails (#208): they work logged in or not, in any
+      // browser, so neither GuestOnly nor RequireAuth wraps them.
+      {
+        path: "/verify-email",
+        element: <VerifyEmailPage />,
+        handle: { title: "Confirm email" } satisfies RouteHandle,
+      },
+      {
+        path: "/reset-password",
+        element: <ResetPasswordPage />,
+        handle: { title: "Set a new password" } satisfies RouteHandle,
       },
       {
         element: <RequireAuth />,

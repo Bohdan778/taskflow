@@ -124,6 +124,36 @@ def upload_per_user() -> Rule:
     )
 
 
+def verify_resend_per_user() -> Rule:
+    """Send again of the email confirmation (#208)."""
+    return Rule(
+        "verify-resend-user",
+        settings.RATE_LIMIT_VERIFY_RESEND_PER_USER,
+        settings.RATE_LIMIT_MAIL_WINDOW_MINUTES * 60,
+    )
+
+
+def verify_resend_per_user_per_day() -> Rule:
+    return Rule("verify-resend-user-day", settings.RATE_LIMIT_VERIFY_RESEND_PER_USER_PER_DAY, 86400)
+
+
+def password_reset_per_email() -> Rule:
+    """Forgot password (#208), per email asked for, registered or not."""
+    return Rule(
+        "password-reset-email",
+        settings.RATE_LIMIT_PASSWORD_RESET_PER_EMAIL,
+        settings.RATE_LIMIT_MAIL_WINDOW_MINUTES * 60,
+    )
+
+
+def password_reset_per_ip() -> Rule:
+    return Rule(
+        "password-reset-ip",
+        settings.RATE_LIMIT_PASSWORD_RESET_PER_IP,
+        settings.RATE_LIMIT_MAIL_WINDOW_MINUTES * 60,
+    )
+
+
 class RateLimited(ApiError):
     def __init__(self, retry_after: int):
         minutes = -(-retry_after // 60)  # rounded up

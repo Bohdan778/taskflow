@@ -48,6 +48,16 @@ x-prod-env: &prod-env
   # Empty: no Google Calendar.
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  # Emails (#208): a mail provider's SMTP server. Empty SMTP_HOST: no emails,
+  # and the app offers neither Forgot password nor the address confirmation.
+  # MAIL_FROM empty: TaskFlow <noreply@DOMAIN>, whose domain needs SPF, DKIM
+  # and DMARC records for the provider (#244).
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  MAIL_FROM: ${MAIL_FROM:-}
 
 # Docker keeps every container's log in a json file that never shrinks
 # unless told to: at most 5 files of 10 MB per container.

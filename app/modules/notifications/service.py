@@ -29,7 +29,7 @@ from sqlalchemy import ColumnElement, DateTime, and_, case, cast, func, or_, sel
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.notifications.channels import TransientDeliveryError
+from app.modules.notifications.channels import NotWorthSending, TransientDeliveryError
 from app.modules.notifications.models import Notification, NotificationStatus
 
 logger = logging.getLogger(__name__)
@@ -229,6 +229,9 @@ async def deliver(session: AsyncSession, notification_id: int, send: Send) -> De
         await asyncio.wait_for(send(claimed), SEND_TIMEOUT.total_seconds())
     except TransientDeliveryError as e:
         outcome = await _record_failure(session, claimed, e, retry=True)
+    except NotWorthSending as e:
+        logger.info("notification %s not sent: %s", notification_id, type(e).__name__)
+        outcome = await _record_failure(session, claimed, e, retry=False)
     except Exception as e:
         logger.exception("notification %s failed", notification_id)
         outcome = await _record_failure(session, claimed, e, retry=False)

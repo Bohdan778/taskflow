@@ -16,10 +16,11 @@ finished on an earlier day and the open ones whose deadline day is over
 that came due (#32, app/modules/reminders), every DISPATCH_INTERVAL it
 queues the due notifications, and a deliver task sends each: to the user's linked Telegram
 chat when the bot is configured (TELEGRAM_BOT_TOKEN and _USERNAME), else to
-the log. Every CALENDAR_SYNC_INTERVAL it copies changed events to the users'
-Google Calendars (#39, app/modules/integrations/sync.py), when Google is
-configured. Several workers with -B are safe (dispatch skips rows another one
-has locked, the sync jobs another one holds), only wasteful.
+the log, and emails (#208, app/modules/mail) over SMTP. Every
+CALENDAR_SYNC_INTERVAL it copies changed events to the users' Google
+Calendars (#39, app/modules/integrations/sync.py), when Google is configured.
+Several workers with -B are safe (dispatch skips rows another one has locked,
+the sync jobs another one holds), only wasteful.
 
 The tasks are thin: the notifications service decides, in the database,
 what is sent and when (see its docstring). Each task runs its coroutine in
@@ -55,7 +56,10 @@ from app.core.log_config import configure_logging
 from app.core.request_context import request_id_var
 from app.modules.health import service as health_service
 from app.modules.integrations import sync as calendar_sync
+from app.modules.mail import channel as mail_channel
+from app.modules.mail import sender as mail_sender
 from app.modules.notifications import channels, service
+from app.modules.notifications.models import Notification
 from app.modules.reminders import service as reminders
 from app.modules.tasks import service as task_service
 from app.modules.telegram.network import create_bot_session
@@ -199,12 +203,17 @@ def forget_task_id(task_id: str | None = None, **_: object) -> None:
 
 @worker_ready.connect
 def warn_without_bot(**_: object) -> None:
-    """Say at start that this worker makes no reminders: linked users would
-    otherwise get none with nothing in the log to tell why."""
+    """Say at start that this worker makes no reminders, or sends no emails:
+    users would otherwise get none with nothing in the log to tell why."""
     if not settings.telegram_enabled:
         logger.warning(
             "TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_USERNAME is not set: no reminders "
             "will be made or sent from this worker"
+        )
+    if not settings.mail_enabled:
+        logger.warning(
+            "SMTP_HOST is not set: no email (address confirmation, password reset) "
+            "will be sent from this worker"
         )
 
 
@@ -260,16 +269,22 @@ def make_bot() -> Bot:
 
 
 async def _deliver(notification_id: int) -> service.DeliveryOutcome:
-    """Through Telegram when a bot is configured (#32), else to the log."""
+    """Emails over SMTP (#208); the rest through Telegram when a bot is
+    configured (#32), else to the log."""
     engine = make_engine(poolclass=NullPool)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     bot = make_bot() if settings.telegram_enabled else None
     try:
-        send = (
+        other = (
             channels.send
             if bot is None
             else channels.telegram_channel(sessions, bot, is_current=reminders.still_current)
         )
+        mail = mail_channel.mail_channel(sessions, mail_sender.send)
+
+        async def send(notification: Notification) -> None:
+            await (mail if mail_channel.is_mail(notification) else other)(notification)
+
         async with sessions() as session:
             return await service.deliver(session, notification_id, send)
     finally:

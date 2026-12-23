@@ -1,6 +1,7 @@
 import ipaddress
 import re
 import sys
+from email.utils import parseaddr
 from functools import lru_cache
 from typing import Literal, Self
 from urllib.parse import urlsplit
@@ -12,6 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 CORS_ORIGINS_DEFAULT = "http://localhost:5173"
 GOOGLE_REDIRECT_PATH = "/settings/google-calendar/callback"
 GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173" + GOOGLE_REDIRECT_PATH
+# Where the links in emails lead (#208) without DOMAIN: the Vite dev server.
+APP_URL_DEFAULT = "http://localhost:5173"
 # ENV=prod (#231): SECRET_KEY at least this long, the length of
 # secrets.token_urlsafe(32), 32 random bytes (#328; token_urlsafe(48), as in
 # .env.example, gives 64), and none of the placeholders in this repository
@@ -41,6 +44,11 @@ def _derived_addresses(domain: str | None) -> tuple[str, str]:
     if domain:
         return f"https://{domain}", f"https://{domain}{GOOGLE_REDIRECT_PATH}"
     return CORS_ORIGINS_DEFAULT, GOOGLE_REDIRECT_DEFAULT
+
+
+def _derived_app_url(domain: str | None) -> str:
+    """APP_URL when it is not set (#208)."""
+    return f"https://{domain}" if domain else APP_URL_DEFAULT
 
 
 def _origin_is_local(origin: str) -> bool:
@@ -127,6 +135,16 @@ class Settings(BaseSettings):
     # in the API's memory, and the files go into the database.
     RATE_LIMIT_UPLOAD_PER_USER: int = Field(default=100, gt=0)
     RATE_LIMIT_UPLOAD_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Emails asked for (#208): Send again of the confirmation per user, and
+    # Forgot password per email and per client address. Every request counts,
+    # sent or not, so the limit does not tell whether an account exists.
+    RATE_LIMIT_VERIFY_RESEND_PER_USER: int = Field(default=3, gt=0)
+    # And per day: whoever registered a stranger's address cannot mail them
+    # every hour, for good.
+    RATE_LIMIT_VERIFY_RESEND_PER_USER_PER_DAY: int = Field(default=10, gt=0)
+    RATE_LIMIT_PASSWORD_RESET_PER_EMAIL: int = Field(default=3, gt=0)
+    RATE_LIMIT_PASSWORD_RESET_PER_IP: int = Field(default=20, gt=0)
+    RATE_LIMIT_MAIL_WINDOW_MINUTES: int = Field(default=60, gt=0)
     # All the files attached to one user's tasks together, in bytes (#241):
     # 20 files of 10 MB per task with no cap on tasks would let one account
     # fill the database disk and every backup with it.
@@ -143,6 +161,30 @@ class Settings(BaseSettings):
     # does not answer within the timeout, the password is not held up.
     PWNED_PASSWORDS_ENABLED: bool = True
     PWNED_PASSWORDS_TIMEOUT_SECONDS: float = Field(default=3, gt=0, le=30)
+    # Emails (#208, app/modules/mail): confirming the address and resetting a
+    # forgotten password. The worker sends them over SMTP; without SMTP_HOST
+    # nothing is sent and the worker says so at start. SMTP_SECURITY:
+    # starttls (port 587), ssl (465), or none, for a local test server such
+    # as Mailpit (docker-compose.yml) only. Production also needs a domain
+    # with SPF, DKIM and DMARC for MAIL_FROM (#244).
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "starttls"
+    # Per SMTP step (connect, STARTTLS, login, send). Capped so the steps
+    # together stay under the notifications' SEND_TIMEOUT (60 s): a send cut
+    # off by that counts as possibly gone out and is not retried.
+    SMTP_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=15)
+    # Unset: TaskFlow <noreply@DOMAIN>, or noreply@localhost without DOMAIN.
+    MAIL_FROM: str = ""
+    # The address of the site the links in emails open. Unset: https://DOMAIN,
+    # or http://localhost:5173 without DOMAIN.
+    APP_URL: str = ""
+    # How long the link in an email works. A newer link of the same kind
+    # replaces the older one, and a link works once.
+    EMAIL_VERIFY_TOKEN_TTL_HOURS: int = Field(default=24, gt=0, le=168)
+    PASSWORD_RESET_TOKEN_TTL_MINUTES: int = Field(default=60, ge=10, le=120)
     # Logs of the API, worker and bot (#230, app/core/log_config.py): one JSON
     # object per line, or readable lines. "auto" is JSON with ENV=prod and
     # text otherwise. Secrets are masked in both.
@@ -191,6 +233,9 @@ class Settings(BaseSettings):
         "GOOGLE_CLIENT_SECRET",
         "DOMAIN",
         "PASSWORD_HASH_WORKERS",
+        "SMTP_HOST",
+        "SMTP_USERNAME",
+        "SMTP_PASSWORD",
         mode="before",
     )
     @classmethod
@@ -229,6 +274,14 @@ class Settings(BaseSettings):
             raise ValueError("must start with 'http://' or 'https://'")
         return v
 
+    @field_validator("APP_URL")
+    @classmethod
+    def _app_url(cls, v: str) -> str:
+        v = v.strip().rstrip("/")  # APP_URL= means unset
+        if v and not v.startswith(("http://", "https://")):
+            raise ValueError("must start with 'http://' or 'https://'")
+        return v
+
     @field_validator("CREDENTIALS_ENCRYPTION_KEY")
     @classmethod
     def _fernet_key(cls, v: str | None) -> str | None:
@@ -244,6 +297,13 @@ class Settings(BaseSettings):
         cors, redirect = _derived_addresses(self.DOMAIN)
         self.CORS_ORIGINS = self.CORS_ORIGINS or cors
         self.GOOGLE_REDIRECT_URI = self.GOOGLE_REDIRECT_URI or redirect
+        self.APP_URL = self.APP_URL or _derived_app_url(self.DOMAIN)
+        host = self.DOMAIN.partition(":")[0] if self.DOMAIN else "localhost"
+        self.MAIL_FROM = self.MAIL_FROM.strip() or f"TaskFlow <noreply@{host}>"
+        _, address = parseaddr(self.MAIL_FROM)
+        local, at, domain = address.rpartition("@")
+        if not (local and at and domain) or "\r" in self.MAIL_FROM or "\n" in self.MAIL_FROM:
+            raise ValueError("MAIL_FROM must be an address, like TaskFlow <noreply@example.com>")
         return self
 
     @model_validator(mode="after")
@@ -289,6 +349,15 @@ class Settings(BaseSettings):
             self.GOOGLE_REDIRECT_URI
         ):
             problems.append("GOOGLE_REDIRECT_URI must use https://")
+        if (domain_ok or self.APP_URL != _derived_app_url(self.DOMAIN)) and _origin_is_local(
+            self.APP_URL
+        ):
+            problems.append("APP_URL must not point to localhost")
+        if self.APP_URL.startswith("http://") and not _origin_is_local(self.APP_URL):
+            problems.append("APP_URL must use https://")
+        if self.SMTP_HOST and self.SMTP_SECURITY == "none":
+            # The password and every link would cross the network in plain text.
+            problems.append("SMTP_SECURITY=none is for a local test server only")
         if not self.CREDENTIALS_ENCRYPTION_KEY:
             problems.append("CREDENTIALS_ENCRYPTION_KEY is required (see .env.example)")
         if problems:
@@ -311,6 +380,10 @@ class Settings(BaseSettings):
         return bool(
             self.GOOGLE_CLIENT_ID and self.GOOGLE_CLIENT_SECRET and self.CREDENTIALS_ENCRYPTION_KEY
         )
+
+    @property
+    def mail_enabled(self) -> bool:
+        return self.SMTP_HOST is not None
 
     @property
     def telegram_enabled(self) -> bool:

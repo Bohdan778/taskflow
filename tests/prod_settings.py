@@ -11,4 +11,5 @@ PROD_VALUES = {
     # does not leak in: blank means derived from DOMAIN.
     "CORS_ORIGINS": "",
     "GOOGLE_REDIRECT_URI": "",
+    "APP_URL": "",
 }

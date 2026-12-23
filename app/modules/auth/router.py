@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,7 +10,11 @@ from app.core.dependencies import CurrentSession, get_current_session, get_curre
 from app.core.errors import ApiError
 from app.modules.auth import service as auth_service
 from app.modules.auth.schemas import (
+    EmailVerification,
+    MailStatus,
     PasswordChange,
+    PasswordReset,
+    PasswordResetRequest,
     TelegramLogin,
     Token,
     UserCreate,
@@ -41,7 +47,8 @@ async def register(
     data: UserCreate, request: Request, session: AsyncSession = Depends(get_session)
 ):
     """Every attempt counts against the client address's limit (#236). A
-    common or leaked password, or one holding the email, is refused (#207)."""
+    common or leaked password, or one holding the email, is refused (#207).
+    The worker then sends an email whose link confirms the address (#208)."""
     await rate_limit.hit((rate_limit.register_per_ip(), rate_limit.client_ip(request)))
     try:
         user = await auth_service.register(session, data.email, data.password)
@@ -196,6 +203,125 @@ async def logout_all(
         raise _session_ended() from e
     await session.commit()
     await auth_service.give_up_google(session, user.id, google)
+
+
+INVALID_TOKEN = {
+    "description": (
+        "The link's token is wrong, used, replaced by a newer email or expired"
+        " (error code invalid_token)"
+    )
+}
+
+
+MAIL_UNAVAILABLE: dict[int | str, dict[str, Any]] = {
+    503: {"description": "This server sends no emails (error code mail_unavailable)"}
+}
+
+
+@router.get("/mail-status", response_model=MailStatus)
+async def mail_status():
+    """Whether this server sends emails (#208): without them the app offers
+    neither Forgot password nor Send again, and does not ask to confirm the
+    address."""
+    return MailStatus(enabled=settings.mail_enabled)
+
+
+@router.post(
+    "/verify-email", status_code=204, response_class=Response, responses={400: INVALID_TOKEN}
+)
+async def verify_email(data: EmailVerification, session: AsyncSession = Depends(get_session)):
+    """Confirm the address with the token of the confirmation email's link
+    (#208). No login needed: the link may open in another browser. A token
+    works once; the newest email's link replaces older ones."""
+    try:
+        await auth_service.verify_email(session, data.token)
+    except auth_service.InvalidToken as e:
+        raise _invalid_token() from e
+    await session.commit()
+
+
+@router.post(
+    "/verify-email/resend",
+    status_code=202,
+    response_class=Response,
+    responses={**rate_limit.TOO_MANY_REQUESTS, **MAIL_UNAVAILABLE},
+)
+async def resend_verification(
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+):
+    """Send the confirmation email again (#208), limited per user per hour
+    and per day. Nothing is sent for an address confirmed already."""
+    _require_mail()
+    await rate_limit.hit(
+        (rate_limit.verify_resend_per_user(), str(user.id)),
+        (rate_limit.verify_resend_per_user_per_day(), str(user.id)),
+    )
+    await auth_service.resend_verification(session, user)
+    await session.commit()
+
+
+@router.post(
+    "/forgot-password",
+    status_code=202,
+    response_class=Response,
+    responses={**rate_limit.TOO_MANY_REQUESTS, **MAIL_UNAVAILABLE},
+)
+async def forgot_password(
+    data: PasswordResetRequest, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Email a link to set a new password (#208), when an account has this
+    email and its address is confirmed. The answer is the same 202 either
+    way, so it does not tell who is registered; the limits per email and per
+    client address count every request alike, for the same reason. A
+    stranger's requests elsewhere do not lock the owner out: as at login
+    (#328), the limit per email does not apply from an address this email
+    logged in from before."""
+    _require_mail()
+    ip = rate_limit.client_ip(request)
+    await rate_limit.hit(
+        (rate_limit.password_reset_per_ip(), ip),
+        (rate_limit.password_reset_per_email(), data.email),
+        waive={
+            rate_limit.password_reset_per_email(): (
+                rate_limit.login_known_pair(),
+                f"{data.email} {ip}",
+            )
+        },
+    )
+    await auth_service.request_password_reset(session, data.email)
+    await session.commit()
+
+
+@router.post(
+    "/reset-password",
+    status_code=204,
+    response_class=Response,
+    responses={400: INVALID_TOKEN, 422: WEAK_PASSWORD},
+)
+async def reset_password(data: PasswordReset, session: AsyncSession = Depends(get_session)):
+    """Set a new password with the token of the reset email's link (#208).
+    Every session of the user ends, on every device, and Telegram and Google
+    Calendar are disconnected, as with a password change (#237, #313); the
+    user logs in with the new password. The new password follows the rules
+    of registration (#207); a refused one leaves the link working. An email
+    tells the owner that the password was changed."""
+    try:
+        user_id, google = await auth_service.reset_password(session, data.token, data.new_password)
+    except auth_service.InvalidToken as e:
+        raise _invalid_token() from e
+    except auth_service.WeakPassword as e:
+        raise _weak_password("new_password", e) from e
+    await session.commit()
+    await auth_service.give_up_google(session, user_id, google)
+
+
+def _require_mail() -> None:
+    if not settings.mail_enabled:
+        raise ApiError(503, "This server does not send emails", code="mail_unavailable")
+
+
+def _invalid_token() -> ApiError:
+    return ApiError(400, "This link is invalid or has expired", code="invalid_token")
 
 
 def _weak_password(field: str, e: auth_service.WeakPassword) -> ApiError:

@@ -34,6 +34,7 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 multidict==7.2.1
 opentelemetry-api==1.45.3
+packaging==26.4
 prompt_toolkit==3.0.53
 propcache==0.5.4
 pycparser==3.12
