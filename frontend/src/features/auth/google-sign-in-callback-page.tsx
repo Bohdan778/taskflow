@@ -36,6 +36,10 @@ export function GoogleSignInCallbackPage() {
   const [pending] = useState(pendingGoogleSignIn)
   const code = params.get("code")
   const state = params.get("state")
+  const cancelled = !code || !state
+  useEffect(() => {
+    if (cancelled) forgetGoogleSignIn()
+  }, [cancelled])
   if (!pending) {
     return (
       <Failed
@@ -45,7 +49,6 @@ export function GoogleSignInCallbackPage() {
     )
   }
   if (!code || !state) {
-    forgetGoogleSignIn()
     return (
       <Failed
         purpose={pending.purpose}
@@ -140,8 +143,11 @@ function FinishLink({ code, state, pending }: FinishProps) {
     enabled: token !== null,
     ...once,
   })
+  const failed = token === null || finish.isError
+  useEffect(() => {
+    if (failed) forgetGoogleSignIn()
+  }, [failed])
   if (token === null) {
-    forgetGoogleSignIn()
     return (
       <Failed
         purpose="login"
@@ -159,7 +165,6 @@ function FinishLink({ code, state, pending }: FinishProps) {
     )
   }
   if (finish.isError) {
-    forgetGoogleSignIn()
     return <Failed purpose="link" message={describeError(finish.error)} />
   }
   return <Waiting label="Adding Google…" />
