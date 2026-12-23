@@ -1063,6 +1063,121 @@ test("the wheel and the middle button move the view under every tool", async ({
   await snap(page, testInfo, "canvas-view-under-tools")
 })
 
+test("Space and the left button move the view under Select and the pen", async ({
+  page,
+}, testInfo) => {
+  const auth = await token()
+  const canvas = await api<{ id: number }>("/canvases", {
+    body: { name: unique("E2E Space pan", testInfo) },
+    token: auth,
+  })
+  // One item from the start, as above: the first item drawn on an empty
+  // canvas would move the view.
+  await api(`/canvases/${canvas.id}/changes`, {
+    token: auth,
+    body: {
+      items: {
+        create: [
+          {
+            client_id: crypto.randomUUID(),
+            kind: "shape",
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 100,
+            z: 1,
+            data: { shape: "rectangle", text: "" },
+          },
+        ],
+      },
+    },
+  })
+  await page.goto(`/canvas/${canvas.id}`)
+  const rectangle = page.getByRole("group", { name: "Rectangle" })
+  await expect(rectangle).toBeVisible()
+  const tools = page.getByRole("toolbar", { name: "Tools" })
+  const hand = page.getByTestId("hand-layer")
+  const cursor = () =>
+    hand.evaluate(
+      (el) =>
+        (
+          globalThis as unknown as {
+            getComputedStyle(e: unknown): { cursor: string }
+          }
+        ).getComputedStyle(el).cursor
+    )
+
+  for (const name of ["Select", "Pen"]) {
+    await tools.getByRole("button", { name, exact: true }).click()
+    // The drag starts on the rectangle: with Select it would move it.
+    const from = await middle(rectangle)
+    await page.mouse.move(from.x, from.y)
+    const start = await view(page)
+
+    await page.keyboard.down("Space")
+    await expect(hand).toBeVisible()
+    expect(await cursor(), `${name}: Space held`).toBe("grab")
+    await page.mouse.down()
+    expect(await cursor(), `${name}: dragging`).toBe("grabbing")
+    for (let step = 1; step <= 8; step++) {
+      await page.mouse.move(from.x + step * 10, from.y + step * 5)
+    }
+    await page.mouse.up()
+    expect(await cursor(), `${name}: let go`).toBe("grab")
+    await page.keyboard.up("Space")
+    await expect(hand).toHaveCount(0)
+
+    const moved = await view(page)
+    expect(moved.x - start.x, `${name}: Space drag`).toBeCloseTo(80, 0)
+    expect(moved.y - start.y, `${name}: Space drag`).toBeCloseTo(40, 0)
+    expect(moved.zoom).toBe(start.zoom)
+    // The tool is the same, and nothing got selected or drawn.
+    await expect(
+      tools.getByRole("button", { name, exact: true })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByText(/selected$/)).toHaveCount(0)
+    await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(0)
+  }
+
+  // Space let go mid-drag with the pen: the view stops following the
+  // pointer, and the rest of the press draws nothing.
+  const from = await middle(rectangle)
+  await page.mouse.move(from.x, from.y)
+  const start = await view(page)
+  await page.keyboard.down("Space")
+  await expect(hand).toBeVisible()
+  await page.mouse.down()
+  for (let step = 1; step <= 4; step++) {
+    await page.mouse.move(from.x + step * 10, from.y)
+  }
+  await page.keyboard.up("Space")
+  await expect(hand).toHaveCount(0)
+  for (let step = 5; step <= 8; step++) {
+    await page.mouse.move(from.x + step * 10, from.y + step * 5)
+  }
+  await page.mouse.up()
+  const moved = await view(page)
+  expect(moved.x - start.x, "pen: Space let go mid-drag").toBeCloseTo(40, 0)
+  expect(moved.y - start.y, "pen: Space let go mid-drag").toBeCloseTo(0, 0)
+  await expect(
+    tools.getByRole("button", { name: "Pen", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("group", { name: /^Drawing/ })).toHaveCount(0)
+
+  // The server has only the rectangle, where it was.
+  const kept = await api<{ items: { kind: string; x: number; y: number }[] }>(
+    `/canvases/${canvas.id}`,
+    { token: auth }
+  )
+  expect(kept.items.map((i) => [i.kind, i.x, i.y])).toEqual([["shape", 0, 0]])
+
+  // The hand, for the screenshots in both themes.
+  await page.keyboard.down("Space")
+  await expect(hand).toBeVisible()
+  await snap(page, testInfo, "canvas-space-pan")
+  await page.keyboard.up("Space")
+})
+
 test("a canvas opened empty keeps its view when the first item is drawn", async ({
   page,
 }, testInfo) => {
