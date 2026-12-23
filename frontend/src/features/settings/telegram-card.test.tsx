@@ -212,6 +212,9 @@ describe("Telegram card", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Disconnect Telegram?",
     })
+    expect(dialog).toHaveTextContent(
+      "This Telegram will no longer sign in to your account."
+    )
     expect(calls).not.toContain("DELETE")
     await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
 

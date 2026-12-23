@@ -227,7 +227,7 @@ function Linked({
       </p>
       <DisconnectButton
         service="Telegram"
-        description="The TaskFlow bot will no longer know you. You can connect again at any time."
+        description="The TaskFlow bot will no longer know you. This Telegram will no longer sign in to your account. You can connect again at any time."
         disconnect={unlink}
         focusConnectRef={focusConnectRef}
       />
