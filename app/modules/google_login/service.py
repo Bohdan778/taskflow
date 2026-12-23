@@ -174,9 +174,11 @@ async def sign_in(session: AsyncSession, *, code: str, state: str, binding: str)
         try:
             user = await _link_by_email(session, who)
         except GoogleTaken:
-            # The same Google account signed up or in at the same moment.
+            # The same Google account signed up or was added at the same
+            # moment; gone again by now, it is a sign-in to try again.
             user = await _linked_user(session, who)
-            assert user is not None
+            if user is None:
+                raise InvalidState from None
     return create_access_token(user.id, user.token_version)
 
 
@@ -200,22 +202,24 @@ async def _linked_user(session: AsyncSession, who: google.GoogleIdentity) -> Use
 async def _link_by_email(session: AsyncSession, who: google.GoogleIdentity) -> User:
     """Link a Google account no user has to the user with its address, or
     to a new user. A sign-up racing a registration of the same address
-    finds that user instead."""
+    finds that user instead. A new user whose link fails (GoogleTaken: the
+    Google account was added to another user meanwhile) is not kept."""
     if who.email is None or not who.email_verified or len(who.email) > _USER_EMAIL_MAX:
         raise GoogleEmailUnusable
     user = await user_service.get_by_email(session, who.email)
     if user is None:
         try:
-            user = await user_service.register_user(session, who.email, None)
+            async with session.begin_nested():
+                user = await user_service.register_user(session, who.email, None)
+                # Google says the account owns the address: as good as the
+                # link of a confirmation email (#208), so none is sent.
+                user.email_verified_at = datetime.now(UTC)
+                await _insert_link(session, user.id, who)
+            return user
         except user_service.EmailTaken:
             user = await user_service.get_by_email(session, who.email)
-            assert user is not None
-        else:
-            # Google says the account owns the address: as good as the link
-            # of a confirmation email (#208), so none is sent.
-            user.email_verified_at = datetime.now(UTC)
-            await _insert_link(session, user.id, who)
-            return user
+            if user is None:  # registered and deleted again meanwhile
+                raise InvalidState from None
     if user.email_verified_at is None:
         raise AccountNotConfirmed
     if user.google_unlinked_at is not None:

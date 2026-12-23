@@ -155,6 +155,34 @@ async def test_the_account_is_found_by_its_id_even_after_its_address_changed(
     assert link.email == "ann.new@gmail.com"  # shown in Settings
 
 
+async def test_a_sign_up_whose_google_account_was_just_added_elsewhere_keeps_no_user(
+    client, fake, user, db_engine, monkeypatch
+):
+    """The same Google account is added to another user from Settings while
+    it signs up: the sign-in goes to that user, and no user without a way in
+    is left holding the address."""
+    from app.modules.google_login import service
+
+    real_insert = service._insert_link
+
+    async def added_elsewhere_first(session, user_id, who):
+        async with db_engine.begin() as conn:
+            await conn.execute(
+                text("INSERT INTO google_logins (user_id, account_id) VALUES (:u, :a)"),
+                {"u": user["id"], "a": who.account_id},
+            )
+        return await real_insert(session, user_id, who)
+
+    monkeypatch.setattr(service, "_insert_link", added_elsewhere_first)
+    r = await _sign_in(client, fake)
+
+    assert r.status_code == 200, r.text
+    assert (await _me(client, r.json()["access_token"]))["id"] == user["id"]
+    async with db_engine.connect() as conn:
+        left = await conn.scalar(text("SELECT count(*) FROM users WHERE email = 'ann@gmail.com'"))
+    assert left == 0
+
+
 async def test_the_address_is_stored_in_lower_case(client, fake):
     fake.email = "Ann.Smith@Gmail.com"
     r = await _sign_in(client, fake)
