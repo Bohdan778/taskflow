@@ -116,14 +116,8 @@ export function TwoFactorCard() {
         onCodes={(codes) => setStep({ kind: "codes", codes })}
       />
     )
-  } else if (!status.data.available) {
-    body = (
-      <p className="text-sm text-muted-foreground">
-        This server cannot set up two-step login yet: it needs
-        CREDENTIALS_ENCRYPTION_KEY.
-      </p>
-    )
   } else if (status.data.enabled) {
+    // Before available: without the key, the password still turns it off.
     const left = status.data.backup_codes_left
     body = (
       <div className="flex flex-col items-start gap-3">
@@ -155,6 +149,13 @@ export function TwoFactorCard() {
           </Button>
         </div>
       </div>
+    )
+  } else if (!status.data.available) {
+    body = (
+      <p className="text-sm text-muted-foreground">
+        This server cannot set up two-step login yet: it needs
+        CREDENTIALS_ENCRYPTION_KEY.
+      </p>
     )
   } else if (noPassword) {
     body = (

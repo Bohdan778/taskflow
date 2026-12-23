@@ -235,6 +235,18 @@ describe("TwoFactorCard (#210)", () => {
     expect(within(card).queryByRole("button", { name: "Turn on" })).toBeNull()
   })
 
+  it("lets a user with it on turn it off when the server lost its key", async () => {
+    stub({ ...on, available: false })
+    const card = await renderCard()
+
+    expect(
+      await within(card).findByRole("button", { name: "Turn off" })
+    ).toBeInTheDocument()
+    expect(
+      within(card).queryByText(/needs CREDENTIALS_ENCRYPTION_KEY/)
+    ).toBeNull()
+  })
+
   it("says when the server cannot set it up", async () => {
     stub({ ...off, available: false })
     const card = await renderCard()
