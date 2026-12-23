@@ -195,7 +195,9 @@ export function useSpaceHeld(
  * drag starts and ends, for the cursor. Taken off mid-drag (Space came up
  * before the button) it ends the drag with a mouseup on the window, so
  * the view stops following the pointer, and the press goes on to nothing:
- * the layers under it start a stroke or a frame only on a press.
+ * the layers under it start a stroke or a frame only on a press. The
+ * pointer is captured on `layer` for the press, so the `grabbing` cursor
+ * stays over the panels and off the canvas too.
  * Returns the function that takes it off.
  *
  * Relies on React Flow's DOM as passViewGestures does (view-gestures.ts).
@@ -230,15 +232,25 @@ export function panWithLeft(
     dragging = true
     onGrabbing(true)
   }
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.button !== 0) return
+    try {
+      layer.setPointerCapture?.(event.pointerId)
+    } catch {
+      // A pointer the browser no longer knows: the cursor alone is lost.
+    }
+  }
   const onMouseUp = (event: MouseEvent) => {
     if (!dragging || event.button !== 0) return
     dragging = false
     onGrabbing(false)
   }
 
+  layer.addEventListener("pointerdown", onPointerDown)
   layer.addEventListener("mousedown", onMouseDown)
   window.addEventListener("mouseup", onMouseUp, true)
   return () => {
+    layer.removeEventListener("pointerdown", onPointerDown)
     layer.removeEventListener("mousedown", onMouseDown)
     window.removeEventListener("mouseup", onMouseUp, true)
     if (!dragging) return

@@ -257,6 +257,26 @@ describe("panWithLeft", () => {
     expect(grabbing).toEqual([true, false])
   })
 
+  it("keeps the pointer on the layer for the press, so the cursor stays over the panels", () => {
+    const captured: number[] = []
+    layer.setPointerCapture = (id: number) => void captured.push(id)
+    layer.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 7,
+      })
+    )
+    layer.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 2,
+        pointerId: 8,
+      })
+    )
+    expect(captured).toEqual([7])
+  })
+
   it("leaves the middle and the right buttons alone", () => {
     layer.dispatchEvent(press("mousedown", { button: 1, buttons: 4 }))
     layer.dispatchEvent(press("mousedown", { button: 2, buttons: 2 }))
