@@ -491,8 +491,12 @@ describe("connectorSides", () => {
       source: "right",
       target: "left",
     })
+    // A picked side stays: with the items on top of each other no side
+    // faces the other, so none would do better.
+    const section = box(0, 0, 600, 400)
+    const inside = box(100, 100)
     expect(
-      connectorSides(box(0, 0), box(40, 10), { source: "top", target: "top" })
-    ).toEqual({ source: "right", target: "left" })
+      connectorSides(section, inside, { source: "left", target: null })
+    ).toEqual({ source: "left", target: "right" })
   })
 })

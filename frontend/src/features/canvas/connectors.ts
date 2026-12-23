@@ -441,7 +441,7 @@ function faces(from: Rect, side: Side, to: Rect): boolean {
  * - Two free ends take the sides across the widest gap between the items:
  *   a wide item with another right above it meets it at its top, though
  *   their middles are farther apart across than down. Items that overlap
- *   go by their middles (facingSide).
+ *   keep a picked side and go by their middles (facingSide) for the rest.
  */
 export function connectorSides(
   source: Rect,
@@ -474,9 +474,11 @@ export function connectorSides(
     source.y - (target.y + target.height)
   )
   if (gapX < 0 && gapY < 0) {
+    // On top of each other no side faces the other one: a picked side
+    // stays, as none would do better.
     return {
-      source: facingSide(source, target),
-      target: facingSide(target, source),
+      source: picked.source ?? facingSide(source, target),
+      target: picked.target ?? facingSide(target, source),
     }
   }
   const middle = (r: Rect) => ({
