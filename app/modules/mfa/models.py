@@ -1,6 +1,16 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -77,3 +87,29 @@ class TwoFactorLogin(Base):
     token_version: Mapped[int] = mapped_column()
     attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Whether the password began it: only then can Telegram confirm it
+    # (#391). A login from the Mini App has Telegram as its first factor.
+    by_password: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+
+class TelegramLoginRequest(Base):
+    """A message the bot was asked to send about a pending login (#391), at
+    most one per login, and its answer. No foreign key to the login: the row
+    outlives it by a day, for the limits on messages and so that the login
+    page hears of a No, which deletes the login."""
+
+    __tablename__ = "two_factor_telegram_requests"
+    __table_args__ = (
+        Index("ix_two_factor_telegram_requests_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    login_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The Telegram it was sent to: only that one answers it.
+    telegram_user_id: Mapped[int] = mapped_column(BigInteger)
+    # The number the login page shows, for the user to tap in the message.
+    number: Mapped[int] = mapped_column(SmallInteger)
+    # None: no answer yet. False too when Telegram did not take the message.
+    approved: Mapped[bool | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

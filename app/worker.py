@@ -44,7 +44,6 @@ from contextvars import Token
 from datetime import timedelta
 from typing import TypeVar
 
-from aiogram import Bot
 from celery import Celery
 from celery.signals import setup_logging, task_postrun, task_prerun, worker_ready
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -62,7 +61,7 @@ from app.modules.notifications import channels, service
 from app.modules.notifications.models import Notification
 from app.modules.reminders import service as reminders
 from app.modules.tasks import service as task_service
-from app.modules.telegram.network import create_bot_session
+from app.modules.telegram.network import make_bot
 
 logger = logging.getLogger(__name__)
 
@@ -256,15 +255,6 @@ def sync_google_calendar() -> int:
         with_session(
             lambda session: calendar_sync.sync_due(session, max_batches=CALENDAR_SYNC_MAX_BATCHES)
         )
-    )
-
-
-def make_bot() -> Bot:
-    """The bot that sends notifications; only while settings.telegram_enabled."""
-    assert settings.TELEGRAM_BOT_TOKEN is not None
-    return Bot(
-        settings.TELEGRAM_BOT_TOKEN,
-        session=create_bot_session(force_ipv4=settings.TELEGRAM_FORCE_IPV4),
     )
 
 

@@ -74,9 +74,13 @@ export function LoginPage() {
     { email: prefill }
   )
   const [formError, setFormError] = useState<string | null>(null)
-  // The token of a login waiting for its second step (#210).
-  const [pending, setPending] = useState<string | null>(null)
-  const [mfaExpired, setMfaExpired] = useState(false)
+  // A login waiting for its second step (#210): its token, and whether
+  // Telegram can confirm it (#391).
+  const [pending, setPending] = useState<{
+    token: string
+    telegram: boolean
+  } | null>(null)
+  const [mfaEnded, setMfaEnded] = useState<"expired" | "denied" | null>(null)
 
   const login = useMutation({
     mutationFn: async (body: components["schemas"]["UserLogin"]) => {
@@ -85,7 +89,7 @@ export function LoginPage() {
     },
     onSuccess(data) {
       if ("mfa_token" in data) {
-        setPending(data.mfa_token)
+        setPending({ token: data.mfa_token, telegram: data.telegram })
         return
       }
       // GuestOnly sees the token and sends the user on.
@@ -108,7 +112,7 @@ export function LoginPage() {
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     setFormError(null)
-    setMfaExpired(false)
+    setMfaEnded(null)
     if (!form.validateAll()) return
     login.mutate({
       email: form.values.email.trim(),
@@ -116,31 +120,40 @@ export function LoginPage() {
     })
   }
 
-  const notice = mfaExpired
-    ? "This login has expired. Log in again."
-    : registered
-      ? "Your account was created. Log in to continue."
-      : passwordReset
-        ? "Your password was changed, and every device was logged out. Log in with the new password."
-        : expired
-          ? "Your session has expired. Log in again."
-          : null
+  const notice =
+    mfaEnded === "expired"
+      ? "This login has expired. Log in again."
+      : mfaEnded === "denied"
+        ? "This login was cancelled in Telegram."
+        : registered
+          ? "Your account was created. Log in to continue."
+          : passwordReset
+            ? "Your password was changed, and every device was logged out. Log in with the new password."
+            : expired
+              ? "Your session has expired. Log in again."
+              : null
 
   if (pending) {
-    const back = (expired: boolean) => {
+    const back = (ended: "expired" | "denied" | null) => {
       setPending(null)
-      setMfaExpired(expired)
+      setMfaEnded(ended)
       login.reset()
     }
     return (
       <AuthCard
         title="Two-step login"
-        description="Your password is right. Confirm it is you with a code."
+        description={
+          pending.telegram
+            ? "Your password is right. Confirm it is you with a code or in Telegram."
+            : "Your password is right. Confirm it is you with a code."
+        }
       >
         <MfaStep
-          token={pending}
-          onExpired={() => back(true)}
-          onCancel={() => back(false)}
+          token={pending.token}
+          telegram={pending.telegram}
+          onExpired={() => back("expired")}
+          onDenied={() => back("denied")}
+          onCancel={() => back(null)}
         />
       </AuthCard>
     )

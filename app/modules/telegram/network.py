@@ -17,11 +17,14 @@ import logging
 import socket
 
 import attr
+from aiogram import Bot
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiohttp import ClientRequest, ClientTimeout, TCPConnector
 from aiohttp.abc import AbstractResolver, ResolveResult
 from aiohttp.connector import Connection
 from aiohttp.tracing import Trace
+
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -88,3 +91,13 @@ def create_bot_session(*, force_ipv4: bool) -> AiohttpSession:
     if force_ipv4:
         session._connector_init["resolver"] = IPv4Resolver()
     return session
+
+
+def make_bot() -> Bot:
+    """A bot to send messages with, for one job: whoever makes it closes its
+    session. Only while settings.telegram_enabled."""
+    assert settings.TELEGRAM_BOT_TOKEN is not None
+    return Bot(
+        settings.TELEGRAM_BOT_TOKEN,
+        session=create_bot_session(force_ipv4=settings.TELEGRAM_FORCE_IPV4),
+    )

@@ -58,13 +58,33 @@ class MfaConfirm(BaseModel):
 
 class MfaRequired(BaseModel):
     """The password was right; the login finishes with POST /auth/mfa/verify
-    and a code, within expires_in seconds."""
+    and a code, within expires_in seconds, or, where `telegram` says so, with
+    POST /auth/mfa/telegram and the owner's answer to the bot (#391)."""
 
     mfa_required: Literal[True] = True
     mfa_token: str
     expires_in: int
+    telegram: bool
 
 
 class MfaVerify(BaseModel):
     mfa_token: PendingToken
     code: Code
+
+
+class MfaPendingLogin(BaseModel):
+    mfa_token: PendingToken
+
+
+class MfaTelegramAsked(BaseModel):
+    """The bot sent its question: the owner taps this number there, within
+    expires_in seconds."""
+
+    number: int
+    expires_in: int
+
+
+class MfaTelegramWaiting(BaseModel):
+    """No answer in Telegram yet."""
+
+    status: Literal["waiting"] = "waiting"

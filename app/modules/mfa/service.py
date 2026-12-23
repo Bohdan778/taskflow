@@ -26,12 +26,21 @@ when Redis is down.
 Whoever knows the password can make the owner wait that window, but not
 guess on.
 
+A user with Telegram linked can confirm a password login there instead
+(#391): the login page asks for it (request_telegram) and shows a number,
+the bot's message offers three, and the right one lets the page's next
+question finish the login (finish_telegram_login). A number, not a Yes: a
+Yes could confirm a login someone else started with the password at the same
+moment. The login of the Mini App cannot be confirmed so: Telegram was its
+first step already.
+
 Ending every session (a password change or reset, logging out everywhere)
 keeps the second step: unlike a linked Telegram (#313), a stolen token
 cannot have set it up. Pending logins and setups from before end with the
 sessions, through the token version they keep."""
 
 import base64
+import enum
 import hashlib
 import hmac
 import logging
@@ -41,7 +50,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlencode
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,7 +59,9 @@ from app.core.encryption import DecryptionError, decrypt, encrypt
 from app.core.security import create_access_token, verify_password
 from app.modules.mail import service as mail_service
 from app.modules.mail.messages import MailKind
-from app.modules.mfa.models import BackupCode, TwoFactor, TwoFactorLogin
+from app.modules.mfa.models import BackupCode, TelegramLoginRequest, TwoFactor, TwoFactorLogin
+from app.modules.telegram import service as telegram_service
+from app.modules.telegram.models import TelegramAccount
 from app.modules.users import service as user_service
 from app.modules.users.models import User
 
@@ -65,6 +76,12 @@ ATTEMPTS_MAX = 5  # wrong codes per pending login
 FAILURES_MAX = 10  # wrong codes per user within FAILURES_WINDOW
 FAILURES_WINDOW = timedelta(minutes=15)
 BACKUP_CODES = 10
+# Messages of the bot per user, over all their pending logins: the password
+# alone must not let anyone flood the owner until they tap (#391). Counted in
+# the database, as wrong codes are.
+TELEGRAM_REQUESTS_MAX = 3  # within FAILURES_WINDOW
+TELEGRAM_REQUESTS_PER_DAY = 10
+_DAY = timedelta(days=1)
 # Backup codes: 10 characters without look-alikes (0/o, 1/l/i), about 49
 # bits each, shown as two groups of five. Hashed with SHA-256: unlike a
 # password, a random code of 49 bits needs no slow hash.
@@ -120,11 +137,26 @@ class InvalidLogin(Exception):
 
 
 class TooManyFailures(Exception):
-    """Too many wrong codes for this user lately: wait retry_after seconds."""
+    """Too many wrong codes, or requests in Telegram, for this user lately:
+    wait retry_after seconds."""
 
     def __init__(self, retry_after: int):
         super().__init__()
         self.retry_after = retry_after
+
+
+class NoTelegram(Exception):
+    """Telegram cannot confirm this login (#391): none is linked, this
+    server has no bot, or the login did not begin with the password."""
+
+
+class AlreadyAsked(Exception):
+    """This pending login was sent to Telegram and refused there, or
+    Telegram did not take the message: it is not sent again."""
+
+
+class LoginDenied(Exception):
+    """The login was refused in Telegram: with No, or with a wrong number."""
 
 
 # --- TOTP ------------------------------------------------------------------
@@ -432,14 +464,16 @@ async def _tell(session: AsyncSession, user: User, kind: MailKind) -> None:
 class Pending:
     token: str  # for the browser to bring back with the code
     expires_in: int  # seconds
+    telegram: bool  # whether it can be confirmed in Telegram (#391)
 
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-async def start_login(session: AsyncSession, user: User) -> Pending:
-    """A pending login for a user whose password was right. Expired ones of
+async def start_login(session: AsyncSession, user: User, *, by_password: bool) -> Pending:
+    """A pending login for a user whose first step was right: the password
+    (by_password), or the Telegram account in the Mini App. Expired ones of
     anyone are deleted on the way."""
     expired = (
         select(TwoFactorLogin.token_hash)
@@ -454,17 +488,22 @@ async def start_login(session: AsyncSession, user: User) -> Pending:
             user_id=user.id,
             token_version=user.token_version,
             expires_at=datetime.now(UTC) + LOGIN_LIFETIME,
+            by_password=by_password,
         )
     )
     await session.flush()
-    return Pending(token=token, expires_in=int(LOGIN_LIFETIME.total_seconds()))
+    return Pending(
+        token=token,
+        expires_in=int(LOGIN_LIFETIME.total_seconds()),
+        telegram=by_password and await _telegram_account(session, user.id) is not None,
+    )
 
 
-async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[User, str]:
-    """The user of the pending login and an access token for them, given a code of their app or a
-    backup code; the pending login is used up. Raises InvalidLogin,
-    TooManyFailures, Unavailable, or WrongCode, after which the caller
-    commits."""
+async def _locked_login(
+    session: AsyncSession, token: str, now: datetime
+) -> tuple[TwoFactor, TwoFactorLogin, User]:
+    """The pending login of this token, locked, with its user. Raises
+    InvalidLogin."""
     token_hash = _hash(token)
     user_id = await session.scalar(
         select(TwoFactorLogin.user_id).where(TwoFactorLogin.token_hash == token_hash)
@@ -477,7 +516,6 @@ async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[Us
     pending = await session.scalar(
         select(TwoFactorLogin).where(TwoFactorLogin.token_hash == token_hash).with_for_update()
     )
-    now = datetime.now(UTC)
     if pending is None or pending.expires_at <= now:
         raise InvalidLogin
     user = await session.get(User, user_id)
@@ -489,6 +527,16 @@ async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[Us
     ):
         await session.delete(pending)
         raise InvalidLogin
+    return row, pending, user
+
+
+async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[User, str]:
+    """The user of the pending login and an access token for them, given a code of their app or a
+    backup code; the pending login is used up. Raises InvalidLogin,
+    TooManyFailures, Unavailable, or WrongCode, after which the caller
+    commits."""
+    now = datetime.now(UTC)
+    row, pending, user = await _locked_login(session, token, now)
     _check_failures(row, now)
     used = await _use_code(session, row, code, now)
     if used is None:
@@ -505,3 +553,207 @@ async def finish_login(session: AsyncSession, token: str, code: str) -> tuple[Us
     if used == "backup":
         await _tell(session, user, MailKind.BACKUP_CODE_USED)
     return user, create_access_token(user.id, user.token_version)
+
+
+# --- Confirming a login in Telegram (#391) -----------------------------------
+
+
+@dataclass(frozen=True)
+class TelegramRequest:
+    """What the bot's message needs, and the number for the login page."""
+
+    id: int
+    chat_id: int
+    number: int
+    choices: tuple[int, ...]  # the number and two others, in random order
+    expires_in: int  # seconds
+    new: bool  # whether to send the message: a repeated request finds it sent
+
+
+class TelegramAnswer(enum.StrEnum):
+    APPROVED = "approved"
+    DENIED = "denied"
+    WRONG_NUMBER = "wrong_number"  # denied too
+    GONE = "gone"  # answered, expired, finished with a code, or not theirs
+
+
+async def _telegram_account(session: AsyncSession, user_id: int) -> TelegramAccount | None:
+    if not settings.telegram_enabled:
+        return None
+    return await telegram_service.get_account(session, user_id)
+
+
+async def request_telegram(session: AsyncSession, token: str) -> TelegramRequest:
+    """Note that the bot asks the owner about this pending login; the caller
+    commits, then sends the message, so a quick tap finds the request, and
+    calls close_telegram_request if that fails. Asked again, it gives the
+    same number, for a page that lost the first answer, and no new message.
+    Raises InvalidLogin, NoTelegram, AlreadyAsked, or TooManyFailures."""
+    now = datetime.now(UTC)
+    _, pending, user = await _locked_login(session, token, now)
+    account = await _telegram_account(session, user.id)
+    if account is None or not pending.by_password:
+        raise NoTelegram
+    asked = await session.scalar(
+        select(TelegramLoginRequest).where(TelegramLoginRequest.login_hash == pending.token_hash)
+    )
+    expires_in = max(int((pending.expires_at - now).total_seconds()), 1)
+    if asked is not None:
+        if asked.approved is False:
+            raise AlreadyAsked
+        return TelegramRequest(
+            id=asked.id,
+            chat_id=account.chat_id,
+            number=asked.number,
+            choices=(),
+            expires_in=expires_in,
+            new=False,
+        )
+    await _check_requests(session, user.id, now)
+
+    numbers = secrets.SystemRandom().sample(range(10, 100), 3)
+    request = TelegramLoginRequest(
+        user_id=user.id,
+        login_hash=pending.token_hash,
+        telegram_user_id=account.telegram_user_id,
+        number=secrets.choice(numbers),
+        created_at=now,
+    )
+    session.add(request)
+    await session.flush()
+    return TelegramRequest(
+        id=request.id,
+        chat_id=account.chat_id,
+        number=request.number,
+        choices=tuple(numbers),
+        expires_in=expires_in,
+        new=True,
+    )
+
+
+async def close_telegram_request(session: AsyncSession, request_id: int) -> None:
+    """Telegram did not take the message, or not in time: if it comes all
+    the same, a tap changes nothing. The login waits for a code, and the
+    request still counts towards the limits."""
+    await session.execute(
+        update(TelegramLoginRequest)
+        .where(TelegramLoginRequest.id == request_id, TelegramLoginRequest.approved.is_(None))
+        .values(approved=False)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def _check_requests(session: AsyncSession, user_id: int, now: datetime) -> None:
+    """Raise TooManyFailures while the user is at a limit of messages. The
+    lock on their TwoFactor row makes requests at the same moment count one
+    after the other. Requests older than a day are deleted."""
+    await session.execute(
+        delete(TelegramLoginRequest).where(
+            TelegramLoginRequest.user_id == user_id, TelegramLoginRequest.created_at <= now - _DAY
+        )
+    )
+    newest_first = (
+        await session.scalars(
+            select(TelegramLoginRequest.created_at)
+            .where(TelegramLoginRequest.user_id == user_id)
+            .order_by(TelegramLoginRequest.created_at.desc())
+        )
+    ).all()
+    # A limit frees a place when its limit-th newest request leaves the window.
+    ends = [
+        newest_first[limit - 1] + window
+        for limit, window in (
+            (TELEGRAM_REQUESTS_MAX, FAILURES_WINDOW),
+            (TELEGRAM_REQUESTS_PER_DAY, _DAY),
+        )
+        if len(newest_first) >= limit
+    ]
+    if ends and max(ends) > now:
+        raise TooManyFailures(max(int((max(ends) - now).total_seconds()), 1))
+
+
+async def answer_telegram(
+    session: AsyncSession, telegram_user_id: int, request_id: int, number: int | None
+) -> TelegramAnswer:
+    """The owner's tap under the bot's message: a number, or None for No.
+    Anything but the right number ends the login. GONE, changing nothing,
+    unless the request is unanswered, its login still waits, and the tap is
+    of the Telegram it was sent to, still linked to that user."""
+    request = await session.get(TelegramLoginRequest, request_id)
+    if request is None or not await _is_answered_by(session, request, telegram_user_id):
+        return TelegramAnswer.GONE
+    # Locked in the order of _locked_login.
+    row = await _locked(session, request.user_id)
+    pending = await session.scalar(
+        select(TwoFactorLogin)
+        .where(TwoFactorLogin.token_hash == request.login_hash)
+        .with_for_update()
+    )
+    await session.refresh(request, with_for_update=True)
+    user = await session.get(User, request.user_id)
+    if (
+        request.approved is not None
+        or row is None
+        or row.enabled_at is None
+        or pending is None
+        or pending.expires_at <= datetime.now(UTC)
+        or user is None
+        or user.token_version != pending.token_version
+    ):
+        return TelegramAnswer.GONE
+    request.approved = number == request.number
+    if request.approved:
+        return TelegramAnswer.APPROVED
+    await session.delete(pending)
+    return TelegramAnswer.DENIED if number is None else TelegramAnswer.WRONG_NUMBER
+
+
+async def _is_answered_by(
+    session: AsyncSession, request: TelegramLoginRequest, telegram_user_id: int
+) -> bool:
+    return (
+        request.telegram_user_id == telegram_user_id
+        and await telegram_service.linked_user_id(session, telegram_user_id) == request.user_id
+    )
+
+
+async def finish_telegram_login(session: AsyncSession, token: str) -> tuple[User, str] | None:
+    """The user of the pending login and an access token for them once it is
+    confirmed in Telegram, using the login up; None while the answer is
+    awaited. Raises LoginDenied, or InvalidLogin. The login page asks every
+    couple of seconds, so nothing is locked until there is an answer."""
+    token_hash = _hash(token)
+    # The login first: a No deletes it and marks the request in one commit,
+    # so whoever finds it gone then finds the No.
+    waiting = await session.scalar(
+        select(TwoFactorLogin.user_id)
+        .join(User, User.id == TwoFactorLogin.user_id)
+        .where(
+            TwoFactorLogin.token_hash == token_hash,
+            TwoFactorLogin.expires_at > datetime.now(UTC),
+            TwoFactorLogin.token_version == User.token_version,
+        )
+    )
+    request = await session.scalar(
+        select(TelegramLoginRequest).where(TelegramLoginRequest.login_hash == token_hash)
+    )
+    if request is not None and request.approved is False:
+        raise LoginDenied
+    if request is None or waiting is None:
+        raise InvalidLogin
+    if request.approved is None:
+        return None
+    _, pending, user = await _locked_login(session, token, datetime.now(UTC))
+    await session.delete(pending)
+    if not await _is_answered_by(session, request, request.telegram_user_id):
+        raise InvalidLogin  # unlinked since the tap
+    return user, create_access_token(user.id, user.token_version)
+
+
+async def password_link(session: AsyncSession, telegram_user_id: int) -> str:
+    """Where the owner of this Telegram changes their password after a No:
+    the reset by email when one would come (#208), else Settings."""
+    user_id = await telegram_service.linked_user_id(session, telegram_user_id)
+    user = await session.get(User, user_id) if user_id is not None else None
+    by_email = settings.mail_enabled and user is not None and user.email_verified_at is not None
+    return f"{settings.APP_URL}{'/forgot-password' if by_email else '/settings'}"

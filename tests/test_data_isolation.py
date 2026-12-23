@@ -433,6 +433,9 @@ PUBLIC_PATHS = {
         "passkeys/login",
         # The second step of a login (#210): the pending login's token says who.
         "mfa/verify",
+        # So it does when the login is confirmed in Telegram instead (#391).
+        "mfa/telegram",
+        "mfa/telegram/status",
     )
 }
 

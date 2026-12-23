@@ -1393,6 +1393,120 @@
         }
       }
     },
+    "/api/v1/auth/mfa/telegram": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Ask In Telegram",
+        "description": "Have the bot ask the owner about this pending login (#391), instead\nof a code. The page shows the number of the answer; the owner taps it\namong three in Telegram, and POST /auth/mfa/telegram/status then gives\nthe token. A wrong number or No ends the login. Few messages go out per\nuser, within 15 minutes and a day, counted in the database, sent or\nnot.",
+        "operationId": "ask_in_telegram_api_v1_auth_mfa_telegram_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaPendingLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaTelegramAsked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The pending login is unknown or expired (code mfa_login_expired)"
+          },
+          "409": {
+            "description": "Telegram cannot confirm this login: none is linked, or the login began in the Mini App (code telegram_unavailable_for_login); or this login was refused there, or Telegram did not take it (code telegram_already_asked)"
+          },
+          "503": {
+            "description": "Telegram did not take the message, or the user blocked the bot (code telegram_unreachable). A code still finishes the login."
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/telegram/status": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Telegram Answer",
+        "description": "Whether the owner has answered in Telegram (#391): the page asks\nevery couple of seconds, so this counts against no limit. The first\nrequest after the right number gets the token, and only that one. The\nlogin then counts as a success, as with a code.",
+        "operationId": "telegram_answer_api_v1_auth_mfa_telegram_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaPendingLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Token"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaTelegramWaiting"
+                    }
+                  ],
+                  "title": "Response Telegram Answer Api V1 Auth Mfa Telegram Status Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The login was refused in Telegram (code mfa_login_denied), or is unknown, expired or finished (code mfa_login_expired)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/me": {
       "get": {
         "tags": [
@@ -6442,6 +6556,21 @@
         ],
         "title": "MfaEnable"
       },
+      "MfaPendingLogin": {
+        "properties": {
+          "mfa_token": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Mfa Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mfa_token"
+        ],
+        "title": "MfaPendingLogin"
+      },
       "MfaRequired": {
         "properties": {
           "mfa_required": {
@@ -6457,15 +6586,20 @@
           "expires_in": {
             "type": "integer",
             "title": "Expires In"
+          },
+          "telegram": {
+            "type": "boolean",
+            "title": "Telegram"
           }
         },
         "type": "object",
         "required": [
           "mfa_token",
-          "expires_in"
+          "expires_in",
+          "telegram"
         ],
         "title": "MfaRequired",
-        "description": "The password was right; the login finishes with POST /auth/mfa/verify\nand a code, within expires_in seconds."
+        "description": "The password was right; the login finishes with POST /auth/mfa/verify\nand a code, within expires_in seconds, or, where `telegram` says so, with\nPOST /auth/mfa/telegram and the owner's answer to the bot (#391)."
       },
       "MfaSetup": {
         "properties": {
@@ -6536,6 +6670,38 @@
         ],
         "title": "MfaStatus",
         "description": "Whether the second step is on (#210), and whether this server can\nset it up at all (it needs CREDENTIALS_ENCRYPTION_KEY)."
+      },
+      "MfaTelegramAsked": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "expires_in"
+        ],
+        "title": "MfaTelegramAsked",
+        "description": "The bot sent its question: the owner taps this number there, within\nexpires_in seconds."
+      },
+      "MfaTelegramWaiting": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "waiting",
+            "title": "Status",
+            "default": "waiting"
+          }
+        },
+        "type": "object",
+        "title": "MfaTelegramWaiting",
+        "description": "No answer in Telegram yet."
       },
       "MfaVerify": {
         "properties": {

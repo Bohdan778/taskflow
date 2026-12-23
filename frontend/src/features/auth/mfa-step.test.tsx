@@ -1,6 +1,6 @@
-import { screen } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { tokenStore } from "@/lib/auth/token-store"
 import {
@@ -14,8 +14,16 @@ import {
 
 const VERIFY = "POST /api/v1/auth/mfa/verify"
 
-const pending = () =>
-  json(200, { mfa_required: true, mfa_token: "pending-tok", expires_in: 300 })
+const ASK = "POST /api/v1/auth/mfa/telegram"
+const STATUS = "POST /api/v1/auth/mfa/telegram/status"
+
+const pending = (telegram = false) =>
+  json(200, {
+    mfa_required: true,
+    mfa_token: "pending-tok",
+    expires_in: 300,
+    telegram,
+  })
 
 function wrongCode(attemptsLeft: number) {
   return json(400, {
@@ -30,7 +38,7 @@ function wrongCode(attemptsLeft: number) {
 function stub(verify: Handler) {
   const sent: unknown[] = []
   stubApi({
-    "POST /api/v1/auth/login": pending,
+    "POST /api/v1/auth/login": () => pending(),
     "GET /api/v1/users/me": () => json(200, testUser),
     [VERIFY]: async (request) => {
       sent.push(await request.clone().json())
@@ -40,8 +48,7 @@ function stub(verify: Handler) {
   return sent
 }
 
-async function logInWithPassword() {
-  const user = userEvent.setup()
+async function logInWithPassword(user = userEvent.setup()) {
   renderApp("/login")
   await user.type(await screen.findByLabelText("Email"), "ann@example.com")
   await user.type(screen.getByLabelText("Password"), "secret")
@@ -181,5 +188,249 @@ describe("Two-step login (#210)", () => {
       await screen.findByRole("heading", { level: 1, name: "Login" })
     ).toBeInTheDocument()
     expect(screen.queryByText(/has expired/)).toBeNull()
+  })
+})
+
+describe("Confirming a login in Telegram (#391)", () => {
+  afterEach(() => vi.useRealTimers())
+
+  const token = () => json(200, { access_token: "tok", token_type: "bearer" })
+  const waiting = () => json(200, { status: "waiting" })
+  const asked = () => json(200, { number: 47, expires_in: 300 })
+
+  /** `ask` answers the button, `polls` the questions after it in turn; the
+   * last one repeats. */
+  function stubTelegram(ask: Handler, polls: Handler[] = [waiting]) {
+    const calls: { path: string; body: unknown }[] = []
+    const record =
+      (path: string, handler: Handler): Handler =>
+      async (request) => {
+        calls.push({ path, body: await request.clone().json() })
+        return handler(request)
+      }
+    let poll = 0
+    stubApi({
+      "POST /api/v1/auth/login": () => pending(true),
+      "GET /api/v1/users/me": () => json(200, testUser),
+      [VERIFY]: record("verify", token),
+      [ASK]: record("ask", ask),
+      [STATUS]: record("status", (request) =>
+        polls[Math.min(poll++, polls.length - 1)](request)
+      ),
+    })
+    return {
+      calls,
+      count: (path: string) => calls.filter((c) => c.path === path).length,
+    }
+  }
+
+  function fakeTimerUser() {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  }
+
+  const button = () =>
+    screen.queryByRole("button", { name: "Confirm in Telegram" })
+
+  it("is not offered when the server does not offer it", async () => {
+    stub(token)
+    await logInWithPassword()
+    expect(button()).toBeNull()
+  })
+
+  it("sends nothing until the button is pressed, then shows the number", async () => {
+    const { calls } = stubTelegram(asked)
+    const user = await logInWithPassword()
+    expect(calls).toEqual([])
+
+    await user.click(button()!)
+
+    const status = await screen.findByRole("status", {
+      name: "Confirm in Telegram",
+    })
+    expect(status).toHaveTextContent("47")
+    expect(status).toHaveTextContent("Waiting for your answer")
+    expect(status).toHaveFocus()
+    expect(button()).toBeNull()
+    expect(calls[0]).toEqual({
+      path: "ask",
+      body: { mfa_token: "pending-tok" },
+    })
+    // The code stays usable.
+    expect(codeField()).toBeEnabled()
+  })
+
+  it("logs in once the right number is tapped", async () => {
+    const { calls, count } = stubTelegram(asked, [waiting, waiting, token])
+    const user = await logInWithPassword(fakeTimerUser())
+    await user.click(button()!)
+    await screen.findByText("47")
+    await waitFor(() => expect(count("status")).toBe(1))
+    expect(tokenStore.getToken()).toBeNull()
+
+    await act(() => vi.advanceTimersByTimeAsync(4100))
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+    ).toBeInTheDocument()
+    expect(tokenStore.getToken()).toBe("tok")
+    expect(calls.at(-1)).toEqual({
+      path: "status",
+      body: { mfa_token: "pending-tok" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(6000))
+    expect(count("status")).toBe(3)
+  })
+
+  it.each([
+    ["mfa_login_denied", "This login was cancelled in Telegram."],
+    ["mfa_login_expired", "This login has expired. Log in again."],
+  ])("goes back to the password on %s", async (code, notice) => {
+    stubTelegram(asked, [() => apiError(400, code, "x")])
+    const user = await logInWithPassword()
+    await user.click(button()!)
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Login" })
+    ).toBeInTheDocument()
+    expect(screen.getByText(notice)).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      "Telegram is down",
+      () => apiError(503, "telegram_unreachable", "x"),
+      "Telegram did not take the message. Use a code instead.",
+    ],
+    [
+      "too many messages",
+      () =>
+        json(429, {
+          error: {
+            code: "rate_limited",
+            message: "x",
+            details: { retry_after: 600 },
+          },
+        }),
+      "Too many attempts. Try again in 10 minutes.",
+    ],
+  ])("leaves the code when %s", async (_, ask, message) => {
+    const { count } = stubTelegram(ask)
+    const user = await logInWithPassword()
+    await user.click(button()!)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message)
+    expect(button()).toBeNull()
+    expect(codeField()).toHaveFocus()
+    expect(count("status")).toBe(0)
+
+    await user.type(codeField(), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+  })
+
+  it("goes back to the password when the login expired before the press", async () => {
+    stubTelegram(() => apiError(400, "mfa_login_expired", "x"))
+    const user = await logInWithPassword()
+    await user.click(button()!)
+    expect(
+      await screen.findByText("This login has expired. Log in again.")
+    ).toBeInTheDocument()
+  })
+
+  it("asks on after a question that failed", async () => {
+    const broken = () => {
+      throw new TypeError("Failed to fetch")
+    }
+    const { count } = stubTelegram(asked, [
+      broken,
+      () => apiError(500, "internal_error", "x"),
+      token,
+    ])
+    const user = await logInWithPassword(fakeTimerUser())
+    await user.click(button()!)
+    await waitFor(() => expect(count("status")).toBe(1))
+    await act(() => vi.advanceTimersByTimeAsync(4100))
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+    ).toBeInTheDocument()
+  })
+
+  it("lets a code be typed while Telegram is waited for", async () => {
+    const { calls, count } = stubTelegram(asked)
+    const user = await logInWithPassword(fakeTimerUser())
+    await user.click(button()!)
+    await waitFor(() => expect(count("status")).toBe(1))
+
+    await user.click(codeField())
+    await user.keyboard("123")
+    await act(() => vi.advanceTimersByTimeAsync(2100))
+    await user.keyboard("456")
+    expect(codeField()).toHaveValue("123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+    expect(calls).toContainEqual({
+      path: "verify",
+      body: { mfa_token: "pending-tok", code: "123456" },
+    })
+  })
+
+  it("does not call the login expired while its code is being checked", async () => {
+    // The server used the login up for the code, and has not answered yet.
+    let answer: (response: Response) => void = () => {}
+    let used = false
+    let polled = 0
+    stubApi({
+      "POST /api/v1/auth/login": () => pending(true),
+      "GET /api/v1/users/me": () => json(200, testUser),
+      [ASK]: asked,
+      [STATUS]: async () => {
+        polled++
+        // The answer to a question sent before the code comes after it.
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        return used ? apiError(400, "mfa_login_expired", "x") : waiting()
+      },
+      [VERIFY]: () => {
+        used = true
+        return new Promise<Response>((resolve) => (answer = resolve))
+      },
+    })
+    const user = await logInWithPassword(fakeTimerUser())
+    await user.click(button()!)
+    await waitFor(() => expect(polled).toBe(1))
+    await user.type(codeField(), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Two-step login" })
+    ).toBeInTheDocument()
+    await act(async () => answer(token()))
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" })
+  })
+
+  it("gets the number on another press when the first answer was lost", async () => {
+    let first = true
+    stubTelegram(() => {
+      if (!first) return asked()
+      first = false
+      throw new TypeError("Failed to fetch")
+    })
+    const user = await logInWithPassword()
+    await user.click(button()!)
+    await screen.findByRole("alert")
+    await user.click(button()!)
+    expect(await screen.findByText("47")).toBeInTheDocument()
+  })
+
+  it("stops asking after Back to login", async () => {
+    const { count } = stubTelegram(asked)
+    const user = await logInWithPassword(fakeTimerUser())
+    await user.click(button()!)
+    await waitFor(() => expect(count("status")).toBe(1))
+    await user.click(screen.getByRole("button", { name: "Back to login" }))
+    await screen.findByRole("heading", { level: 1, name: "Login" })
+    await act(() => vi.advanceTimersByTimeAsync(6000))
+    expect(count("status")).toBe(1)
   })
 })

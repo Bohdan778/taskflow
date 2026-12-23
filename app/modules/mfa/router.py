@@ -14,11 +14,15 @@ from app.modules.mfa.schemas import (
     BackupCodes,
     MfaConfirm,
     MfaEnable,
+    MfaPendingLogin,
     MfaSetup,
     MfaSetupStart,
     MfaStatus,
+    MfaTelegramAsked,
+    MfaTelegramWaiting,
     MfaVerify,
 )
+from app.modules.telegram.login_request import TelegramUnavailable, send_login_request
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/auth/mfa", tags=["auth"])
@@ -281,17 +285,120 @@ async def verify(data: MfaVerify, request: Request, session: AsyncSession = Depe
         raise _wrong_code(e.attempts_left) from e
     except service.InvalidLogin as e:
         await session.commit()
-        raise ApiError(
-            400, "This login has expired. Log in again.", code="mfa_login_expired"
-        ) from e
+        raise _login_expired() from e
     except service.TooManyFailures as e:
         raise rate_limit.RateLimited(e.retry_after) from e
     except service.Unavailable as e:
         raise _unavailable() from e
     await session.commit()
+    await _login_succeeded(user, ip)
+    return Token(access_token=access_token)
+
+
+def _login_expired() -> ApiError:
+    return ApiError(400, "This login has expired. Log in again.", code="mfa_login_expired")
+
+
+async def _login_succeeded(user: User, ip: str) -> None:
+    """The count of the email at this address starts again and the address
+    is remembered as the owner's (#328)."""
     pair = f"{user.email.lower()} {ip}"
     await rate_limit.clear(
         (rate_limit.login_per_email_and_ip(), pair),
         remember=(rate_limit.login_known_pair(), pair),
     )
+
+
+@router.post(
+    "/telegram",
+    response_model=MfaTelegramAsked,
+    responses={
+        400: {"description": "The pending login is unknown or expired (code mfa_login_expired)"},
+        409: {
+            "description": (
+                "Telegram cannot confirm this login: none is linked, or the login began in"
+                " the Mini App (code telegram_unavailable_for_login); or this login was"
+                " refused there, or Telegram did not take it (code telegram_already_asked)"
+            )
+        },
+        503: {
+            "description": (
+                "Telegram did not take the message, or the user blocked the bot (code"
+                " telegram_unreachable). A code still finishes the login."
+            )
+        },
+        **rate_limit.TOO_MANY_REQUESTS,
+    },
+)
+async def ask_in_telegram(
+    data: MfaPendingLogin, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Have the bot ask the owner about this pending login (#391), instead
+    of a code. The page shows the number of the answer; the owner taps it
+    among three in Telegram, and POST /auth/mfa/telegram/status then gives
+    the token. A wrong number or No ends the login. Few messages go out per
+    user, within 15 minutes and a day, counted in the database, sent or
+    not."""
+    await rate_limit.hit((rate_limit.login_per_ip(), rate_limit.client_ip(request)))
+    try:
+        asked = await service.request_telegram(session, data.mfa_token)
+    except service.InvalidLogin as e:
+        await session.commit()
+        raise _login_expired() from e
+    except service.NoTelegram as e:
+        raise ApiError(
+            409, "This login cannot be confirmed in Telegram", code="telegram_unavailable_for_login"
+        ) from e
+    except service.AlreadyAsked as e:
+        raise ApiError(
+            409, "This login cannot be sent to Telegram again", code="telegram_already_asked"
+        ) from e
+    except service.TooManyFailures as e:
+        raise rate_limit.RateLimited(e.retry_after) from e
+    await session.commit()  # before the message: a tap may come at once
+    try:
+        if asked.new:
+            await send_login_request(asked)
+    except TelegramUnavailable as e:
+        await service.close_telegram_request(session, asked.id)
+        await session.commit()
+        raise ApiError(
+            503,
+            "Telegram did not take the message. Use a code instead.",
+            code="telegram_unreachable",
+        ) from e
+    return MfaTelegramAsked(number=asked.number, expires_in=asked.expires_in)
+
+
+@router.post(
+    "/telegram/status",
+    response_model=Token | MfaTelegramWaiting,
+    responses={
+        400: {
+            "description": (
+                "The login was refused in Telegram (code mfa_login_denied), or is unknown,"
+                " expired or finished (code mfa_login_expired)"
+            )
+        }
+    },
+)
+async def telegram_answer(
+    data: MfaPendingLogin, request: Request, session: AsyncSession = Depends(get_session)
+):
+    """Whether the owner has answered in Telegram (#391): the page asks
+    every couple of seconds, so this counts against no limit. The first
+    request after the right number gets the token, and only that one. The
+    login then counts as a success, as with a code."""
+    try:
+        finished = await service.finish_telegram_login(session, data.mfa_token)
+    except service.LoginDenied as e:
+        raise ApiError(400, "This login was refused in Telegram", code="mfa_login_denied") from e
+    except service.InvalidLogin as e:
+        await session.commit()
+        raise _login_expired() from e
+    if finished is None:
+        return MfaTelegramWaiting()
+    user, access_token = finished
+    await session.commit()
+    await _login_succeeded(user, rate_limit.client_ip(request))
     return Token(access_token=access_token)

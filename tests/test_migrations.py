@@ -1171,3 +1171,20 @@ def test_attachment_content_is_stored_uncompressed(scratch_db):
 
     assert alembic("downgrade", BEFORE_SAME_USER_KEYS).returncode == 0
     assert _content_storage() == "x"  # EXTENDED, PostgreSQL's default for bytea
+
+
+def test_pending_logins_from_before_were_not_by_password(scratch_db):
+    """A login that was waiting when #391 came does not offer Telegram, and
+    the API from before it can still add one."""
+    assert alembic("upgrade", "f1b3d5a7c9e2").returncode == 0
+    run_sql("INSERT INTO users (email, password_hash) VALUES ('a@example.com', 'h')")
+    insert = (
+        "INSERT INTO two_factor_logins (token_hash, user_id, token_version, expires_at) "
+        "SELECT $1, id, 0, now() FROM users"
+    )
+    run_sql(insert, "before")
+    up = alembic("upgrade", "head")
+    assert up.returncode == 0, up.stderr
+    run_sql(insert, "after")
+    rows = run_sql("SELECT by_password FROM two_factor_logins")
+    assert [r["by_password"] for r in rows] == [False, False]

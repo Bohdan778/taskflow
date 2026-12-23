@@ -104,7 +104,9 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
 
 
 def _mfa_required(pending: auth_service.MfaPending) -> MfaRequired:
-    return MfaRequired(mfa_token=pending.token, expires_in=pending.expires_in)
+    return MfaRequired(
+        mfa_token=pending.token, expires_in=pending.expires_in, telegram=pending.telegram
+    )
 
 
 @router.post(
