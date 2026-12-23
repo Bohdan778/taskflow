@@ -21,6 +21,7 @@ from app.modules.auth.schemas import (
     UserCreate,
     UserLogin,
 )
+from app.modules.mfa.schemas import MfaRequired
 from app.modules.users.models import User
 from app.modules.users.schemas import UserRead
 
@@ -62,7 +63,7 @@ async def register(
     return user
 
 
-@router.post("/login", response_model=Token, responses=rate_limit.TOO_MANY_REQUESTS)
+@router.post("/login", response_model=Token | MfaRequired, responses=rate_limit.TOO_MANY_REQUESTS)
 async def login(data: UserLogin, request: Request, session: AsyncSession = Depends(get_session)):
     """Limited per email from the client's address, per email from all
     addresses (higher, against guessing spread over addresses) and per
@@ -75,7 +76,9 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
     that count again, and strangers' guesses keep counting through the
     window. Once a limit is reached even the right password waits, and an
     unknown email is counted the same way, so the 429 does not tell whether
-    it is registered."""
+    it is registered. A user with two-step login on (#210) gets no token
+    yet but an mfa_token for POST /auth/mfa/verify, and the login counts as
+    a success only there."""
     ip = rate_limit.client_ip(request)
     pair = f"{data.email} {ip}"
     await rate_limit.hit(
@@ -87,20 +90,26 @@ async def login(data: UserLogin, request: Request, session: AsyncSession = Depen
         waive={rate_limit.login_per_email(): (rate_limit.login_known_pair(), pair)},
     )
     try:
-        access_token = await auth_service.login(session, data.email, data.password)
+        result = await auth_service.login(session, data.email, data.password)
     except auth_service.InvalidCredentials as e:
         raise HTTPException(status_code=401, detail="Invalid email or password") from e
     await session.commit()  # a hash made again with the current parameters (#328)
+    if isinstance(result, auth_service.MfaPending):
+        return _mfa_required(result)
     await rate_limit.clear(
         (rate_limit.login_per_email_and_ip(), pair),
         remember=(rate_limit.login_known_pair(), pair),
     )
-    return Token(access_token=access_token)
+    return Token(access_token=result)
+
+
+def _mfa_required(pending: auth_service.MfaPending) -> MfaRequired:
+    return MfaRequired(mfa_token=pending.token, expires_in=pending.expires_in)
 
 
 @router.post(
     "/telegram",
-    response_model=Token,
+    response_model=Token | MfaRequired,
     responses={
         401: {"description": "initData is not Telegram's or too old (code invalid_init_data)"},
         403: {"description": "This Telegram is linked to no account (code telegram_not_linked)"},
@@ -115,12 +124,13 @@ async def telegram_login(
     Telegram signs with the bot's token, made at most
     TELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago. The account is the one linked to
     that Telegram in Settings. Every attempt counts against the client
-    address's login limit, the password login's too (#236)."""
+    address's login limit, the password login's too (#236). A user with
+    two-step login on (#210) gets an mfa_token, as at the password login."""
     if not settings.telegram_enabled:
         raise HTTPException(status_code=503, detail="Telegram bot is not configured")
     await rate_limit.hit((rate_limit.login_per_ip(), rate_limit.client_ip(request)))
     try:
-        access_token = await auth_service.telegram_login(session, data.init_data)
+        result = await auth_service.telegram_login(session, data.init_data)
     except auth_service.InvalidInitData as e:
         raise ApiError(
             401, "Telegram sign-in data is invalid or expired", code="invalid_init_data"
@@ -131,7 +141,10 @@ async def telegram_login(
             "This Telegram account is not linked to TaskFlow. Link it in Settings → Telegram.",
             code="telegram_not_linked",
         ) from e
-    return Token(access_token=access_token)
+    if isinstance(result, auth_service.MfaPending):
+        await session.commit()
+        return _mfa_required(result)
+    return Token(access_token=result)
 
 
 @router.post(

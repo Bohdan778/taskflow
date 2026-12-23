@@ -22,7 +22,9 @@ alone:
   that Google account, not last until its next sign-in. Nor unless Google
   is the authority for the address, Gmail or Google Workspace
   (LinkFromSettings): of another address Google checked the mailbox only
-  once, maybe years ago, and it may belong to the user by now;
+  once, maybe years ago, and it may belong to the user by now. Nor when
+  the user turned two-step login on (#210, LinkFromSettings too): Google
+  sign-in skips the code, so only the user, logged in with it, adds Google;
 - a new one whose address nobody has makes a user without a password and
   with the address confirmed, if Google says the account owns it.
 
@@ -51,6 +53,7 @@ from app.modules.google_login.models import GoogleLogin
 from app.modules.integrations import google
 from app.modules.mail import service as mail_service
 from app.modules.mail.messages import MailKind
+from app.modules.mfa.models import TwoFactor
 from app.modules.passkeys.models import Passkey
 from app.modules.users import service as user_service
 from app.modules.users.models import User
@@ -235,7 +238,7 @@ async def _link_by_email(session: AsyncSession, who: google.GoogleIdentity) -> U
         raise AccountNotConfirmed
     if user.google_unlinked_at is not None:
         raise GoogleRemoved
-    if not who.email_authoritative:
+    if not who.email_authoritative or await _has_two_factor(session, user.id):
         raise LinkFromSettings
     try:
         added = await _insert_link(session, user.id, who)
@@ -244,6 +247,14 @@ async def _link_by_email(session: AsyncSession, who: google.GoogleIdentity) -> U
     if added:
         await mail_service.queue(session, user.id, MailKind.GOOGLE_LINKED)
     return user
+
+
+async def _has_two_factor(session: AsyncSession, user_id: int) -> bool:
+    return bool(
+        await session.scalar(
+            select(exists().where(TwoFactor.user_id == user_id, TwoFactor.enabled_at.is_not(None)))
+        )
+    )
 
 
 async def _insert_link(session: AsyncSession, user_id: int, who: google.GoogleIdentity) -> bool:

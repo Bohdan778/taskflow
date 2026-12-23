@@ -38,6 +38,7 @@ from app.modules.integrations import service as integrations_service
 from app.modules.integrations.service import GoogleAccess
 from app.modules.mail import service as mail_service
 from app.modules.mail.messages import MailKind
+from app.modules.mfa import service as mfa
 from app.modules.passkeys import service as passkeys
 from app.modules.telegram import service as telegram_service
 from app.modules.users import service as user_service
@@ -46,6 +47,9 @@ from app.modules.users.models import User
 EmailTaken = user_service.EmailTaken
 InvalidInitData = telegram_service.InvalidInitData
 WeakPassword = passwords.WeakPassword
+# A login that waits for its second step (#210): the token of POST
+# /auth/mfa/verify, instead of an access token.
+MfaPending = mfa.Pending
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +144,10 @@ async def reset_password(
     return user.id, await _disconnect(session, user.id)
 
 
-async def login(session: AsyncSession, email: str, password: str) -> str:
-    """An access token for the user. Raises InvalidCredentials."""
+async def login(session: AsyncSession, email: str, password: str) -> str | MfaPending:
+    """An access token for the user, or, when the user turned two-step login
+    on (#210), a pending login that a code finishes. Raises
+    InvalidCredentials."""
     user = await user_service.get_by_email(session, email)
     if user is None or user.password_hash is None:
         # As long as a wrong password takes, so the time does not tell (#254),
@@ -152,13 +158,17 @@ async def login(session: AsyncSession, email: str, password: str) -> str:
         raise InvalidCredentials
     if needs_rehash(user.password_hash):
         await _rehash(session, user, password)
+    if await mfa.is_enabled(session, user.id):
+        return await mfa.start_login(session, user)
     return create_access_token(user.id, user.token_version)
 
 
-async def telegram_login(session: AsyncSession, init_data: str) -> str:
+async def telegram_login(session: AsyncSession, init_data: str) -> str | MfaPending:
     """An access token for the user whose Telegram opened the Mini App
-    (#204). Raises InvalidInitData, or TelegramNotLinked when that Telegram
-    is linked to no one: logging out everywhere unlinks it (#313), so a
+    (#204), or a pending login when the user turned two-step login on
+    (#210): the Telegram account alone is one factor, as the password is.
+    Raises InvalidInitData, or TelegramNotLinked when that Telegram is
+    linked to no one: logging out everywhere unlinks it (#313), so a
     session ended that way does not come back from Telegram. Needs the bot
     token configured."""
     assert settings.TELEGRAM_BOT_TOKEN is not None
@@ -169,6 +179,8 @@ async def telegram_login(session: AsyncSession, init_data: str) -> str:
     user = await session.get(User, user_id) if user_id is not None else None
     if user is None:
         raise TelegramNotLinked
+    if await mfa.is_enabled(session, user.id):
+        return await mfa.start_login(session, user)
     return create_access_token(user.id, user.token_version)
 
 
