@@ -35,7 +35,9 @@ def fields(*, user_id: int = 777, at: datetime = NOW, user: str | None = None) -
 
 
 def check(init_data: str) -> int:
-    return checked_telegram_user_id(init_data, bot_token=BOT_TOKEN, now=NOW)
+    return checked_telegram_user_id(
+        init_data, bot_token=BOT_TOKEN, now=NOW, max_age=timedelta(minutes=60)
+    )
 
 
 def test_signed_fresh_init_data_gives_the_user_id():
@@ -120,11 +122,12 @@ def test_auth_date_without_timezone_is_refused():
         check(sign(BOT_TOKEN, {**fields(), "auth_date": NAIVE_AUTH_DATE}))
 
 
-def test_max_age_setting_bounds():
+def test_max_age_setting_bounds(monkeypatch):
     from pydantic import ValidationError
 
     from app.core.config import Settings
 
+    monkeypatch.delenv("TELEGRAM_INIT_DATA_MAX_AGE_MINUTES", raising=False)
     assert Settings(_env_file=None).TELEGRAM_INIT_DATA_MAX_AGE_MINUTES == 60
     for minutes in (0, 1441):
         with pytest.raises(ValidationError, match="TELEGRAM_INIT_DATA_MAX_AGE_MINUTES"):
@@ -191,6 +194,22 @@ async def test_signed_but_unreadable_gets_401(client, bot_configured):
 
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "invalid_init_data"
+
+
+async def test_max_age_is_the_setting(client, db_engine, user, bot_configured, monkeypatch):
+    from app.core.config import settings
+
+    await _link(db_engine, user["id"])
+    signed = sign(BOT_TOKEN, fields(at=datetime.now(UTC) - timedelta(minutes=45)))
+
+    monkeypatch.setattr(settings, "TELEGRAM_INIT_DATA_MAX_AGE_MINUTES", 50)
+    within = await client.post(URL, json={"init_data": signed})
+    monkeypatch.setattr(settings, "TELEGRAM_INIT_DATA_MAX_AGE_MINUTES", 40)
+    too_old = await client.post(URL, json={"init_data": signed})
+
+    assert within.status_code == 200, within.text
+    assert too_old.status_code == 401
+    assert too_old.json()["error"]["code"] == "invalid_init_data"
 
 
 async def test_not_linked_gets_403(client, db_engine, user, bot_configured):

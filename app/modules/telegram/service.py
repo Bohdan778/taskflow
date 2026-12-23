@@ -206,10 +206,12 @@ class InvalidInitData(ValueError):
     """initData that is not Telegram's, not whole, or too old."""
 
 
-def checked_telegram_user_id(init_data: str, *, bot_token: str, now: datetime) -> int:
+def checked_telegram_user_id(
+    init_data: str, *, bot_token: str, now: datetime, max_age: timedelta
+) -> int:
     """The Telegram user who opened the Mini App (#204), from its initData:
     signed by Telegram for this bot (the hash of every other field, keyed by
-    the bot token) and made at most TELEGRAM_INIT_DATA_MAX_AGE_MINUTES ago.
+    the bot token) and made at most max_age ago.
     Raises InvalidInitData otherwise, with no word on which check failed."""
     try:
         data = safe_parse_webapp_init_data(bot_token, init_data)
@@ -221,7 +223,7 @@ def checked_telegram_user_id(init_data: str, *, bot_token: str, now: datetime) -
     if data.auth_date.tzinfo is None:  # an ISO date, not Telegram's Unix time (#384)
         raise InvalidInitData
     age = now - data.auth_date
-    if age > timedelta(minutes=settings.TELEGRAM_INIT_DATA_MAX_AGE_MINUTES):
+    if age > max_age:
         raise InvalidInitData
     if age < -INIT_DATA_CLOCK_SKEW:
         raise InvalidInitData
