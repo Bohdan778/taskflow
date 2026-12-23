@@ -40,6 +40,8 @@ export type ActiveLink = TelegramLink & { deadline: number }
 /** A one-time link to the bot, for the user's password (#401). */
 export function useCreateTelegramLink() {
   return useMutation({
+    // Not the default 5 minutes: the cache would keep the password.
+    gcTime: 0,
     mutationFn: async (password: string): Promise<ActiveLink> => {
       const askedAt = performance.now()
       const { data } = await api.POST("/api/v1/telegram/link-token", {

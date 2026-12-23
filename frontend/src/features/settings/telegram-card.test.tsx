@@ -198,6 +198,23 @@ describe("Telegram card", () => {
     expect(body).toEqual({ password: PASSWORD })
   })
 
+  it("does not keep the password once the link is made", async () => {
+    const user = userEvent.setup()
+    stubTelegram(notLinked)
+    const { queryClient } = renderApp("/settings", { token: "tok" })
+    const region = await screen.findByRole("region", { name: "Telegram" })
+
+    await askForLink(user, region)
+    await within(region).findByRole("link", { name: /Open Telegram/ })
+
+    const kept = () =>
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state.variables)
+    await waitFor(() => expect(kept()).not.toContain(PASSWORD))
+  })
+
   it("says when the password is wrong", async () => {
     const user = userEvent.setup()
     stubTelegram(notLinked, {
