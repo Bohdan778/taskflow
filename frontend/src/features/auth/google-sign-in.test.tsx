@@ -297,6 +297,7 @@ describe("Sign-in methods", () => {
           enabled: true,
           enabled_at: "2026-12-23T10:00:00Z",
           backup_codes_left: 10,
+          reminder: false,
         }),
       "POST /api/v1/auth/google/link/authorize": () =>
         json(200, { url: GOOGLE_PAGE, binding: "bind-4" }),
