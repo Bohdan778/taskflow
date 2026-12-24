@@ -99,6 +99,16 @@ test.describe("Mini App on a phone", () => {
     isMobile: true,
   })
 
+  // Deleted even when the test fails: every scenario shares the test user.
+  let made: string[] = []
+  test.afterEach(async () => {
+    const access = await token()
+    for (const path of made) {
+      await api(path, { method: "DELETE", token: access })
+    }
+    made = []
+  })
+
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       Object.assign(window, { TelegramWebviewProxy: { postEvent() {} } })
@@ -144,10 +154,12 @@ test.describe("Mini App on a phone", () => {
       token: access,
       body: { title },
     })
+    made.push(`/tasks/${task.id}`)
     const habit = await api<{ id: number }>("/habits", {
       token: access,
       body: { name: unique("Phone habit", testInfo), frequency_type: "daily" },
     })
+    made.push(`/habits/${habit.id}`)
 
     let signIns = 0
     await page.route("**/api/v1/auth/telegram", async (route) => {
@@ -200,8 +212,5 @@ test.describe("Mini App on a phone", () => {
       await snap(page, testInfo, `mini-app-${name}`)
     }
     expect(signIns).toBe(1)
-
-    await api(`/tasks/${task.id}`, { method: "DELETE", token: access })
-    await api(`/habits/${habit.id}`, { method: "DELETE", token: access })
   })
 })
