@@ -9,6 +9,7 @@ import pytest
 from aiogram.methods import (
     GetMe,
     GetUpdates,
+    SetChatMenuButton,
     SetMyCommands,
     SetMyDescription,
     SetMyShortDescription,
@@ -98,7 +99,7 @@ async def test_the_first_update_finds_a_database_connection_open(db_engine, monk
 async def test_a_running_bot_publishes_its_profile_and_stops_when_its_lock_is_gone(
     db_engine, monkeypatch
 ):
-    """A bot that took the lock sets its menu and description and polls. If
+    """A bot that took the lock sets its menu, description and menu button and polls. If
     the database connection holding the lock goes (a Postgres restart), the
     lock went with it and a second process could start: the bot stops, and
     its restart policy brings it back to take the lock again."""
@@ -134,5 +135,10 @@ async def test_a_running_bot_publishes_its_profile_and_stops_when_its_lock_is_go
     assert "lost" in str(stopped.value.code)
     # Polling asks GetMe, then GetUpdates; before it, the profile is set.
     published = [type(c) for c in telegram.calls if not isinstance(c, GetMe | GetUpdates)]
-    assert published == [SetMyCommands, SetMyDescription, SetMyShortDescription]
+    assert published == [
+        SetMyCommands,
+        SetMyDescription,
+        SetMyShortDescription,
+        SetChatMenuButton,
+    ]
     assert any(isinstance(c, GetUpdates) for c in telegram.calls)
