@@ -375,54 +375,6 @@ async function profile(page: Page, name: string, action: () => Promise<void>) {
   }
 }
 
-type TraceEvent = {
-  name: string
-  ph: string
-  dur?: number
-  pid: number
-  tid: number
-  args?: { name?: string }
-}
-
-/** DIAG #385 (temporary): a trace of `action`, the time per event and thread. */
-async function trace(page: Page, name: string, action: () => Promise<void>) {
-  const cdp = await page.context().newCDPSession(page)
-  const events: TraceEvent[] = []
-  cdp.on("Tracing.dataCollected", (e) => {
-    events.push(...(e.value as unknown as TraceEvent[]))
-  })
-  const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r))
-  await cdp.send("Tracing.start", {
-    categories:
-      "devtools.timeline,disabled-by-default-devtools.timeline,toplevel,cc,viz,blink",
-    transferMode: "ReportEvents",
-  })
-  await action()
-  await cdp.send("Tracing.end")
-  await done
-  await cdp.detach()
-  const threads = new Map<string, string>()
-  for (const e of events) {
-    if (e.ph === "M" && e.name === "thread_name") {
-      threads.set(`${e.pid}:${e.tid}`, e.args?.name ?? "?")
-    }
-  }
-  const sums = new Map<string, { ms: number; n: number }>()
-  for (const e of events) {
-    if (e.ph !== "X" || !e.dur) continue
-    const key = `${threads.get(`${e.pid}:${e.tid}`) ?? "?"} ${e.name}`
-    const v = sums.get(key) ?? { ms: 0, n: 0 }
-    v.ms += e.dur / 1000
-    v.n += 1
-    sums.set(key, v)
-  }
-  for (const [key, v] of [...sums]
-    .sort((a, b) => b[1].ms - a[1].ms)
-    .slice(0, 30)) {
-    console.log(`TRACE ${name} ${v.ms.toFixed(0)}ms n=${v.n} ${key}`)
-  }
-}
-
 for (const size of [500, 2000] as const) {
   for (const cpu of [1, 4]) {
     test(`${size} items at ${cpu}x CPU`, async ({ browser }) => {
@@ -457,18 +409,7 @@ for (const size of [500, 2000] as const) {
       runs.push(run)
       if (cpu === 4 && size === 2000) {
         await open(page, canvasId, "fit")
-        await trace(page, "pan-2000-mm", () => pan(page))
-        await page.waitForTimeout(800)
-        await page.getByRole("button", { name: "Minimap" }).click()
-        await page.waitForTimeout(800)
-        await trace(page, "pan-2000-nomm", () => pan(page))
-        await page.waitForTimeout(800)
-        const p = await frames(page, () => pan(page))
-        await page.waitForTimeout(800)
-        const z = await frames(page, () => zoom(page))
-        console.log(
-          `DIAG no-minimap pan ${JSON.stringify(p)} zoom ${JSON.stringify(z)}`
-        )
+        await profile(page, "pan-fit-2000-4x", () => pan(page))
       }
       if (cpu === 4 && size === 500) {
         await profile(page, "drag-500-4x", () => dragCard(page))
