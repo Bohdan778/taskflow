@@ -181,6 +181,7 @@ async def test_it_is_off_until_turned_on(client, user, key):
         "enabled": False,
         "enabled_at": None,
         "backup_codes_left": 0,
+        "reminder": True,
     }
 
 

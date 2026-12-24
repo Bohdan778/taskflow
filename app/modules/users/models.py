@@ -57,6 +57,12 @@ class User(Base):
     google_unlinked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
+    # When the user last closed the reminder to turn on two-step login
+    # (#404); None if never. Kept here, not in the browser, so closing it on
+    # one device closes it on all of them for mfa.service.REMINDER_PAUSE.
+    mfa_reminder_dismissed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

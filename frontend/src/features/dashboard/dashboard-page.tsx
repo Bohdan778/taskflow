@@ -11,6 +11,7 @@ import {
   TodayCard,
   UpcomingCard,
 } from "@/features/dashboard/day-cards"
+import { MfaReminder } from "@/features/dashboard/mfa-reminder"
 import { QuickAddCard } from "@/features/dashboard/quick-add-card"
 
 const GRID = "grid gap-4 lg:grid-cols-3"
@@ -44,6 +45,7 @@ export function DashboardPage() {
             <p className="-mt-3 text-sm text-muted-foreground">
               {`${dayLabel(data.date, "EEEE, d MMMM")} · ${data.timezone}`}
             </p>
+            <MfaReminder />
             <ProgressCard data={data} />
             {/* Two columns on wide screens: the day's lists on the left,
                 the schedule and the tools beside them. */}

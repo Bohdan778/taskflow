@@ -12,6 +12,15 @@ import {
 
 export type TestDashboard = components["schemas"]["Dashboard"]
 
+/** Two-step login on (#210): no reminder to turn it on (#404). */
+export const mfaOn: components["schemas"]["MfaStatus"] = {
+  available: true,
+  enabled: true,
+  enabled_at: "2026-12-01T10:00:00Z",
+  backup_codes_left: 10,
+  reminder: false,
+}
+
 /** The day the stubbed dashboards are for: Tuesday 8 Dec 2026 in Kyiv. */
 export const TODAY = "2026-12-08"
 
@@ -55,6 +64,8 @@ export function stubDashboard(
     }
   const fetchMock = stubApi({
     "GET /api/v1/users/me": () => json(200, testUser),
+    // No reminder to turn on two-step login (#404) unless a test asks.
+    "GET /api/v1/auth/mfa": () => json(200, mfaOn),
     "GET /api/v1/dashboard": record(() => {
       const body = respond()
       return body instanceof Response ? body : json(200, body)

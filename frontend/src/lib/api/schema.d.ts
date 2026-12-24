@@ -609,6 +609,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/mfa/reminder/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Reminder
+         * @description Close the reminder to turn two-step login on (#404): GET /auth/mfa
+         *     gives reminder false for 30 days, on every device. Changes nothing else;
+         *     closing it with two-step login on does no harm.
+         */
+        post: operations["dismiss_reminder_api_v1_auth_mfa_reminder_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/mfa/setup": {
         parameters: {
             query?: never;
@@ -2462,6 +2484,8 @@ export interface components {
             enabled_at: string | null;
             /** Backup Codes Left */
             backup_codes_left: number;
+            /** Reminder */
+            reminder: boolean;
         };
         /**
          * MfaTelegramAsked
@@ -4431,6 +4455,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MfaStatus"];
                 };
+            };
+        };
+    };
+    dismiss_reminder_api_v1_auth_mfa_reminder_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

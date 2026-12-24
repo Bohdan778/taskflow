@@ -20,6 +20,10 @@ class MfaStatus(BaseModel):
     enabled: bool
     enabled_at: datetime | None
     backup_codes_left: int
+    # Whether to show the reminder to turn it on (#404): off, can be set up
+    # here, the user has a password, and the reminder was not closed within
+    # the last 30 days.
+    reminder: bool
 
 
 class MfaSetupStart(BaseModel):

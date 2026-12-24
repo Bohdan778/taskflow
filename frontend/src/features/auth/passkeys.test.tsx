@@ -453,6 +453,7 @@ describe("Passkeys in Settings", () => {
       enabled: true,
       enabled_at: "2026-12-23T10:00:00Z",
       backup_codes_left: 10,
+      reminder: false,
     })
 
   it("with two-step login on, asks for the password before adding (#395)", async () => {
