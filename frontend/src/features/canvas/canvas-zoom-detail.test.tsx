@@ -4,7 +4,7 @@
  * CSS that acts on it is in canvas-editor.css; a real browser measures the
  * effect (e2e/canvas-perf.perf.ts).
  */
-import { screen } from "@testing-library/react"
+import { fireEvent, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -12,6 +12,8 @@ import {
   culls,
   detailAt,
   dotGap,
+  FAR_LAYER_ITEMS,
+  farWhileMoving,
   KEEP_ALL_ITEMS_UP_TO,
   onlyVisibleAt,
 } from "@/features/canvas/zoom-detail"
@@ -89,6 +91,20 @@ describe("onlyVisibleAt", () => {
   })
 })
 
+describe("farWhileMoving", () => {
+  it("shows the far view under 25 %, the nodes again from 30 %", () => {
+    expect(farWhileMoving(0.1, false)).toBe(true)
+    expect(farWhileMoving(0.24, false)).toBe(true)
+    expect(farWhileMoving(0.3, true)).toBe(false)
+    expect(farWhileMoving(1, true)).toBe(false)
+  })
+
+  it("keeps what it did between 25 and 30 %", () => {
+    expect(farWhileMoving(0.27, true)).toBe(true)
+    expect(farWhileMoving(0.27, false)).toBe(false)
+  })
+})
+
 describe("culls", () => {
   it("keeps all items far out only on a canvas of up to 1000", () => {
     expect(KEEP_ALL_ITEMS_UP_TO).toBe(1000)
@@ -147,5 +163,93 @@ describe("the pane's detail", () => {
       screen.getByRole("button", { name: "Zoom 20%, reset to 100%" })
     )
     await vi.waitFor(() => expect(pane()).not.toHaveAttribute("data-detail"))
+  })
+})
+
+// #385: on a big canvas a move far out draws the items as a few SVG paths
+// and leaves the nodes out of the rendering until it ends.
+describe("the far view of a big canvas", () => {
+  async function openNotes(count: number, zoom: number) {
+    localStorage.setItem(
+      "taskflow.canvas-viewport.3",
+      JSON.stringify({ x: 0, y: 0, zoom })
+    )
+    stubCanvasEditor(3, {
+      items: Array.from({ length: count }, (_, i) =>
+        canvasItem(i + 1, 0, {
+          kind: "note",
+          task_id: null,
+          x: (i % 40) * 200,
+          y: Math.floor(i / 40) * 150,
+          width: 160,
+          height: 96,
+          data: { text: `Note ${i + 1}`, color: "yellow" },
+        })
+      ),
+      tasks: [],
+    })
+    renderCanvasEditor()
+    return vi.waitFor(
+      () => {
+        const node = document.querySelector<HTMLElement>(".react-flow__node")
+        expect(node).not.toBeNull()
+        return node!
+      },
+      { timeout: 20_000 }
+    )
+  }
+
+  const layer = () => screen.queryByTestId("canvas-far-layer")
+
+  it("is drawn far out, for every item in a few paths", async () => {
+    await openNotes(FAR_LAYER_ITEMS, 0.2)
+    await vi.waitFor(() => expect(layer()).not.toBeNull())
+    expect(layer()!.querySelectorAll("path")).toHaveLength(1)
+    expect(
+      layer()!.querySelector("path")!.getAttribute("d")!.match(/M/g)
+    ).toHaveLength(FAR_LAYER_ITEMS)
+    // At rest the nodes are what shows, the far view only while moving.
+    expect(pane()).not.toHaveAttribute("data-far")
+  })
+
+  it("is not made on a smaller canvas, nor nearer in", async () => {
+    await openNotes(FAR_LAYER_ITEMS - 1, 0.2)
+    expect(layer()).toBeNull()
+  })
+
+  it("is not made at 40 %", async () => {
+    await openNotes(FAR_LAYER_ITEMS, 0.4)
+    expect(layer()).toBeNull()
+  })
+
+  it("stands in for the nodes while the view moves far out", async () => {
+    await openNotes(FAR_LAYER_ITEMS, 0.2)
+    const flowPane = document.querySelector(".react-flow__pane")!
+    const seen: boolean[] = []
+    const watch = new MutationObserver(() =>
+      seen.push(pane().hasAttribute("data-far"))
+    )
+    watch.observe(pane(), { attributeFilter: ["data-far"] })
+    fireEvent.wheel(flowPane, { deltaX: 40, deltaY: 20 })
+    await vi.waitFor(() => expect(seen).toEqual([true, false]))
+    watch.disconnect()
+  })
+
+  it("leaves the nodes while one of them has the focus", async () => {
+    const note = await openNotes(FAR_LAYER_ITEMS, 0.2)
+    note.focus()
+    expect(document.activeElement).toBe(note)
+    const seen: boolean[] = []
+    const watch = new MutationObserver(() =>
+      seen.push(pane().hasAttribute("data-far"))
+    )
+    watch.observe(pane(), { attributeFilter: ["data-far"] })
+    fireEvent.wheel(document.querySelector(".react-flow__pane")!, {
+      deltaX: 40,
+      deltaY: 20,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(seen).toEqual([])
+    watch.disconnect()
   })
 })

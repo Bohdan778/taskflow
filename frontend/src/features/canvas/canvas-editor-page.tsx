@@ -242,6 +242,8 @@ import {
   DrawingCardNode,
   type DrawingNode,
 } from "@/features/canvas/drawing-node"
+import { FarLayer } from "@/features/canvas/far-layer"
+import type { FarLooks } from "@/features/canvas/far-view"
 import {
   DEFAULT_DRAWING,
   DRAWING_COLORS,
@@ -352,6 +354,8 @@ import {
   culls,
   detailAt,
   dotGap,
+  FAR_LAYER_ITEMS,
+  farWhileMoving,
   onlyVisibleAt,
 } from "@/features/canvas/zoom-detail"
 import {
@@ -2468,6 +2472,58 @@ function Editor({
       ),
     [projectById]
   )
+  // The far view of a big canvas (#385): what is not in a collapsed
+  // section, at the size React Flow measured, in the nodes' colours.
+  const farLayer = items.length >= FAR_LAYER_ITEMS
+  const farItems = useMemo(
+    () => (farLayer ? items.filter((i) => !hidden.has(i.clientId)) : []),
+    [farLayer, items, hidden]
+  )
+  const farLooks = useMemo<FarLooks>(
+    () => ({
+      sizeOf: (item) =>
+        item.kind === "section"
+          ? {
+              width: item.width,
+              height: item.data.collapsed ? SECTION_HEADER : item.height,
+            }
+          : item.kind === "shape" || item.kind === "drawing"
+            ? { width: item.width, height: item.height }
+            : (measured[item.clientId] ?? {
+                width: item.width,
+                height: item.height,
+              }),
+      projectColor: (id) =>
+        id === null ? null : (projectById.get(id)?.color ?? null),
+      card: (taskId) => {
+        const task = tasksById.get(taskId)
+        return task
+          ? { projectId: task.project_id ?? null, status: task.status }
+          : null
+      },
+      archived: (id) => sectionLooks.get(id)?.archived ?? false,
+    }),
+    [measured, projectById, tasksById, sectionLooks]
+  )
+  // While the view moves far out, the pane says data-far and
+  // canvas-editor.css shows the far view in place of the nodes; at the end
+  // of the move the nodes are back. An attribute, not state: the editor
+  // draws nothing again for it.
+  const far = useRef(false)
+  const showFar = useCallback((on: boolean) => {
+    if (far.current === on) return
+    far.current = on
+    if (on) paneRef.current?.setAttribute("data-far", "")
+    else paneRef.current?.removeAttribute("data-far")
+  }, [])
+  const followFar = (zoom: number) => {
+    if (!farLayer) return showFar(false)
+    // A hidden node would lose the keyboard's focus (a card tabbed to, a
+    // note being written): the nodes stay while one of them has it.
+    const focus = document.activeElement
+    if (!far.current && focus?.closest(".react-flow__nodes")) return
+    showFar(farWhileMoving(zoom, far.current))
+  }
   // Lives as long as the editor; keepSame keeps it up to date.
   const [nodeCache] = useState(() => new Map<string, CanvasNode>())
   const nodes = useMemo<CanvasNode[]>(() => {
@@ -5238,11 +5294,14 @@ function Editor({
             nodesDraggable={!viewOnly}
             nodesConnectable={!viewOnly}
             elementsSelectable={!viewOnly}
-            onMoveStart={() => {
+            onMoveStart={(_, viewport: Viewport) => {
               viewMoving.current = true
+              followFar(viewport.zoom)
             }}
+            onMove={(_, viewport: Viewport) => followFar(viewport.zoom)}
             onMoveEnd={(_, viewport: Viewport) => {
               viewMoving.current = false
+              showFar(false)
               if (!culled.current) startTransition(() => setCulling(false))
               storeViewport(canvasId, viewport)
             }}
@@ -5273,6 +5332,7 @@ function Editor({
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <ZoomDetail pane={paneRef} />
+            {farLayer && <FarLayer items={farItems} looks={farLooks} />}
             {tool === "section" && (
               <FrameDrawer
                 hint="Drag to draw a section, or click to place one. Esc to stop."
