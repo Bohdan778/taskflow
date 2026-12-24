@@ -127,6 +127,28 @@ async function newPage(browser: Browser, cpu: number, colorScheme = "light") {
     timezoneId: "UTC",
   })
   const page = await context.newPage()
+  // DIAG #385 (temporary): ResizeObserver entries and long frames.
+  await page.addInitScript(() => {
+    const g = globalThis as unknown as {
+      ResizeObserver: new (cb: (e: unknown[]) => void) => unknown
+      __ro: number
+      __roCalls: number
+    }
+    g.__ro = 0
+    g.__roCalls = 0
+    const Original = g.ResizeObserver
+    g.ResizeObserver = class extends (Original as unknown as new (
+      cb: (e: unknown[], o: unknown) => void
+    ) => object) {
+      constructor(cb: (e: unknown[], o: unknown) => void) {
+        super((entries: unknown[], o: unknown) => {
+          g.__ro += entries.length
+          g.__roCalls += 1
+          cb(entries, o)
+        })
+      }
+    } as unknown as typeof g.ResizeObserver
+  })
   current = page
   // Each page logs in through the form (the CI job allows the logins this
   // takes from one address: RATE_LIMIT_LOGIN_PER_IP).
@@ -205,7 +227,13 @@ async function frames(page: Page, action: () => Promise<void>) {
     }
     w.requestAnimationFrame(loop)
   })
+  const ro0 = await page.evaluate(
+    () => (globalThis as unknown as { __ro: number }).__ro
+  )
   await action()
+  const ro1 = await page.evaluate(
+    () => (globalThis as unknown as { __ro: number }).__ro
+  )
   const end = await page.evaluate(() =>
     (
       globalThis as unknown as { performance: { now(): number } }
@@ -228,6 +256,16 @@ async function frames(page: Page, action: () => Promise<void>) {
     Math.max(0, ...tail.slice(1).map((t, i) => t - tail[i]))
   )
   const gaps = times.slice(1).map((t, i) => t - times[i])
+  const ro2 = await page.evaluate(
+    () => (globalThis as unknown as { __ro: number }).__ro
+  )
+  console.log(
+    `DIAG frames ro during ${ro1 - ro0} after ${ro2 - ro1} long ${gaps
+      .map((g, i) => [i, Math.round(g)])
+      .filter(([, g]) => g > 100)
+      .map(([i, g]) => `${i}:${g}`)
+      .join(",")} of ${gaps.length}`
+  )
   const sorted = [...gaps].sort((a, b) => a - b)
   const seconds = (times.at(-1)! - times[0]) / 1000
   return {
@@ -339,6 +377,54 @@ async function profile(page: Page, name: string, action: () => Promise<void>) {
   }
 }
 
+type TraceEvent = {
+  name: string
+  ph: string
+  dur?: number
+  pid: number
+  tid: number
+  args?: { name?: string }
+}
+
+/** DIAG #385 (temporary): a trace of `action`, the time per event and thread. */
+async function trace(page: Page, name: string, action: () => Promise<void>) {
+  const cdp = await page.context().newCDPSession(page)
+  const events: TraceEvent[] = []
+  cdp.on("Tracing.dataCollected", (e) => {
+    events.push(...(e.value as unknown as TraceEvent[]))
+  })
+  const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r))
+  await cdp.send("Tracing.start", {
+    categories:
+      "devtools.timeline,disabled-by-default-devtools.timeline,toplevel,cc,viz,blink",
+    transferMode: "ReportEvents",
+  })
+  await action()
+  await cdp.send("Tracing.end")
+  await done
+  await cdp.detach()
+  const threads = new Map<string, string>()
+  for (const e of events) {
+    if (e.ph === "M" && e.name === "thread_name") {
+      threads.set(`${e.pid}:${e.tid}`, e.args?.name ?? "?")
+    }
+  }
+  const sums = new Map<string, { ms: number; n: number }>()
+  for (const e of events) {
+    if (e.ph !== "X" || !e.dur) continue
+    const key = `${threads.get(`${e.pid}:${e.tid}`) ?? "?"} ${e.name}`
+    const v = sums.get(key) ?? { ms: 0, n: 0 }
+    v.ms += e.dur / 1000
+    v.n += 1
+    sums.set(key, v)
+  }
+  for (const [key, v] of [...sums]
+    .sort((a, b) => b[1].ms - a[1].ms)
+    .slice(0, 30)) {
+    console.log(`TRACE ${name} ${v.ms.toFixed(0)}ms n=${v.n} ${key}`)
+  }
+}
+
 for (const size of [500, 2000] as const) {
   for (const cpu of [1, 4]) {
     test(`${size} items at ${cpu}x CPU`, async ({ browser }) => {
@@ -371,6 +457,21 @@ for (const size of [500, 2000] as const) {
       await open(page, canvasId, "100%")
       run.drag = await frames(page, () => dragCard(page))
       runs.push(run)
+      if (cpu === 4 && size === 2000) {
+        await open(page, canvasId, "fit")
+        await trace(page, "pan-2000-mm", () => pan(page))
+        await page.waitForTimeout(800)
+        await page.getByRole("button", { name: "Minimap" }).click()
+        await page.waitForTimeout(800)
+        await trace(page, "pan-2000-nomm", () => pan(page))
+        await page.waitForTimeout(800)
+        const p = await frames(page, () => pan(page))
+        await page.waitForTimeout(800)
+        const z = await frames(page, () => zoom(page))
+        console.log(
+          `DIAG no-minimap pan ${JSON.stringify(p)} zoom ${JSON.stringify(z)}`
+        )
+      }
       if (cpu === 4 && size === 500) {
         await profile(page, "drag-500-4x", () => dragCard(page))
         await open(page, canvasId, "fit")
