@@ -173,18 +173,6 @@ describe("farView", () => {
     )
   })
 
-  it("draws the lines from middle to middle, under the cards, by colour", () => {
-    const view = farView([card("a", 0, 0), card("b", 400, 0)], looks(), [
-      { source: "a", target: "b", color: "blue" },
-      { source: "a", target: "gone", color: "blue" },
-    ])
-    expect(view.paths[0]).toMatchObject({
-      key: "line-blue",
-      className: "canvas-far-line canvas-connector canvas-connector-blue",
-      d: "M120 56L520 56",
-    })
-  })
-
   it("draws an archived task's card in its own tone", () => {
     const view = farView(
       [card("a", 0, 0, 4)],

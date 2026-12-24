@@ -243,7 +243,7 @@ import {
   type DrawingNode,
 } from "@/features/canvas/drawing-node"
 import { FarLayer } from "@/features/canvas/far-layer"
-import type { FarLine, FarLooks } from "@/features/canvas/far-view"
+import type { FarLooks } from "@/features/canvas/far-view"
 import {
   DEFAULT_DRAWING,
   DRAWING_COLORS,
@@ -2479,17 +2479,6 @@ function Editor({
     () => (farLayer ? items.filter((i) => !hidden.has(i.clientId)) : []),
     [farLayer, items, hidden]
   )
-  const farLines = useMemo<FarLine[]>(
-    () =>
-      farLayer
-        ? lines.map((l) => ({
-            source: l.source,
-            target: l.target,
-            color: l.data.color,
-          }))
-        : [],
-    [farLayer, lines]
-  )
   const farLooks = useMemo<FarLooks>(
     () => ({
       sizeOf: (item) =>
@@ -2521,28 +2510,11 @@ function Editor({
   // of the move the nodes are back. An attribute, not state: the editor
   // draws nothing again for it.
   const far = useRef(false)
-  // While the far view shows, the nodes in the page stay as they are: the
-  // others are hidden and React Flow's culling is off, so a pan takes no
-  // node out and puts none in (with 2000 items it did hundreds on every
-  // frame). null: not moving far out.
-  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null)
   const showFar = useCallback((on: boolean) => {
     if (far.current === on) return
     far.current = on
-    const pane = paneRef.current
-    if (on) {
-      pane?.setAttribute("data-far", "")
-      const shown = new Set<string>()
-      for (const node of pane?.querySelectorAll<HTMLElement>(
-        ".react-flow__node[data-id]"
-      ) ?? []) {
-        shown.add(node.dataset.id!)
-      }
-      startTransition(() => setFrozen(shown))
-    } else {
-      pane?.removeAttribute("data-far")
-      startTransition(() => setFrozen(null))
-    }
+    if (on) paneRef.current?.setAttribute("data-far", "")
+    else paneRef.current?.removeAttribute("data-far")
   }, [])
   // How many steps the move has taken since it started. A jump (the arrow
   // keys, the zoom buttons, Fit, Tab to an item off screen, the opening's
@@ -2575,9 +2547,7 @@ function Editor({
         // Nothing is selected in the view without editing: a selection
         // brings handles to resize and connect.
         selected: !viewOnly && selected.has(item.clientId),
-        hidden:
-          hidden.has(item.clientId) ||
-          (frozen !== null && !frozen.has(item.clientId)),
+        hidden: hidden.has(item.clientId),
         ariaRole: "group" as const,
       }
     }
@@ -2725,7 +2695,6 @@ function Editor({
     measured,
     selected,
     hidden,
-    frozen,
     target,
     targetLabel,
     renaming,
@@ -5354,9 +5323,7 @@ function Editor({
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-            onlyRenderVisibleElements={
-              frozen === null && culls(culling, items.length)
-            }
+            onlyRenderVisibleElements={culls(culling, items.length)}
             colorMode={theme}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
@@ -5380,9 +5347,7 @@ function Editor({
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <ZoomDetail pane={paneRef} />
-            {farLayer && (
-              <FarLayer items={farItems} looks={farLooks} lines={farLines} />
-            )}
+            {farLayer && <FarLayer items={farItems} looks={farLooks} />}
             {tool === "section" && (
               <FrameDrawer
                 hint="Drag to draw a section, or click to place one. Esc to stop."

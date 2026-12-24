@@ -21,9 +21,6 @@ import type {
 } from "@/features/canvas/shapes"
 import type { Item } from "@/features/canvas/sync"
 
-/** A line between two items, by their client_ids, and its colour's name. */
-export type FarLine = { source: string; target: string; color: string }
-
 /** What a far view needs to know besides the items. */
 export type FarLooks = {
   /** The size React Flow measured, for items sized by their content. */
@@ -58,7 +55,7 @@ export type FarView = {
   width: number
   height: number
   /**
-   * In drawing order: sections (the outer ones first), lines, cards, their bars,
+   * In drawing order: sections (the outer ones first), cards, their bars,
    * then notes, texts, shapes and drawings. Within a path the items keep
    * their layer's order; across paths the stacking is by kind, a small
    * difference far out, while the view moves.
@@ -155,11 +152,7 @@ class Groups {
  * The far view of `items`: their bounds and their paths. Hidden items
  * (an item in a collapsed section) are left out by the caller.
  */
-export function farView(
-  items: readonly Item[],
-  looks: FarLooks,
-  lines: readonly FarLine[] = []
-): FarView {
+export function farView(items: readonly Item[], looks: FarLooks): FarView {
   if (items.length === 0) return { x: 0, y: 0, width: 0, height: 0, paths: [] }
   const sized = items.map((item) => ({ item, ...looks.sizeOf(item) }))
   let left = Infinity
@@ -292,27 +285,6 @@ export function farView(
       }
     }
   }
-  // The lines from middle to middle, over the sections, under the items, as
-  // React Flow draws them.
-  const centre = new Map(
-    sized.map(({ item, width, height }) => [
-      item.clientId,
-      [item.x - left + width / 2, item.y - top + height / 2] as const,
-    ])
-  )
-  const joins = new Groups()
-  for (const line of lines) {
-    const a = centre.get(line.source)
-    const b = centre.get(line.target)
-    if (!a || !b) continue
-    joins.add(
-      {
-        key: `line-${line.color}`,
-        className: `canvas-far-line canvas-connector canvas-connector-${line.color}`,
-      },
-      `M${n(a[0])} ${n(a[1])}L${n(b[0])} ${n(b[1])}`
-    )
-  }
   return {
     x: left,
     y: top,
@@ -320,7 +292,6 @@ export function farView(
     height: bottom - top,
     paths: [
       ...below.paths(),
-      ...joins.paths(),
       ...cards.paths(),
       ...bars.paths(),
       ...above.paths(),
