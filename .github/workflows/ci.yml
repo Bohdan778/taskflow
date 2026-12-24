@@ -658,6 +658,15 @@ jobs:
           if grep -q '^server:' h.txt; then echo "Server header present"; exit 1; fi
           curl --fail --silent --show-error "$site/theme-init.js" | grep -q 'classList.add(theme)'
           curl --fail --silent --show-error "$site/health" | jq -e '.status == "ok"'
+      # It answers on the machine itself, at 127.0.0.1:8000 (checked below).
+      - name: Caddy does not serve /health/ready
+        run: |
+          curl() { command curl --config "$CADDY_CURLRC" "$@"; }
+          for path in /health/ready "/health/ready?x=1" /health%2Fready /HEALTH/READY /api/../health/ready; do
+            status=$(curl --silent --show-error --path-as-is --output /dev/null --write-out '%{http_code}' "https://taskflow.example.com$path")
+            echo "$path: $status"
+            [ "$status" = 404 ]
+          done
       # The new password is looked up in Pwned Passwords (#207) as in
       # production, on purpose: this is the one job that shows the image can
       # reach the service over TLS. Only the first 5 characters of the

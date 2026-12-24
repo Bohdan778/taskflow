@@ -1,6 +1,7 @@
 # Caddy in front of the production stack (#235): HTTPS for $DOMAIN, the
 # redirect from http:// to https://, /api and /health to the API, everything
 # else to the frontend, security headers and request body limits.
+# /health/ready is not served: it is for checks on the server itself.
 # docker-compose.prod.yml runs it; the domain comes only from DOMAIN in .env.
 #
 # Certificates: Let's Encrypt by default (the real one is checked in #244).
@@ -59,7 +60,15 @@
 
 	encode zstd gzip
 
-	@api path /api/* /health /health/*
+	# /health/ready opens a new connection to Redis and asks the database on
+	# every request, without a login (#330): on the server itself it answers
+	# at 127.0.0.1:8000. A 404 here, as without this block it would get the
+	# frontend's page and a 200. handle blocks exclude each other.
+	handle /health/* {
+		respond 404
+	}
+
+	@api path /api/* /health
 	handle @api {
 		# Attachments: the API takes up to 10 MB a file and answers 413 with
 		# its own message, so Caddy's cut is a little higher.
