@@ -36,7 +36,14 @@ export function GoogleInBrowser({
       void queryClient.invalidateQueries({ queryKey: signInMethodsQueryKey })
     }
     window.addEventListener("focus", reload)
-    return () => window.removeEventListener("focus", reload)
+    return () => {
+      window.removeEventListener("focus", reload)
+      // Once connected, the button goes, and its focus would fall to <body>:
+      // the page takes it, as in QueryState.
+      if (document.activeElement === document.body) {
+        document.getElementById("main-content")?.focus()
+      }
+    }
   }, [opened, queryClient])
 
   return (

@@ -120,9 +120,10 @@ describe("Google in the Mini App (#416)", () => {
     renderSettings()
     const calendarCard = await card("Google Calendar")
     const methodsCard = await card("Sign-in methods")
-    await user.click(
-      await within(await card(region)).findByRole("button", { name: button })
-    )
+    const inBrowser = await within(await card(region)).findByRole("button", {
+      name: button,
+    })
+    await user.click(inBrowser)
 
     // The browser shows all of Settings, so both may have changed there.
     calendar = { ...calendar, status: "connected", email: "ann@gmail.com" }
@@ -135,6 +136,9 @@ describe("Google in the Mini App (#416)", () => {
     expect(
       await within(methodsCard).findByText(/Signs in as/)
     ).toBeInTheDocument()
+    // The button went with the focus it had, which must not fall to <body>.
+    expect(inBrowser).not.toBeInTheDocument()
+    expect(document.getElementById("main-content")).toHaveFocus()
   })
 
   it.each([
