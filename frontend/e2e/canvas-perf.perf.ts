@@ -471,6 +471,8 @@ for (const size of [500, 2000] as const) {
         console.log(
           `DIAG no-minimap pan ${JSON.stringify(p)} zoom ${JSON.stringify(z)}`
         )
+        await open(page, canvasId, "fit")
+        await profile(page, "pan-fit-2000-4x", () => pan(page))
       }
       if (cpu === 4 && size === 500) {
         await profile(page, "drag-500-4x", () => dragCard(page))
