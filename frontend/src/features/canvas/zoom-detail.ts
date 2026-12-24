@@ -107,3 +107,9 @@ export function farWhileMoving(zoom: number, before: boolean): boolean {
   if (zoom >= CULL_AGAIN_ZOOM) return false
   return before
 }
+
+/**
+ * How long after a move ends the far view gives way to the nodes, ms
+ * (#385): long enough for the next wheel event of a pan that goes on.
+ */
+export const FAR_END_DELAY = 250

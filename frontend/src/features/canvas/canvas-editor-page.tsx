@@ -355,6 +355,7 @@ import {
   culls,
   detailAt,
   dotGap,
+  FAR_END_DELAY,
   FAR_LAYER_ITEMS,
   farWhileMoving,
   onlyVisibleAt,
@@ -2586,7 +2587,21 @@ function Editor({
   // goes on (the wheel, a drag of the pane, a pinch, an animation) shows
   // the far view.
   const moveSteps = useRef(0)
+  // The nodes come back a little after a move ends, not at once: React
+  // Flow ends a wheel's move when no wheel event came for 150 ms, which a
+  // slow frame alone can cause, and every end and new start of the far view
+  // is a long frame of its own (2000 items: up to 1.5 s at 4x CPU), so it
+  // went off and on again in the middle of one pan.
+  const farEnd = useRef(0)
+  const endFarSoon = () => {
+    window.clearTimeout(farEnd.current)
+    farEnd.current = window.setTimeout(() => {
+      if (!viewMoving.current) showFar(false)
+    }, FAR_END_DELAY)
+  }
+  useEffect(() => () => window.clearTimeout(farEnd.current), [])
   const followFar = (zoom: number) => {
+    window.clearTimeout(farEnd.current)
     moveSteps.current += 1
     if (!farLayer) return showFar(false)
     if (!far.current) {
@@ -5390,12 +5405,13 @@ function Editor({
             elementsSelectable={!viewOnly}
             onMoveStart={() => {
               viewMoving.current = true
+              window.clearTimeout(farEnd.current)
               moveSteps.current = 0
             }}
             onMove={(_, viewport: Viewport) => followFar(viewport.zoom)}
             onMoveEnd={(_, viewport: Viewport) => {
               viewMoving.current = false
-              showFar(false)
+              endFarSoon()
               if (!culled.current) startTransition(() => setCulling(false))
               storeViewport(canvasId, viewport)
             }}
