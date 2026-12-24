@@ -74,14 +74,16 @@ export function MiniAppLogin({ app }: { app: MiniApp }) {
         title="Two-step login"
         description="Telegram has confirmed your account. Confirm it is you with a code."
       >
-        {/* Not a tap in Telegram: it is already the first step here. */}
-        <MfaStep
-          token={signIn.data.mfa_token}
-          telegram={false}
-          onExpired={() => back("expired")}
-          onDenied={() => back("cancelled")}
-          onCancel={() => back("cancelled")}
-        />
+        <div className="touch-targets">
+          {/* Not a tap in Telegram: it is already the first step here. */}
+          <MfaStep
+            token={signIn.data.mfa_token}
+            telegram={false}
+            onExpired={() => back("expired")}
+            onDenied={() => back("cancelled")}
+            onCancel={() => back("cancelled")}
+          />
+        </div>
       </AuthCard>
     )
   }
@@ -95,7 +97,7 @@ export function MiniAppLogin({ app }: { app: MiniApp }) {
         title="Connect Telegram to TaskFlow"
         description="Open TaskFlow in your browser, go to Settings → Telegram and choose Connect Telegram. Then come back here."
       >
-        <div className="flex flex-col gap-3">
+        <div className="flex touch-targets flex-col gap-3">
           <Button
             size="lg"
             onClick={() => openInBrowser(`${window.location.origin}/settings`)}
@@ -156,7 +158,7 @@ export function MiniAppLogin({ app }: { app: MiniApp }) {
 
   return (
     <AuthCard title="Login" description="With your Telegram account.">
-      <div className="flex flex-col gap-4">{body}</div>
+      <div className="flex touch-targets flex-col gap-4">{body}</div>
     </AuthCard>
   )
 }

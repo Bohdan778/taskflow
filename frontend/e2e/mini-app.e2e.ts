@@ -99,6 +99,37 @@ test.describe("Mini App on a phone", () => {
     isMobile: true,
   })
 
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.assign(window, { TelegramWebviewProxy: { postEvent() {} } })
+    })
+  })
+
+  test("tells how to connect a Telegram that is not connected", async ({
+    page,
+  }, testInfo) => {
+    await page.route("**/api/v1/auth/telegram", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback()
+      await route.fulfill({
+        status: 403,
+        headers: { "Access-Control-Allow-Origin": "*" },
+        json: {
+          error: { code: "telegram_not_linked", message: "", details: null },
+        },
+      })
+    })
+    await page.setViewportSize({ width: 320, height: 568 })
+    const theme = testInfo.project.name === "dark" ? "dark" : "light"
+    await page.goto(`/${launch(TELEGRAM_THEMES[theme])}`)
+
+    await expect(
+      page.getByRole("heading", { name: "Connect Telegram to TaskFlow" })
+    ).toBeVisible()
+    expect(await cutOff(page)).toEqual([])
+    expect(await smallTargets(page)).toEqual([])
+    await snap(page, testInfo, "mini-app-connect")
+  })
+
   test("signs in, follows Telegram's theme and fits a finger", async ({
     page,
   }, testInfo) => {
@@ -118,9 +149,6 @@ test.describe("Mini App on a phone", () => {
       body: { name: unique("Phone habit", testInfo), frequency_type: "daily" },
     })
 
-    await page.addInitScript(() => {
-      Object.assign(window, { TelegramWebviewProxy: { postEvent() {} } })
-    })
     let signIns = 0
     await page.route("**/api/v1/auth/telegram", async (route) => {
       if (route.request().method() === "OPTIONS") return route.fallback()
