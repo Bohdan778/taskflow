@@ -397,9 +397,10 @@ test.describe("Mini App on a phone", () => {
   }, testInfo) => {
     const theme = testInfo.project.name === "dark" ? "dark" : "light"
     const access = await token()
+    const title = unique("Over canvas", testInfo)
     const task = await api<{ id: number }>("/tasks", {
       token: access,
-      body: { title: unique("Over canvas", testInfo) },
+      body: { title },
     })
     made.push(`/tasks/${task.id}`)
     const canvas = await api<{ id: number }>("/canvases", {
@@ -424,6 +425,8 @@ test.describe("Mini App on a phone", () => {
 
     await page.goto(`/canvas/${canvas.id}/tasks/${task.id}`)
     const dialog = page.getByRole("dialog")
+    // The form, not the skeleton it may open with: that has only Close.
+    await expect(dialog.getByLabel("Title")).toHaveValue(title)
     await fitsFinger(page, "dialog", "details over the canvas")
     await snap(page, testInfo, "mini-app-canvas-details")
     await dialog.getByRole("button", { name: "Close" }).click()
