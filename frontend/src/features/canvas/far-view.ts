@@ -54,7 +54,12 @@ export type FarView = {
   y: number
   width: number
   height: number
-  /** In drawing order: sections, then the items by their layer. */
+  /**
+   * In drawing order: sections (the outer ones first), cards, their bars,
+   * then notes, texts, shapes and drawings. Within a path the items keep
+   * their layer's order; across paths the stacking is by kind, a small
+   * difference far out, while the view moves.
+   */
   paths: FarPath[]
 }
 
@@ -231,7 +236,7 @@ export function farView(items: readonly Item[], looks: FarLooks): FarView {
         above.add(
           {
             key: `note-${item.data.color}`,
-            className: `canvas-far-note canvas-far-note-${item.data.color}`,
+            className: `canvas-far-note canvas-shape-fill-${item.data.color}`,
           },
           roundedRect(x, y, width, height, NOTE_RADIUS)
         )

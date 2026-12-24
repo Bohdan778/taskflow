@@ -579,9 +579,12 @@
 
 /*
  * The far view of a big canvas (#385, far-view.ts): every item as a few
- * SVG paths, drawn in the colours the nodes have far out. Notes take their
- * background as the fill, texts and drawings their colour (canvas-text-…),
- * shapes their own fill and border classes.
+ * SVG paths, drawn in the colours the nodes have far out. Notes take the
+ * shapes' fills (the same shades as a note's background), texts and
+ * drawings their colour (canvas-text-…), shapes their own fill and border
+ * classes. Only shown while the view moves, so a few differences stay: a
+ * selected item has no ring, a text is a line of its colour, and the
+ * stacking of overlapping items of different kinds may differ.
  */
 .canvas-editor .canvas-far-layer path {
   stroke-linejoin: round;
@@ -590,16 +593,20 @@
 .canvas-editor .canvas-far-shape {
   stroke-width: 2px;
 }
+/*
+ * A section's frame only: its light fill would lie over the lines, which
+ * React Flow draws under the far view.
+ */
 .canvas-editor .canvas-far-section {
-  fill: color-mix(in oklch, var(--muted) 30%, transparent);
+  fill: none;
   stroke: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
 }
+.canvas-editor .canvas-far-section-plain,
 .canvas-editor .canvas-far-section-archived {
-  fill: color-mix(in oklch, var(--muted) 60%, transparent);
-  stroke: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  stroke-dasharray: 6 4;
 }
-.canvas-editor .canvas-far-section-collapsed {
-  fill: var(--card);
+.canvas-editor .canvas-far-section-archived {
+  stroke: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
 }
 .canvas-editor .canvas-far-card {
   fill: var(--card);
@@ -618,54 +625,6 @@
 }
 .canvas-editor .canvas-far-note {
   stroke: none;
-}
-.canvas-editor .canvas-far-note-yellow {
-  fill: #fef08a;
-}
-.canvas-editor .canvas-far-note-orange {
-  fill: #fed7aa;
-}
-.canvas-editor .canvas-far-note-red {
-  fill: #fecaca;
-}
-.canvas-editor .canvas-far-note-pink {
-  fill: #fbcfe8;
-}
-.canvas-editor .canvas-far-note-violet {
-  fill: #ddd6fe;
-}
-.canvas-editor .canvas-far-note-blue {
-  fill: #bfdbfe;
-}
-.canvas-editor .canvas-far-note-green {
-  fill: #bbf7d0;
-}
-.canvas-editor .canvas-far-note-gray {
-  fill: #e5e7eb;
-}
-.dark .canvas-editor .canvas-far-note-yellow {
-  fill: #713f12;
-}
-.dark .canvas-editor .canvas-far-note-orange {
-  fill: #7c2d12;
-}
-.dark .canvas-editor .canvas-far-note-red {
-  fill: #7f1d1d;
-}
-.dark .canvas-editor .canvas-far-note-pink {
-  fill: #831843;
-}
-.dark .canvas-editor .canvas-far-note-violet {
-  fill: #4c1d95;
-}
-.dark .canvas-editor .canvas-far-note-blue {
-  fill: #1e3a8a;
-}
-.dark .canvas-editor .canvas-far-note-green {
-  fill: #14532d;
-}
-.dark .canvas-editor .canvas-far-note-gray {
-  fill: #374151;
 }
 .canvas-editor .canvas-far-text {
   fill: currentColor;

@@ -115,6 +115,71 @@ describe("farView", () => {
     )
     expect(view).toMatchObject({ width: 300, height: 150 })
   })
+
+  it("draws shapes by their kind, drawings by their points, texts as a line", () => {
+    const shape = (kind: string, x: number): Item =>
+      ({
+        ...base,
+        clientId: `s${x}`,
+        kind: "shape",
+        x,
+        y: 0,
+        width: 100,
+        height: 60,
+        data: { shape: kind, fill: "blue", border: "default", text: "" },
+      }) as Item
+    const drawing = {
+      ...base,
+      clientId: "d",
+      kind: "drawing",
+      x: 0,
+      y: 100,
+      width: 50,
+      height: 50,
+      data: {
+        points: [
+          [0, 0],
+          [50, 50],
+        ],
+        size: "l",
+        color: "red",
+      },
+    } as Item
+    const text = {
+      ...base,
+      clientId: "t",
+      kind: "text",
+      x: 0,
+      y: 200,
+      width: 80,
+      height: 20,
+      data: { text: "Hi", size: "m", bold: false, color: "default" },
+    } as Item
+    const view = farView(
+      [shape("ellipse", 0), shape("diamond", 200), drawing, text],
+      looks()
+    )
+    const shapes = view.paths.find((p) => p.key === "shape-blue-default")!
+    expect(shapes.className).toContain("canvas-shape-fill-blue")
+    // The ellipse as two arcs, the diamond as four corners.
+    expect(shapes.d).toContain("a49 29 0 1 0 98 0")
+    expect(shapes.d).toContain("L299 30")
+    expect(view.paths.find((p) => p.key === "drawing-red-l")).toMatchObject({
+      d: "M0 100 L50 150",
+      strokeWidth: 8,
+    })
+    expect(view.paths.find((p) => p.key === "text-default")?.className).toBe(
+      "canvas-far-text canvas-text canvas-text-default"
+    )
+  })
+
+  it("draws an archived task's card in its own tone", () => {
+    const view = farView(
+      [card("a", 0, 0, 4)],
+      looks({ card: () => ({ projectId: null, status: "archived" }) })
+    )
+    expect(view.paths.map((p) => p.key)).toEqual(["card-archived", "bar-"])
+  })
 })
 
 describe("roundedRect", () => {
