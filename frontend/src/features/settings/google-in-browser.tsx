@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { type Ref, useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { useCurrentUser } from "@/features/auth/session"
 import { googleCalendarQueryKey } from "@/features/settings/google-calendar-api"
 import { signInMethodsQueryKey } from "@/features/settings/sign-in-methods-api"
 import { openInBrowser } from "@/lib/telegram/mini-app"
@@ -19,6 +20,8 @@ export function GoogleInBrowser({
   ref?: Ref<HTMLButtonElement>
 }) {
   const queryClient = useQueryClient()
+  // The browser may be logged in to another account, so the text names this one.
+  const email = useCurrentUser().data?.email ?? "the same user"
   const [opened, setOpened] = useState(false)
 
   // The browser shows all of Settings, so the calendar and the sign-in may
@@ -37,9 +40,9 @@ export function GoogleInBrowser({
 
   return (
     <div className="flex touch-targets flex-col items-start gap-2">
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm break-words text-muted-foreground">
         Google does not let you sign in inside Telegram. Open Settings in your
-        browser, log in to this TaskFlow account, and do it there.
+        browser, check that you are logged in as {email}, and do it there.
       </p>
       <Button
         ref={ref}

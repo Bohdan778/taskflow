@@ -83,8 +83,9 @@ describe("Google in the Mini App (#416)", () => {
     expect(opened()).toEqual([{ url: `${window.location.origin}/settings` }])
     expect(authorize).not.toHaveBeenCalled()
     expect(leaveTo).not.toHaveBeenCalled()
+    // The browser may be logged in to another account.
     expect(
-      within(box).getByText(/Google does not let you sign in inside Telegram/)
+      within(box).getByText(/you are logged in as ann@example\.com/)
     ).toBeInTheDocument()
   })
 
