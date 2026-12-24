@@ -246,7 +246,7 @@ export function TaskAttachments({ taskId }: { taskId: number }) {
           if (!open) setDeleting(null)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="touch-targets">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this file?</AlertDialogTitle>
             <AlertDialogDescription>

@@ -170,7 +170,7 @@ export function TaskDetailsSheet({
                   finalFocus={() => focusAfterClose(id, openRef)}
                   // Centred with inset-0 and m-auto, not a translate: motion
                   // owns the transform for the scale.
-                  className="fixed inset-0 z-50 m-auto flex h-full w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10"
+                  className="fixed inset-0 z-50 m-auto flex h-full touch-targets w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10"
                   render={
                     <motion.div
                       initial={{ opacity: 0, scale: 0.96 }}
@@ -887,7 +887,7 @@ function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
           if (!next && !remove.isPending) setConfirmingDelete(false)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="touch-targets">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{task.title}”?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -925,7 +925,7 @@ function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
           if (!next && blocker.state === "blocked") blocker.reset()
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="touch-targets">
           <AlertDialogHeader>
             <AlertDialogTitle>Discard changes?</AlertDialogTitle>
             <AlertDialogDescription>

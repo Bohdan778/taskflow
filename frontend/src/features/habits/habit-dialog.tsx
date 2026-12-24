@@ -121,6 +121,7 @@ export function DeleteHabitDialog({
       onOpenChange={(open) => !open && !remove.isPending && close()}
     >
       <AlertDialogContent
+        className="touch-targets"
         finalFocus={() => (deleted.current ? heading.current : true)}
       >
         {habit && (
@@ -359,7 +360,7 @@ export function HabitDialog({ habit, onClose, onSaved }: HabitDialogProps) {
     >
       <DialogContent
         initialFocus={nameRef}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        className="max-h-[calc(100dvh-2rem)] touch-targets overflow-y-auto sm:max-w-lg"
       >
         <DialogHeader>
           <DialogTitle>{habit ? "Edit habit" : "New habit"}</DialogTitle>
