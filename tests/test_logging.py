@@ -76,6 +76,8 @@ BOT_TOKEN = "123456789:AAH-abcdefghijklmnopqrstuvwxyz012345"
         ("connect to postgresql+asyncpg://u:dbpw9@db:5432/x failed", "dbpw9"),
         ("redis://:rpw7@host:6379/0", "rpw7"),
         ("x [parameters: ('a', 'secret9')] trailing", "secret9"),
+        # An Anthropic key (#33) anywhere, a user's own included.
+        ("checking sk-ant-api03-Zx9_y-8w7 for user 4", "sk-ant-api03-Zx9_y-8w7"),
     ],
 )
 def test_redact_masks_secrets(text, secret):

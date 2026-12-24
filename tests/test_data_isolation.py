@@ -226,6 +226,15 @@ async def test_foreign_resource_looks_missing_and_stays_unchanged(
 
 BY_ID_ROUTES = sorted({(m, t) for m, t, _, _ in FOREIGN_REQUESTS})
 
+# Routes with a path parameter that names no one's resource: the user's own
+# key for an AI provider (#33) is chosen by the provider's name. Their
+# isolation is tested in tests/test_ai_providers.py
+# (test_users_see_and_remove_only_their_own_key).
+OWN_ROUTES = {
+    ("PUT", "/ai/providers/{id}"),
+    ("DELETE", "/ai/providers/{id}"),
+}
+
 
 def _api_operations(application):
     """(METHOD, path) for every /api/v1 operation of the application.
@@ -268,7 +277,7 @@ def test_every_by_id_route_is_in_foreign_requests():
         if "{" in path
     }
     assert in_app, "no by-id routes discovered"
-    assert in_app - set(BY_ID_ROUTES) == set()
+    assert in_app - set(BY_ID_ROUTES) - OWN_ROUTES == set()
 
 
 @pytest.mark.parametrize("method,template", BY_ID_ROUTES, ids=[f"{m} {t}" for m, t in BY_ID_ROUTES])

@@ -84,6 +84,8 @@ _PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
     (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"), MASK),
     # A Telegram bot token, e.g. in an api.telegram.org/bot<token>/... address.
     (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), MASK),
+    # An Anthropic API key (#33) anywhere, such as a user's own (BYOK).
+    (re.compile(r"\bsk-ant-[A-Za-z0-9_-]{8,}"), MASK),
     # The password in an address: postgresql+asyncpg://user:pw@db, redis://:pw@host
     (re.compile(r"(://[^/\s:@]*:)[^@\s/]+@"), rf"\1{MASK}@"),
     # ?code=...&refresh_token=... in an address.

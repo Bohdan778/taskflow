@@ -108,6 +108,15 @@ def google_per_user() -> Rule:
     )
 
 
+def ai_key_per_user() -> Rule:
+    """Saving an AI provider key (#33): each save asks the provider."""
+    return Rule(
+        "ai-key-user",
+        settings.RATE_LIMIT_AI_KEY_PER_USER,
+        settings.RATE_LIMIT_AI_KEY_WINDOW_MINUTES * 60,
+    )
+
+
 def password_change_per_user() -> Rule:
     return Rule(
         "password-change-user",

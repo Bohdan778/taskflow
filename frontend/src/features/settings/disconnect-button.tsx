@@ -26,6 +26,8 @@ export function DisconnectButton({
   description,
   disconnect,
   focusConnectRef,
+  label = "Disconnect",
+  keepLabel = "Keep connected",
 }: {
   service: string
   /** What disconnecting means, shown in the question. */
@@ -33,12 +35,15 @@ export function DisconnectButton({
   disconnect: UseMutationResult<void, Error, void>
   /** Set while a confirmed Disconnect runs; cleared if it fails. */
   focusConnectRef: RefObject<boolean>
+  /** The button's and the question's verb, and the answer that keeps it. */
+  label?: string
+  keepLabel?: string
 }) {
   const [asking, setAsking] = useState(false)
   return (
     <>
       <Button variant="outline" onClick={() => setAsking(true)}>
-        Disconnect
+        {label}
       </Button>
       <AlertDialog
         open={asking}
@@ -48,7 +53,9 @@ export function DisconnectButton({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect {service}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {label} {service}?
+            </AlertDialogTitle>
             <AlertDialogDescription>{description}</AlertDialogDescription>
           </AlertDialogHeader>
           {disconnect.error && (
@@ -57,7 +64,7 @@ export function DisconnectButton({
             </Alert>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep connected</AlertDialogCancel>
+            <AlertDialogCancel>{keepLabel}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={disconnect.isPending}
@@ -72,7 +79,7 @@ export function DisconnectButton({
               {disconnect.isPending && (
                 <Spinner data-icon="inline-start" aria-hidden="true" />
               )}
-              Disconnect
+              {label}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

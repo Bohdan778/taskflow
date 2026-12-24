@@ -129,6 +129,33 @@ def no_real_google(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_anthropic(monkeypatch):
+    """Tests never reach Anthropic's API (#33): a key check there goes to an
+    address nobody answers at. A test that needs answers uses anthropic_fake."""
+    from app.modules.ai import providers
+
+    monkeypatch.setattr(providers, "ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+
+
+@pytest_asyncio.fixture
+async def anthropic_fake(monkeypatch):
+    """Keys can be saved (CREDENTIALS_ENCRYPTION_KEY set), and Anthropic is
+    answered by tests/anthropic_fake.py."""
+    from aiohttp.test_utils import TestServer
+
+    from app.core.config import settings
+    from app.modules.ai import providers
+    from tests.anthropic_fake import FakeAnthropic
+    from tests.google_fake import KEY
+
+    monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", KEY)
+    fake = FakeAnthropic()
+    async with TestServer(fake.app()) as server:
+        monkeypatch.setattr(providers, "ANTHROPIC_BASE_URL", str(server.make_url("")).rstrip("/"))
+        yield fake
+
+
+@pytest.fixture(autouse=True)
 def rate_limit_redis(monkeypatch):
     """Rate limits (#236) count in an empty fake Redis of each test's own,
     never a real one, and are off: a test that registers or logs in many
