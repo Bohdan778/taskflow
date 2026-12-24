@@ -176,7 +176,10 @@ const receiveEvent: ReceiveEvent = (type, data) => {
  * Reads Telegram's launch, once, before the app loads and its router reads
  * the address. Outside Telegram's webview the data counts for nothing:
  * otherwise a link with a stranger's own data would log a visitor of the
- * ordinary site into the stranger's account.
+ * ordinary site into the stranger's account. Another bot's Mini App could
+ * still send its own webview here with such data: nothing in the page tells
+ * whose webview it is. It would not reach this user's session or data, which
+ * are under another key.
  */
 export function startMiniApp() {
   const params = takeLaunchParams()
