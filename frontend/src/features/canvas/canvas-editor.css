@@ -655,7 +655,18 @@
 .canvas-editor[data-far] .canvas-far-layer {
   display: block;
 }
-.canvas-editor[data-far] .react-flow__nodes {
+/*
+ * Each node's inside is skipped, not the nodes' layer: a node keeps its own
+ * box at the size it last had (contain-intrinsic-size: auto), so React
+ * Flow's ResizeObserver sees no change. With the whole layer skipped every
+ * node seemed 0 wide and then its size again, and React Flow measured each
+ * node and its handles again once it was shown: about a second at 4x CPU
+ * with 2000 items at the end of every far move.
+ */
+.canvas-editor .react-flow__node {
+  contain-intrinsic-size: auto 1px auto 1px;
+}
+.canvas-editor[data-far] .react-flow__node {
   content-visibility: hidden;
 }
 /*
