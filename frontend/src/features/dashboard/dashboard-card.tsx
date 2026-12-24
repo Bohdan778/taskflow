@@ -55,7 +55,14 @@ export function DashboardCard({
 /** The block's link to its page, e.g. "Open board". */
 export function CardLink({ to, children }: { to: string; children: string }) {
   return (
-    <Link to={to} className={buttonVariants({ variant: "link", size: "sm" })}>
+    <Link
+      to={to}
+      className={buttonVariants({
+        variant: "link",
+        size: "sm",
+        className: "touch-area",
+      })}
+    >
       {children}
     </Link>
   )

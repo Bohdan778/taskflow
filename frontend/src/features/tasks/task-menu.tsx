@@ -46,7 +46,7 @@ export function TaskMenu({ task, status, columns, onMove }: TaskMenuProps) {
           <Button
             variant="ghost"
             size="icon-sm"
-            className="-my-1 shrink-0"
+            className="touch-area -my-1 shrink-0"
             aria-label={`Actions for "${task.title}"`}
             data-task-menu={task.id}
           />
@@ -54,7 +54,7 @@ export function TaskMenu({ task, status, columns, onMove }: TaskMenuProps) {
       >
         <MoreHorizontalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-44">
+      <DropdownMenuContent align="end" className="touch-targets min-w-44">
         {(index > 0 || index < column.length - 1) && (
           <>
             <DropdownMenuGroup>

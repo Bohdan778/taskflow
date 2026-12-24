@@ -32,7 +32,7 @@ export function TaskFilters({ filters, projects, onChange }: TaskFiltersProps) {
   const unknown = filteredProject(filters, projects) === "unknown"
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="flex touch-targets flex-wrap items-center gap-x-4 gap-y-2">
       <div className="flex items-center gap-2">
         <label htmlFor={projectId} className="text-sm text-muted-foreground">
           Project
@@ -66,7 +66,8 @@ export function TaskFilters({ filters, projects, onChange }: TaskFiltersProps) {
           ))}
         </NativeSelect>
       </div>
-      <div className="flex items-center gap-2">
+      {/* The label goes above the five 44 px buttons on a 320 px phone. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span id={priorityId} className="text-sm text-muted-foreground">
           Priority
         </span>
