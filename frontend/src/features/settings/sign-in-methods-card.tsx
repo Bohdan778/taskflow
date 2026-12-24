@@ -36,6 +36,7 @@ import {
   DisconnectButton,
   useFocusAfterDisconnect,
 } from "@/features/settings/disconnect-button"
+import { GoogleInBrowser } from "@/features/settings/google-in-browser"
 import { useMfaStatus } from "@/features/settings/mfa-api"
 import {
   MfaConfirmForm,
@@ -49,6 +50,7 @@ import {
   useSignInMethods,
 } from "@/features/settings/sign-in-methods-api"
 import { bodyFieldError, describeError } from "@/lib/api/errors"
+import { getMiniApp } from "@/lib/telegram/mini-app"
 
 function linkedJustNow(state: unknown): boolean {
   return (
@@ -268,7 +270,12 @@ function GoogleMethod({
               <AlertTitle>{describeError(add.error)}</AlertTitle>
             </Alert>
           )}
-          {confirming ? (
+          {getMiniApp() ? (
+            <GoogleInBrowser
+              ref={addButton}
+              label="Add Google in the browser"
+            />
+          ) : confirming ? (
             <MfaConfirmForm
               id="google_confirm"
               codeDescription="A backup code is used up even if you then cancel adding."

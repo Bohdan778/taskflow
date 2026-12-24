@@ -21,7 +21,9 @@ import {
   useDisconnectGoogleCalendar,
   useGoogleCalendar,
 } from "@/features/settings/google-calendar-api"
+import { GoogleInBrowser } from "@/features/settings/google-in-browser"
 import { describeError } from "@/lib/api/errors"
+import { getMiniApp } from "@/lib/telegram/mini-app"
 
 /** Connecting the user's Google account (#38), to which the server copies
  * the user's events (#39). */
@@ -81,6 +83,9 @@ export function ConnectGoogleCalendar({
   ref?: Ref<HTMLButtonElement>
 }) {
   const connect = useConnectGoogleCalendar()
+  if (getMiniApp()) {
+    return <GoogleInBrowser ref={ref} label={`${label} in the browser`} />
+  }
   return (
     <div className="flex flex-col items-start gap-2">
       {connect.error && (
@@ -122,7 +127,7 @@ function Connected({
               ? `Connected as ${status.email}`
               : "Connected"}
         </p>
-        <div className="flex flex-wrap items-start gap-2">
+        <div className="flex touch-targets flex-wrap items-start gap-2">
           {broken && <ConnectGoogleCalendar label="Reconnect" />}
           <DisconnectButton
             service="Google Calendar"

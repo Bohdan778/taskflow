@@ -10,16 +10,16 @@ import { leaveTo } from "@/lib/leave-to"
 
 export type GoogleCalendarStatus = components["schemas"]["GoogleCalendarStatus"]
 
-const statusKey = ["google-calendar"] as const
+export const googleCalendarQueryKey = ["google-calendar"] as const
 
 function setStatus(queryClient: QueryClient, status: GoogleCalendarStatus) {
-  queryClient.setQueryData<GoogleCalendarStatus>(statusKey, status)
+  queryClient.setQueryData<GoogleCalendarStatus>(googleCalendarQueryKey, status)
 }
 
 /** Whether the user's Google account is connected. */
 export function useGoogleCalendar() {
   return useQuery({
-    queryKey: statusKey,
+    queryKey: googleCalendarQueryKey,
     queryFn: async ({ signal }) => {
       const { data } = await api.GET("/api/v1/integrations/google-calendar", {
         signal,
@@ -76,7 +76,9 @@ export function useDisconnectGoogleCalendar() {
       await api.DELETE("/api/v1/integrations/google-calendar")
     },
     onSuccess: () => {
-      const before = queryClient.getQueryData<GoogleCalendarStatus>(statusKey)
+      const before = queryClient.getQueryData<GoogleCalendarStatus>(
+        googleCalendarQueryKey
+      )
       if (before) {
         setStatus(queryClient, {
           ...before,
@@ -87,7 +89,7 @@ export function useDisconnectGoogleCalendar() {
           last_error: null,
         })
       }
-      void queryClient.invalidateQueries({ queryKey: statusKey })
+      void queryClient.invalidateQueries({ queryKey: googleCalendarQueryKey })
     },
   })
 }

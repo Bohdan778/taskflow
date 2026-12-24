@@ -87,10 +87,12 @@ export function useFocusAfterDisconnect<
   E extends HTMLElement = HTMLButtonElement,
 >(focusConnectRef: RefObject<boolean>) {
   const connectButton = useRef<E>(null)
+  // After every render: the component may have been there all along, with only
+  // the button new (Add Google), so an effect on mount would miss it.
   useEffect(() => {
-    if (!focusConnectRef.current) return
+    if (!focusConnectRef.current || !connectButton.current) return
     focusConnectRef.current = false
-    connectButton.current?.focus()
-  }, [focusConnectRef])
+    connectButton.current.focus()
+  })
   return connectButton
 }
