@@ -248,8 +248,6 @@ jobs:
       # JPEG (a "SHOT <name> <base64>" line), for whoever cannot download
       # the artifact.
       - name: Playwright
-        # DIAG #385 (temporary): only the canvas check runs.
-        if: false
         run: npm run e2e
         working-directory: frontend
         env:
