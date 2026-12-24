@@ -668,3 +668,18 @@
   stroke: var(--connector-color);
   stroke-width: 2px;
 }
+
+/*
+ * The minimap of a big canvas (#385, far-minimap.tsx), drawn as React
+ * Flow's: filled boxes for the items, frames for sections and pencil
+ * strokes, one screen pixel wide at any scale.
+ */
+.canvas-editor .canvas-minimap-boxes {
+  fill: var(--xy-minimap-node-background-color);
+}
+.canvas-editor .canvas-minimap-frames {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}

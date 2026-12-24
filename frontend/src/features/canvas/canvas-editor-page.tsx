@@ -243,6 +243,7 @@ import {
   type DrawingNode,
 } from "@/features/canvas/drawing-node"
 import { FarLayer } from "@/features/canvas/far-layer"
+import { FarMiniMap } from "@/features/canvas/far-minimap"
 import type { FarLine, FarLooks } from "@/features/canvas/far-view"
 import {
   DEFAULT_DRAWING,
@@ -5467,7 +5468,10 @@ function Editor({
               minimap={minimap}
               onMinimap={() => setMinimap((v) => !v)}
             />
-            {minimap && (
+            {minimap && farLayer && (
+              <FarMiniMap items={farItems} looks={farLooks} label="Minimap" />
+            )}
+            {minimap && !farLayer && (
               <MiniMap
                 pannable
                 zoomable

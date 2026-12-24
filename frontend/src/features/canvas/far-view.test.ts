@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { farView, roundedRect, type FarLooks } from "@/features/canvas/far-view"
+import {
+  farView,
+  miniMapBox,
+  miniMapView,
+  roundedRect,
+  type FarLooks,
+} from "@/features/canvas/far-view"
 import type { Card, Item, Note, Section } from "@/features/canvas/sync"
 
 const base = { id: 1, parent: null, z: 0 }
@@ -200,5 +206,49 @@ describe("roundedRect", () => {
       "M2 0h6a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2v0a2 2 0 0 1 2 -2z"
     )
     expect(roundedRect(0, 0, 10, 4, 0)).toBe("M0 0h10v4h-10z")
+  })
+})
+
+describe("miniMapView", () => {
+  it("draws boxes for items and frames for sections, with their bounds", () => {
+    const view = miniMapView(
+      [card("a", 0, 0), section("s", null)],
+      looks().sizeOf
+    )
+    expect(view.bounds).toEqual({ x: -100, y: -100, width: 600, height: 400 })
+    expect(view.boxes).toBe("M0 0h240v112h-240z")
+    expect(view.frames).toBe("M-100 -100h600v400h-600z")
+  })
+
+  it("has no bounds without items", () => {
+    expect(miniMapView([], looks().sizeOf).bounds).toBeNull()
+  })
+})
+
+describe("miniMapBox", () => {
+  const size = { width: 200, height: 150 }
+
+  it("fits the items and the view together, with a margin", () => {
+    const box = miniMapBox(
+      { x: 0, y: 0, width: 4000, height: 1000 },
+      { x: 0, y: 0, width: 1000, height: 1000 },
+      size
+    )
+    // 20 canvas units a pixel, and 5 pixels of margin on each side.
+    expect(box.width).toBe(4000 + 200)
+    expect(box.x).toBe(-100)
+    expect(box.scale).toBe(21)
+    // Taller than the items: centred.
+    expect(box.y + box.height / 2).toBe(500)
+  })
+
+  it("follows the view out past the items", () => {
+    const box = miniMapBox(
+      { x: 0, y: 0, width: 100, height: 100 },
+      { x: 5000, y: 0, width: 1000, height: 750 },
+      size
+    )
+    expect(box.x).toBeLessThan(0)
+    expect(box.x + box.width).toBeGreaterThan(6000)
   })
 })

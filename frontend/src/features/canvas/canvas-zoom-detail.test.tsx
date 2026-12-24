@@ -255,6 +255,44 @@ describe("the far view of a big canvas", () => {
     watch.disconnect()
   })
 
+  it("has a minimap of its own, React Flow's on a smaller canvas", async () => {
+    await openNotes(FAR_LAYER_ITEMS, 0.2)
+    const minimap = screen.getByTestId("canvas-far-minimap")
+    expect(
+      minimap.querySelector('svg[role="img"][aria-label="Minimap"]')
+    ).not.toBeNull()
+    expect(screen.queryByTestId("rf__minimap")).toBeNull()
+    // The items in two paths, not one element each.
+    expect(minimap.querySelectorAll("path")).toHaveLength(3)
+  })
+
+  it("keeps React Flow's minimap on a smaller canvas", async () => {
+    await openNotes(10, 0.2)
+    expect(await screen.findByTestId("rf__minimap")).toBeInTheDocument()
+    expect(screen.queryByTestId("canvas-far-minimap")).toBeNull()
+  })
+
+  it("moves the view with a click or a drag on its minimap", async () => {
+    await openNotes(FAR_LAYER_ITEMS, 0.2)
+    const viewport = document.querySelector(".react-flow__viewport")!
+    const svg = screen
+      .getByTestId("canvas-far-minimap")
+      .querySelector<SVGSVGElement>("svg")!
+    const before = viewport.getAttribute("style")
+    fireEvent.pointerDown(svg, { button: 0, clientX: 100, clientY: 75 })
+    fireEvent.pointerUp(svg, { button: 0, clientX: 100, clientY: 75 })
+    await vi.waitFor(() =>
+      expect(viewport.getAttribute("style")).not.toBe(before)
+    )
+    const clicked = viewport.getAttribute("style")
+    fireEvent.pointerDown(svg, { button: 0, clientX: 100, clientY: 75 })
+    fireEvent.pointerMove(svg, { button: 0, clientX: 140, clientY: 75 })
+    fireEvent.pointerUp(svg, { button: 0, clientX: 140, clientY: 75 })
+    await vi.waitFor(() =>
+      expect(viewport.getAttribute("style")).not.toBe(clicked)
+    )
+  })
+
   it("leaves the nodes while one of them has the focus", async () => {
     const note = await openNotes(FAR_LAYER_ITEMS, 0.2)
     note.focus()

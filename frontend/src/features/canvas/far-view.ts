@@ -327,3 +327,78 @@ export function farView(
     ],
   }
 }
+
+/** A rectangle in canvas units. */
+export type Box = { x: number; y: number; width: number; height: number }
+
+/**
+ * The minimap's picture of a big canvas (#385, far-minimap.tsx): its items
+ * as two paths, as React Flow's minimap draws them, filled boxes and the
+ * frames of sections and drawings, so its cost does not grow with the
+ * items on every frame of a move.
+ */
+export function miniMapView(
+  items: readonly Item[],
+  sizeOf: FarLooks["sizeOf"]
+): { bounds: Box | null; boxes: string; frames: string } {
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  const boxes: string[] = []
+  const frames: string[] = []
+  for (const item of items) {
+    const { width, height } = sizeOf(item)
+    left = Math.min(left, item.x)
+    top = Math.min(top, item.y)
+    right = Math.max(right, item.x + width)
+    bottom = Math.max(bottom, item.y + height)
+    const d = `M${n(item.x)} ${n(item.y)}h${n(width)}v${n(height)}h${n(-width)}z`
+    if (item.kind === "section" || item.kind === "drawing") frames.push(d)
+    else boxes.push(d)
+  }
+  return {
+    bounds:
+      items.length === 0
+        ? null
+        : { x: left, y: top, width: right - left, height: bottom - top },
+    boxes: boxes.join(""),
+    frames: frames.join(""),
+  }
+}
+
+/**
+ * What the minimap shows, as React Flow's does: the items and the view
+ * together, fitted into the minimap's `size` with a margin, in canvas
+ * units; and how many canvas units one minimap pixel is.
+ */
+export function miniMapBox(
+  bounds: Box | null,
+  view: Box,
+  size: { width: number; height: number }
+): Box & { scale: number } {
+  const x0 = Math.min(bounds?.x ?? view.x, view.x)
+  const y0 = Math.min(bounds?.y ?? view.y, view.y)
+  const x1 = Math.max(
+    bounds ? bounds.x + bounds.width : -Infinity,
+    view.x + view.width
+  )
+  const y1 = Math.max(
+    bounds ? bounds.y + bounds.height : -Infinity,
+    view.y + view.height
+  )
+  const width = x1 - x0
+  const height = y1 - y0
+  const scale = Math.max(width / size.width, height / size.height)
+  // React Flow's margin: 5 minimap pixels on each side.
+  const offset = 5 * scale
+  const viewWidth = scale * size.width
+  const viewHeight = scale * size.height
+  return {
+    x: x0 - (viewWidth - width) / 2 - offset,
+    y: y0 - (viewHeight - height) / 2 - offset,
+    width: viewWidth + offset * 2,
+    height: viewHeight + offset * 2,
+    scale: (viewWidth + offset * 2) / size.width,
+  }
+}
