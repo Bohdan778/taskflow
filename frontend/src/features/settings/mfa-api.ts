@@ -9,6 +9,10 @@ export type MfaConfirm = { password: string } | { code: string }
 
 export const mfaQueryKey = ["auth", "mfa"] as const
 
+/** The id of the Two-step login card in Settings: /settings#two-factor
+ * leads to its Turn on button (#404). */
+export const TWO_FACTOR_ANCHOR = "two-factor"
+
 /** Whether two-step login is on (#210), and how many backup codes are left. */
 export function useMfaStatus() {
   return useQuery({
@@ -70,5 +74,23 @@ export function useDisableMfa() {
     },
     onSuccess: () =>
       void queryClient.invalidateQueries({ queryKey: mfaQueryKey }),
+  })
+}
+
+/** Closes the reminder to turn two-step login on (#404) for 30 days, on
+ * every device; it goes from the page at once. */
+export function useDismissMfaReminder() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      await api.POST("/api/v1/auth/mfa/reminder/dismiss")
+    },
+    onSuccess: () => {
+      queryClient.setQueryData<MfaStatus>(
+        mfaQueryKey,
+        (status) => status && { ...status, reminder: false }
+      )
+      void queryClient.invalidateQueries({ queryKey: mfaQueryKey })
+    },
   })
 }

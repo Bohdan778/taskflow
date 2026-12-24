@@ -31,12 +31,14 @@ const off = {
   enabled: false,
   enabled_at: null,
   backup_codes_left: 0,
+  reminder: true,
 }
 const on = {
   available: true,
   enabled: true,
   enabled_at: "2026-12-23T10:00:00Z",
   backup_codes_left: 10,
+  reminder: false,
 }
 
 function stub(status: object, extra: Record<string, Handler> = {}) {
@@ -125,6 +127,23 @@ describe("TwoFactorCard (#210)", () => {
     )
     expect(sent.setup).toEqual([{ password: "secret" }])
     expect(sent.enable).toEqual([{ code: "123456" }])
+  })
+
+  it("recommends it while it is off (#404)", async () => {
+    stub(off)
+    const card = await renderCard()
+    expect(
+      await within(card).findByText(/Recommended: with it on/)
+    ).toBeInTheDocument()
+  })
+
+  it("does not recommend it once it is on (#404)", async () => {
+    stub(on)
+    const card = await renderCard()
+    expect(
+      await within(card).findByRole("button", { name: "Turn off" })
+    ).toBeInTheDocument()
+    expect(within(card).queryByText(/Recommended/)).toBeNull()
   })
 
   it("says so when the password is wrong", async () => {

@@ -1,4 +1,12 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react"
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
+import { useLocation } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -27,6 +35,7 @@ import {
 import { MfaConfirmForm } from "@/features/settings/mfa-confirm-form"
 import {
   type MfaSetup,
+  TWO_FACTOR_ANCHOR,
   useDisableMfa,
   useEnableMfa,
   useMfaStatus,
@@ -70,6 +79,18 @@ export function TwoFactorCard() {
   const noPassword = useSignInMethods().data?.password === false
   const [step, setStep] = useState<Step>({ kind: "idle" })
   const [done, setDone] = useState<string | null>(null)
+  const turnOnRef = useRef<HTMLButtonElement>(null)
+  const { hash } = useLocation()
+  const offered = status.data?.available && !status.data.enabled && !noPassword
+
+  // From the Dashboard's reminder (#404): to the Turn on button, once it
+  // is there. After the layout's focus on the page, which runs first.
+  useEffect(() => {
+    if (hash !== `#${TWO_FACTOR_ANCHOR}` || !offered) return
+    const button = turnOnRef.current
+    button?.scrollIntoView?.({ block: "center" })
+    button?.focus({ preventScroll: true })
+  }, [hash, offered])
 
   function finish(message: string | null) {
     setStep({ kind: "idle" })
@@ -166,8 +187,13 @@ export function TwoFactorCard() {
     )
   } else {
     body = (
-      <div>
+      <div className="flex flex-col items-start gap-3">
+        <p className="text-sm text-muted-foreground">
+          Recommended: with it on, a stolen or leaked password alone cannot open
+          your account. It is optional, and you can turn it off later.
+        </p>
         <Button
+          ref={turnOnRef}
           onClick={() => {
             setDone(null)
             setStep({ kind: "password" })
@@ -180,7 +206,12 @@ export function TwoFactorCard() {
   }
 
   return (
-    <Card role="region" aria-labelledby={titleId} className="max-w-2xl">
+    <Card
+      id={TWO_FACTOR_ANCHOR}
+      role="region"
+      aria-labelledby={titleId}
+      className="max-w-2xl scroll-mt-4"
+    >
       <CardHeader>
         <CardTitle
           id={titleId}
