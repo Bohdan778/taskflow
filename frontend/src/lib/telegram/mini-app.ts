@@ -119,17 +119,19 @@ function postEvent(type: string, data: unknown = "") {
 function takeLaunchParams(): URLSearchParams | null {
   const { hash, pathname, search } = window.location
   const ours = new URLSearchParams()
+  let found = false
   let rest = ""
   for (const [, separator, part] of hash
     .slice(1)
     .matchAll(/(^|[&?])([^&?]*)/g)) {
     if (part.startsWith("tgWebApp")) {
+      found = true
       new URLSearchParams(part).forEach((value, name) => ours.set(name, value))
     } else {
       rest += rest ? separator + part : part
     }
   }
-  if (ours.size === 0) return null
+  if (!found) return null
   window.history.replaceState(
     window.history.state,
     "",

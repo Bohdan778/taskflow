@@ -100,6 +100,24 @@ describe("the launch", () => {
     })
   })
 
+  it("survives a reload where URLSearchParams has no size (iOS 16)", () => {
+    addTelegramWebview()
+    open(`/${launchHash()}`)
+    resetMiniAppForTests()
+    const size = Object.getOwnPropertyDescriptor(
+      URLSearchParams.prototype,
+      "size"
+    )!
+    Reflect.deleteProperty(URLSearchParams.prototype, "size")
+    try {
+      open("/tasks")
+    } finally {
+      Object.defineProperty(URLSearchParams.prototype, "size", size)
+    }
+
+    expect(getMiniApp()?.userId).toBe(7)
+  })
+
   it("works with blocked storage", () => {
     addTelegramWebview()
     const blocked = () => {
