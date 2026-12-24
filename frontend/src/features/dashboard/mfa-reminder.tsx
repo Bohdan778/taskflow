@@ -60,7 +60,16 @@ export function MfaReminder() {
           variant="ghost"
           size="sm"
           disabled={dismiss.isPending}
-          onClick={() => dismiss.mutate()}
+          onClick={() =>
+            dismiss.mutate(undefined, {
+              // The button goes with the card: focus back to the page,
+              // not lost on <body>.
+              onSuccess: () =>
+                document
+                  .getElementById("main-content")
+                  ?.focus({ preventScroll: true }),
+            })
+          }
         >
           {dismiss.isPending && (
             <Spinner data-icon="inline-start" aria-hidden="true" />

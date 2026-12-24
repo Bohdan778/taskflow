@@ -80,6 +80,8 @@ describe("Dashboard: reminder to turn on two-step login (#404)", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: NAME })).toBeNull()
     )
+    // Not lost on <body> with the button gone: back on the page.
+    expect(document.getElementById("main-content")).toHaveFocus()
     expect(
       requests.filter(
         (r) =>
