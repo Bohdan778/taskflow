@@ -1,0 +1,56 @@
+import { useStore, ViewportPortal } from "@xyflow/react"
+import { memo, useMemo } from "react"
+
+import { farView, type FarLooks } from "@/features/canvas/far-view"
+import type { Item } from "@/features/canvas/sync"
+import { CULL_AGAIN_ZOOM } from "@/features/canvas/zoom-detail"
+
+/**
+ * The far view of a big canvas (#385, far-view.ts) in the viewport: React
+ * Flow moves and scales it with the canvas. canvas-editor.css shows it only
+ * while the pane says data-far (a move far out, canvas-editor-page.tsx),
+ * in place of the nodes.
+ *
+ * Only a picture: it takes no pointer and screen readers skip it; the
+ * nodes stay what they find. It is made only far out (under 30 %, where a
+ * move can turn it on), so an edit nearer in never builds it again.
+ */
+export const FarLayer = memo(function FarLayer({
+  items,
+  looks,
+}: {
+  items: readonly Item[]
+  looks: FarLooks
+}) {
+  const far = useStore((s) => s.transform[2] < CULL_AGAIN_ZOOM)
+  const view = useMemo(
+    () => (far ? farView(items, looks) : null),
+    [far, items, looks]
+  )
+  if (!view || view.paths.length === 0) return null
+  return (
+    <ViewportPortal>
+      <svg
+        aria-hidden="true"
+        data-testid="canvas-far-layer"
+        className="canvas-far-layer pointer-events-none absolute overflow-visible"
+        style={{ left: view.x, top: view.y }}
+        width={view.width}
+        height={view.height}
+      >
+        {view.paths.map((path) => (
+          <path
+            key={path.key}
+            className={path.className}
+            d={path.d}
+            style={{
+              fill: path.fill,
+              stroke: path.stroke,
+              strokeWidth: path.strokeWidth,
+            }}
+          />
+        ))}
+      </svg>
+    </ViewportPortal>
+  )
+})

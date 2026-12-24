@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest"
+
+import { farView, roundedRect, type FarLooks } from "@/features/canvas/far-view"
+import type { Card, Item, Note, Section } from "@/features/canvas/sync"
+
+const base = { id: 1, parent: null, z: 0 }
+
+function card(clientId: string, x: number, y: number, taskId = 1): Card {
+  return {
+    ...base,
+    clientId,
+    kind: "task",
+    taskId,
+    x,
+    y,
+    width: 240,
+    height: 112,
+  }
+}
+
+function note(clientId: string, x: number, y: number, color = "yellow"): Note {
+  return {
+    ...base,
+    clientId,
+    kind: "note",
+    x,
+    y,
+    width: 160,
+    height: 96,
+    data: { text: "", color } as Note["data"],
+  }
+}
+
+function section(clientId: string, projectId: number | null): Section {
+  return {
+    ...base,
+    clientId,
+    kind: "section",
+    x: -100,
+    y: -100,
+    width: 600,
+    height: 400,
+    projectId,
+    data: { name: "S", collapsed: false } as Section["data"],
+  }
+}
+
+const looks = (over: Partial<FarLooks> = {}): FarLooks => ({
+  sizeOf: (item: Item) => ({ width: item.width, height: item.height }),
+  projectColor: (id) => (id === 7 ? "#3b82f6" : null),
+  card: (taskId) => ({
+    projectId: taskId === 2 ? 7 : null,
+    status: taskId === 3 ? "done" : "todo",
+  }),
+  archived: () => false,
+  ...over,
+})
+
+describe("farView", () => {
+  it("is empty without items", () => {
+    expect(farView([], looks()).paths).toEqual([])
+  })
+
+  it("spans the items' bounds and draws from their top left", () => {
+    const view = farView([card("a", 100, 50), card("b", 500, 300)], looks())
+    expect(view).toMatchObject({ x: 100, y: 50, width: 640, height: 362 })
+    const cards = view.paths.find((p) => p.key === "card-open")
+    // Both cards in one path, the first at the bounds' corner.
+    expect(cards?.d.startsWith("M12.5 0.5")).toBe(true)
+    expect(cards?.d.match(/M/g)).toHaveLength(2)
+  })
+
+  it("groups the items by their look, not one element each", () => {
+    const items = Array.from({ length: 300 }, (_, i) =>
+      i % 3 === 0 ? note(`n${i}`, i * 10, 0) : card(`c${i}`, i * 10, 200)
+    )
+    const view = farView(items, looks())
+    // Cards, their bars and the notes: three paths for 300 items.
+    expect(view.paths.map((p) => p.key)).toEqual([
+      "card-open",
+      "bar-",
+      "note-yellow",
+    ])
+  })
+
+  it("gives a card's bar its project's colour and a done card its tone", () => {
+    const view = farView(
+      [card("a", 0, 0, 1), card("b", 300, 0, 2), card("c", 600, 0, 3)],
+      looks()
+    )
+    expect(view.paths.find((p) => p.fill === "#3b82f6")?.key).toBe(
+      "bar-#3b82f6"
+    )
+    expect(view.paths.find((p) => p.key === "card-done")?.className).toContain(
+      "canvas-far-card-done"
+    )
+  })
+
+  it("draws sections first, a project section in its project's colour", () => {
+    const view = farView([card("a", 0, 0), section("s", 7)], looks())
+    expect(view.paths[0]).toMatchObject({
+      key: "section-project-#3b82f6",
+      stroke: "#3b82f6",
+    })
+    // An archived project's section takes no colour.
+    const archived = farView([section("s", 7)], looks({ archived: () => true }))
+    expect(archived.paths[0]).toMatchObject({ key: "section-archived-" })
+    expect(archived.paths[0].stroke).toBeUndefined()
+  })
+
+  it("takes the measured size of an item sized by its content", () => {
+    const view = farView(
+      [note("n", 0, 0)],
+      looks({ sizeOf: () => ({ width: 300, height: 150 }) })
+    )
+    expect(view).toMatchObject({ width: 300, height: 150 })
+  })
+})
+
+describe("roundedRect", () => {
+  it("rounds no corner wider than half the box", () => {
+    expect(roundedRect(0, 0, 10, 4, 12)).toBe(
+      "M2 0h6a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2v0a2 2 0 0 1 2 -2z"
+    )
+    expect(roundedRect(0, 0, 10, 4, 0)).toBe("M0 0h10v4h-10z")
+  })
+})

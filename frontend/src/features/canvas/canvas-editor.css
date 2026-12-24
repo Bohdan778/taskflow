@@ -576,3 +576,123 @@
 .canvas-editor.canvas-view-only .canvas-handle {
   display: none;
 }
+
+/*
+ * The far view of a big canvas (#385, far-view.ts): every item as a few
+ * SVG paths, drawn in the colours the nodes have far out. Notes take their
+ * background as the fill, texts and drawings their colour (canvas-text-…),
+ * shapes their own fill and border classes.
+ */
+.canvas-editor .canvas-far-layer path {
+  stroke-linejoin: round;
+}
+.canvas-editor .canvas-far-section,
+.canvas-editor .canvas-far-shape {
+  stroke-width: 2px;
+}
+.canvas-editor .canvas-far-section {
+  fill: color-mix(in oklch, var(--muted) 30%, transparent);
+  stroke: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+}
+.canvas-editor .canvas-far-section-archived {
+  fill: color-mix(in oklch, var(--muted) 60%, transparent);
+  stroke: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+}
+.canvas-editor .canvas-far-section-collapsed {
+  fill: var(--card);
+}
+.canvas-editor .canvas-far-card {
+  fill: var(--card);
+  stroke: var(--border);
+  stroke-width: 1px;
+}
+.canvas-editor .canvas-far-card-archived {
+  fill: var(--muted);
+}
+.canvas-editor .canvas-far-card-done {
+  opacity: 0.75;
+}
+.canvas-editor .canvas-far-bar {
+  fill: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  stroke: none;
+}
+.canvas-editor .canvas-far-note {
+  stroke: none;
+}
+.canvas-editor .canvas-far-note-yellow {
+  fill: #fef08a;
+}
+.canvas-editor .canvas-far-note-orange {
+  fill: #fed7aa;
+}
+.canvas-editor .canvas-far-note-red {
+  fill: #fecaca;
+}
+.canvas-editor .canvas-far-note-pink {
+  fill: #fbcfe8;
+}
+.canvas-editor .canvas-far-note-violet {
+  fill: #ddd6fe;
+}
+.canvas-editor .canvas-far-note-blue {
+  fill: #bfdbfe;
+}
+.canvas-editor .canvas-far-note-green {
+  fill: #bbf7d0;
+}
+.canvas-editor .canvas-far-note-gray {
+  fill: #e5e7eb;
+}
+.dark .canvas-editor .canvas-far-note-yellow {
+  fill: #713f12;
+}
+.dark .canvas-editor .canvas-far-note-orange {
+  fill: #7c2d12;
+}
+.dark .canvas-editor .canvas-far-note-red {
+  fill: #7f1d1d;
+}
+.dark .canvas-editor .canvas-far-note-pink {
+  fill: #831843;
+}
+.dark .canvas-editor .canvas-far-note-violet {
+  fill: #4c1d95;
+}
+.dark .canvas-editor .canvas-far-note-blue {
+  fill: #1e3a8a;
+}
+.dark .canvas-editor .canvas-far-note-green {
+  fill: #14532d;
+}
+.dark .canvas-editor .canvas-far-note-gray {
+  fill: #374151;
+}
+.canvas-editor .canvas-far-text {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.5;
+}
+.canvas-editor .canvas-far-drawing {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+/*
+ * While the view moves far out on a big canvas (#385, data-far), the far
+ * view is drawn and the nodes are left out of the rendering:
+ * content-visibility keeps them in the page as they are (focus aside,
+ * which the editor keeps by not going far while a node has it) and skips
+ * their style, layout and paint (measured with 2000 items at 4x CPU: pan
+ * 12 -> 36 fps; visibility: hidden gained nothing, display: none took 1 s
+ * to show them again). The lines stay: they cost little.
+ */
+.canvas-editor .canvas-far-layer {
+  display: none;
+}
+.canvas-editor[data-far] .canvas-far-layer {
+  display: block;
+}
+.canvas-editor[data-far] .react-flow__nodes {
+  content-visibility: hidden;
+}
