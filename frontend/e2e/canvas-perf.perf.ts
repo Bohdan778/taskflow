@@ -125,6 +125,28 @@ async function newPage(browser: Browser, cpu: number, colorScheme = "light") {
     timezoneId: "UTC",
   })
   const page = await context.newPage()
+  // DIAG #385 (temporary): ResizeObserver entries and long frames.
+  await page.addInitScript(() => {
+    const g = globalThis as unknown as {
+      ResizeObserver: new (cb: (e: unknown[]) => void) => unknown
+      __ro: number
+      __roCalls: number
+    }
+    g.__ro = 0
+    g.__roCalls = 0
+    const Original = g.ResizeObserver
+    g.ResizeObserver = class extends (Original as unknown as new (
+      cb: (e: unknown[], o: unknown) => void
+    ) => object) {
+      constructor(cb: (e: unknown[], o: unknown) => void) {
+        super((entries: unknown[], o: unknown) => {
+          g.__ro += entries.length
+          g.__roCalls += 1
+          cb(entries, o)
+        })
+      }
+    } as unknown as typeof g.ResizeObserver
+  })
   current = page
   // Each page logs in through the form (the CI job allows the logins this
   // takes from one address: RATE_LIMIT_LOGIN_PER_IP).
@@ -203,7 +225,13 @@ async function frames(page: Page, action: () => Promise<void>) {
     }
     w.requestAnimationFrame(loop)
   })
+  const ro0 = await page.evaluate(
+    () => (globalThis as unknown as { __ro: number }).__ro
+  )
   await action()
+  const ro1 = await page.evaluate(
+    () => (globalThis as unknown as { __ro: number }).__ro
+  )
   const end = await page.evaluate(() =>
     (
       globalThis as unknown as { performance: { now(): number } }
@@ -226,6 +254,16 @@ async function frames(page: Page, action: () => Promise<void>) {
     Math.max(0, ...tail.slice(1).map((t, i) => t - tail[i]))
   )
   const gaps = times.slice(1).map((t, i) => t - times[i])
+  const ro2 = await page.evaluate(
+    () => (globalThis as unknown as { __ro: number }).__ro
+  )
+  console.log(
+    `DIAG frames ro during ${ro1 - ro0} after ${ro2 - ro1} long ${gaps
+      .map((g, i) => [i, Math.round(g)])
+      .filter(([, g]) => g > 100)
+      .map(([i, g]) => `${i}:${g}`)
+      .join(",")} of ${gaps.length}`
+  )
   const sorted = [...gaps].sort((a, b) => a - b)
   const seconds = (times.at(-1)! - times[0]) / 1000
   return {
@@ -369,6 +407,10 @@ for (const size of [500, 2000] as const) {
       await open(page, canvasId, "100%")
       run.drag = await frames(page, () => dragCard(page))
       runs.push(run)
+      if (cpu === 4 && size === 2000) {
+        await open(page, canvasId, "fit")
+        await profile(page, "pan-fit-2000-4x", () => pan(page))
+      }
       if (cpu === 4 && size === 500) {
         await profile(page, "drag-500-4x", () => dragCard(page))
         await open(page, canvasId, "fit")
