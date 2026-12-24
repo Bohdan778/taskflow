@@ -700,75 +700,11 @@ const pasteCounts = new Map<string, number>()
  * An attribute and CSS, not props: crossing 50 % or 25 % draws none of the
  * nodes again.
  */
-// DIAG #385 (temporary): variants of the far view, from localStorage.
-const DIAG_FAR = (() => {
-  try {
-    return globalThis.localStorage?.getItem("taskflow.debug.far") ?? ""
-  } catch {
-    return ""
-  }
-})()
-
-/** DIAG #385 (temporary): every item as a box in one SVG. */
-function DiagFarSvg({ items }: { items: readonly Item[] }) {
-  if (items.length === 0) return null
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const i of items) {
-    minX = Math.min(minX, i.x)
-    minY = Math.min(minY, i.y)
-    maxX = Math.max(maxX, i.x + i.width)
-    maxY = Math.max(maxY, i.y + i.height)
-  }
-  const d: Record<string, string[]> = {}
-  for (const i of items) {
-    const k = i.kind
-    ;(d[k] ??= []).push(
-      `M${i.x - minX} ${i.y - minY}h${i.width}v${i.height}h${-i.width}z`
-    )
-  }
-  const fill: Record<string, string> = {
-    section: "var(--muted)",
-    task: "var(--card)",
-    note: "#fde68a",
-    shape: "var(--card)",
-    text: "transparent",
-    drawing: "transparent",
-  }
-  return (
-    <ViewportPortal>
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute"
-        style={{ left: minX, top: minY, overflow: "visible" }}
-        width={maxX - minX}
-        height={maxY - minY}
-      >
-        {["section", "task", "note", "shape", "text", "drawing"].map(
-          (k) =>
-            d[k] && (
-              <path
-                key={k}
-                d={d[k].join("")}
-                fill={fill[k]}
-                stroke="var(--border)"
-                strokeWidth={2}
-              />
-            )
-        )}
-      </svg>
-    </ViewportPortal>
-  )
-}
-
 function ZoomDetail({ pane }: { pane: RefObject<HTMLDivElement | null> }) {
   const detail = useStore((s) => detailAt(s.transform[2]))
   useEffect(() => {
     const element = pane.current
     if (!element) return
-    if (DIAG_FAR) element.setAttribute("data-diag", DIAG_FAR)
     if (detail === "full") element.removeAttribute("data-detail")
     else element.setAttribute("data-detail", detail)
   }, [detail, pane])
@@ -5313,9 +5249,7 @@ function Editor({
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-            onlyRenderVisibleElements={
-              DIAG_FAR.includes("nocull") ? false : culls(culling, items.length)
-            }
+            onlyRenderVisibleElements={culls(culling, items.length)}
             colorMode={theme}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
@@ -5339,7 +5273,6 @@ function Editor({
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <ZoomDetail pane={paneRef} />
-            {DIAG_FAR.includes("svg") && <DiagFarSvg items={items} />}
             {tool === "section" && (
               <FrameDrawer
                 hint="Drag to draw a section, or click to place one. Esc to stop."
