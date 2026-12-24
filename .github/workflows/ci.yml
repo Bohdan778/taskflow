@@ -663,9 +663,10 @@ jobs:
         run: |
           curl() { command curl --config "$CADDY_CURLRC" "$@"; }
           for path in /health/ready "/health/ready?x=1" /health%2Fready /HEALTH/READY /api/../health/ready; do
-            status=$(curl --silent --show-error --path-as-is --output /dev/null --write-out '%{http_code}' "https://taskflow.example.com$path")
-            echo "$path: $status"
-            [ "$status" = 404 ]
+            # An empty body is Caddy's own 404: the API's has JSON in it.
+            answer=$(curl --silent --show-error --path-as-is --output /dev/null --write-out '%{http_code} %{size_download}' "https://taskflow.example.com$path")
+            echo "$path: $answer"
+            [ "$answer" = "404 0" ]
           done
       # The new password is looked up in Pwned Passwords (#207) as in
       # production, on purpose: this is the one job that shows the image can
