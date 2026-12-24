@@ -1,6 +1,8 @@
 import { Navigate, Outlet, useLocation } from "react-router"
 
+import { MiniAppLogin } from "@/features/auth/mini-app-login"
 import { useSession } from "@/features/auth/session"
+import { getMiniApp } from "@/lib/telegram/mini-app"
 
 /** Router state that RequireAuth leaves for the login page. */
 export type RedirectState = {
@@ -28,7 +30,8 @@ export function safeFrom(state: unknown): string | null {
 /**
  * Wraps /login and /register. Once there is a token (the form just logged in,
  * or the user was already logged in) it sends the user on: back to the page
- * that asked for login, or to the dashboard.
+ * that asked for login, or to the dashboard. Inside Telegram the forms give
+ * way to a sign-in with the Telegram account (#204).
  */
 export function GuestOnly() {
   const { token } = useSession()
@@ -36,5 +39,6 @@ export function GuestOnly() {
   if (token !== null) {
     return <Navigate to={safeFrom(location.state) ?? "/"} replace />
   }
-  return <Outlet />
+  const app = getMiniApp()
+  return app ? <MiniAppLogin app={app} /> : <Outlet />
 }

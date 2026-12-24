@@ -137,6 +137,42 @@
   --sidebar-ring: oklch(0.785 0.133 181.9);
 }
 
+/* 44 px controls for a finger (#204): on the control itself or on a box
+   around several. A mouse sees no change, and only controls named here
+   grow, so a dense grid (a habit's year, the canvas) keeps its layout. */
+@utility touch-targets {
+  @media (pointer: coarse) {
+    &:is(button, [role^="menuitem"]),
+    &
+      :is(
+        button,
+        select,
+        input,
+        [role^="menuitem"],
+        a[class*="group/button"]
+      ):not(.touch-area) {
+      min-width: --spacing(11);
+      min-height: --spacing(11);
+    }
+  }
+}
+
+/* The same hit area around a control that is drawn smaller. */
+@utility touch-area {
+  @media (pointer: coarse) {
+    position: relative;
+    &::after {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: --spacing(11);
+      height: --spacing(11);
+      content: "";
+      translate: -50% -50%;
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

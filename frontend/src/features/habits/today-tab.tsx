@@ -206,7 +206,7 @@ function HabitRow({
         >
           <MoreHorizontalIcon aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-40">
+        <DropdownMenuContent align="end" className="touch-targets min-w-40">
           <DropdownMenuItem onClick={onEdit}>
             <PencilIcon aria-hidden="true" />
             Edit

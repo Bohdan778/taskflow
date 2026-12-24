@@ -55,6 +55,24 @@ describe("createTokenStore", () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
+  it("switchKey goes over to the other key's session and keeps this one", () => {
+    localStorage.setItem("test.other", "other")
+    const store = createTokenStore(localStorage, KEY)
+    store.setToken("abc")
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+
+    store.switchKey("test.other")
+
+    expect(store.getState()).toEqual({ token: "other", endedBy: null })
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    store.clearToken("logout")
+    expect(localStorage.getItem("test.other")).toBeNull()
+    expect(localStorage.getItem(KEY)).toBe("abc")
+    unsubscribe()
+  })
+
   it("setToken forgets how the previous session ended", () => {
     const store = createTokenStore(localStorage, KEY)
     store.clearToken("expired")

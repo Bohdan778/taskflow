@@ -18,7 +18,7 @@ export function BoardCard({ data }: { data: Dashboard }) {
         {COLUMNS.map(({ status, title }) => {
           const column = data.board.find((c) => c.status === status)
           return (
-            <div key={status} className="flex flex-col gap-1">
+            <div key={status} className="flex min-w-0 flex-col gap-1">
               <h3 className="flex items-center gap-2 px-2 text-sm font-medium">
                 <span>{title}</span>
                 <Badge variant="secondary">{column?.total ?? 0}</Badge>

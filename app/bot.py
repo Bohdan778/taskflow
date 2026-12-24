@@ -24,7 +24,12 @@ from app.core.config import settings
 from app.core.database import make_engine
 from app.core.log_config import configure_logging
 from app.modules.telegram import service as telegram_service
-from app.modules.telegram.bot import create_dispatcher, publish_commands, publish_description
+from app.modules.telegram.bot import (
+    create_dispatcher,
+    publish_commands,
+    publish_description,
+    publish_menu_button,
+)
 from app.modules.telegram.network import create_bot_session
 
 logger = logging.getLogger(__name__)
@@ -75,9 +80,11 @@ async def main() -> None:
             async with engine.connect():
                 pass
             dispatcher = create_dispatcher(async_sessionmaker(engine, expire_on_commit=False))
-            # The / menu and the texts about the bot; a failure is logged, not fatal.
+            # The / menu, the texts about the bot and the button that opens the
+            # site; a failure is logged, not fatal.
             await publish_commands(bot)
             await publish_description(bot)
+            await publish_menu_button(bot)
             lost = asyncio.Event()
             watcher = asyncio.create_task(_watch_lock(lock, dispatcher, lost))
             try:

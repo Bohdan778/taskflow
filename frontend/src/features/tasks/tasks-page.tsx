@@ -112,7 +112,7 @@ export function TasksPage() {
 
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex touch-targets flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
         <ToggleGroup
           aria-label="View"
@@ -200,6 +200,7 @@ export function TasksPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="touch-targets"
                         onClick={() =>
                           setParams(
                             toSearch(view, { project: null, priorities: [] })

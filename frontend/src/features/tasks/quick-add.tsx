@@ -82,7 +82,7 @@ export function QuickAdd({ defaults, blocked }: QuickAddProps) {
       <Button
         variant="ghost"
         size="sm"
-        className="justify-start text-muted-foreground"
+        className="touch-targets justify-start text-muted-foreground"
         autoFocus={focusButton}
         onClick={() => {
           // An error left from a form closed by a block is not this one's.
@@ -96,7 +96,7 @@ export function QuickAdd({ defaults, blocked }: QuickAddProps) {
     )
   } else {
     content = (
-      <form onSubmit={submit} className="flex flex-col gap-2">
+      <form onSubmit={submit} className="flex touch-targets flex-col gap-2">
         <Field data-invalid={create.isError || undefined}>
           <FieldLabel htmlFor={inputId} className="sr-only">
             Task title

@@ -33,13 +33,17 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     MaybeInaccessibleMessageUnion,
+    MenuButtonDefault,
+    MenuButtonWebApp,
     Message,
     ReactionTypeEmoji,
     ReplyParameters,
     Update,
+    WebAppInfo,
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import settings
 from app.core.database import INT_MAX
 from app.modules.schedule.models import ScheduleEvent
 from app.modules.tasks import service as task_service
@@ -747,6 +751,21 @@ async def publish_description(bot: Bot) -> None:
         await bot.set_my_short_description(SHORT_DESCRIPTION)
     except TelegramAPIError:
         logger.exception("Could not set the bot's short description")
+
+
+async def publish_menu_button(bot: Bot) -> None:
+    """Make the button beside the message field open the site as a Mini App
+    (#204). Telegram takes only https addresses, so on any other the button is
+    reset to the default. A failure is logged, not raised."""
+    button = (
+        MenuButtonWebApp(text="TaskFlow", web_app=WebAppInfo(url=settings.APP_URL))
+        if settings.APP_URL.startswith("https://")
+        else MenuButtonDefault()
+    )
+    try:
+        await bot.set_chat_menu_button(menu_button=button)
+    except TelegramAPIError:
+        logger.exception("Could not set the bot's menu button")
 
 
 def _chat_of(update: Update) -> tuple[int, str] | None:

@@ -525,7 +525,7 @@ export function HabitsPage() {
   const [announcement, setAnnouncement] = useState("")
   return (
     <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
-      <div className="flex max-w-2xl flex-wrap items-center justify-between gap-3">
+      <div className="flex touch-targets max-w-2xl flex-wrap items-center justify-between gap-3">
         <h1
           ref={heading}
           tabIndex={-1}

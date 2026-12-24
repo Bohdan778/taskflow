@@ -25,7 +25,7 @@ const COLUMN = "flex min-w-0 flex-col gap-4"
 export function DashboardPage() {
   const query = useDashboard()
   return (
-    <main className="flex flex-1 flex-col gap-5 p-4 md:p-7">
+    <main className="flex touch-targets flex-1 flex-col gap-5 p-4 md:p-7">
       <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
       <QueryState
         query={query}

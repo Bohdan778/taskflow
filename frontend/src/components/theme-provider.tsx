@@ -1,5 +1,8 @@
 import * as React from "react"
 
+import { telegramTheme } from "@/lib/telegram/mini-app"
+import { telegramScheme, telegramSurfaces } from "@/lib/telegram/theme"
+
 type Theme = "dark" | "light" | "system"
 type ResolvedTheme = "dark" | "light"
 
@@ -11,8 +14,11 @@ type ThemeProviderProps = {
 }
 
 type ThemeProviderState = {
+  /** The theme in use: inside Telegram its own, otherwise the chosen one. */
   theme: Theme
   setTheme: (theme: Theme) => void
+  /** Telegram sets the theme (#204), so there is nothing to choose. */
+  fromTelegram: boolean
 }
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
@@ -94,9 +100,15 @@ export function ThemeProvider({
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(
+  const [chosenTheme, setThemeState] = React.useState<Theme>(
     () => readStoredTheme(storageKey) ?? defaultTheme
   )
+  const telegram = React.useSyncExternalStore(
+    telegramTheme.subscribe,
+    telegramTheme.get
+  )
+  const telegramChoice = telegram && telegramScheme(telegram)
+  const theme = telegramChoice ?? chosenTheme
 
   const setTheme = React.useCallback(
     (nextTheme: Theme) => {
@@ -145,6 +157,17 @@ export function ThemeProvider({
   }, [theme, applyTheme])
 
   React.useEffect(() => {
+    if (telegram === null) return undefined
+    const { style } = document.documentElement
+    const surfaces = Object.entries(telegramSurfaces(telegram))
+    surfaces.forEach(([name, color]) => style.setProperty(name, color))
+
+    return () => {
+      surfaces.forEach(([name]) => style.removeProperty(name))
+    }
+  }, [telegram])
+
+  React.useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
       if (event.storageArea === null || event.storageArea !== getStorage()) {
         return
@@ -174,8 +197,9 @@ export function ThemeProvider({
     () => ({
       theme,
       setTheme,
+      fromTelegram: telegramChoice !== null,
     }),
-    [theme, setTheme]
+    [theme, setTheme, telegramChoice]
   )
 
   return (

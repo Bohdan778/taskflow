@@ -29,7 +29,7 @@ export function ArchivedHabits({
   const archived = useArchivedHabits(open)
   const id = useId()
   return (
-    <section className="flex max-w-2xl flex-col gap-2">
+    <section className="flex touch-targets max-w-2xl flex-col gap-2">
       <Button
         variant="ghost"
         className="self-start"
