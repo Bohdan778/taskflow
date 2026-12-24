@@ -16,12 +16,15 @@ import {
   useFocusAfterDisconnect,
 } from "@/features/settings/disconnect-button"
 import {
+  googleCalendarQueryKey,
   type GoogleCalendarStatus,
   useConnectGoogleCalendar,
   useDisconnectGoogleCalendar,
   useGoogleCalendar,
 } from "@/features/settings/google-calendar-api"
+import { GoogleInBrowser } from "@/features/settings/google-in-browser"
 import { describeError } from "@/lib/api/errors"
+import { getMiniApp } from "@/lib/telegram/mini-app"
 
 /** Connecting the user's Google account (#38), to which the server copies
  * the user's events (#39). */
@@ -75,12 +78,24 @@ function NotConnected({
 /** The button that leaves for Google's consent page, and why it could not. */
 export function ConnectGoogleCalendar({
   label = "Connect Google Calendar",
+  inBrowser = "Connect",
   ref,
 }: {
   label?: string
+  /** The verb of the Mini App's button, which opens the browser. */
+  inBrowser?: string
   ref?: Ref<HTMLButtonElement>
 }) {
   const connect = useConnectGoogleCalendar()
+  if (getMiniApp()) {
+    return (
+      <GoogleInBrowser
+        ref={ref}
+        label={`${inBrowser} in the browser`}
+        queryKey={googleCalendarQueryKey}
+      />
+    )
+  }
   return (
     <div className="flex flex-col items-start gap-2">
       {connect.error && (
@@ -123,7 +138,9 @@ function Connected({
               : "Connected"}
         </p>
         <div className="flex flex-wrap items-start gap-2">
-          {broken && <ConnectGoogleCalendar label="Reconnect" />}
+          {broken && (
+            <ConnectGoogleCalendar label="Reconnect" inBrowser="Reconnect" />
+          )}
           <DisconnectButton
             service="Google Calendar"
             description="TaskFlow will forget your Google account and give up its access to your calendar. Events already copied stay in Google Calendar. You can connect again at any time."
