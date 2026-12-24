@@ -127,7 +127,7 @@ function Connected({
               ? `Connected as ${status.email}`
               : "Connected"}
         </p>
-        <div className="flex flex-wrap items-start gap-2">
+        <div className="flex touch-targets flex-wrap items-start gap-2">
           {broken && <ConnectGoogleCalendar label="Reconnect" />}
           <DisconnectButton
             service="Google Calendar"
