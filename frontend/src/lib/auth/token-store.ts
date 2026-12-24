@@ -20,6 +20,8 @@ export type TokenStore = {
   /** Whether this is the token renewToken saved last, with no login since. */
   isRenewal(token: string): boolean
   clearToken(reason: SessionEnd): void
+  /** Drops the session as if there had been none: nobody ended it here. */
+  forget(): void
   subscribe(listener: () => void): () => void
 }
 
@@ -97,6 +99,15 @@ export function createTokenStore(
         // Nothing was saved, or it cannot be removed: memory is what counts.
       }
       update({ token: null, endedBy: reason })
+    },
+    forget() {
+      renewed = null
+      try {
+        storage?.removeItem(key)
+      } catch {
+        // As in clearToken.
+      }
+      update({ token: null, endedBy: null })
     },
     subscribe(listener) {
       if (listeners.size === 0) {

@@ -55,6 +55,20 @@ describe("createTokenStore", () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
+  it("forget drops the session as if there had been none", () => {
+    const store = createTokenStore(localStorage, KEY)
+    store.setToken("abc")
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+
+    store.forget()
+
+    expect(store.getState()).toEqual({ token: null, endedBy: null })
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(listener).toHaveBeenCalledTimes(1)
+    unsubscribe()
+  })
+
   it("setToken forgets how the previous session ended", () => {
     const store = createTokenStore(localStorage, KEY)
     store.clearToken("expired")
