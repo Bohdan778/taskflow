@@ -14,14 +14,22 @@ from aiogram.methods import (
     AnswerCallbackQuery,
     EditMessageText,
     SendMessage,
+    SetChatMenuButton,
     SetMyCommands,
     SetMyDescription,
     SetMyShortDescription,
 )
-from aiogram.types import BotCommandScopeAllPrivateChats, InlineKeyboardMarkup, Update
+from aiogram.types import (
+    BotCommandScopeAllPrivateChats,
+    InlineKeyboardMarkup,
+    MenuButtonDefault,
+    MenuButtonWebApp,
+    Update,
+)
 from sqlalchemy import event, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core.config import settings
 from app.modules.notifications import channels
 from app.modules.notifications.models import Notification
 from app.modules.projects.models import Project
@@ -1819,4 +1827,48 @@ async def test_publish_description_failure_does_not_stop_the_bot(caplog):
 
     # The short description is still set, and the failure is logged.
     assert [type(c) for c in telegram.calls] == [SetMyDescription, SetMyShortDescription]
+    assert any(r.exc_info for r in caplog.records)
+
+
+async def test_the_menu_button_opens_the_site(monkeypatch):
+    """The Mini App (#204): one tap in the chat opens TaskFlow."""
+    monkeypatch.setattr(settings, "APP_URL", "https://taskflow.example.com")
+    telegram = FakeTelegram()
+
+    await bot.publish_menu_button(Bot(token="42:test-token", session=telegram))
+
+    [call] = telegram.calls
+    assert isinstance(call, SetChatMenuButton)
+    # No chat: the button of every private chat with the bot.
+    assert call.chat_id is None
+    assert isinstance(call.menu_button, MenuButtonWebApp)
+    assert call.menu_button.text == "TaskFlow"
+    assert call.menu_button.web_app.url == "https://taskflow.example.com"
+
+
+async def test_no_web_app_button_without_https(monkeypatch):
+    """Telegram opens Mini Apps only over https. The default is set, not just
+    left: the bot may have had a button from an earlier address."""
+    monkeypatch.setattr(settings, "APP_URL", "http://localhost:5173")
+    telegram = FakeTelegram()
+
+    await bot.publish_menu_button(Bot(token="42:test-token", session=telegram))
+
+    [call] = telegram.calls
+    assert isinstance(call, SetChatMenuButton)
+    assert isinstance(call.menu_button, MenuButtonDefault)
+
+
+class _MenuButtonDown(FakeTelegram):
+    async def make_request(self, bot, method, timeout=None):  # type: ignore[no-untyped-def]
+        self.calls.append(method)
+        raise TelegramNetworkError(method=method, message="unreachable")
+
+
+async def test_publish_menu_button_failure_does_not_stop_the_bot(caplog):
+    telegram = _MenuButtonDown()
+
+    await bot.publish_menu_button(Bot(token="42:test-token", session=telegram))
+
+    assert len(telegram.calls) == 1
     assert any(r.exc_info for r in caplog.records)

@@ -11,6 +11,7 @@ from aiogram.methods import (
     EditMessageReplyMarkup,
     GetMe,
     SendMessage,
+    SetChatMenuButton,
     SetMessageReaction,
     SetMyCommands,
     SetMyDescription,
@@ -48,6 +49,7 @@ class FakeTelegram(BaseSession):
             method,
             AnswerCallbackQuery
             | EditMessageReplyMarkup
+            | SetChatMenuButton
             | SetMyCommands
             | SetMyDescription
             | SetMyShortDescription,
