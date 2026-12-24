@@ -309,9 +309,10 @@ test.describe("Mini App on a phone", () => {
     expect(signIns).toBe(1)
   })
 
-  test("the task and habit forms fit a finger (#416)", async ({
-    page,
-  }, testInfo) => {
+  test("the task forms fit a finger (#416)", async ({ page }, testInfo) => {
+    // A control broken everywhere is retried in each window at each size: the
+    // names must come before the time is up.
+    test.slow()
     const theme = testInfo.project.name === "dark" ? "dark" : "light"
     const access = await token()
     const title = unique("Phone form", testInfo)
@@ -320,11 +321,6 @@ test.describe("Mini App on a phone", () => {
       body: { title, due_at: "2030-01-02T10:00:00Z", estimated_duration: 90 },
     })
     made.push(`/tasks/${task.id}`)
-    const habit = await api<{ id: number; name: string }>("/habits", {
-      token: access,
-      body: { name: unique("Form habit", testInfo), frequency_type: "daily" },
-    })
-    made.push(`/habits/${habit.id}`)
     await answerSignIn(page, access)
     const dialog = page.getByRole("dialog")
     const confirm = page.getByRole("alertdialog")
@@ -370,9 +366,21 @@ test.describe("Mini App on a phone", () => {
     await fitsFinger(page, "dialog", "new task")
     await snap(page, testInfo, "mini-app-new-task")
     await dialog.getByRole("button", { name: "Cancel" }).click()
+  })
 
-    // A habit on set days: the days are buttons too.
-    await page.goto("/habits")
+  test("the habit forms fit a finger (#416)", async ({ page }, testInfo) => {
+    const theme = testInfo.project.name === "dark" ? "dark" : "light"
+    const access = await token()
+    const habit = await api<{ id: number; name: string }>("/habits", {
+      token: access,
+      body: { name: unique("Form habit", testInfo), frequency_type: "daily" },
+    })
+    made.push(`/habits/${habit.id}`)
+    await answerSignIn(page, access)
+    const dialog = page.getByRole("dialog")
+    const confirm = page.getByRole("alertdialog")
+
+    await page.goto(`/habits${launch(TELEGRAM_THEMES[theme])}`)
     await page
       .getByRole("button", { name: `Actions for ${habit.name}` })
       .click()
@@ -381,6 +389,7 @@ test.describe("Mini App on a phone", () => {
     await confirm.getByRole("button", { name: "Keep habit" }).click()
     await expect(confirm).toBeHidden()
 
+    // A habit on set days: the days are buttons too.
     await page.getByRole("button", { name: "New habit" }).first().click()
     await dialog.getByLabel("How often").selectOption("weekdays")
     await expect(dialog.getByRole("button", { name: "Monday" })).toBeVisible()
