@@ -1,7 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import html from "../../index.html?raw"
 import script from "../../public/theme-init.js?raw"
+import {
+  addTelegramWebview,
+  launchHash,
+  removeTelegramWebview,
+} from "@/test/telegram"
+import { resetMiniAppForTests, startMiniApp } from "@/lib/telegram/mini-app"
 
 // public/theme-init.js sets the theme class before React loads, so a dark
 // theme does not flash light on page load. It is a file, not an inline
@@ -19,6 +25,10 @@ function prefersDark(matches: boolean) {
 afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
+  resetMiniAppForTests()
+  removeTelegramWebview()
+  window.history.replaceState(null, "", "/")
   document.documentElement.classList.remove("light", "dark")
 })
 
@@ -73,5 +83,70 @@ describe("theme script", () => {
 
     expect(runThemeScript).not.toThrow()
     expect(document.documentElement).toHaveClass("dark")
+  })
+})
+
+describe("theme script inside Telegram (#204)", () => {
+  const DARK = { bg_color: "#17212B" }
+
+  beforeEach(() => {
+    prefersDark(false)
+    localStorage.setItem("theme", "light")
+    addTelegramWebview()
+  })
+
+  it("takes Telegram's dark theme from the launch over a stored light one", () => {
+    window.history.replaceState(null, "", `/${launchHash({ theme: DARK })}`)
+
+    runThemeScript()
+
+    expect(document.documentElement.className).toBe("dark")
+  })
+
+  it("takes Telegram's light theme over a stored dark one", () => {
+    localStorage.setItem("theme", "dark")
+    window.history.replaceState(
+      null,
+      "",
+      `/${launchHash({ theme: { bg_color: "#ffffff" } })}`
+    )
+
+    runThemeScript()
+
+    expect(document.documentElement.className).toBe("light")
+  })
+
+  it("takes the theme that startMiniApp saved, after a reload", () => {
+    window.history.replaceState(null, "", `/${launchHash({ theme: DARK })}`)
+    startMiniApp()
+    resetMiniAppForTests()
+    expect(window.location.hash).toBe("")
+
+    runThemeScript()
+
+    expect(document.documentElement.className).toBe("dark")
+  })
+
+  it.each([
+    ["broken JSON in the launch", () => "#tgWebAppThemeParams=%7Bbg", null],
+    ["broken escapes", () => "#tgWebAppThemeParams=%E0%A4%A", null],
+    ["no background colour", () => launchHash({ theme: { a: "b" } }), null],
+    ["a broken saved launch", () => "", "{"],
+    ["a saved launch without a theme", () => "", "{}"],
+  ])("falls back to the stored theme: %s", (_, hash, saved) => {
+    window.history.replaceState(null, "", `/${hash()}`)
+    if (saved) sessionStorage.setItem("taskflow.telegramLaunch", saved)
+
+    expect(runThemeScript).not.toThrow()
+    expect(document.documentElement.className).toBe("light")
+  })
+
+  it("ignores Telegram's theme outside its webview", () => {
+    removeTelegramWebview()
+    window.history.replaceState(null, "", `/${launchHash({ theme: DARK })}`)
+
+    runThemeScript()
+
+    expect(document.documentElement.className).toBe("light")
   })
 })

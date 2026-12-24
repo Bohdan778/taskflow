@@ -38,7 +38,7 @@ function isTheme(value: unknown): value is Theme {
 export function UserMenu() {
   const { data: user } = useCurrentUser()
   const logout = useLogout()
-  const { theme, setTheme } = useTheme()
+  const { theme, setTheme, fromTelegram } = useTheme()
   const { isMobile } = useSidebar()
   const email = user?.email ?? ""
 
@@ -70,25 +70,29 @@ export function UserMenu() {
           <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Theme</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={theme}
-            onValueChange={(value) => {
-              if (isTheme(value)) setTheme(value)
-            }}
-          >
-            {/* The theme applies at once: nothing is left to do in the
+        {!fromTelegram && (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Theme</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={theme}
+                onValueChange={(value) => {
+                  if (isTheme(value)) setTheme(value)
+                }}
+              >
+                {/* The theme applies at once: nothing is left to do in the
                 menu, so it closes like its other items (#183). */}
-            {THEMES.map(({ value, label, icon: Icon }) => (
-              <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                <Icon aria-hidden="true" />
-                {label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
+                {THEMES.map(({ value, label, icon: Icon }) => (
+                  <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                    <Icon aria-hidden="true" />
+                    {label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onClick={logout}>
           <LogOutIcon aria-hidden="true" />
           Log out
