@@ -1,4 +1,4 @@
-import { tokenStore } from "@/lib/auth/token-store"
+import { TOKEN_STORAGE_KEY, tokenStore } from "@/lib/auth/token-store"
 
 /*
  * The site inside Telegram, as a Mini App (#204).
@@ -39,28 +39,23 @@ declare global {
 
 /** Read by public/theme-init.js too: keep the name and the shape in sync. */
 const LAUNCH_KEY = "taskflow.telegramLaunch"
-const USER_KEY = "taskflow.telegramUser"
 
 let miniApp: MiniApp | null = null
 let theme: ThemeParams | null = null
 const themeListeners = new Set<() => void>()
 
 // Reaching for the storage itself throws when the browser blocks it.
-function readItem(storage: "localStorage" | "sessionStorage", key: string) {
+function readSaved() {
   try {
-    return window[storage].getItem(key)
+    return window.sessionStorage.getItem(LAUNCH_KEY)
   } catch {
     return null
   }
 }
 
-function saveItem(
-  storage: "localStorage" | "sessionStorage",
-  key: string,
-  value: string
-) {
+function saveLaunch(launch: Launch) {
   try {
-    window[storage].setItem(key, value)
+    window.sessionStorage.setItem(LAUNCH_KEY, JSON.stringify(launch))
   } catch {
     // Blocked or full: a reload starts from Telegram's fragment again.
   }
@@ -152,17 +147,13 @@ function launchFrom(params: URLSearchParams): Launch {
 }
 
 function savedLaunch(): Launch | null {
-  const saved = parseJson(readItem("sessionStorage", LAUNCH_KEY))
+  const saved = parseJson(readSaved())
   if (!isObject(saved) || typeof saved.initData !== "string") return null
   return {
     initData: saved.initData,
     version: typeof saved.version === "string" ? saved.version : "",
     theme: parseTheme(saved.theme),
   }
-}
-
-function saveLaunch(launch: Launch) {
-  saveItem("sessionStorage", LAUNCH_KEY, JSON.stringify(launch))
 }
 
 function versionAtLeast(version: string, major: number, minor: number) {
@@ -196,11 +187,10 @@ export function startMiniApp() {
   theme = launch.theme
   saveLaunch(launch)
 
-  // Telegram accounts on one phone can share the storage, so a saved session
-  // is this user's only if this Telegram account started it.
-  if (readItem("localStorage", USER_KEY) !== String(userId)) {
-    tokenStore.forget()
-  }
+  // Telegram accounts on one device can share the storage, with a window open
+  // for each: a key per account keeps their sessions apart, and apart from
+  // the ordinary site's.
+  tokenStore.switchKey(`${TOKEN_STORAGE_KEY}.telegram.${userId}`)
 
   // Each Telegram client calls the one it knows.
   window.Telegram = { ...window.Telegram, WebView: { receiveEvent } }
@@ -218,11 +208,6 @@ export function startMiniApp() {
 /** The launch, or null when the site is not open as a Mini App. */
 export function getMiniApp(): MiniApp | null {
   return miniApp
-}
-
-/** The session that starts now is this Telegram account's: see startMiniApp. */
-export function rememberMiniAppUser() {
-  if (miniApp) saveItem("localStorage", USER_KEY, String(miniApp.userId))
 }
 
 export function openInBrowser(url: string) {
@@ -244,6 +229,7 @@ export const telegramTheme = {
 export function resetMiniAppForTests() {
   miniApp = null
   theme = null
+  tokenStore.switchKey(TOKEN_STORAGE_KEY)
   themeListeners.clear()
   delete window.Telegram
   delete window.TelegramGameProxy

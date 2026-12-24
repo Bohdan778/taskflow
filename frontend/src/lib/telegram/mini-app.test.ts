@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { tokenStore } from "@/lib/auth/token-store"
 import {
   getMiniApp,
   openInBrowser,
-  rememberMiniAppUser,
   resetMiniAppForTests,
   startMiniApp,
   telegramTheme,
@@ -27,8 +26,6 @@ function address() {
   const { pathname, search, hash } = window.location
   return pathname + search + hash
 }
-
-beforeEach(() => tokenStore.forget())
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -112,7 +109,6 @@ describe("the launch", () => {
     vi.spyOn(window, "sessionStorage", "get").mockImplementation(blocked)
 
     open(`/${launchHash()}`)
-    rememberMiniAppUser()
 
     expect(getMiniApp()?.initData).toBe(initDataFor())
   })
@@ -156,40 +152,67 @@ describe("the launch", () => {
   })
 })
 
-describe("the saved session", () => {
-  function openWithSession(savedUser: string | null) {
+describe("the session", () => {
+  const SITE = "taskflow.accessToken"
+  const keyOf = (userId: number) => `${SITE}.telegram.${userId}`
+
+  function openAs(userId: number) {
     addTelegramWebview()
-    tokenStore.setToken("saved")
-    if (savedUser !== null) {
-      localStorage.setItem("taskflow.telegramUser", savedUser)
-    }
-    open(`/${launchHash({ userId: 2 })}`)
+    open(`/${launchHash({ userId })}`)
   }
 
-  it("keeps the session of the same account", () => {
-    openWithSession("2")
+  /** Another window with the same storage saves or drops its token. */
+  function elsewhere(key: string, token: string | null) {
+    if (token === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, token)
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key,
+        newValue: token,
+        storageArea: localStorage,
+      })
+    )
+  }
 
-    expect(tokenStore.getToken()).toBe("saved")
+  it("is kept for the same Telegram account", () => {
+    openAs(1)
+    tokenStore.setToken("of-1")
+
+    openAs(1)
+
+    expect(tokenStore.getState()).toEqual({ token: "of-1", endedBy: null })
   })
 
-  it("keeps the session of the account it remembered", () => {
-    openWithSession("2")
-    localStorage.removeItem("taskflow.telegramUser")
+  it("is not another Telegram account's, nor the ordinary site's", () => {
+    tokenStore.setToken("of-the-site")
+    openAs(1)
+    expect(tokenStore.getState()).toEqual({ token: null, endedBy: null })
+    tokenStore.setToken("of-1")
 
-    rememberMiniAppUser()
-    startMiniApp()
-
-    expect(tokenStore.getToken()).toBe("saved")
-  })
-
-  it.each([
-    ["another Telegram account's session", "1"],
-    ["a session of unknown origin", null],
-  ])("drops %s", (_, savedUser) => {
-    openWithSession(savedUser)
+    openAs(2)
 
     expect(tokenStore.getState()).toEqual({ token: null, endedBy: null })
-    expect(localStorage.getItem("taskflow.accessToken")).toBeNull()
+    // Theirs stay where they were: nobody was logged out.
+    expect(localStorage.getItem(SITE)).toBe("of-the-site")
+    expect(localStorage.getItem(keyOf(1))).toBe("of-1")
+  })
+
+  it("is not taken over by another account's window", () => {
+    openAs(1)
+    const unsubscribe = tokenStore.subscribe(() => {})
+    tokenStore.setToken("of-1")
+
+    elsewhere(keyOf(2), "of-2")
+    elsewhere(SITE, "of-the-site")
+    expect(tokenStore.getToken()).toBe("of-1")
+
+    elsewhere(SITE, null)
+    expect(tokenStore.getToken()).toBe("of-1")
+
+    // The same account's other window still counts.
+    elsewhere(keyOf(1), null)
+    expect(tokenStore.getState()).toEqual({ token: null, endedBy: "logout" })
+    unsubscribe()
   })
 })
 

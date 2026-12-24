@@ -20,8 +20,11 @@ export type TokenStore = {
   /** Whether this is the token renewToken saved last, with no login since. */
   isRenewal(token: string): boolean
   clearToken(reason: SessionEnd): void
-  /** Drops the session as if there had been none: nobody ended it here. */
-  forget(): void
+  /**
+   * Goes over to the session saved under another key, if there is one, and
+   * leaves the current key's as it is.
+   */
+  switchKey(key: string): void
   subscribe(listener: () => void): () => void
 }
 
@@ -43,8 +46,9 @@ function readToken(storage: Storage | null, key: string): string | null {
  */
 export function createTokenStore(
   storage: Storage | null = defaultStorage(),
-  key: string = TOKEN_STORAGE_KEY
+  initialKey: string = TOKEN_STORAGE_KEY
 ): TokenStore {
+  let key = initialKey
   let state: SessionState = { token: readToken(storage, key), endedBy: null }
   const listeners = new Set<() => void>()
   let renewed: string | null = null
@@ -100,14 +104,10 @@ export function createTokenStore(
       }
       update({ token: null, endedBy: reason })
     },
-    forget() {
+    switchKey(next) {
+      key = next
       renewed = null
-      try {
-        storage?.removeItem(key)
-      } catch {
-        // As in clearToken.
-      }
-      update({ token: null, endedBy: null })
+      update({ token: readToken(storage, key), endedBy: null })
     },
     subscribe(listener) {
       if (listeners.size === 0) {

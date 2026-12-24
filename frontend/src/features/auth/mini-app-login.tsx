@@ -10,11 +10,7 @@ import { useSession } from "@/features/auth/session"
 import { formErrorFrom } from "@/features/auth/validation"
 import { api, ApiError } from "@/lib/api"
 import { tokenStore } from "@/lib/auth/token-store"
-import {
-  openInBrowser,
-  rememberMiniAppUser,
-  type MiniApp,
-} from "@/lib/telegram/mini-app"
+import { openInBrowser, type MiniApp } from "@/lib/telegram/mini-app"
 
 /**
  * The launches that already signed in again after an expired session. Once
@@ -46,9 +42,6 @@ export function MiniAppLogin({ app }: { app: MiniApp }) {
       return data!
     },
     onSuccess(data) {
-      // From here on a session can only be this Telegram account's, whether
-      // it starts now or after the code.
-      rememberMiniAppUser()
       // GuestOnly sees the token and sends the user on.
       if ("access_token" in data) tokenStore.setToken(data.access_token)
     },

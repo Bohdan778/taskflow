@@ -33,7 +33,6 @@ const mfaRequired = () =>
 let sent: Array<[string, unknown]>
 
 beforeEach(() => {
-  tokenStore.forget()
   sent = addTelegramWebview()
   window.history.replaceState(null, "", `/${launchHash()}`)
   startMiniApp()
