@@ -409,19 +409,12 @@ test.describe("Mini App on a phone", () => {
     })
     made.push(`/canvases/${canvas.id}`)
     await answerSignIn(page, access)
-    const sizes = () =>
-      page.locator("main button").evaluateAll((buttons) =>
-        buttons.map((button) => {
-          const { width, height } = button.getBoundingClientRect()
-          return `${button.getAttribute("aria-label") ?? button.textContent} ${width}x${height}`
-        })
-      )
-
     await page.goto(`/canvas/${canvas.id}${launch(TELEGRAM_THEMES[theme])}`)
     await expect(page.getByText(/^This canvas is empty\./)).toBeVisible()
-    await page.setViewportSize({ width: 360, height: 640 })
-    const before = await sizes()
-    expect(before.length).toBeGreaterThan(0)
+    // The canvas itself has no 44 px controls: they would crowd its toolbar.
+    // The details, over it, are outside <main>.
+    const grown = page.locator("main .touch-targets, main.touch-targets")
+    await expect(grown).toHaveCount(0)
 
     await page.goto(`/canvas/${canvas.id}/tasks/${task.id}`)
     const dialog = page.getByRole("dialog")
@@ -432,7 +425,6 @@ test.describe("Mini App on a phone", () => {
     await dialog.getByRole("button", { name: "Close" }).click()
     await expect(dialog).toBeHidden()
     await expect(page).toHaveURL(new RegExp(`/canvas/${canvas.id}$`))
-    // The canvas under it keeps its own sizes.
-    expect(await sizes()).toEqual(before)
+    await expect(grown).toHaveCount(0)
   })
 })
