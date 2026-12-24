@@ -56,12 +56,21 @@ describe("telegramSurfaces", () => {
     ],
     ["one colour only", { bg_color: "#ffffff" }, "#ffffff", "#ffffff"],
   ])("%s", (_, params, page, card) => {
-    expect(telegramSurfaces(params)).toEqual({
+    expect(telegramSurfaces(params)).toMatchObject({
       "--background": page,
       "--card": card,
       "--popover": card,
       "--sidebar": card,
     })
+  })
+
+  it("darkens the red for a light page, where ours is 4.2:1", () => {
+    const light = { bg_color: "#ffffff", secondary_bg_color: "#efeff4" }
+    expect(telegramSurfaces(light)["--destructive"]).toBe("#b91c1c")
+    // Dark pages keep ours: 5:1 and more.
+    expect(telegramSurfaces({ bg_color: "#17212b" })).not.toHaveProperty(
+      "--destructive"
+    )
   })
 
   it.each([

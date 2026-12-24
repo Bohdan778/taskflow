@@ -14,6 +14,12 @@ export const OUR_COLORS: Record<Scheme, string[]> = {
   dark: ["#f1f5f9", "#94a3b8", "#2dd4bf"],
 }
 
+/**
+ * Our red is 4.2:1 on the light grey page of Telegram's own themes; this
+ * darker one (Tailwind's red-700) is 5.6:1.
+ */
+const LIGHT_DESTRUCTIVE = "#b91c1c"
+
 function channels(hex: string): Rgb {
   return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) as Rgb
 }
@@ -63,5 +69,6 @@ export function telegramSurfaces(params: ThemeParams): Record<string, string> {
     "--card": card,
     "--popover": card,
     "--sidebar": card,
+    ...(scheme === "light" && { "--destructive": LIGHT_DESTRUCTIVE }),
   }
 }
