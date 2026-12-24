@@ -125,6 +125,15 @@ async def delete_key(session: AsyncSession, user_id: int, provider: AIProviderNa
     await session.commit()
 
 
+async def forget_after_sessions_end(session: AsyncSession, user_id: int) -> None:
+    """When every session of the user ends (log out everywhere, a password
+    change or reset; #313): forget their AI keys, as Telegram and Google go
+    too. A stolen token could have put the thief's own key in place, which
+    would send the owner's data to the provider under the thief's account.
+    In the caller's transaction, which holds the user's row; no commit."""
+    await session.execute(delete(AIProviderConfig).where(AIProviderConfig.user_id == user_id))
+
+
 async def get_api_key(session: AsyncSession, user_id: int, provider: AIProviderName) -> str | None:
     """The user's key for the provider, for the server's own calls to it;
     None if there is none. Raises KeyUnreadable. Never send it to a client

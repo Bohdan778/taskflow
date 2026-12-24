@@ -97,13 +97,14 @@ export interface paths {
          * Change Password
          * @description Set a new password, given the current one, and end every session of
          *     the user, on every device (#237); Telegram and Google Calendar are
-         *     disconnected too (#313). The answer is a new token for this
-         *     device. A wrong current password is a 400, not a 401: the token itself
-         *     is fine. Attempts are limited per user from all devices and addresses
-         *     (#236), counted before the password is checked, and a success starts the
-         *     count again. The new password follows the rules of registration (#207),
-         *     judged once the current password is right; a refused one starts the count
-         *     again too, as the current password was right.
+         *     disconnected too (#313), and the AI provider keys forgotten (#33). The
+         *     answer is a new token for this device. A wrong current password is a
+         *     400, not a 401: the token itself is fine. Attempts are limited per user
+         *     from all devices and addresses (#236), counted before the password is
+         *     checked, and a success starts the count again. The new password follows
+         *     the rules of registration (#207), judged once the current password is
+         *     right; a refused one starts the count again too, as the current password
+         *     was right.
          */
         post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
@@ -169,8 +170,9 @@ export interface paths {
         /**
          * Logout All
          * @description End every session of the user, this one too: every token made so far
-         *     stops working (#237), and Telegram and Google Calendar are disconnected
-         *     (#313). The password stays and logs in again.
+         *     stops working (#237), Telegram and Google Calendar are disconnected
+         *     (#313) and the AI provider keys forgotten (#33). The password stays and
+         *     logs in again.
          */
         post: operations["logout_all_api_v1_auth_logout_all_post"];
         delete?: never;

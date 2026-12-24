@@ -31,6 +31,7 @@ from app.core.security import (
     verify_password,
     verify_password_of_nobody,
 )
+from app.modules.ai import service as ai_service
 from app.modules.auth import passwords
 from app.modules.auth.models import RevokedToken
 from app.modules.google_login import service as google_login
@@ -302,8 +303,10 @@ async def _disconnect(session: AsyncSession, user_id: int) -> GoogleAccess | Non
     """Only after the token version went up: a request whose session was
     ended meanwhile (SessionEnded) disconnects nothing. Google sign-in goes
     too, unless the user has no password (#209), and then the passkeys,
-    unless no password or Google sign-in is left (#211)."""
+    unless no password or Google sign-in is left (#211), and the AI
+    provider keys (#33)."""
     await telegram_service.unlink(session, user_id)
+    await ai_service.forget_after_sessions_end(session, user_id)
     await google_login.forget_after_sessions_end(session, user_id)
     await passkeys.forget_after_sessions_end(session, user_id)
     return await integrations_service.forget_google(session, user_id)

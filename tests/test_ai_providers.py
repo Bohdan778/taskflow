@@ -336,3 +336,26 @@ async def test_the_key_is_in_no_log(client, user, anthropic_fake, caplog):
     for key in (GOOD_KEY, UNKNOWN_KEY, OTHER_GOOD_KEY):
         assert key not in logged
         assert key[20:60] not in logged
+
+
+async def test_logging_out_everywhere_forgets_the_key(client, user, anthropic_fake, db_engine):
+    # A stolen token could have saved the thief's own key (#313).
+    await _save(client, user, GOOD_KEY)
+
+    r = await client.post("/api/v1/auth/logout-all", headers=user["headers"])
+
+    assert r.status_code == 204, r.text
+    assert await _stored(db_engine) == []
+
+
+async def test_a_password_change_forgets_the_key(client, user, anthropic_fake, db_engine):
+    await _save(client, user, GOOD_KEY)
+
+    r = await client.post(
+        "/api/v1/auth/change-password",
+        headers=user["headers"],
+        json={"current_password": user["password"], "new_password": "quiet-harbor-91-lamp"},
+    )
+
+    assert r.status_code in (200, 204), r.text
+    assert await _stored(db_engine) == []
