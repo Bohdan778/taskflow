@@ -15,7 +15,10 @@
       ) {
         return null
       }
-      var launch = /[#&?]tgWebAppThemeParams=([^&]*)/.exec(window.location.hash)
+      var hash = window.location.hash
+      var launch = /[#&?]tgWebAppThemeParams=([^&]*)/.exec(hash)
+      // A launch without a theme has none; an earlier one's does not count.
+      if (!launch && /[#&?]tgWebApp/.test(hash)) return null
       var params = launch
         ? JSON.parse(decodeURIComponent(launch[1].replace(/\+/g, " ")))
         : JSON.parse(window.sessionStorage.getItem("taskflow.telegramLaunch"))

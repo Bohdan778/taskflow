@@ -131,6 +131,12 @@ describe("theme script inside Telegram (#204)", () => {
     ["broken JSON in the launch", () => "#tgWebAppThemeParams=%7Bbg", null],
     ["broken escapes", () => "#tgWebAppThemeParams=%E0%A4%A", null],
     ["no background colour", () => launchHash({ theme: { a: "b" } }), null],
+    [
+      // As startMiniApp, which takes a launch as a whole.
+      "a launch without a theme, over an earlier one with it",
+      () => launchHash(),
+      '{"theme":{"bg_color":"#17212b"}}',
+    ],
     ["a broken saved launch", () => "", "{"],
     ["a saved launch without a theme", () => "", "{}"],
   ])("falls back to the stored theme: %s", (_, hash, saved) => {
