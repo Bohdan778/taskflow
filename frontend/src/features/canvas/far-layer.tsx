@@ -1,10 +1,11 @@
 import { useStore, ViewportPortal } from "@xyflow/react"
-import { memo, useDeferredValue, useMemo } from "react"
+import { memo, useDeferredValue, useMemo, useState } from "react"
 
 import {
   farView,
   type FarLine,
   type FarLooks,
+  type FarView,
 } from "@/features/canvas/far-view"
 import type { Item } from "@/features/canvas/sync"
 import { CULL_AGAIN_ZOOM } from "@/features/canvas/zoom-detail"
@@ -16,8 +17,9 @@ import { CULL_AGAIN_ZOOM } from "@/features/canvas/zoom-detail"
  * in place of the nodes.
  *
  * Only a picture: it takes no pointer and screen readers skip it; the
- * nodes stay what they find. It is made only far out (under 30 %, where a
- * move can turn it on), so an edit nearer in never builds it again.
+ * nodes stay what they find. It is made only far out (under 30 %; a far
+ * move starts under 25 %), so an edit nearer in never builds it again; the
+ * last one made stays for a far move that zooms in.
  */
 export const FarLayer = memo(function FarLayer({
   items,
@@ -34,10 +36,15 @@ export const FarLayer = memo(function FarLayer({
   const shownItems = useDeferredValue(items)
   const shownLooks = useDeferredValue(looks)
   const shownLines = useDeferredValue(lines)
-  const view = useMemo(
+  const fresh = useMemo(
     () => (far ? farView(shownItems, shownLooks, shownLines) : null),
     [far, shownItems, shownLooks, shownLines]
   )
+  // A far move lasts to its end, however far in it zooms: the view made
+  // far out stays while nearer in (nothing is edited during a move).
+  const [kept, setKept] = useState<FarView | null>(null)
+  if (fresh && fresh !== kept) setKept(fresh)
+  const view = fresh ?? kept
   if (!view || view.paths.length === 0) return null
   return (
     <ViewportPortal>

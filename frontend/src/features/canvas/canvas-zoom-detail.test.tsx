@@ -92,16 +92,13 @@ describe("onlyVisibleAt", () => {
 })
 
 describe("farWhileMoving", () => {
-  it("shows the far view under 25 %, the nodes again from 30 %", () => {
+  it("starts under 25 % and lasts until the move ends", () => {
     expect(farWhileMoving(0.1, false)).toBe(true)
     expect(farWhileMoving(0.24, false)).toBe(true)
-    expect(farWhileMoving(0.3, true)).toBe(false)
-    expect(farWhileMoving(1, true)).toBe(false)
-  })
-
-  it("keeps what it did between 25 and 30 %", () => {
-    expect(farWhileMoving(0.27, true)).toBe(true)
-    expect(farWhileMoving(0.27, false)).toBe(false)
+    expect(farWhileMoving(0.25, false)).toBe(false)
+    expect(farWhileMoving(1, false)).toBe(false)
+    // A zoom in from far out keeps it on to the end.
+    expect(farWhileMoving(1, true)).toBe(true)
   })
 })
 

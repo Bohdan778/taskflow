@@ -98,14 +98,14 @@ export const FAR_LAYER_ITEMS = 500
 
 /**
  * Whether a move at `zoom` shows the far view, given whether it did (#385):
- * from under 25 % (where the nodes are boxes) until 30 % (CULL_AGAIN_ZOOM),
- * so a zoom back and forth around 25 % does not hide and show the nodes
- * each time.
+ * it starts under 25 % (where the nodes are boxes) and lasts until the move
+ * ends, however far in it zooms. Showing the nodes in the middle of a zoom
+ * (at 30 %, say) put back all the ones it kept out at once, a frame of
+ * over a second at 4x CPU with 2000 items, and showed them again for the
+ * rest of the zoom.
  */
 export function farWhileMoving(zoom: number, before: boolean): boolean {
-  if (zoom < FARTHEST_ZOOM) return true
-  if (zoom >= CULL_AGAIN_ZOOM) return false
-  return before
+  return before || zoom < FARTHEST_ZOOM
 }
 
 /**
