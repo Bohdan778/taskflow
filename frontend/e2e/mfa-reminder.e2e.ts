@@ -40,7 +40,14 @@ test.describe("reminder to turn on two-step login", () => {
     await page.goto("/")
     await reminder.getByRole("button", { name: "Not now" }).click()
     await expect(reminder).toBeHidden()
+    // The server, not this tab's cache, keeps it closed.
+    const status = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/v1/auth/mfa"
+    )
     await page.reload()
+    expect(
+      ((await (await status).json()) as { reminder: boolean }).reminder
+    ).toBe(false)
     await expect(
       page.getByRole("heading", { name: "Today", exact: true })
     ).toBeVisible()

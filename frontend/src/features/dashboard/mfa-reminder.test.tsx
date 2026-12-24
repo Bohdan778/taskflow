@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -23,6 +23,17 @@ const off = {
 
 const NAME = "Protect your account with two-step login"
 
+/** Until GET /auth/mfa has answered and the answer is on the page, its
+ * absence proves nothing. */
+async function afterStatus(requests: Request[]) {
+  await waitFor(() =>
+    expect(
+      requests.some((r) => new URL(r.url).pathname === "/api/v1/auth/mfa")
+    ).toBe(true)
+  )
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+}
+
 describe("Dashboard: reminder to turn on two-step login (#404)", () => {
   it("shows a user without it why and where to turn it on", async () => {
     stubDashboard(undefined, {
@@ -39,7 +50,7 @@ describe("Dashboard: reminder to turn on two-step login (#404)", () => {
   })
 
   it("is not there for a user with it on", async () => {
-    stubDashboard(undefined, {
+    const { requests } = stubDashboard(undefined, {
       "GET /api/v1/auth/mfa": () => json(200, mfaOn),
     })
     renderDashboard()
@@ -47,11 +58,12 @@ describe("Dashboard: reminder to turn on two-step login (#404)", () => {
     expect(
       await screen.findByRole("heading", { name: "Today" })
     ).toBeInTheDocument()
+    await afterStatus(requests)
     expect(screen.queryByRole("region", { name: NAME })).toBeNull()
   })
 
   it("is not there when the status cannot be loaded", async () => {
-    stubDashboard(undefined, {
+    const { requests } = stubDashboard(undefined, {
       "GET /api/v1/auth/mfa": () => apiError(400, "bad", "Bad"),
     })
     renderDashboard()
@@ -59,6 +71,7 @@ describe("Dashboard: reminder to turn on two-step login (#404)", () => {
     expect(
       await screen.findByRole("heading", { name: "Today" })
     ).toBeInTheDocument()
+    await afterStatus(requests)
     expect(screen.queryByRole("region", { name: NAME })).toBeNull()
   })
 
