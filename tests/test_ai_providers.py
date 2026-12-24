@@ -172,6 +172,27 @@ async def test_when_anthropic_does_not_answer_nothing_changes(
     assert r.json()["error"]["code"] == "provider_unavailable"
     (row,) = await _stored(db_engine)
     assert row["key_hint"] == GOOD_KEY[-4:]
+    # Asked once, without waiting out its Retry-After to ask again.
+    assert anthropic_fake.seen == [GOOD_KEY, OTHER_GOOD_KEY]
+
+
+async def test_a_slow_anthropic_is_given_up_on_within_the_timeout(
+    client, user, anthropic_fake, db_engine, monkeypatch
+):
+    import time
+
+    from app.modules.ai import providers
+
+    monkeypatch.setattr(providers, "VERIFY_TIMEOUT", 0.3)
+    anthropic_fake.delay = 5
+
+    started = time.monotonic()
+    r = await _save(client, user, GOOD_KEY)
+
+    assert time.monotonic() - started < 2
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "provider_unavailable"
+    assert await _stored(db_engine) == []
 
 
 async def test_when_anthropic_cannot_be_reached_the_answer_is_502(client, user, monkeypatch):

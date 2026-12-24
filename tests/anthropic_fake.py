@@ -2,6 +2,7 @@
 /v1/models answers as Anthropic does for a key it knows, with 401 for one it
 does not, and with what `broken` says when it is down."""
 
+import asyncio
 from dataclasses import dataclass, field
 
 from aiohttp import web
@@ -18,8 +19,12 @@ class FakeAnthropic:
     keys: set[str] = field(default_factory=lambda: {GOOD_KEY, OTHER_GOOD_KEY})
     # Keys the fake knows but that may not list models (403).
     forbidden: set[str] = field(default_factory=set)
-    # Answer every request with this status instead.
+    # Answer every request with this status instead, and a Retry-After of
+    # this many seconds, as Anthropic does with 429 and 529.
     broken: int | None = None
+    retry_after: int = 30
+    # Seconds to wait before answering.
+    delay: float = 0
     # The key of every request, in order.
     seen: list[str | None] = field(default_factory=list)
 
@@ -40,8 +45,12 @@ class FakeAnthropic:
         key = bearer.removeprefix("Bearer ") if bearer.startswith("Bearer ") else None
         key = key or request.headers.get("x-api-key")
         self.seen.append(key)
+        if self.delay:
+            await asyncio.sleep(self.delay)
         if self.broken is not None:
-            return self._error(self.broken, "api_error", "Internal server error")
+            error = self._error(self.broken, "api_error", "Internal server error")
+            error.headers["retry-after"] = str(self.retry_after)
+            return error
         if key not in self.keys:
             return self._error(401, "authentication_error", "invalid x-api-key")
         if key in self.forbidden:
