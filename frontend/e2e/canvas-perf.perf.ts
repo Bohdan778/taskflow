@@ -25,8 +25,10 @@ import { confirmEmail } from "./mail.ts"
  * left (a canvas opened again where it was left):
  * - open: ms from the start of the navigation to the first items on screen;
  * - pan (the wheel), zoom (Ctrl + wheel) and, at 100 %, dragging a card:
- *   frames per second, the 95th percentile of the frame time and the frames
- *   longer than 33 ms (under 30 fps).
+ *   frames per second, the 95th percentile of the frame time, the frames
+ *   longer than 33 ms (under 30 fps), the longest frame, and the longest
+ *   frame in the 0.6 s after the gesture (#385: the nodes shown again after
+ *   the far view).
  *
  * The numbers go to e2e-screenshots/perf (results.json, summary.md, part of
  * the CI artifact) and to the job's summary. The test fails when the spec's
