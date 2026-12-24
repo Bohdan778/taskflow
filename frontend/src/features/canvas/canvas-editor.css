@@ -593,12 +593,9 @@
 .canvas-editor .canvas-far-shape {
   stroke-width: 2px;
 }
-/*
- * A section's frame only: its light fill would lie over the lines, which
- * React Flow draws under the far view.
- */
+/* A section's frame and light fill; the lines are drawn over it. */
 .canvas-editor .canvas-far-section {
-  fill: none;
+  fill: color-mix(in oklch, var(--muted) 30%, transparent);
   stroke: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
 }
 .canvas-editor .canvas-far-section-plain,
@@ -606,7 +603,11 @@
   stroke-dasharray: 6 4;
 }
 .canvas-editor .canvas-far-section-archived {
+  fill: color-mix(in oklch, var(--muted) 60%, transparent);
   stroke: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+}
+.canvas-editor .canvas-far-section-collapsed {
+  fill: var(--card);
 }
 .canvas-editor .canvas-far-card {
   fill: var(--card);
@@ -644,7 +645,9 @@
  * which the editor keeps by not going far while a node has it) and skips
  * their style, layout and paint (measured with 2000 items at 4x CPU: pan
  * 12 -> 36 fps; visibility: hidden gained nothing, display: none took 1 s
- * to show them again). The lines stay: they cost little.
+ * to show them again). The nodes that do show again come back a couple
+ * of frames after the move, once React Flow has put back those it culled
+ * (canvas-editor-page.tsx, farEnds).
  */
 .canvas-editor .canvas-far-layer {
   display: none;
@@ -660,7 +663,8 @@
  * view draws every line from middle to middle, also those of the nodes
  * not in the page then.
  */
-.canvas-editor[data-far] .react-flow__edges {
+.canvas-editor[data-far] .react-flow__edges,
+.canvas-editor[data-far] .react-flow__edgelabel-renderer {
   display: none;
 }
 .canvas-editor .canvas-far-line {
@@ -670,9 +674,9 @@
 }
 
 /*
- * The minimap of a big canvas (#385, far-minimap.tsx), drawn as React
- * Flow's: filled boxes for the items, frames for sections and pencil
- * strokes, one screen pixel wide at any scale.
+ * The minimap of a big canvas (#385, far-minimap.tsx), in React Flow's
+ * minimap colours: filled boxes for the items, frames for sections and
+ * pencil strokes, one screen pixel wide at any scale.
  */
 .canvas-editor .canvas-minimap-boxes {
   fill: var(--xy-minimap-node-background-color);

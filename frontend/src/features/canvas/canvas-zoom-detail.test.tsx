@@ -272,25 +272,47 @@ describe("the far view of a big canvas", () => {
     expect(screen.queryByTestId("canvas-far-minimap")).toBeNull()
   })
 
-  it("moves the view with a click or a drag on its minimap", async () => {
+  it("moves the view with a drag on its minimap, zooms it with the wheel", async () => {
     await openNotes(FAR_LAYER_ITEMS, 0.2)
-    const viewport = document.querySelector(".react-flow__viewport")!
+    const viewport = document.querySelector<HTMLElement>(
+      ".react-flow__viewport"
+    )!
+    const at = () => {
+      // jsdom writes translate(0px) for translate(0px, 0px).
+      const [, x, y = "0", k] = viewport.style.transform.match(
+        /translate\((-?[\d.e-]+)px(?:,\s*(-?[\d.e-]+)px)?\)\s*scale\(([\d.e-]+)\)/
+      )!
+      return { x: Number(x), y: Number(y), zoom: Number(k) }
+    }
     const svg = screen
       .getByTestId("canvas-far-minimap")
       .querySelector<SVGSVGElement>("svg")!
-    const before = viewport.getAttribute("style")
-    fireEvent.pointerDown(svg, { button: 0, clientX: 100, clientY: 75 })
-    fireEvent.pointerUp(svg, { button: 0, clientX: 100, clientY: 75 })
-    await vi.waitFor(() =>
-      expect(viewport.getAttribute("style")).not.toBe(before)
-    )
-    const clicked = viewport.getAttribute("style")
-    fireEvent.pointerDown(svg, { button: 0, clientX: 100, clientY: 75 })
-    fireEvent.pointerMove(svg, { button: 0, clientX: 140, clientY: 75 })
-    fireEvent.pointerUp(svg, { button: 0, clientX: 140, clientY: 75 })
-    await vi.waitFor(() =>
-      expect(viewport.getAttribute("style")).not.toBe(clicked)
-    )
+    const before = at()
+    fireEvent.pointerDown(svg, {
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 75,
+    })
+    fireEvent.pointerMove(svg, {
+      buttons: 1,
+      pointerId: 1,
+      clientX: 110,
+      clientY: 75,
+    })
+    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 110, clientY: 75 })
+    // The view's frame moved right with the pointer: the canvas moved left,
+    // by the minimap's scale, the same in the direction not dragged.
+    await vi.waitFor(() => expect(at().x).toBeLessThan(before.x))
+    expect(at().y).toBe(before.y)
+    // After the press ends, moving over it does nothing.
+    const after = at()
+    fireEvent.pointerMove(svg, { buttons: 0, pointerId: 1, clientX: 180 })
+    expect(at()).toEqual(after)
+
+    fireEvent.wheel(svg, { deltaY: -100 })
+    await vi.waitFor(() => expect(at().zoom).toBeGreaterThan(before.zoom))
   })
 
   it("leaves the nodes while one of them has the focus", async () => {

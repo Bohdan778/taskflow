@@ -237,7 +237,7 @@ describe("miniMapBox", () => {
     // 20 canvas units a pixel, and 5 pixels of margin on each side.
     expect(box.width).toBe(4000 + 200)
     expect(box.x).toBe(-100)
-    expect(box.scale).toBe(21)
+    expect(box.scale).toBe(20)
     // Taller than the items: centred.
     expect(box.y + box.height / 2).toBe(500)
   })

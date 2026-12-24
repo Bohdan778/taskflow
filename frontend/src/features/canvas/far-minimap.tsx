@@ -18,9 +18,6 @@ import type { Item } from "@/features/canvas/sync"
 /** React Flow's minimap size, in pixels. */
 const SIZE = { width: 200, height: 150 }
 
-/** A press that moves less than this is a click, not a drag (pixels). */
-const CLICK = 3
-
 /** The items' two paths: drawn again only when the items change. */
 const Items = memo(function Items({
   boxes,
@@ -46,9 +43,10 @@ const Items = memo(function Items({
  * the view's frame follows the move. It also keeps the items that the far
  * view hides while the view moves, where React Flow's left them out.
  *
- * It does what React Flow's does: a drag moves the view, a click centres
- * it on that point, the wheel zooms it; React Flow's minimap classes give
- * it the same look in both themes.
+ * It does what React Flow's does: a drag moves the view and the wheel
+ * zooms it. React Flow's minimap classes and colours give it its look in
+ * both themes; the frames of sections and strokes are a pixel wide at any
+ * scale, and the boxes have no rounded corners.
  */
 export const FarMiniMap = memo(function FarMiniMap({
   items,
@@ -80,72 +78,60 @@ export const FarMiniMap = memo(function FarMiniMap({
   const box = miniMapBox(picture.bounds, view, SIZE)
 
   const svg = useRef<SVGSVGElement>(null)
-  const press = useRef<{
-    x: number
-    y: number
-    tx: number
-    ty: number
-    moved: boolean
-  } | null>(null)
-  // The latest box and zoom for the handlers, which outlive a render.
-  const now = useRef({ box, zoom })
-  now.current = { box, zoom }
+  // The pointer that drags the view, and where it was last.
+  const press = useRef<{ id: number; x: number; y: number } | null>(null)
+  // The latest box for the handlers, which outlive a render.
+  const latest = useRef(box)
+  useEffect(() => {
+    latest.current = box
+  })
 
-  // The wheel zooms the view about its middle. A listener of its own: React
-  // listens passively and could not keep the page from taking the wheel.
+  // The wheel zooms the view about its middle, by React Flow's minimap's
+  // steps (a pinch on a Mac ten times as fast). A listener of its own:
+  // React listens passively and could not keep the page from taking it.
   useEffect(() => {
     const element = svg.current
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
+      event.stopPropagation()
       const step = event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002
-      void flow.zoomTo(now.current.zoom * Math.pow(2, -event.deltaY * step))
+      const pinch = event.ctrlKey && /Mac/i.test(navigator.platform) ? 10 : 1
+      void flow.zoomTo(
+        flow.getZoom() * Math.pow(2, -event.deltaY * step * pinch)
+      )
     }
     element.addEventListener("wheel", onWheel, { passive: false })
     return () => element.removeEventListener("wheel", onWheel)
   }, [flow])
 
   function onPointerDown(event: PointerEvent<SVGSVGElement>) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || press.current) return
+    // No text selected and no page scroll while dragging.
+    event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    const { x, y } = flow.getViewport()
-    press.current = {
-      x: event.clientX,
-      y: event.clientY,
-      tx: x,
-      ty: y,
-      moved: false,
-    }
+    press.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
   }
 
+  // As React Flow's: the view's frame follows the pointer, step by step,
+  // by the minimap's scale at each step.
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
-    const start = press.current
-    if (!start) return
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    if (!start.moved && Math.hypot(dx, dy) < CLICK) return
-    start.moved = true
-    // The view's frame follows the pointer: a minimap pixel is `scale`
-    // canvas units, a canvas unit `zoom` screen pixels.
-    const { box: b, zoom: z } = now.current
-    void flow.setViewport({
-      x: start.tx - dx * b.scale * z,
-      y: start.ty - dy * b.scale * z,
-      zoom: z,
-    })
+    const last = press.current
+    if (!last || last.id !== event.pointerId) return
+    if (event.buttons === 0) {
+      press.current = null
+      return
+    }
+    const dx = event.clientX - last.x
+    const dy = event.clientY - last.y
+    press.current = { ...last, x: event.clientX, y: event.clientY }
+    const { x, y, zoom: z } = flow.getViewport()
+    const move = latest.current.scale * z
+    void flow.setViewport({ x: x - dx * move, y: y - dy * move, zoom: z })
   }
 
-  function onPointerUp(event: PointerEvent<SVGSVGElement>) {
-    const start = press.current
-    press.current = null
-    if (!start || start.moved) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const { box: b, zoom: z } = now.current
-    void flow.setCenter(
-      b.x + (event.clientX - rect.left) * b.scale,
-      b.y + (event.clientY - rect.top) * b.scale,
-      { zoom: z }
-    )
+  function onPointerEnd(event: PointerEvent<SVGSVGElement>) {
+    if (press.current?.id === event.pointerId) press.current = null
   }
 
   const outer = `M${box.x - box.width} ${box.y - box.height}h${box.width * 3}v${box.height * 3}h${-box.width * 3}z`
@@ -153,7 +139,7 @@ export const FarMiniMap = memo(function FarMiniMap({
   return (
     <Panel
       position="bottom-right"
-      className="react-flow__minimap canvas-far-minimap !mb-16"
+      className="react-flow__minimap !mb-16"
       data-testid="canvas-far-minimap"
     >
       <svg
@@ -166,8 +152,9 @@ export const FarMiniMap = memo(function FarMiniMap({
         className="react-flow__minimap-svg block cursor-pointer touch-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => (press.current = null)}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onLostPointerCapture={onPointerEnd}
       >
         <Items boxes={picture.boxes} frames={picture.frames} />
         <path

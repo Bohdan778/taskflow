@@ -370,7 +370,8 @@ export function miniMapView(
 /**
  * What the minimap shows, as React Flow's does: the items and the view
  * together, fitted into the minimap's `size` with a margin, in canvas
- * units; and how many canvas units one minimap pixel is.
+ * units; and its `scale`, React Flow's canvas units per minimap pixel
+ * (without the margin), by which a drag on it moves the view.
  */
 export function miniMapBox(
   bounds: Box | null,
@@ -399,6 +400,6 @@ export function miniMapBox(
     y: y0 - (viewHeight - height) / 2 - offset,
     width: viewWidth + offset * 2,
     height: viewHeight + offset * 2,
-    scale: (viewWidth + offset * 2) / size.width,
+    scale,
   }
 }

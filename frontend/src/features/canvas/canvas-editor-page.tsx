@@ -2519,20 +2519,32 @@ function Editor({
   )
   // While the view moves far out, the pane says data-far and
   // canvas-editor.css shows the far view in place of the nodes; at the end
-  // of the move the nodes are back. An attribute, not state: the editor
-  // draws nothing again for it.
+  // of the move the nodes are back. The attribute, set and taken off here,
+  // shows and hides them; the `frozen` state below only keeps the page's
+  // nodes as they are meanwhile.
   const far = useRef(false)
-  // While the far view shows, the nodes in the page stay as they are: the
-  // others are hidden and React Flow's culling is off, so a pan takes no
-  // node out and puts none in (with 2000 items it did hundreds on every
-  // frame). null: not moving far out.
+  // While the far view shows on a canvas React Flow culls (over
+  // KEEP_ALL_ITEMS_UP_TO), the nodes in the page stay as they are: the
+  // others are hidden and the culling is off, so a pan takes no node out
+  // and puts none in (with 2000 items it did hundreds on every frame).
+  // null: not moving far out, or nothing to keep.
   const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null)
-  const showFar = useCallback((on: boolean) => {
+  const cullsNow = useRef(true)
+  const culledNow = culls(culling, items.length)
+  useEffect(() => {
+    cullsNow.current = culledNow
+  }, [culledNow])
+  // Each end of a far move, counted: the nodes show again only once React
+  // Flow has the ones it culled back in the page (a frame after `frozen`
+  // is gone), not with only those of the move's start and gaps between.
+  const [farEnds, setFarEnds] = useState(0)
+  const showFar = useCallback((on: boolean, now = false) => {
     if (far.current === on) return
     far.current = on
     const pane = paneRef.current
     if (on) {
       pane?.setAttribute("data-far", "")
+      if (!cullsNow.current) return
       const shown = new Set<string>()
       for (const node of pane?.querySelectorAll<HTMLElement>(
         ".react-flow__node[data-id]"
@@ -2540,11 +2552,31 @@ function Editor({
         shown.add(node.dataset.id!)
       }
       startTransition(() => setFrozen(shown))
-    } else {
+    } else if (now) {
+      // A focus can't wait: the nodes now, a node not in the page yet
+      // comes in with the next render.
       pane?.removeAttribute("data-far")
-      startTransition(() => setFrozen(null))
+      setFrozen(null)
+    } else {
+      startTransition(() => {
+        setFrozen(null)
+        setFarEnds((n) => n + 1)
+      })
     }
   }, [])
+  useEffect(() => {
+    if (farEnds === 0) return
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        if (!far.current) paneRef.current?.removeAttribute("data-far")
+      })
+    })
+    return () => {
+      cancelAnimationFrame(first)
+      cancelAnimationFrame(second)
+    }
+  }, [farEnds])
   // How many steps the move has taken since it started. A jump (the arrow
   // keys, the zoom buttons, Fit, Tab to an item off screen, the opening's
   // fit, the pan along the edge while dragging) is one step: hiding the
@@ -4561,12 +4593,13 @@ function Editor({
    * never is, the canvas keeps the focus, so Tab goes on from there.
    */
   function focusOn(clientId: string, last = false, tries = 20) {
+    // A node left out of the rendering, or kept out of the page, takes no
+    // focus: the move that brought it into view (Outline's go to, Tab to
+    // an item off screen) shows the nodes again now, not when React Flow
+    // says it ended (#385).
+    showFar(false, true)
     const element = graphElement(paneRef.current, clientId)
     if (element) {
-      // A node left out of the rendering takes no focus: the move that
-      // brought it into view (Outline's go to) shows the nodes again now,
-      // not when React Flow says it ended (#385).
-      showFar(false)
       const stops = last ? stopsIn(element) : [element]
       // Far out a card's buttons are hidden until the card has the focus
       // in it (#371), and a hidden button takes none: the card first.
