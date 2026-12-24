@@ -55,6 +55,8 @@ export function GoogleInBrowser({
       <Button
         ref={ref}
         variant="outline"
+        // The longest label does not fit in one line at 320 px.
+        className="h-auto min-h-8 max-w-full whitespace-normal"
         aria-describedby={noteId}
         onClick={() => {
           setOpened(true)
