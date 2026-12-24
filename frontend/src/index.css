@@ -4,6 +4,12 @@
 @import "@fontsource-variable/manrope";
 
 @custom-variant dark (&:is(.dark *));
+/* A phone held sideways: too low for a window with a fixed header and footer. */
+@custom-variant phone-sideways {
+  @media (pointer: coarse) and (max-height: 500px) {
+    @slot;
+  }
+}
 
 @theme inline {
   --font-heading: var(--font-sans);

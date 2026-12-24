@@ -122,7 +122,7 @@ function underClose(dialog: Locator) {
   })
 }
 
-/** An open window fits a phone and a finger, at both widths. */
+/** An open window fits a finger on a phone, held upright and sideways. */
 async function fitsFinger(
   page: Page,
   role: "dialog" | "alertdialog",
@@ -131,9 +131,13 @@ async function fitsFinger(
   const dialog = page.getByRole(role)
   const scope = `[role="${role}"]`
   await expect(dialog).toBeVisible()
-  for (const width of [320, 360]) {
-    await page.setViewportSize({ width, height: 640 })
-    const at = `${name} at ${width}`
+  for (const [width, height] of [
+    [320, 640],
+    [360, 640],
+    [800, 280],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const at = `${name} at ${width}x${height}`
     // Retried: the window may still be growing in.
     await expect
       .soft(async () => {
@@ -154,6 +158,21 @@ async function fitsFinger(
     )
     expect.soft(sideways, `${at}: scrolls sideways`).toEqual([])
   }
+  await page.setViewportSize({ width: 360, height: 640 })
+}
+
+/** How much of a field's scrolling box is on the screen, in px. */
+function scrollRoom(field: Locator) {
+  return field.evaluate((element) => {
+    let box = element.parentElement
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) {
+      box = box.parentElement
+    }
+    const { top, bottom } = (
+      box ?? document.documentElement
+    ).getBoundingClientRect()
+    return Math.min(bottom, window.innerHeight) - Math.max(top, 0)
+  })
 }
 
 /** Answers the Mini App's sign-in with a real token. */
@@ -322,6 +341,11 @@ test.describe("Mini App on a phone", () => {
     await expect(deleteFile).toBeVisible()
     await fitsFinger(page, "dialog", "task details")
     await snap(page, testInfo, "mini-app-task-details")
+    // Sideways, its header and footer must not leave the fields a slit.
+    await page.setViewportSize({ width: 800, height: 280 })
+    expect(await scrollRoom(dialog.getByLabel("Title"))).toBeGreaterThan(200)
+    await snap(page, testInfo, "mini-app-task-details-sideways")
+    await page.setViewportSize({ width: 360, height: 640 })
 
     await deleteFile.click()
     await fitsFinger(page, "alertdialog", "delete a file")
