@@ -25,8 +25,10 @@ import { confirmEmail } from "./mail.ts"
  * left (a canvas opened again where it was left):
  * - open: ms from the start of the navigation to the first items on screen;
  * - pan (the wheel), zoom (Ctrl + wheel) and, at 100 %, dragging a card:
- *   frames per second, the 95th percentile of the frame time and the frames
- *   longer than 33 ms (under 30 fps).
+ *   frames per second, the 95th percentile of the frame time, the frames
+ *   longer than 33 ms (under 30 fps), the longest frame, and the longest
+ *   frame in the 0.6 s after the gesture (#385: the nodes shown again after
+ *   the far view).
  *
  * The numbers go to e2e-screenshots/perf (results.json, summary.md, part of
  * the CI artifact) and to the job's summary. The test fails when the spec's
@@ -62,6 +64,11 @@ type Frames = {
   frames: number
   /** The longest frame, ms: a single stall the fps and p95 would hide. */
   max: number
+  /**
+   * The longest frame in the 0.6 s after the gesture, ms: what the end of
+   * a move costs (#385: the nodes shown again after the far view).
+   */
+  after: number
 }
 type Run = {
   items: number
@@ -199,7 +206,15 @@ async function frames(page: Page, action: () => Promise<void>) {
     w.requestAnimationFrame(loop)
   })
   await action()
-  const times = await page.evaluate(() => {
+  const end = await page.evaluate(() =>
+    (
+      globalThis as unknown as { performance: { now(): number } }
+    ).performance.now()
+  )
+  // React Flow ends a move a little after the last wheel event: the frames
+  // after it are counted apart, as `after`.
+  await page.waitForTimeout(600)
+  const all = await page.evaluate(() => {
     const w = globalThis as unknown as {
       __frames: number[]
       __measuring: boolean
@@ -207,6 +222,11 @@ async function frames(page: Page, action: () => Promise<void>) {
     w.__measuring = false
     return w.__frames
   })
+  const times = all.filter((t) => t <= end)
+  const tail = all.filter((t) => t >= times.at(-1)!)
+  const after = Math.round(
+    Math.max(0, ...tail.slice(1).map((t, i) => t - tail[i]))
+  )
   const gaps = times.slice(1).map((t, i) => t - times[i])
   const sorted = [...gaps].sort((a, b) => a - b)
   const seconds = (times.at(-1)! - times[0]) / 1000
@@ -216,6 +236,7 @@ async function frames(page: Page, action: () => Promise<void>) {
     over33: gaps.filter((g) => g > 33.4).length,
     frames: gaps.length,
     max: Math.round(sorted.at(-1) ?? 0),
+    after,
   }
 }
 
@@ -424,11 +445,11 @@ test.afterAll(() => {
   if (runs.length === 0) return
   writeFileSync(resolve(OUT, "results.json"), JSON.stringify(runs, null, 2))
   const cell = (f?: Frames) =>
-    f ? `${f.fps} / ${f.p95} / ${f.over33} / ${f.max}` : ""
+    f ? `${f.fps} / ${f.p95} / ${f.over33} / ${f.max} / ${f.after}` : ""
   const summary = [
     "## Canvas performance (#228)",
     "",
-    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms / longest frame ms.",
+    "Chromium on the CI runner, window 1440×900. Cells: fps / p95 frame ms / frames over 33 ms / longest frame ms / longest frame ms in the 0.6 s after.",
     "",
     "| items | CPU | view | open ms | nodes at open / after 1 s | pan | zoom | drag card |",
     "|---|---|---|---|---|---|---|---|",

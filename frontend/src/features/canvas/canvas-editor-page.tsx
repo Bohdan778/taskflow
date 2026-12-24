@@ -242,6 +242,9 @@ import {
   DrawingCardNode,
   type DrawingNode,
 } from "@/features/canvas/drawing-node"
+import { FarLayer } from "@/features/canvas/far-layer"
+import { FarMiniMap } from "@/features/canvas/far-minimap"
+import type { FarLine, FarLooks } from "@/features/canvas/far-view"
 import {
   DEFAULT_DRAWING,
   DRAWING_COLORS,
@@ -352,6 +355,9 @@ import {
   culls,
   detailAt,
   dotGap,
+  FAR_END_DELAY,
+  FAR_LAYER_ITEMS,
+  farWhileMoving,
   onlyVisibleAt,
 } from "@/features/canvas/zoom-detail"
 import {
@@ -2468,6 +2474,144 @@ function Editor({
       ),
     [projectById]
   )
+  // The far view of a big canvas (#385): what is not in a collapsed
+  // section, at the size React Flow measured, in the nodes' colours.
+  const farLayer = items.length >= FAR_LAYER_ITEMS
+  const farItems = useMemo(
+    () => (farLayer ? items.filter((i) => !hidden.has(i.clientId)) : []),
+    [farLayer, items, hidden]
+  )
+  const farLines = useMemo<FarLine[]>(
+    () =>
+      farLayer
+        ? lines.map((l) => ({
+            source: l.source,
+            target: l.target,
+            color: l.data.color,
+          }))
+        : [],
+    [farLayer, lines]
+  )
+  const farLooks = useMemo<FarLooks>(
+    () => ({
+      sizeOf: (item) =>
+        item.kind === "section"
+          ? {
+              width: item.width,
+              height: item.data.collapsed ? SECTION_HEADER : item.height,
+            }
+          : item.kind === "shape" || item.kind === "drawing"
+            ? { width: item.width, height: item.height }
+            : (measured[item.clientId] ?? {
+                width: item.width,
+                height: item.height,
+              }),
+      projectColor: (id) =>
+        id === null ? null : (projectById.get(id)?.color ?? null),
+      card: (taskId) => {
+        const task = tasksById.get(taskId)
+        return task
+          ? { projectId: task.project_id ?? null, status: task.status }
+          : null
+      },
+      archived: (id) => sectionLooks.get(id)?.archived ?? false,
+    }),
+    [measured, projectById, tasksById, sectionLooks]
+  )
+  // While the view moves far out, the pane says data-far and
+  // canvas-editor.css shows the far view in place of the nodes; at the end
+  // of the move the nodes are back. The attribute, set and taken off here,
+  // shows and hides them; the `frozen` state below only keeps the page's
+  // nodes as they are meanwhile.
+  const far = useRef(false)
+  // While the far view shows on a canvas React Flow culls (over
+  // KEEP_ALL_ITEMS_UP_TO), the nodes in the page stay as they are: React
+  // Flow gets only those (flowNodes) and the culling is off, so a pan takes
+  // no node out and puts none in (with 2000 items it did hundreds on every
+  // frame).
+  // null: not moving far out, or nothing to keep.
+  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null)
+  const cullsNow = useRef(true)
+  const culledNow = culls(culling, items.length)
+  useEffect(() => {
+    cullsNow.current = culledNow
+  }, [culledNow])
+  // Each end of a far move, counted: the nodes show again only once React
+  // Flow has the ones it culled back in the page (a frame after `frozen`
+  // is gone), not with only those of the move's start and gaps between.
+  const [farEnds, setFarEnds] = useState(0)
+  const showFar = useCallback((on: boolean, now = false) => {
+    if (far.current === on) return
+    far.current = on
+    const pane = paneRef.current
+    if (on) {
+      pane?.setAttribute("data-far", "")
+      if (!cullsNow.current) return
+      const shown = new Set<string>()
+      for (const node of pane?.querySelectorAll<HTMLElement>(
+        ".react-flow__node[data-id]"
+      ) ?? []) {
+        shown.add(node.dataset.id!)
+      }
+      startTransition(() => setFrozen(shown))
+    } else if (now) {
+      // A focus can't wait: the nodes now, a node not in the page yet
+      // comes in with the next render.
+      pane?.removeAttribute("data-far")
+      setFrozen(null)
+    } else {
+      startTransition(() => {
+        setFrozen(null)
+        setFarEnds((n) => n + 1)
+      })
+    }
+  }, [])
+  useEffect(() => {
+    if (farEnds === 0) return
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        if (!far.current) paneRef.current?.removeAttribute("data-far")
+      })
+    })
+    return () => {
+      cancelAnimationFrame(first)
+      cancelAnimationFrame(second)
+    }
+  }, [farEnds])
+  // How many steps the move has taken since it started. A jump (the arrow
+  // keys, the zoom buttons, Fit, Tab to an item off screen, the opening's
+  // fit, the pan along the edge while dragging) is one step: hiding the
+  // nodes and showing them again would cost it more than drawing them
+  // (about 30 + 200 ms at 4x CPU with 2000 items), so only a move that
+  // goes on (the wheel, a drag of the pane, a pinch, an animation) shows
+  // the far view.
+  const moveSteps = useRef(0)
+  // The nodes come back a little after a move ends, not at once: React
+  // Flow ends a wheel's move when no wheel event came for 150 ms, which a
+  // slow frame alone can cause, and every end and new start of the far view
+  // is a long frame of its own (2000 items: up to 1.5 s at 4x CPU), so it
+  // went off and on again in the middle of one pan.
+  const farEnd = useRef(0)
+  const endFarSoon = () => {
+    window.clearTimeout(farEnd.current)
+    farEnd.current = window.setTimeout(() => {
+      if (!viewMoving.current) showFar(false)
+    }, FAR_END_DELAY)
+  }
+  useEffect(() => () => window.clearTimeout(farEnd.current), [])
+  const followFar = (zoom: number) => {
+    window.clearTimeout(farEnd.current)
+    moveSteps.current += 1
+    if (!farLayer) return showFar(false)
+    if (!far.current) {
+      if (moveSteps.current < 2) return
+      // A hidden node would lose the keyboard's focus (a card tabbed to, a
+      // note being written): the nodes stay while one of them has it.
+      if (document.activeElement?.closest(".react-flow__nodes")) return
+    }
+    showFar(farWhileMoving(zoom, far.current))
+  }
   // Lives as long as the editor; keepSame keeps it up to date.
   const [nodeCache] = useState(() => new Map<string, CanvasNode>())
   const nodes = useMemo<CanvasNode[]>(() => {
@@ -2714,6 +2858,22 @@ function Editor({
       }
     })
   }, [lines, lineSides, itemById, selectedLines, hidden, nameOf, viewOnly])
+
+  // While a far move keeps the page's nodes (`frozen`), React Flow gets
+  // only those and their lines: the others would each still be a
+  // component of its own, mounted and asked about the view on every frame.
+  // The far view and the minimap draw them all meanwhile.
+  const flowNodes = useMemo(
+    () => (frozen ? nodes.filter((n) => frozen.has(n.id)) : nodes),
+    [nodes, frozen]
+  )
+  const flowEdges = useMemo(
+    () =>
+      frozen
+        ? edges.filter((e) => frozen.has(e.source) && frozen.has(e.target))
+        : edges,
+    [edges, frozen]
+  )
 
   // The canvas as a list (#226, spec 6.10): the Outline, and the order Tab
   // goes in. Both from the items as saved, so a drag does not redo them.
@@ -4462,6 +4622,11 @@ function Editor({
    * never is, the canvas keeps the focus, so Tab goes on from there.
    */
   function focusOn(clientId: string, last = false, tries = 20) {
+    // A node left out of the rendering, or kept out of the page, takes no
+    // focus: the move that brought it into view (Outline's go to, Tab to
+    // an item off screen) shows the nodes again now, not when React Flow
+    // says it ended (#385).
+    showFar(false, true)
     const element = graphElement(paneRef.current, clientId)
     if (element) {
       const stops = last ? stopsIn(element) : [element]
@@ -5201,10 +5366,10 @@ function Editor({
               : "Tab goes through the items in reading order, a section and then what it holds. The arrow keys pan the view when nothing is selected. Outline, above the canvas, lists all of it."}
           </p>
           <ReactFlow<CanvasNode, ConnectorEdge>
-            nodes={nodes}
+            nodes={flowNodes}
             onNodesChange={onNodesChange}
             nodeTypes={nodeTypes}
-            edges={edges}
+            edges={flowEdges}
             onEdgesChange={onEdgesChange}
             edgeTypes={edgeTypes}
             // A line may end on any of an item's four handles, or anywhere
@@ -5240,16 +5405,22 @@ function Editor({
             elementsSelectable={!viewOnly}
             onMoveStart={() => {
               viewMoving.current = true
+              window.clearTimeout(farEnd.current)
+              moveSteps.current = 0
             }}
+            onMove={(_, viewport: Viewport) => followFar(viewport.zoom)}
             onMoveEnd={(_, viewport: Viewport) => {
               viewMoving.current = false
+              endFarSoon()
               if (!culled.current) startTransition(() => setCulling(false))
               storeViewport(canvasId, viewport)
             }}
             defaultViewport={initialViewport ?? undefined}
             fitView={fitOnOpen && (itemsShown || items.length > 0)}
             fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
-            onlyRenderVisibleElements={culls(culling, items.length)}
+            onlyRenderVisibleElements={
+              frozen === null && culls(culling, items.length)
+            }
             colorMode={theme}
             minZoom={MIN_ZOOM}
             maxZoom={MAX_ZOOM}
@@ -5273,6 +5444,9 @@ function Editor({
             ariaLabelConfig={viewOnly ? VIEW_ARIA_LABELS : ARIA_LABELS}
           >
             <ZoomDetail pane={paneRef} />
+            {farLayer && (
+              <FarLayer items={farItems} looks={farLooks} lines={farLines} />
+            )}
             {tool === "section" && (
               <FrameDrawer
                 hint="Drag to draw a section, or click to place one. Esc to stop."
@@ -5357,7 +5531,10 @@ function Editor({
               minimap={minimap}
               onMinimap={() => setMinimap((v) => !v)}
             />
-            {minimap && (
+            {minimap && farLayer && (
+              <FarMiniMap items={farItems} looks={farLooks} label="Minimap" />
+            )}
+            {minimap && !farLayer && (
               <MiniMap
                 pannable
                 zoomable

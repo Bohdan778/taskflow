@@ -82,3 +82,34 @@ export function onlyVisibleAt(zoom: number, before: boolean): boolean {
 export function culls(onlyVisible: boolean, items: number): boolean {
   return onlyVisible || items > KEEP_ALL_ITEMS_UP_TO
 }
+
+/**
+ * The fewest items for which a move far out shows the far view in place of
+ * the nodes (#385, far-view.ts). Far out the nodes are boxes anyway, but
+ * the browser still lays out and paints each of them on every frame of a
+ * pan or zoom, and on a canvas over KEEP_ALL_ITEMS_UP_TO React Flow takes
+ * them in and out of the page at the screen's edges as well: 2000 items
+ * panned at 12 fps at 4x CPU in CI, 500 zoomed at 22 to 51. A few SVG paths
+ * move at 36 to 60. Hiding the nodes and showing them again costs a frame
+ * of its own (measured: about 30 ms to hide and 150 to 210 ms to show at
+ * 4x), so a small canvas, quick enough as it is, keeps its nodes.
+ */
+export const FAR_LAYER_ITEMS = 500
+
+/**
+ * Whether a move at `zoom` shows the far view, given whether it did (#385):
+ * it starts under 25 % (where the nodes are boxes) and lasts until the move
+ * ends, however far in it zooms. Showing the nodes in the middle of a zoom
+ * (at 30 %, say) put back all the ones it kept out at once, a frame of
+ * over a second at 4x CPU with 2000 items, and showed them again for the
+ * rest of the zoom.
+ */
+export function farWhileMoving(zoom: number, before: boolean): boolean {
+  return before || zoom < FARTHEST_ZOOM
+}
+
+/**
+ * How long after a move ends the far view gives way to the nodes, ms
+ * (#385): long enough for the next wheel event of a pan that goes on.
+ */
+export const FAR_END_DELAY = 250

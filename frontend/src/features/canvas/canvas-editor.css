@@ -576,3 +576,114 @@
 .canvas-editor.canvas-view-only .canvas-handle {
   display: none;
 }
+
+/*
+ * The far view of a big canvas (#385, far-view.ts): every item as a few
+ * SVG paths, drawn in the colours the nodes have far out. Notes take the
+ * shapes' fills (the same shades as a note's background), texts and
+ * drawings their colour (canvas-text-…), shapes their own fill and border
+ * classes. Only shown while the view moves, so a few differences stay: a
+ * selected item has no ring, a text is a line of its colour, and the
+ * stacking of overlapping items of different kinds may differ.
+ */
+.canvas-editor .canvas-far-layer path {
+  stroke-linejoin: round;
+}
+.canvas-editor .canvas-far-section,
+.canvas-editor .canvas-far-shape {
+  stroke-width: 2px;
+}
+/* A section's frame and light fill; the lines are drawn over it. */
+.canvas-editor .canvas-far-section {
+  fill: color-mix(in oklch, var(--muted) 30%, transparent);
+  stroke: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+}
+.canvas-editor .canvas-far-section-plain,
+.canvas-editor .canvas-far-section-archived {
+  stroke-dasharray: 6 4;
+}
+.canvas-editor .canvas-far-section-archived {
+  fill: color-mix(in oklch, var(--muted) 60%, transparent);
+  stroke: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+}
+.canvas-editor .canvas-far-section-collapsed {
+  fill: var(--card);
+}
+.canvas-editor .canvas-far-card {
+  fill: var(--card);
+  stroke: var(--border);
+  stroke-width: 1px;
+}
+.canvas-editor .canvas-far-card-archived {
+  fill: var(--muted);
+}
+.canvas-editor .canvas-far-card-done {
+  opacity: 0.75;
+}
+.canvas-editor .canvas-far-bar {
+  fill: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  stroke: none;
+}
+.canvas-editor .canvas-far-note {
+  stroke: none;
+}
+.canvas-editor .canvas-far-text {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.5;
+}
+.canvas-editor .canvas-far-drawing {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+/*
+ * While the view moves far out on a big canvas (#385, data-far), the far
+ * view is drawn and the nodes are left out of the rendering:
+ * content-visibility keeps them in the page as they are (focus aside,
+ * which the editor keeps by not going far while a node has it) and skips
+ * their style, layout and paint (measured with 2000 items at 4x CPU: pan
+ * 12 -> 36 fps; visibility: hidden gained nothing, display: none took 1 s
+ * to show them again). The nodes that do show again come back a couple
+ * of frames after the move, once React Flow has put back those it culled
+ * (canvas-editor-page.tsx, farEnds).
+ */
+.canvas-editor .canvas-far-layer {
+  display: none;
+}
+.canvas-editor[data-far] .canvas-far-layer {
+  display: block;
+}
+.canvas-editor[data-far] .react-flow__nodes {
+  content-visibility: hidden;
+}
+/*
+ * React Flow's lines go with the nodes while the far view shows: the far
+ * view draws every line from middle to middle, also those of the nodes
+ * not in the page then.
+ */
+.canvas-editor[data-far] .react-flow__edges,
+.canvas-editor[data-far] .react-flow__edgelabel-renderer {
+  display: none;
+}
+.canvas-editor .canvas-far-line {
+  fill: none;
+  stroke: var(--connector-color);
+  stroke-width: 2px;
+}
+
+/*
+ * The minimap of a big canvas (#385, far-minimap.tsx), in React Flow's
+ * minimap colours: filled boxes for the items, frames for sections and
+ * pencil strokes, one screen pixel wide at any scale.
+ */
+.canvas-editor .canvas-minimap-boxes {
+  fill: var(--xy-minimap-node-background-color);
+}
+.canvas-editor .canvas-minimap-frames {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
