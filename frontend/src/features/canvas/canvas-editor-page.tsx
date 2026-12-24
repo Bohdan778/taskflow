@@ -2524,9 +2524,10 @@ function Editor({
   // nodes as they are meanwhile.
   const far = useRef(false)
   // While the far view shows on a canvas React Flow culls (over
-  // KEEP_ALL_ITEMS_UP_TO), the nodes in the page stay as they are: the
-  // others are hidden and the culling is off, so a pan takes no node out
-  // and puts none in (with 2000 items it did hundreds on every frame).
+  // KEEP_ALL_ITEMS_UP_TO), the nodes in the page stay as they are: React
+  // Flow gets only those (flowNodes) and the culling is off, so a pan takes
+  // no node out and puts none in (with 2000 items it did hundreds on every
+  // frame).
   // null: not moving far out, or nothing to keep.
   const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null)
   const cullsNow = useRef(true)
@@ -2608,9 +2609,7 @@ function Editor({
         // Nothing is selected in the view without editing: a selection
         // brings handles to resize and connect.
         selected: !viewOnly && selected.has(item.clientId),
-        hidden:
-          hidden.has(item.clientId) ||
-          (frozen !== null && !frozen.has(item.clientId)),
+        hidden: hidden.has(item.clientId),
         ariaRole: "group" as const,
       }
     }
@@ -2758,7 +2757,6 @@ function Editor({
     measured,
     selected,
     hidden,
-    frozen,
     target,
     targetLabel,
     renaming,
@@ -2845,6 +2843,22 @@ function Editor({
       }
     })
   }, [lines, lineSides, itemById, selectedLines, hidden, nameOf, viewOnly])
+
+  // While a far move keeps the page's nodes (`frozen`), React Flow gets
+  // only those and their lines: the others would each still be a
+  // component of its own, mounted and asked about the view on every frame.
+  // The far view and the minimap draw them all meanwhile.
+  const flowNodes = useMemo(
+    () => (frozen ? nodes.filter((n) => frozen.has(n.id)) : nodes),
+    [nodes, frozen]
+  )
+  const flowEdges = useMemo(
+    () =>
+      frozen
+        ? edges.filter((e) => frozen.has(e.source) && frozen.has(e.target))
+        : edges,
+    [edges, frozen]
+  )
 
   // The canvas as a list (#226, spec 6.10): the Outline, and the order Tab
   // goes in. Both from the items as saved, so a drag does not redo them.
@@ -5337,10 +5351,10 @@ function Editor({
               : "Tab goes through the items in reading order, a section and then what it holds. The arrow keys pan the view when nothing is selected. Outline, above the canvas, lists all of it."}
           </p>
           <ReactFlow<CanvasNode, ConnectorEdge>
-            nodes={nodes}
+            nodes={flowNodes}
             onNodesChange={onNodesChange}
             nodeTypes={nodeTypes}
-            edges={edges}
+            edges={flowEdges}
             onEdgesChange={onEdgesChange}
             edgeTypes={edgeTypes}
             // A line may end on any of an item's four handles, or anywhere
