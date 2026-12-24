@@ -60,9 +60,13 @@ function NewTaskForm({ onDone }: { onDone(): void }) {
   }
 
   return (
-    <DialogContent initialFocus={titleRef} className="sm:max-w-md">
+    <DialogContent
+      initialFocus={titleRef}
+      className="touch-targets sm:max-w-md"
+    >
       <form onSubmit={submit} className="grid gap-4">
-        <DialogHeader>
+        {/* Clear of the close button, 44 px on a touch screen. */}
+        <DialogHeader className="pointer-coarse:pr-9">
           <DialogTitle>New task</DialogTitle>
           <DialogDescription>
             It goes to To do. Dates, project and priority can be set next.

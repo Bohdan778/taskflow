@@ -759,7 +759,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_ENV_FILES=.env.p
 - **Скрипт Telegram не підключаємо.** `telegram-web-app.js` довелося б дозволити в Content-Security-Policy, і він міг би прочитати токен. Потрібну частину протоколу містить `mini-app.ts`.
 - **У web.telegram.org не працює.** Там Mini App відкривається у фреймі, а сайт забороняє вбудовувати себе (`frame-ancestors 'none'` у `caddy/Caddyfile`, захист від clickjacking). Застосунки Telegram на телефоні й комп'ютері фрейма не мають.
 
-Перевірити без Telegram і HTTPS: `npm run e2e -- e2e/mini-app.e2e.ts` (телефон 320 і 360 px, відповідь на вхід підставляє тест) або `mini-app.test.ts` і `mini-app-login.test.tsx`. Розмір кнопок для пальця (44 px) задають класи `touch-targets` і `touch-area` з `frontend/src/index.css`; мишка різниці не бачить.
+Перевірити без Telegram і HTTPS: `npm run e2e -- e2e/mini-app.e2e.ts` (телефон 320 і 360 px, відповідь на вхід підставляє тест) або `mini-app.test.ts` і `mini-app-login.test.tsx`. Розмір кнопок для пальця (44 px) задають класи `touch-targets` і `touch-area` з `frontend/src/index.css`; мишка різниці не бачить. Вікно (`DialogContent`, `AlertDialogContent`) рендериться поза сторінкою, тож клас ставиться на ньому самому: так зроблено у формах задачі та звички й у їхніх підтвердженнях (#416).
 
 ## Логи
 

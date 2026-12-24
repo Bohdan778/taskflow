@@ -4,6 +4,12 @@
 @import "@fontsource-variable/manrope";
 
 @custom-variant dark (&:is(.dark *));
+/* A phone held sideways: too low for a window with a fixed header and footer. */
+@custom-variant phone-sideways {
+  @media (pointer: coarse) and (max-height: 500px) {
+    @slot;
+  }
+}
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -139,7 +145,8 @@
 
 /* 44 px controls for a finger (#204): on the control itself or on a box
    around several. A mouse sees no change, and only controls named here
-   grow, so a dense grid (a habit's year, the canvas) keeps its layout. */
+   grow, so a dense grid (a habit's year, the canvas) keeps its layout. An
+   sr-only input stays hidden: what is tapped is its label or button. */
 @utility touch-targets {
   @media (pointer: coarse) {
     &:is(button, [role^="menuitem"]),
@@ -150,7 +157,7 @@
         input,
         [role^="menuitem"],
         a[class*="group/button"]
-      ):not(.touch-area) {
+      ):not(.touch-area, .sr-only) {
       min-width: --spacing(11);
       min-height: --spacing(11);
     }

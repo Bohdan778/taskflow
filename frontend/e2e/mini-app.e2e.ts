@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { api, snap, token, unique } from "./helpers.ts"
 
@@ -38,10 +38,10 @@ function launch(theme: object) {
  * control may be drawn smaller than its hit area. Links in text are exempt, and
  * so are the drag handles, which are for the keyboard: a finger drags the card.
  */
-function smallTargets(page: Page) {
-  return page.evaluate(() => {
+function smallTargets(page: Page, within = ":is(main, header)") {
+  return page.evaluate((scope) => {
     const controls = document.querySelectorAll<HTMLElement>(
-      ':is(main, header) :is(button:not([data-task-handle]), select, input, a[class*="group/button"])'
+      `${scope} :is(button:not([data-task-handle]), select, input, a[class*="group/button"])`
     )
     const REACH = 21
     return [...controls].flatMap((control) => {
@@ -70,25 +70,128 @@ function smallTargets(page: Page) {
         `${name?.trim() || control.tagName} ${Math.round(box.width)}x${Math.round(box.height)}`,
       ]
     })
-  })
+  }, within)
 }
 
 /** What sticks out of the screen where nothing scrolls sideways: cut off. */
-function cutOff(page: Page) {
-  return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("main *")]
-      .filter((element) => {
-        const { left, right, width } = element.getBoundingClientRect()
-        if (width <= 1 || (left >= 0 && right <= window.innerWidth + 1)) {
-          return false
-        }
-        for (let up = element.parentElement; up; up = up.parentElement) {
-          if (/auto|scroll/.test(getComputedStyle(up).overflowX)) return false
-        }
-        return true
-      })
-      .map((element) => `${element.tagName} ${element.textContent}`)
+function cutOff(page: Page, within = "main") {
+  return page.evaluate(
+    (scope) =>
+      [...document.querySelectorAll<HTMLElement>(`${scope} *`)]
+        .filter((element) => {
+          const { left, right, width } = element.getBoundingClientRect()
+          if (width <= 1 || (left >= 0 && right <= window.innerWidth + 1)) {
+            return false
+          }
+          for (let up = element.parentElement; up; up = up.parentElement) {
+            if (/auto|scroll/.test(getComputedStyle(up).overflowX)) return false
+          }
+          return true
+        })
+        .map((element) => `${element.tagName} ${element.textContent}`),
+    within
   )
+}
+
+/** The text of a window that its close button lies over. */
+function underClose(dialog: Locator) {
+  return dialog.evaluate((element) => {
+    const close = [...element.querySelectorAll("button")].find(
+      (button) =>
+        (button.getAttribute("aria-label") ?? button.textContent) === "Close"
+    )
+    if (!close) return []
+    const box = close.getBoundingClientRect()
+    const covered: string[] = []
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    while (texts.nextNode()) {
+      const text = texts.currentNode
+      if (close.contains(text) || !text.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      const over = [...range.getClientRects()].some(
+        (line) =>
+          line.left < box.right &&
+          line.right > box.left &&
+          line.top < box.bottom &&
+          line.bottom > box.top
+      )
+      if (over) covered.push(text.textContent)
+    }
+    return covered
+  })
+}
+
+/** An open window fits a finger on a phone, held upright and sideways. */
+async function fitsFinger(
+  page: Page,
+  role: "dialog" | "alertdialog",
+  name: string
+) {
+  const dialog = page.getByRole(role)
+  const scope = `[role="${role}"]`
+  await expect(dialog).toBeVisible()
+  for (const [width, height] of [
+    [320, 640],
+    [360, 640],
+    [800, 280],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const at = `${name} at ${width}x${height}`
+    // Retried: the window may still be growing in.
+    await expect
+      .soft(async () => {
+        expect(await smallTargets(page, scope), at).toEqual([])
+      })
+      .toPass({ timeout: 3_000 })
+    expect.soft(await cutOff(page, scope), at).toEqual([])
+    expect.soft(await underClose(dialog), `${at}: under Close`).toEqual([])
+    // What scrolls down must not scroll sideways too.
+    const sideways = await dialog.evaluate((element) =>
+      [element, ...element.querySelectorAll<HTMLElement>("*")]
+        .filter(
+          (box) =>
+            /auto|scroll/.test(getComputedStyle(box).overflowX) &&
+            box.scrollWidth > box.clientWidth
+        )
+        .map((box) => `${box.tagName} ${box.scrollWidth}>${box.clientWidth}`)
+    )
+    expect.soft(sideways, `${at}: scrolls sideways`).toEqual([])
+  }
+  await page.setViewportSize({ width: 360, height: 640 })
+}
+
+/** How much of a field's scrolling box is on the screen, in px. */
+function scrollRoom(field: Locator) {
+  return field.evaluate((element) => {
+    let box = element.parentElement
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) {
+      box = box.parentElement
+    }
+    const { top, bottom } = (
+      box ?? document.documentElement
+    ).getBoundingClientRect()
+    return Math.min(bottom, window.innerHeight) - Math.max(top, 0)
+  })
+}
+
+/** Answers the Mini App's sign-in with a real token. */
+async function answerSignIn(
+  page: Page,
+  access: string,
+  onSignIn: (initData: string) => void = () => {}
+) {
+  await page.route("**/api/v1/auth/telegram", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback()
+    const { init_data } = route.request().postDataJSON() as {
+      init_data: string
+    }
+    onSignIn(init_data)
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { access_token: access, token_type: "bearer" },
+    })
+  })
 }
 
 test.describe("Mini App on a phone", () => {
@@ -162,17 +265,9 @@ test.describe("Mini App on a phone", () => {
     made.push(`/habits/${habit.id}`)
 
     let signIns = 0
-    await page.route("**/api/v1/auth/telegram", async (route) => {
-      if (route.request().method() === "OPTIONS") return route.fallback()
+    await answerSignIn(page, access, (initData) => {
       signIns += 1
-      const { init_data } = route.request().postDataJSON() as {
-        init_data: string
-      }
-      expect(new URLSearchParams(init_data).get("hash")).toBe("ab12")
-      await route.fulfill({
-        headers: { "Access-Control-Allow-Origin": "*" },
-        json: { access_token: access, token_type: "bearer" },
-      })
+      expect(new URLSearchParams(initData).get("hash")).toBe("ab12")
     })
 
     await page.goto(`/tasks${launch(TELEGRAM_THEMES[theme])}`)
@@ -212,5 +307,133 @@ test.describe("Mini App on a phone", () => {
       await snap(page, testInfo, `mini-app-${name}`)
     }
     expect(signIns).toBe(1)
+  })
+
+  test("the task forms fit a finger (#416)", async ({ page }, testInfo) => {
+    // A control broken everywhere is retried in each window at each size: the
+    // names must come before the time is up.
+    test.slow()
+    const theme = testInfo.project.name === "dark" ? "dark" : "light"
+    const access = await token()
+    const title = unique("Phone form", testInfo)
+    const task = await api<{ id: number }>("/tasks", {
+      token: access,
+      body: { title, due_at: "2030-01-02T10:00:00Z", estimated_duration: 90 },
+    })
+    made.push(`/tasks/${task.id}`)
+    await answerSignIn(page, access)
+    const dialog = page.getByRole("dialog")
+    const confirm = page.getByRole("alertdialog")
+
+    // A task's details, with a file: its row has buttons of its own.
+    await page.goto(`/tasks/${task.id}${launch(TELEGRAM_THEMES[theme])}`)
+    await expect(dialog.getByLabel("Title")).toHaveValue(title)
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: `${"a-long-name-".repeat(5)}.txt`,
+      mimeType: "text/plain",
+      buffer: Buffer.from("hello"),
+    })
+    const deleteFile = dialog.getByRole("button", { name: /^Delete "/ })
+    await expect(deleteFile).toBeVisible()
+    await fitsFinger(page, "dialog", "task details")
+    await snap(page, testInfo, "mini-app-task-details")
+    // Sideways, its header and footer must not leave the fields a slit.
+    await page.setViewportSize({ width: 800, height: 280 })
+    expect(await scrollRoom(dialog.getByLabel("Title"))).toBeGreaterThan(200)
+    await snap(page, testInfo, "mini-app-task-details-sideways")
+    await page.setViewportSize({ width: 360, height: 640 })
+
+    await deleteFile.click()
+    await fitsFinger(page, "alertdialog", "delete a file")
+    await confirm.getByRole("button", { name: "Keep it" }).click()
+    await expect(confirm).toBeHidden()
+
+    await dialog.getByRole("button", { name: "Delete task" }).click()
+    await fitsFinger(page, "alertdialog", "delete a task")
+    await confirm.getByRole("button", { name: "Keep task" }).click()
+    await expect(confirm).toBeHidden()
+
+    await dialog.getByLabel("Title").fill(`${title} edited`)
+    await dialog.getByRole("button", { name: "Close" }).click()
+    await fitsFinger(page, "alertdialog", "discard changes")
+    await confirm.getByRole("button", { name: "Discard" }).click()
+    await expect(dialog).toBeHidden()
+
+    // A new task, from the top bar.
+    await page.getByRole("button", { name: "New task" }).click()
+    // Create waits for a title; until then no tap reaches it.
+    await dialog.getByLabel("Title").fill(title)
+    await fitsFinger(page, "dialog", "new task")
+    await snap(page, testInfo, "mini-app-new-task")
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+  })
+
+  test("the habit forms fit a finger (#416)", async ({ page }, testInfo) => {
+    const theme = testInfo.project.name === "dark" ? "dark" : "light"
+    const access = await token()
+    const habit = await api<{ id: number; name: string }>("/habits", {
+      token: access,
+      body: { name: unique("Form habit", testInfo), frequency_type: "daily" },
+    })
+    made.push(`/habits/${habit.id}`)
+    await answerSignIn(page, access)
+    const dialog = page.getByRole("dialog")
+    const confirm = page.getByRole("alertdialog")
+
+    await page.goto(`/habits${launch(TELEGRAM_THEMES[theme])}`)
+    await page
+      .getByRole("button", { name: `Actions for ${habit.name}` })
+      .click()
+    await page.getByRole("menuitem", { name: "Delete" }).click()
+    await fitsFinger(page, "alertdialog", "delete a habit")
+    await confirm.getByRole("button", { name: "Keep habit" }).click()
+    await expect(confirm).toBeHidden()
+
+    // A habit on set days: the days are buttons too.
+    await page.getByRole("button", { name: "New habit" }).first().click()
+    await dialog.getByLabel("How often").selectOption("weekdays")
+    await expect(dialog.getByRole("button", { name: "Monday" })).toBeVisible()
+    await fitsFinger(page, "dialog", "new habit")
+    await snap(page, testInfo, "mini-app-new-habit")
+    // The hidden radio button under a colour still takes the tap.
+    await dialog.getByTitle("None").first().scrollIntoViewIfNeeded()
+    await dialog.getByTitle("Teal").tap()
+    await expect(dialog.getByRole("radio", { name: "Teal" })).toBeChecked()
+  })
+
+  test("a task's details over the canvas fit a finger (#416)", async ({
+    page,
+  }, testInfo) => {
+    const theme = testInfo.project.name === "dark" ? "dark" : "light"
+    const access = await token()
+    const title = unique("Over canvas", testInfo)
+    const task = await api<{ id: number }>("/tasks", {
+      token: access,
+      body: { title },
+    })
+    made.push(`/tasks/${task.id}`)
+    const canvas = await api<{ id: number }>("/canvases", {
+      token: access,
+      body: { name: unique("Phone canvas", testInfo) },
+    })
+    made.push(`/canvases/${canvas.id}`)
+    await answerSignIn(page, access)
+    await page.goto(`/canvas/${canvas.id}${launch(TELEGRAM_THEMES[theme])}`)
+    await expect(page.getByText(/^This canvas is empty\./)).toBeVisible()
+    // The canvas itself has no 44 px controls: they would crowd its toolbar.
+    // The details, over it, are outside <main>.
+    const grown = page.locator("main .touch-targets, main.touch-targets")
+    await expect(grown).toHaveCount(0)
+
+    await page.goto(`/canvas/${canvas.id}/tasks/${task.id}`)
+    const dialog = page.getByRole("dialog")
+    // The form, not the skeleton it may open with: that has only Close.
+    await expect(dialog.getByLabel("Title")).toHaveValue(title)
+    await fitsFinger(page, "dialog", "details over the canvas")
+    await snap(page, testInfo, "mini-app-canvas-details")
+    await dialog.getByRole("button", { name: "Close" }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(new RegExp(`/canvas/${canvas.id}$`))
+    await expect(grown).toHaveCount(0)
   })
 })

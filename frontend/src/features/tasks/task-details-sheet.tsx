@@ -169,8 +169,10 @@ export function TaskDetailsSheet({
                 <Dialog.Popup
                   finalFocus={() => focusAfterClose(id, openRef)}
                   // Centred with inset-0 and m-auto, not a translate: motion
-                  // owns the transform for the scale.
-                  className="fixed inset-0 z-50 m-auto flex h-full w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10"
+                  // owns the transform for the scale. On a phone held
+                  // sideways it takes the whole height and scrolls whole:
+                  // the header and footer would leave the form a slit (#416).
+                  className="fixed inset-0 z-50 m-auto flex h-full touch-targets w-full flex-col bg-popover text-sm text-popover-foreground shadow-lg outline-none sm:h-fit sm:max-h-[calc(100dvh-4rem)] sm:w-[calc(100%-4rem)] sm:max-w-2xl sm:rounded-xl sm:ring-1 sm:ring-foreground/10 phone-sideways:h-full phone-sideways:max-h-none phone-sideways:overflow-y-auto"
                   render={
                     <motion.div
                       initial={{ opacity: 0, scale: 0.96 }}
@@ -675,7 +677,7 @@ function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
         id="task-details-form"
         onSubmit={onSubmit}
         noValidate
-        className="min-h-0 flex-1 overflow-y-auto p-4"
+        className="min-h-0 flex-1 overflow-y-auto p-4 phone-sideways:flex-none phone-sideways:overflow-visible"
       >
         <FieldGroup>
           {formError && (
@@ -887,7 +889,7 @@ function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
           if (!next && !remove.isPending) setConfirmingDelete(false)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="touch-targets">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{task.title}”?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -925,7 +927,7 @@ function TaskForm({ task, page, tz, projects, onDeleted }: TaskFormProps) {
           if (!next && blocker.state === "blocked") blocker.reset()
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="touch-targets">
           <AlertDialogHeader>
             <AlertDialogTitle>Discard changes?</AlertDialogTitle>
             <AlertDialogDescription>
