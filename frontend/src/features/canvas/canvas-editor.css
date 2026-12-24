@@ -656,7 +656,7 @@
   display: block;
 }
 .canvas-editor[data-far] .react-flow__nodes {
-  visibility: hidden;
+  content-visibility: hidden;
 }
 /*
  * React Flow's lines go with the nodes while the far view shows: the far
