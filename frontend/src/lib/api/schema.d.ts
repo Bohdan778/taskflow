@@ -1498,6 +1498,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ai Providers
+         * @description Every provider the assistant can use, and whether the user saved a
+         *     key for it. Never the key itself: only its last characters.
+         */
+        get: operations["list_ai_providers_api_v1_ai_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Ai Key
+         * @description Save the user's own key for the provider (BYOK), in place of the one
+         *     saved before. The provider is asked first whether the key works, which
+         *     costs the user nothing; a key it refuses is not saved. Counts against
+         *     the user's limit for saving keys.
+         */
+        put: operations["save_ai_key_api_v1_ai_providers__provider__put"];
+        post?: never;
+        /**
+         * Delete Ai Key
+         * @description Forget the user's key for the provider. Nothing to forget is fine.
+         */
+        delete: operations["delete_ai_key_api_v1_ai_providers__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1563,6 +1611,37 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AIKeyIn */
+        AIKeyIn: {
+            /**
+             * Api Key
+             * Format: password
+             */
+            api_key: string;
+        };
+        /**
+         * AIProviderName
+         * @enum {string}
+         */
+        AIProviderName: "anthropic";
+        /**
+         * AIProviderStatus
+         * @description A provider the assistant can use, and the user's key for it. The key
+         *     itself is never in an answer: only its last characters.
+         */
+        AIProviderStatus: {
+            provider: components["schemas"]["AIProviderName"];
+            /** Name */
+            name: string;
+            /** Available */
+            available: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Key Hint */
+            key_hint: string | null;
+            /** Updated At */
+            updated_at: string | null;
+        };
         /**
          * AnalyticsOverview
          * @description Current totals; not tied to a period.
@@ -6477,6 +6556,119 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CanvasChangesResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ai_providers_api_v1_ai_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProviderStatus"][];
+                };
+            };
+        };
+    };
+    save_ai_key_api_v1_ai_providers__provider__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: components["schemas"]["AIProviderName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIKeyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProviderStatus"];
+                };
+            };
+            /** @description Not a key of this provider (invalid_key_format), or the provider does not accept it (key_rejected) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts: wait the seconds in the Retry-After header */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The provider did not answer whether the key works */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server cannot keep keys (no CREDENTIALS_ENCRYPTION_KEY) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_ai_key_api_v1_ai_providers__provider__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: components["schemas"]["AIProviderName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

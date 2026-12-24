@@ -4390,6 +4390,151 @@
         }
       }
     },
+    "/api/v1/ai/providers": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "List Ai Providers",
+        "description": "Every provider the assistant can use, and whether the user saved a\nkey for it. Never the key itself: only its last characters.",
+        "operationId": "list_ai_providers_api_v1_ai_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AIProviderStatus"
+                  },
+                  "type": "array",
+                  "title": "Response List Ai Providers Api V1 Ai Providers Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ai/providers/{provider}": {
+      "put": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Save Ai Key",
+        "description": "Save the user's own key for the provider (BYOK), in place of the one\nsaved before. The provider is asked first whether the key works, which\ncosts the user nothing; a key it refuses is not saved. Counts against\nthe user's limit for saving keys.",
+        "operationId": "save_ai_key_api_v1_ai_providers__provider__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AIProviderName"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIKeyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIProviderStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a key of this provider (invalid_key_format), or the provider does not accept it (key_rejected)"
+          },
+          "502": {
+            "description": "The provider did not answer whether the key works"
+          },
+          "503": {
+            "description": "This server cannot keep keys (no CREDENTIALS_ENCRYPTION_KEY)"
+          },
+          "429": {
+            "description": "Too many attempts: wait the seconds in the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Delete Ai Key",
+        "description": "Forget the user's key for the provider. Nothing to forget is fine.",
+        "operationId": "delete_ai_key_api_v1_ai_providers__provider__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AIProviderName"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -4463,6 +4608,83 @@
   },
   "components": {
     "schemas": {
+      "AIKeyIn": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "format": "password",
+            "title": "Api Key",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_key"
+        ],
+        "title": "AIKeyIn"
+      },
+      "AIProviderName": {
+        "type": "string",
+        "enum": [
+          "anthropic"
+        ],
+        "title": "AIProviderName"
+      },
+      "AIProviderStatus": {
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/AIProviderName"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "key_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Hint"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "name",
+          "available",
+          "connected",
+          "key_hint",
+          "updated_at"
+        ],
+        "title": "AIProviderStatus",
+        "description": "A provider the assistant can use, and the user's key for it. The key\nitself is never in an answer: only its last characters."
+      },
       "AnalyticsOverview": {
         "properties": {
           "tasks_total": {

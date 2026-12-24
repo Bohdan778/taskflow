@@ -163,6 +163,11 @@ class Settings(BaseSettings):
     # Starting to connect Google Calendar (authorize), per user.
     RATE_LIMIT_GOOGLE_PER_USER: int = Field(default=20, gt=0)
     RATE_LIMIT_GOOGLE_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Saving an AI provider key (#33) per user: each save asks the provider
+    # whether the key works, so a token must not make this server test keys
+    # in bulk.
+    RATE_LIMIT_AI_KEY_PER_USER: int = Field(default=10, gt=0)
+    RATE_LIMIT_AI_KEY_WINDOW_MINUTES: int = Field(default=60, gt=0)
     # Password changes (#237) per user, from any device and address: guesses
     # at the current password by whoever holds a token (a success starts the
     # count again).
