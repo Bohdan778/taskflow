@@ -46,7 +46,7 @@ function stubKeys(
       return json(200, status)
     },
     [`DELETE ${API}/anthropic`]: () => {
-      status = none
+      status = { ...none, available: initial.available }
       return new Response(null, { status: 204 })
     },
     ...extra,
@@ -90,6 +90,12 @@ describe("AI assistant card", () => {
     )
     expect(sent).toEqual([{ api_key: KEY }])
     expect(card).not.toHaveTextContent(KEY)
+    expect(within(card).getByRole("status")).toHaveTextContent("Key saved")
+    await waitFor(() =>
+      expect(
+        within(card).getByRole("button", { name: "Replace key" })
+      ).toHaveFocus()
+    )
   })
 
   it("shows why a key was refused and keeps what was typed", async () => {
@@ -115,9 +121,10 @@ describe("AI assistant card", () => {
     ).toBeInTheDocument()
     expect(input).toHaveAttribute("aria-invalid", "true")
     expect(input).toHaveValue(KEY)
+    expect(within(card).getByRole("status")).toHaveTextContent("")
   })
 
-  it("replaces a saved key", async () => {
+  it("replaces a saved key, then focuses Replace key", async () => {
     const { sent } = stubKeys(saved)
     const user = userEvent.setup()
     const card = await renderCard()
@@ -137,6 +144,33 @@ describe("AI assistant card", () => {
     expect(
       within(card).queryByLabelText("New Anthropic (Claude) API key")
     ).not.toBeInTheDocument()
+    expect(within(card).getByRole("status")).toHaveTextContent("Key saved")
+    await waitFor(() =>
+      expect(
+        within(card).getByRole("button", { name: "Replace key" })
+      ).toHaveFocus()
+    )
+  })
+
+  it("leaves a replace without saving, back on Replace key", async () => {
+    const { sent } = stubKeys(saved)
+    const user = userEvent.setup()
+    const card = await renderCard()
+
+    await user.click(
+      await within(card).findByRole("button", { name: "Replace key" })
+    )
+    await user.click(within(card).getByRole("button", { name: "Cancel" }))
+
+    expect(
+      within(card).queryByLabelText("New Anthropic (Claude) API key")
+    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        within(card).getByRole("button", { name: "Replace key" })
+      ).toHaveFocus()
+    )
+    expect(sent).toHaveLength(0)
   })
 
   it("removes a saved key after asking, and offers the form again", async () => {
@@ -145,16 +179,64 @@ describe("AI assistant card", () => {
     const card = await renderCard()
 
     await user.click(
-      await within(card).findByRole("button", { name: "Disconnect" })
+      await within(card).findByRole("button", { name: "Remove" })
     )
     const dialog = await screen.findByRole("alertdialog")
+    expect(dialog).toHaveTextContent("Remove your Anthropic (Claude) key?")
     expect(dialog).toHaveTextContent("stays active with the provider")
-    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }))
+    expect(
+      within(dialog).getByRole("button", { name: "Keep key" })
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
 
     const input = await within(card).findByLabelText(
       "Anthropic (Claude) API key"
     )
     await waitFor(() => expect(input).toHaveFocus())
     expect(within(card).queryByText(/key ending in/)).not.toBeInTheDocument()
+    expect(within(card).getByRole("status")).toHaveTextContent("Key removed")
+  })
+
+  it("does not reopen a replace after the key was removed and added", async () => {
+    stubKeys(saved)
+    const user = userEvent.setup()
+    const card = await renderCard()
+
+    await user.click(
+      await within(card).findByRole("button", { name: "Replace key" })
+    )
+    await user.click(within(card).getByRole("button", { name: "Remove" }))
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    const input = await within(card).findByLabelText(
+      "Anthropic (Claude) API key"
+    )
+    await user.type(input, KEY)
+    await user.click(within(card).getByRole("button", { name: "Save key" }))
+
+    expect(await within(card).findByText(/key ending in/)).toBeInTheDocument()
+    expect(
+      within(card).queryByLabelText("New Anthropic (Claude) API key")
+    ).not.toBeInTheDocument()
+  })
+
+  it("still removes a saved key when the server can no longer keep keys", async () => {
+    stubKeys({ ...saved, available: false })
+    const user = userEvent.setup()
+    const card = await renderCard()
+
+    expect(await within(card).findByText(/key ending in/)).toBeInTheDocument()
+    expect(
+      within(card).queryByRole("button", { name: "Replace key" })
+    ).not.toBeInTheDocument()
+    await user.click(within(card).getByRole("button", { name: "Remove" }))
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+
+    expect(
+      await within(card).findByText(
+        "The AI assistant is not set up on this server."
+      )
+    ).toBeInTheDocument()
   })
 })

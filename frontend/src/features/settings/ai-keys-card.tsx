@@ -62,7 +62,7 @@ export function AiKeysCard() {
           errorTitle="Could not load the AI assistant's keys"
         >
           {(list) =>
-            list.every((p) => !p.available) ? (
+            list.every((p) => !p.available && !p.connected) ? (
               <p className="text-muted-foreground">
                 The AI assistant is not set up on this server.
               </p>
@@ -77,34 +77,81 @@ export function AiKeysCard() {
 }
 
 function ProviderKey({ status }: { status: AIProviderStatus }) {
+  // Set when the element that will take focus is about to appear: the form
+  // after a remove, Replace key after a save or a cancel. Otherwise focus
+  // would fall to <body> with the element that had it.
   const focusFormRef = useRef(false)
+  const focusReplaceRef = useRef(false)
+  const inputRef = useFocusAfterDisconnect<HTMLInputElement>(focusFormRef)
+  const replaceRef = useFocusAfterDisconnect(focusReplaceRef)
   const [replacing, setReplacing] = useState(false)
-  const formRef = useFocusAfterDisconnect<HTMLInputElement>(focusFormRef)
-
-  if (!status.connected) {
-    return <KeyForm status={status} inputRef={formRef} />
+  // Announced in the status line, which stays while the forms come and go.
+  const [notice, setNotice] = useState("")
+  const [wasConnected, setWasConnected] = useState(status.connected)
+  if (wasConnected !== status.connected) {
+    setWasConnected(status.connected)
+    setReplacing(false)
+    if (!status.connected) setNotice("Key removed")
   }
+
+  const saved = () => {
+    focusReplaceRef.current = true
+    setReplacing(false)
+    setNotice("Key saved")
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="min-w-0 break-words">
-          {status.name}: key ending in{" "}
-          <span className="font-mono">{status.key_hint}</span>
-          {status.updated_at &&
-            `, saved ${dateFormat.format(new Date(status.updated_at))}`}
-        </p>
-        <div className="flex touch-targets flex-wrap items-start gap-2">
-          {!replacing && (
-            <Button variant="outline" onClick={() => setReplacing(true)}>
-              Replace key
-            </Button>
-          )}
-          <RemoveKey status={status} focusFormRef={focusFormRef} />
+      {status.connected ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 break-words">
+            {status.name}: key ending in{" "}
+            <span className="font-mono">{status.key_hint}</span>
+            {status.updated_at &&
+              `, saved ${dateFormat.format(new Date(status.updated_at))}`}
+          </p>
+          <div className="flex touch-targets flex-wrap items-start gap-2">
+            {status.available && !replacing && (
+              <Button
+                ref={replaceRef}
+                variant="outline"
+                onClick={() => {
+                  setNotice("")
+                  setReplacing(true)
+                }}
+              >
+                Replace key
+              </Button>
+            )}
+            <RemoveKey status={status} focusFormRef={focusFormRef} />
+          </div>
         </div>
-      </div>
-      {replacing && (
-        <KeyForm status={status} autoFocus onDone={() => setReplacing(false)} />
+      ) : status.available ? (
+        <KeyForm
+          status={status}
+          inputRef={inputRef}
+          onSaved={saved}
+          onEdit={() => setNotice("")}
+        />
+      ) : (
+        <p className="text-muted-foreground">
+          {status.name} keys cannot be saved on this server.
+        </p>
       )}
+      {replacing && (
+        <KeyForm
+          status={status}
+          autoFocus
+          onSaved={saved}
+          onCancel={() => {
+            focusReplaceRef.current = true
+            setReplacing(false)
+          }}
+        />
+      )}
+      <p role="status" className="text-sm text-muted-foreground">
+        {notice}
+      </p>
     </div>
   )
 }
@@ -123,6 +170,8 @@ function RemoveKey({
       description="TaskFlow will forget the key, and the assistant will stop working until you add one again. The key itself stays active with the provider: revoke it there if you no longer use it."
       disconnect={remove}
       focusConnectRef={focusFormRef}
+      label="Remove"
+      keepLabel="Keep key"
     />
   )
 }
@@ -131,19 +180,23 @@ function KeyForm({
   status,
   inputRef,
   autoFocus,
-  onDone,
+  onSaved,
+  onEdit,
+  onCancel,
 }: {
   status: AIProviderStatus
   inputRef?: RefObject<HTMLInputElement | null>
   autoFocus?: boolean
-  /** Replacing: the form goes away when saved or cancelled. */
-  onDone?: () => void
+  onSaved: () => void
+  /** The user typed in the field. */
+  onEdit?: () => void
+  /** Replacing: the form can be left without saving. */
+  onCancel?: () => void
 }) {
   const inputId = useId()
   const errorId = useId()
   const descriptionId = useId()
   const [value, setValue] = useState("")
-  const [justSaved, setJustSaved] = useState(false)
   const save = useSaveAiKey(status.provider)
   const invalid = save.isError
 
@@ -154,8 +207,7 @@ function KeyForm({
     save.mutate(key, {
       onSuccess: () => {
         setValue("")
-        setJustSaved(true)
-        onDone?.()
+        onSaved()
       },
     })
   }
@@ -164,7 +216,7 @@ function KeyForm({
     <form onSubmit={submit} className="flex flex-col gap-3">
       <Field data-invalid={invalid || undefined}>
         <FieldLabel htmlFor={inputId}>
-          {onDone ? `New ${status.name} API key` : `${status.name} API key`}
+          {onCancel ? `New ${status.name} API key` : `${status.name} API key`}
         </FieldLabel>
         <Input
           ref={inputRef}
@@ -180,7 +232,7 @@ function KeyForm({
           aria-describedby={invalid ? errorId : descriptionId}
           onChange={(event) => {
             setValue(event.target.value)
-            setJustSaved(false)
+            onEdit?.()
             if (save.isError) save.reset()
           }}
         />
@@ -202,16 +254,13 @@ function KeyForm({
           {save.isPending && (
             <Spinner data-icon="inline-start" aria-hidden="true" />
           )}
-          {onDone ? "Save new key" : "Save key"}
+          {onCancel ? "Save new key" : "Save key"}
         </Button>
-        {onDone && (
-          <Button type="button" variant="outline" onClick={onDone}>
+        {onCancel && (
+          <Button type="button" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
         )}
-        <p role="status" className="text-sm text-muted-foreground">
-          {justSaved && "Key saved"}
-        </p>
       </div>
     </form>
   )
