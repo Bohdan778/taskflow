@@ -40,14 +40,23 @@ test.describe("reminder to turn on two-step login", () => {
     await page.goto("/")
     await reminder.getByRole("button", { name: "Not now" }).click()
     await expect(reminder).toBeHidden()
-    // The server, not this tab's cache, keeps it closed.
+    // The server, not this tab's cache, keeps it closed. Read through the
+    // API: a response of the page can lose its body to the reload.
+    const { access_token } = await api<{ access_token: string }>(
+      "/auth/login",
+      { body: user }
+    )
+    const server = await api<{ reminder: boolean }>("/auth/mfa", {
+      token: access_token,
+    })
+    expect(server.reminder).toBe(false)
+    // Past the refetch that Not now started, then the reload's own answer.
+    await page.waitForLoadState("networkidle")
     const status = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/v1/auth/mfa"
     )
     await page.reload()
-    expect(
-      ((await (await status).json()) as { reminder: boolean }).reminder
-    ).toBe(false)
+    await status
     await expect(
       page.getByRole("heading", { name: "Today", exact: true })
     ).toBeVisible()
