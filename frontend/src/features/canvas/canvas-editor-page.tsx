@@ -2516,12 +2516,23 @@ function Editor({
     if (on) paneRef.current?.setAttribute("data-far", "")
     else paneRef.current?.removeAttribute("data-far")
   }, [])
+  // How many steps the move has taken since it started. A jump (the arrow
+  // keys, the zoom buttons, Fit, Tab to an item off screen, the opening's
+  // fit, the pan along the edge while dragging) is one step: hiding the
+  // nodes and showing them again would cost it more than drawing them
+  // (about 30 + 200 ms at 4x CPU with 2000 items), so only a move that
+  // goes on (the wheel, a drag of the pane, a pinch, an animation) shows
+  // the far view.
+  const moveSteps = useRef(0)
   const followFar = (zoom: number) => {
+    moveSteps.current += 1
     if (!farLayer) return showFar(false)
-    // A hidden node would lose the keyboard's focus (a card tabbed to, a
-    // note being written): the nodes stay while one of them has it.
-    const focus = document.activeElement
-    if (!far.current && focus?.closest(".react-flow__nodes")) return
+    if (!far.current) {
+      if (moveSteps.current < 2) return
+      // A hidden node would lose the keyboard's focus (a card tabbed to, a
+      // note being written): the nodes stay while one of them has it.
+      if (document.activeElement?.closest(".react-flow__nodes")) return
+    }
     showFar(farWhileMoving(zoom, far.current))
   }
   // Lives as long as the editor; keepSame keeps it up to date.
@@ -4520,6 +4531,10 @@ function Editor({
   function focusOn(clientId: string, last = false, tries = 20) {
     const element = graphElement(paneRef.current, clientId)
     if (element) {
+      // A node left out of the rendering takes no focus: the move that
+      // brought it into view (Outline's go to) shows the nodes again now,
+      // not when React Flow says it ended (#385).
+      showFar(false)
       const stops = last ? stopsIn(element) : [element]
       // Far out a card's buttons are hidden until the card has the focus
       // in it (#371), and a hidden button takes none: the card first.
@@ -5294,9 +5309,9 @@ function Editor({
             nodesDraggable={!viewOnly}
             nodesConnectable={!viewOnly}
             elementsSelectable={!viewOnly}
-            onMoveStart={(_, viewport: Viewport) => {
+            onMoveStart={() => {
               viewMoving.current = true
-              followFar(viewport.zoom)
+              moveSteps.current = 0
             }}
             onMove={(_, viewport: Viewport) => followFar(viewport.zoom)}
             onMoveEnd={(_, viewport: Viewport) => {

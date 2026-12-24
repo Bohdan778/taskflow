@@ -212,7 +212,7 @@ describe("the far view of a big canvas", () => {
     expect(pane()).not.toHaveAttribute("data-far")
   })
 
-  it("is not made on a smaller canvas, nor nearer in", async () => {
+  it("is not made on a smaller canvas", async () => {
     await openNotes(FAR_LAYER_ITEMS - 1, 0.2)
     expect(layer()).toBeNull()
   })
@@ -230,8 +230,28 @@ describe("the far view of a big canvas", () => {
       seen.push(pane().hasAttribute("data-far"))
     )
     watch.observe(pane(), { attributeFilter: ["data-far"] })
-    fireEvent.wheel(flowPane, { deltaX: 40, deltaY: 20 })
+    for (let i = 0; i < 3; i++) {
+      fireEvent.wheel(flowPane, { deltaX: 40, deltaY: 20 })
+    }
     await vi.waitFor(() => expect(seen).toEqual([true, false]))
+    watch.disconnect()
+  })
+
+  it("leaves the nodes for a jump of the view, such as an arrow key's", async () => {
+    await openNotes(FAR_LAYER_ITEMS, 0.2)
+    const viewport = document.querySelector(".react-flow__viewport")!
+    const before = viewport.getAttribute("style")
+    const seen: boolean[] = []
+    const watch = new MutationObserver(() =>
+      seen.push(pane().hasAttribute("data-far"))
+    )
+    watch.observe(pane(), { attributeFilter: ["data-far"] })
+    fireEvent.keyDown(pane(), { key: "ArrowRight" })
+    await vi.waitFor(() =>
+      expect(viewport.getAttribute("style")).not.toBe(before)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(seen).toEqual([])
     watch.disconnect()
   })
 
@@ -244,10 +264,12 @@ describe("the far view of a big canvas", () => {
       seen.push(pane().hasAttribute("data-far"))
     )
     watch.observe(pane(), { attributeFilter: ["data-far"] })
-    fireEvent.wheel(document.querySelector(".react-flow__pane")!, {
-      deltaX: 40,
-      deltaY: 20,
-    })
+    for (let i = 0; i < 3; i++) {
+      fireEvent.wheel(document.querySelector(".react-flow__pane")!, {
+        deltaX: 40,
+        deltaY: 20,
+      })
+    }
     await new Promise((resolve) => setTimeout(resolve, 400))
     expect(seen).toEqual([])
     watch.disconnect()
