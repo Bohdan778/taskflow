@@ -80,17 +80,23 @@ export function TwoFactorCard() {
   const [step, setStep] = useState<Step>({ kind: "idle" })
   const [done, setDone] = useState<string | null>(null)
   const turnOnRef = useRef<HTMLButtonElement>(null)
-  const { hash } = useLocation()
+  const { hash, key } = useLocation()
   const offered = status.data?.available && !status.data.enabled && !noPassword
+  // The arrival (location key) already handled: focus moves once, not again
+  // when the card comes back to Turn on later in the same visit.
+  const arrivalHandled = useRef<string | null>(null)
 
-  // From the Dashboard's reminder (#404): to the Turn on button, once it
-  // is there. After the layout's focus on the page, which runs first.
+  // From the Dashboard's reminder (#404): to the Turn on button, once the
+  // status is in. After the layout's focus on the page, which runs first.
   useEffect(() => {
-    if (hash !== `#${TWO_FACTOR_ANCHOR}` || !offered) return
+    if (hash !== `#${TWO_FACTOR_ANCHOR}` || !status.isSuccess) return
+    if (arrivalHandled.current === key) return
+    arrivalHandled.current = key
+    if (!offered) return
     const button = turnOnRef.current
     button?.scrollIntoView?.({ block: "center" })
     button?.focus({ preventScroll: true })
-  }, [hash, offered])
+  }, [hash, key, status.isSuccess, offered])
 
   function finish(message: string | null) {
     setStep({ kind: "idle" })

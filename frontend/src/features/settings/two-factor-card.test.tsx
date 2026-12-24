@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
@@ -215,6 +215,47 @@ describe("TwoFactorCard (#210)", () => {
       "Two-step login is off."
     )
     expect(sent.disable).toEqual([{ code: "abcde-fghjk" }])
+  })
+
+  it("focuses Turn on once per arrival from the reminder (#404)", async () => {
+    stub(off)
+    renderApp("/settings#two-factor", { token: "tok" })
+    const card = await screen.findByRole("region", { name: /Two-step login/ })
+    const user = userEvent.setup()
+
+    const turnOn = await within(card).findByRole("button", { name: "Turn on" })
+    await waitFor(() => expect(turnOn).toHaveFocus())
+
+    await user.click(turnOn)
+    await user.type(within(card).getByLabelText("Your password"), "secret")
+    await user.click(within(card).getByRole("button", { name: "Continue" }))
+    await user.type(
+      await within(card).findByLabelText("Code from the app"),
+      "123456"
+    )
+    await user.click(within(card).getByRole("button", { name: "Turn on" }))
+    await user.click(
+      await within(card).findByRole("button", { name: "I saved them" })
+    )
+    await user.click(
+      await within(card).findByRole("button", { name: "Turn off" })
+    )
+    await user.click(
+      within(card).getByRole("button", { name: "Use a code instead" })
+    )
+    await user.type(
+      within(card).getByLabelText("Code from the app, or a backup code"),
+      "abcde-fghjk"
+    )
+    await user.click(within(card).getByRole("button", { name: "Turn off" }))
+
+    // Off again in the same visit: focus stays where it was.
+    expect(
+      await within(card).findByRole("button", { name: "Turn on" })
+    ).not.toHaveFocus()
+    expect(within(card).getByRole("status")).toHaveTextContent(
+      "Two-step login is off."
+    )
   })
 
   it("makes new backup codes with the password", async () => {
