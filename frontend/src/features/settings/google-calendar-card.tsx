@@ -77,17 +77,14 @@ function NotConnected({
 /** The button that leaves for Google's consent page, and why it could not. */
 export function ConnectGoogleCalendar({
   label = "Connect Google Calendar",
-  inBrowser = "Connect",
   ref,
 }: {
   label?: string
-  /** The verb of the Mini App's button, which opens the browser. */
-  inBrowser?: string
   ref?: Ref<HTMLButtonElement>
 }) {
   const connect = useConnectGoogleCalendar()
   if (getMiniApp()) {
-    return <GoogleInBrowser ref={ref} label={`${inBrowser} in the browser`} />
+    return <GoogleInBrowser ref={ref} label={`${label} in the browser`} />
   }
   return (
     <div className="flex flex-col items-start gap-2">
@@ -131,9 +128,7 @@ function Connected({
               : "Connected"}
         </p>
         <div className="flex flex-wrap items-start gap-2">
-          {broken && (
-            <ConnectGoogleCalendar label="Reconnect" inBrowser="Reconnect" />
-          )}
+          {broken && <ConnectGoogleCalendar label="Reconnect" />}
           <DisconnectButton
             service="Google Calendar"
             description="TaskFlow will forget your Google account and give up its access to your calendar. Events already copied stay in Google Calendar. You can connect again at any time."

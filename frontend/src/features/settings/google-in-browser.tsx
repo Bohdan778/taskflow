@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { type Ref, useEffect, useState } from "react"
+import { type Ref, useEffect, useId, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { useCurrentUser } from "@/features/auth/session"
@@ -22,6 +22,7 @@ export function GoogleInBrowser({
   const queryClient = useQueryClient()
   // The browser may be logged in to another account, so the text names this one.
   const email = useCurrentUser().data?.email ?? "the same user"
+  const noteId = useId()
   const [opened, setOpened] = useState(false)
 
   // The browser shows all of Settings, so the calendar and the sign-in may
@@ -40,13 +41,14 @@ export function GoogleInBrowser({
 
   return (
     <div className="flex touch-targets flex-col items-start gap-2">
-      <p className="text-sm break-words text-muted-foreground">
+      <p id={noteId} className="text-sm break-words text-muted-foreground">
         Google does not let you sign in inside Telegram. Open Settings in your
         browser, check that you are logged in as {email}, and do it there.
       </p>
       <Button
         ref={ref}
         variant="outline"
+        aria-describedby={noteId}
         onClick={() => {
           setOpened(true)
           openInBrowser(`${window.location.origin}/settings`)

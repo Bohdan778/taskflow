@@ -71,14 +71,18 @@ afterEach(() => {
 
 describe("Google in the Mini App (#416)", () => {
   it.each([
-    ["Google Calendar", "Connect in the browser"],
+    ["Google Calendar", "Connect Google Calendar in the browser"],
     ["Sign-in methods", "Add Google in the browser"],
   ])("%s opens Settings in the browser", async (region, button) => {
     const user = userEvent.setup()
     const authorize = renderSettings()
     const box = await card(region)
 
-    await user.click(await within(box).findByRole("button", { name: button }))
+    const inBrowser = await within(box).findByRole("button", { name: button })
+    expect(inBrowser).toHaveAccessibleDescription(
+      /Google does not let you sign in inside Telegram/
+    )
+    await user.click(inBrowser)
 
     expect(opened()).toEqual([{ url: `${window.location.origin}/settings` }])
     expect(authorize).not.toHaveBeenCalled()
@@ -109,7 +113,7 @@ describe("Google in the Mini App (#416)", () => {
   })
 
   it.each([
-    ["Google Calendar", "Connect in the browser"],
+    ["Google Calendar", "Connect Google Calendar in the browser"],
     ["Sign-in methods", "Add Google in the browser"],
   ])("%s: all that was connected shows on return", async (region, button) => {
     const user = userEvent.setup()
@@ -134,7 +138,7 @@ describe("Google in the Mini App (#416)", () => {
   })
 
   it.each([
-    ["Google Calendar", "Connect in the browser"],
+    ["Google Calendar", "Connect Google Calendar in the browser"],
     ["Sign-in methods", "Add Google in the browser"],
   ])("%s: focus is on the button after Disconnect", async (region, button) => {
     calendar = { ...calendar, status: "connected", email: "ann@gmail.com" }
