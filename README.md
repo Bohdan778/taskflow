@@ -509,7 +509,7 @@ curl --resolve taskflow.example.com:443:127.0.0.1 --cacert caddy-root.crt -I htt
 
 Порти 80 і 443 на машині мають бути вільні. Перечитати змінений `caddy/Caddyfile` (і після `git pull`) без перезапуску: `docker compose ... exec caddy caddy reload --config /etc/caddy/Caddyfile`. У контейнер змонтовано теку `caddy/`, а не сам файл: змонтований файл після `git pull` лишився б старим, і `reload` мовчки перечитав би його.
 
-Локальна перевірка, не чіпаючи dev-`.env`: поклади prod-значення в `.env.prod` (він теж у `.gitignore`) і додай `--env-file .env.prod` до кожної команди. `DOMAIN` має бути публічним іменем, не `localhost` (#231), наприклад `taskflow.example.com`. Те саме перевіряє CI-job `prod-compose`: стек стає healthy, PostgreSQL і Redis не слухають жодного порту хоста, база в UTC, через API працюють реєстрація, вхід і створення задачі, `/health/ready` відповідає `ok`, а бандл frontend звертається до `https://DOMAIN`. Бот у CI не запускається (токен там несправжній), його налаштування перевіряються в конфігу.
+Локальна перевірка, не чіпаючи dev-`.env`: поклади prod-значення в `.env.prod` (він теж у `.gitignore`) і додай `--env-file .env.prod` до кожної команди. `DOMAIN` має бути публічним іменем, не `localhost` (#231), наприклад `taskflow.example.com`. Те саме перевіряє CI-job `prod-compose`: стек стає healthy, PostgreSQL і Redis не слухають жодного порту хоста, база в UTC, через API працюють реєстрація, вхід і створення задачі, `/health/ready` відповідає `ok` на `127.0.0.1:8000`, а через Caddy дає 404 (#330), бандл frontend звертається до `https://DOMAIN`. Бот у CI не запускається (токен там несправжній), його налаштування перевіряються в конфігу.
 
 ### Бекапи (#238)
 
