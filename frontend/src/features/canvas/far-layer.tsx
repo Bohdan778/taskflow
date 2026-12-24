@@ -1,7 +1,11 @@
 import { useStore, ViewportPortal } from "@xyflow/react"
 import { memo, useDeferredValue, useMemo } from "react"
 
-import { farView, type FarLooks } from "@/features/canvas/far-view"
+import {
+  farView,
+  type FarLine,
+  type FarLooks,
+} from "@/features/canvas/far-view"
 import type { Item } from "@/features/canvas/sync"
 import { CULL_AGAIN_ZOOM } from "@/features/canvas/zoom-detail"
 
@@ -18,18 +22,21 @@ import { CULL_AGAIN_ZOOM } from "@/features/canvas/zoom-detail"
 export const FarLayer = memo(function FarLayer({
   items,
   looks,
+  lines,
 }: {
   items: readonly Item[]
   looks: FarLooks
+  lines: readonly FarLine[]
 }) {
   const far = useStore((s) => s.transform[2] < CULL_AGAIN_ZOOM)
   // Built when React has time: an edit far out (or a batch of sizes
   // measured while zooming out) draws the nodes first.
   const shownItems = useDeferredValue(items)
   const shownLooks = useDeferredValue(looks)
+  const shownLines = useDeferredValue(lines)
   const view = useMemo(
-    () => (far ? farView(shownItems, shownLooks) : null),
-    [far, shownItems, shownLooks]
+    () => (far ? farView(shownItems, shownLooks, shownLines) : null),
+    [far, shownItems, shownLooks, shownLines]
   )
   if (!view || view.paths.length === 0) return null
   return (

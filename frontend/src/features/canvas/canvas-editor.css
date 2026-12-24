@@ -655,3 +655,16 @@
 .canvas-editor[data-far] .react-flow__nodes {
   content-visibility: hidden;
 }
+/*
+ * React Flow's lines go with the nodes while the far view shows: the far
+ * view draws every line from middle to middle, also those of the nodes
+ * not in the page then.
+ */
+.canvas-editor[data-far] .react-flow__edges {
+  display: none;
+}
+.canvas-editor .canvas-far-line {
+  fill: none;
+  stroke: var(--connector-color);
+  stroke-width: 2px;
+}
