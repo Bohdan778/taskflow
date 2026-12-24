@@ -78,6 +78,8 @@ type Run = {
 
 // Seeding 1200 tasks and the openings at 4x take a few minutes.
 test.describe.configure({ mode: "serial", timeout: 10 * 60_000 })
+// DIAG #385 (temporary): only canvas-diag.perf.ts runs.
+test.skip(true, "DIAG #385")
 
 let user: { email: string; password: string }
 const canvases: Record<number, Seeded> = {}

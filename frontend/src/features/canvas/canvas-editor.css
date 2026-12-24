@@ -576,3 +576,17 @@
 .canvas-editor.canvas-view-only .canvas-handle {
   display: none;
 }
+
+/* DIAG #385 (temporary) */
+.canvas-editor[data-diag~="vis"] .react-flow__nodes {
+  visibility: hidden;
+}
+.canvas-editor[data-diag~="cv"] .react-flow__nodes {
+  content-visibility: hidden;
+}
+.canvas-editor[data-diag~="none"] .react-flow__nodes {
+  display: none;
+}
+.canvas-editor[data-diag~="noedges"] .react-flow__edges {
+  display: none;
+}
