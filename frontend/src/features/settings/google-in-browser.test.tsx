@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -14,6 +14,7 @@ import {
 vi.mock("@/lib/leave-to", () => ({ leaveTo: vi.fn() }))
 
 const CALENDAR = "/api/v1/integrations/google-calendar"
+const GOOGLE = "/api/v1/auth/google/link"
 
 let sent: Array<[string, unknown]>
 let calendar: Record<string, unknown>
@@ -27,7 +28,9 @@ function renderSettings() {
     [`GET ${CALENDAR}`]: () => json(200, calendar),
     [`POST ${CALENDAR}/authorize`]: authorize,
     "GET /api/v1/auth/sign-in-methods": () => json(200, methods),
-    "POST /api/v1/auth/google/link/authorize": authorize,
+    [`POST ${GOOGLE}/authorize`]: authorize,
+    [`DELETE ${CALENDAR}`]: () => new Response(null, { status: 204 }),
+    [`DELETE ${GOOGLE}`]: () => new Response(null, { status: 204 }),
   })
   renderApp("/settings", { token: "tok" })
   return authorize
@@ -104,15 +107,16 @@ describe("Google in the Mini App (#416)", () => {
     expect(opened()).toHaveLength(1)
   })
 
-  it("shows all that was connected once the user is back", async () => {
+  it.each([
+    ["Google Calendar", "Connect in the browser"],
+    ["Sign-in methods", "Add Google in the browser"],
+  ])("%s: all that was connected shows on return", async (region, button) => {
     const user = userEvent.setup()
     renderSettings()
     const calendarCard = await card("Google Calendar")
     const methodsCard = await card("Sign-in methods")
     await user.click(
-      await within(calendarCard).findByRole("button", {
-        name: "Connect in the browser",
-      })
+      await within(await card(region)).findByRole("button", { name: button })
     )
 
     // The browser shows all of Settings, so both may have changed there.
@@ -126,6 +130,30 @@ describe("Google in the Mini App (#416)", () => {
     expect(
       await within(methodsCard).findByText(/Signs in as/)
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    ["Google Calendar", "Connect in the browser"],
+    ["Sign-in methods", "Add Google in the browser"],
+  ])("%s: focus is on the button after Disconnect", async (region, button) => {
+    calendar = { ...calendar, status: "connected", email: "ann@gmail.com" }
+    methods = { ...methods, google: { email: "ann@gmail.com" } }
+    const user = userEvent.setup()
+    renderSettings()
+    const box = await card(region)
+    await user.click(
+      await within(box).findByRole("button", { name: "Disconnect" })
+    )
+    const question = await screen.findByRole("alertdialog")
+
+    calendar = { ...calendar, status: null, email: null }
+    methods = { ...methods, google: null }
+    await user.click(
+      within(question).getByRole("button", { name: "Disconnect" })
+    )
+
+    const inBrowser = await within(box).findByRole("button", { name: button })
+    await waitFor(() => expect(inBrowser).toHaveFocus())
   })
 
   it("keeps the ordinary buttons outside Telegram", async () => {
