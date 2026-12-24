@@ -44,7 +44,6 @@ import {
 } from "@/features/settings/mfa-confirm-form"
 import { PasskeysMethod } from "@/features/settings/passkeys-method"
 import {
-  signInMethodsQueryKey,
   type SignInMethods,
   useRemoveGoogle,
   useSetPassword,
@@ -275,7 +274,6 @@ function GoogleMethod({
             <GoogleInBrowser
               ref={addButton}
               label="Add Google in the browser"
-              queryKey={signInMethodsQueryKey}
             />
           ) : confirming ? (
             <MfaConfirmForm

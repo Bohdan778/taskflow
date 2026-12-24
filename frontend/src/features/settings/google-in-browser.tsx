@@ -1,7 +1,9 @@
-import { useQueryClient, type QueryKey } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { type Ref, useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { googleCalendarQueryKey } from "@/features/settings/google-calendar-api"
+import { signInMethodsQueryKey } from "@/features/settings/sign-in-methods-api"
 import { openInBrowser } from "@/lib/telegram/mini-app"
 
 /**
@@ -11,25 +13,27 @@ import { openInBrowser } from "@/lib/telegram/mini-app"
  */
 export function GoogleInBrowser({
   label,
-  queryKey,
   ref,
 }: {
   label: string
-  /** Loaded again when the user comes back: it may be connected by then. */
-  queryKey: QueryKey
   ref?: Ref<HTMLButtonElement>
 }) {
   const queryClient = useQueryClient()
   const [opened, setOpened] = useState(false)
 
+  // The browser shows all of Settings, so the calendar and the sign-in may
+  // both be connected by the time the user is back.
   // On a computer the browser opens next to Telegram, so the page is never
   // hidden and TanStack Query's own refetch, on visibilitychange, stays quiet.
   useEffect(() => {
     if (!opened) return
-    const reload = () => void queryClient.invalidateQueries({ queryKey })
+    const reload = () => {
+      void queryClient.invalidateQueries({ queryKey: googleCalendarQueryKey })
+      void queryClient.invalidateQueries({ queryKey: signInMethodsQueryKey })
+    }
     window.addEventListener("focus", reload)
     return () => window.removeEventListener("focus", reload)
-  }, [opened, queryClient, queryKey])
+  }, [opened, queryClient])
 
   return (
     <div className="flex touch-targets flex-col items-start gap-2">

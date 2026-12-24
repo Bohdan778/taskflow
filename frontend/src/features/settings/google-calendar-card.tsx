@@ -16,7 +16,6 @@ import {
   useFocusAfterDisconnect,
 } from "@/features/settings/disconnect-button"
 import {
-  googleCalendarQueryKey,
   type GoogleCalendarStatus,
   useConnectGoogleCalendar,
   useDisconnectGoogleCalendar,
@@ -88,13 +87,7 @@ export function ConnectGoogleCalendar({
 }) {
   const connect = useConnectGoogleCalendar()
   if (getMiniApp()) {
-    return (
-      <GoogleInBrowser
-        ref={ref}
-        label={`${inBrowser} in the browser`}
-        queryKey={googleCalendarQueryKey}
-      />
-    )
+    return <GoogleInBrowser ref={ref} label={`${inBrowser} in the browser`} />
   }
   return (
     <div className="flex flex-col items-start gap-2">

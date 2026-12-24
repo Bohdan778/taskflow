@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -104,22 +104,28 @@ describe("Google in the Mini App (#416)", () => {
     expect(opened()).toHaveLength(1)
   })
 
-  it("shows what was connected once the user is back", async () => {
+  it("shows all that was connected once the user is back", async () => {
     const user = userEvent.setup()
     renderSettings()
-    const box = await card("Google Calendar")
+    const calendarCard = await card("Google Calendar")
+    const methodsCard = await card("Sign-in methods")
     await user.click(
-      await within(box).findByRole("button", { name: "Connect in the browser" })
+      await within(calendarCard).findByRole("button", {
+        name: "Connect in the browser",
+      })
     )
 
+    // The browser shows all of Settings, so both may have changed there.
     calendar = { ...calendar, status: "connected", email: "ann@gmail.com" }
+    methods = { ...methods, google: { email: "ann@gmail.com" } }
     window.dispatchEvent(new Event("focus"))
 
-    await waitFor(() =>
-      expect(
-        within(box).getByText("Connected as ann@gmail.com")
-      ).toBeInTheDocument()
-    )
+    expect(
+      await within(calendarCard).findByText("Connected as ann@gmail.com")
+    ).toBeInTheDocument()
+    expect(
+      await within(methodsCard).findByText(/Signs in as/)
+    ).toBeInTheDocument()
   })
 
   it("keeps the ordinary buttons outside Telegram", async () => {
