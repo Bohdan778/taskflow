@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Self
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.analytics import service as analytics_service
@@ -87,6 +87,15 @@ def _short(text: str | None) -> str | None:
     return text[:DESCRIPTION_MAX] + "…"
 
 
+def _day(value: Any) -> date:
+    """A day only as text such as 2030-01-14: Pydantic also takes a number,
+    as seconds since 1970, which would be a wrong day and no error."""
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValueError("must be a day such as 2030-01-14") from None
+
+
 def _local(value: datetime | None, zone: ZoneInfo) -> str | None:
     return None if value is None else value.astimezone(zone).isoformat(timespec="seconds")
 
@@ -111,6 +120,8 @@ class TasksArgs(ToolArgs):
         default=None, description="Last day of the deadline, included, the user's local day."
     )
     limit: int = Field(default=TASKS_DEFAULT, ge=1, le=TASKS_MAX)
+
+    _days = field_validator("due_from", "due_to", mode="before")(_day)
 
     @model_validator(mode="after")
     def from_before_to(self) -> Self:
@@ -185,6 +196,8 @@ class DaysArgs(ToolArgs):
     end: Day = Field(
         description=f"Last day, included; at most {RANGE_DAYS_MAX} days with the first."
     )
+
+    _days = field_validator("start", "end", mode="before")(_day)
 
     @model_validator(mode="after")
     def a_short_range(self) -> Self:
@@ -267,6 +280,8 @@ async def _get_free_time(session: AsyncSession, user_id: int, args: FreeTimeArgs
 
 class AnalyticsArgs(ToolArgs, PeriodQuery):
     """The API's own query, so both read a period the same way."""
+
+    _days = field_validator("date", "start", "end", mode="before")(_day)
 
 
 async def _get_analytics(

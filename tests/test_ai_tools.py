@@ -90,6 +90,21 @@ async def test_long_lists_of_arguments_are_a_short_error_result(session, user):
     assert len(await _error(session, user, "get_tasks", unknown)) < 2000
 
 
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("get_tasks", {"due_to": 0}),
+        ("get_tasks", {"due_from": "0"}),
+        ("get_calendar", {"start": 0, "end": 0}),
+        ("get_free_time", {"start": "2030-01-14", "end": 1894579200}),
+        ("get_analytics", {"period": "week", "date": 0}),
+    ],
+)
+async def test_a_number_is_not_a_day(session, user, name, arguments):
+    # Pydantic would read it as seconds since 1970: a wrong day and no error.
+    assert "2030-01-14" in await _error(session, user, name, arguments)
+
+
 async def test_null_argument_is_not_given(client, session, user):
     await _made(client, PROJECTS, user["headers"], name="Home")
     given_null = await _ok(session, user, "get_projects", {"include_archived": None})
