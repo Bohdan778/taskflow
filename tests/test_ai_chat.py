@@ -207,6 +207,11 @@ async def test_anthropic_stops(anthropic_fake, stop_reason, stop):
     assert reply.stop == stop
     assert reply.message.tool_calls == ()
 
+    # Nor may it be sent back: Anthropic refuses a tool_use without a result.
+    anthropic_fake.replies = [([TEXT], "end_turn")]
+    await _ask_anthropic((QUESTION, reply.message, UserMessage("Далі")))
+    assert anthropic_fake.bodies[1]["messages"][1] == {"role": "assistant", "content": [TEXT]}
+
 
 async def test_anthropic_answer_that_failed_its_schema_is_no_answer(anthropic_fake):
     anthropic_fake.replies = [([TASKS_USE], "schema_enforcement_failed")]

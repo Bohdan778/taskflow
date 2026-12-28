@@ -234,9 +234,15 @@ class AnthropicProvider:
             if block.type == "tool_use"
         )
         text = "".join(block.text for block in answer.content if block.type == "text")
+        # A turn cut short may hold a call that nobody answers, and Anthropic
+        # refuses a conversation with one: only its text goes back.
+        whole = stop in ("end", "tools")
         return ChatReply(
             AssistantMessage(
-                text, calls if stop == "tools" else (), provider=self.name, raw=answer.content
+                text,
+                calls if stop == "tools" else (),
+                provider=self.name,
+                raw=answer.content if whole else None,
             ),
             Usage(answer.usage.input_tokens, answer.usage.output_tokens),
             stop,
