@@ -130,7 +130,7 @@ def no_real_google(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_real_anthropic(monkeypatch):
-    """Tests never reach Anthropic's API (#33): a key check there goes to an
+    """Tests never reach Anthropic's API (#33, #422): a request there goes to an
     address nobody answers at. A test that needs answers uses anthropic_fake."""
     from app.modules.ai import providers
 

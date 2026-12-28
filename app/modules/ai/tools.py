@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.ai.chat import ToolSpec
 from app.modules.analytics import service as analytics_service
 from app.modules.analytics.schemas import Day, PeriodQuery
 from app.modules.projects import service as project_service
@@ -44,15 +45,6 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 DESCRIPTION_MAX = 200
 CHOICES_MAX = 10  # values in a list argument
 PROBLEMS_MAX = 5  # wrong arguments explained at once
-
-
-@dataclass(frozen=True)
-class ToolSpec:
-    """A tool as the model sees it; input_schema is a JSON Schema."""
-
-    name: str
-    description: str
-    input_schema: dict[str, Any]
 
 
 @dataclass(frozen=True)
