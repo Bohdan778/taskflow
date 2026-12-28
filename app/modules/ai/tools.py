@@ -11,7 +11,7 @@ user's local days, since small models get UTC offsets wrong. Answers are cut
 short, since every token counts against a limit, and say so when they are."""
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Self
@@ -20,7 +20,8 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.analytics.schemas import Day
+from app.modules.analytics import service as analytics_service
+from app.modules.analytics.schemas import Day, PeriodQuery
 from app.modules.projects import service as project_service
 from app.modules.projects.models import ProjectStatus
 from app.modules.projects.schemas import ProjectId
@@ -36,6 +37,7 @@ TASKS_DEFAULT, TASKS_MAX = 20, 50
 PROJECTS_MAX = 100
 EVENTS_MAX = 100
 SLOTS_MAX = 100
+ANALYTICS_MAX = 20  # of projects, of time by project and of habits each
 RANGE_DAYS_MAX = 31
 # In English whatever the server's locale, unlike calendar.day_name.
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -257,6 +259,30 @@ async def _get_free_time(session: AsyncSession, user_id: int, args: FreeTimeArgs
     }
 
 
+class AnalyticsArgs(ToolArgs, PeriodQuery):
+    """The API's own query, so both read a period the same way."""
+
+
+async def _get_analytics(
+    session: AsyncSession, user_id: int, args: AnalyticsArgs
+) -> dict[str, Any]:
+    figures = await analytics_service.period_figures(session, user_id, args)
+    # The biggest first, so that a cut leaves out the smallest.
+    projects = sorted(figures.projects, key=lambda p: -(p.created + p.completed))
+    habits = sorted(figures.habits, key=lambda h: -h.marks)
+    lists: dict[str, Sequence[BaseModel]] = {
+        "projects": projects,
+        "time_allocation": figures.time_allocation,  # already so
+        "habits": habits,
+    }
+    # The trend is up to 53 buckets; the totals are enough to sum a period up.
+    content = figures.model_dump(mode="json", exclude={"trend", "granularity", *lists})
+    content["more"] = any(len(items) > ANALYTICS_MAX for items in lists.values())
+    for name, items in lists.items():
+        content[name] = [item.model_dump(mode="json") for item in items[:ANALYTICS_MAX]]
+    return content
+
+
 TOOLS: dict[str, Tool] = {
     "get_tasks": Tool(
         "The user's tasks, the earliest deadline first and those without one last; open ones by "
@@ -280,6 +306,14 @@ TOOLS: dict[str, Tool] = {
         "now on. Days off have no free time. Use it before suggesting a time for anything.",
         FreeTimeArgs,
         _get_free_time,
+    ),
+    "get_analytics": Tool(
+        "Totals for a period: tasks created, completed and overdue, minutes of events by project, "
+        "habits and their streaks. Give either period, the week, month or year that contains date "
+        "(today by default), or start and end, both included. more means that the lists were cut "
+        "to the biggest entries.",
+        AnalyticsArgs,
+        _get_analytics,
     ),
 }
 

@@ -6,14 +6,17 @@ import logging
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.modules.ai import tools
 from app.modules.ai.tools import run_tool, tool_specs
+from app.modules.habits.models import HabitLog
 
 PROJECTS = "/api/v1/projects"
 TASKS = "/api/v1/tasks"
 EVENTS = "/api/v1/schedule"
+HABITS = "/api/v1/habits"
 SETTINGS = "/api/v1/users/me/settings"
 
 
@@ -59,9 +62,9 @@ def test_specs_are_plain_json_schemas():
         assert spec.input_schema["type"] == "object"
         assert spec.input_schema["additionalProperties"] is False
         assert "user_id" not in spec.input_schema["properties"]
-        text = json.dumps(spec.input_schema)
-        assert "$ref" not in text
-        assert '"null"' not in text  # an optional argument is left out instead
+        schema = json.dumps(spec.input_schema)
+        assert "$ref" not in schema
+        assert '"null"' not in schema  # an optional argument is left out instead
 
 
 async def test_unknown_tool_is_an_error_result(session, user):
@@ -379,3 +382,95 @@ async def test_end_before_start_is_an_error_result(session, user, name):
 @pytest.mark.parametrize("day", ["0002-01-01", "9998-12-31"])
 async def test_range_at_the_ends_of_the_calendar(session, user, name, day):
     await _ok(session, user, name, {"start": day, "end": day})
+
+
+# --- get_analytics ------------------------------------------------------------------
+
+
+async def test_get_analytics_matches_the_api(client, session, user):
+    h = user["headers"]
+    project = await _made(client, PROJECTS, h, name="Home")
+    done = await _made(client, TASKS, h, title="Done", project_id=project["id"])
+    await _made(client, TASKS, h, title="Open")
+    r = await client.patch(f"{TASKS}/{done['id']}/status", json={"status": "done"}, headers=h)
+    assert r.status_code == 200, r.text
+    await _made(client, HABITS, h, name="Reading")
+
+    result = await _ok(session, user, "get_analytics", {"period": "week"})
+    r = await client.get("/api/v1/analytics/period?period=week", headers=h)
+    assert r.status_code == 200, r.text
+    expected = r.json()
+    del expected["trend"], expected["granularity"]
+    assert result["tasks"] == {"created": 2, "completed": 1, "completion_rate": 0.5, "overdue": 0}
+    assert result.pop("more") is False
+    for figures in (result, expected):  # here the busiest come first
+        figures["projects"].sort(key=lambda p: str(p["name"]))
+    assert result == expected
+
+
+async def test_get_analytics_needs_a_period(session, user):
+    assert "period" in await _error(session, user, "get_analytics", {})
+    assert "tz" in await _error(session, user, "get_analytics", {"period": "week", "tz": "UTC"})
+
+
+async def test_get_analytics_cuts_long_lists(client, session, user, monkeypatch):
+    monkeypatch.setattr(tools, "ANALYTICS_MAX", 2)
+    h = user["headers"]
+    for name, tasks in (("A", 1), ("B", 2), ("C", 3)):
+        project = await _made(client, PROJECTS, h, name=name)
+        for _ in range(tasks):
+            await _made(client, TASKS, h, title="t", project_id=project["id"])
+        await _made(client, HABITS, h, name=f"Habit {name}")
+    habits = (await client.get(HABITS, headers=h)).json()
+    marked = next(habit for habit in habits if habit["name"] == "Habit C")
+    async with session.begin():
+        session.add(HabitLog(habit_id=marked["id"], log_date=datetime.now(UTC).date()))
+
+    result = await _ok(session, user, "get_analytics", {"period": "week"})
+    assert [p["name"] for p in result["projects"]] == ["C", "B"]
+    assert [habit["name"] for habit in result["habits"]] == ["Habit C", "Habit A"]
+    assert result["more"] is True
+
+
+# --- isolation ----------------------------------------------------------------------
+
+# Arguments that would show the other user's data below, were it not theirs.
+# A new tool must be added here.
+WIDE = {"start": "2030-01-14", "end": "2030-01-20"}
+EVERYTHING = {
+    "get_tasks": {"status": ["todo", "in_progress", "done", "archived"], "limit": 50},
+    "get_projects": {"include_archived": True},
+    "get_calendar": WIDE,
+    "get_free_time": WIDE,
+    "get_analytics": {"period": "year"},
+}
+
+
+async def _secrets(client, headers) -> None:
+    project = await _made(client, PROJECTS, headers, name="SECRET project")
+    task = await _made(client, TASKS, headers, title="SECRET task", project_id=project["id"])
+    await _event(
+        client,
+        headers,
+        "SECRET event",
+        "2030-01-14T10:00:00Z",
+        "2030-01-14T11:00:00Z",
+        task_id=task["id"],
+    )
+    await _made(client, HABITS, headers, name="SECRET habit")
+
+
+@pytest.mark.parametrize("name", list(tools.TOOLS))
+async def test_no_tool_shows_another_users_data(client, session, user, other_user, name):
+    empty = await _ok(session, user, name, EVERYTHING[name])
+    await _secrets(client, other_user["headers"])
+    assert await _ok(session, user, name, EVERYTHING[name]) == empty
+    # The owner does see it, so the arguments do cover it.
+    assert await _ok(session, other_user, name, EVERYTHING[name]) != empty
+
+
+@pytest.mark.parametrize("name", list(tools.TOOLS))
+async def test_no_tool_changes_anything(client, session, user, name):
+    await _secrets(client, user["headers"])
+    await session.execute(text("SET TRANSACTION READ ONLY"))  # a write would fail
+    await _ok(session, user, name, EVERYTHING[name])
