@@ -479,7 +479,7 @@ EVERYTHING = {
     "get_projects": {"include_archived": True},
     "get_calendar": WIDE,
     "get_free_time": WIDE,
-    "get_analytics": {"period": "year"},
+    "get_analytics": {"period": "year"},  # what was made today
 }
 
 
@@ -504,6 +504,14 @@ async def test_no_tool_shows_another_users_data(client, session, user, other_use
     assert await _ok(session, user, name, EVERYTHING[name]) == empty
     # The owner does see it, so the arguments do cover it.
     assert await _ok(session, other_user, name, EVERYTHING[name]) != empty
+
+
+async def test_analytics_of_planned_time_are_the_users_own(client, session, user, other_user):
+    # The event is in 2030, which "year" above does not reach.
+    await _secrets(client, other_user["headers"])
+    assert (await _ok(session, user, "get_analytics", WIDE))["time_allocation"] == []
+    owners = (await _ok(session, other_user, "get_analytics", WIDE))["time_allocation"]
+    assert [entry["name"] for entry in owners] == ["SECRET project"]
 
 
 @pytest.mark.parametrize("name", list(tools.TOOLS))
