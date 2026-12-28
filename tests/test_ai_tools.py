@@ -11,6 +11,8 @@ from app.modules.ai import tools
 from app.modules.ai.tools import run_tool, tool_specs
 
 PROJECTS = "/api/v1/projects"
+TASKS = "/api/v1/tasks"
+SETTINGS = "/api/v1/users/me/settings"
 
 
 @pytest.fixture
@@ -23,6 +25,11 @@ async def _made(client, url, headers, **body) -> dict:
     r = await client.post(url, json=body, headers=headers)
     assert r.status_code in (200, 201), r.text
     return r.json()
+
+
+async def _kyiv(client, headers) -> None:
+    r = await client.patch(SETTINGS, json={"timezone": "Europe/Kyiv"}, headers=headers)
+    assert r.status_code == 200, r.text
 
 
 async def _ok(session, user, name, arguments) -> dict:
@@ -117,3 +124,109 @@ async def test_get_projects_says_when_there_are_more(client, session, user, monk
     result = await _ok(session, user, "get_projects", {})
     assert result["more"] is True
     assert [p["name"] for p in result["projects"]] == ["A", "B"]
+
+
+# --- get_tasks --------------------------------------------------------------------
+
+
+async def test_get_tasks_gives_open_tasks_by_deadline(client, session, user):
+    h = user["headers"]
+    project = await _made(client, PROJECTS, h, name="Home")
+    someday = await _made(client, TASKS, h, title="Someday")
+    later = await _made(client, TASKS, h, title="Later", due_at="2030-01-16T10:00:00Z")
+    soon = await _made(
+        client,
+        TASKS,
+        h,
+        title="Soon",
+        description="Two words",
+        start_at="2030-01-14T08:00:00Z",
+        due_at="2030-01-15T10:00:00Z",
+        estimated_duration=45,
+        priority=1,
+        category="Work",
+        project_id=project["id"],
+    )
+    done = await _made(client, TASKS, h, title="Done", due_at="2030-01-13T10:00:00Z")
+    r = await client.patch(f"{TASKS}/{done['id']}/status", json={"status": "done"}, headers=h)
+    assert r.status_code == 200, r.text
+
+    result = await _ok(session, user, "get_tasks", {})
+    assert [t["id"] for t in result["tasks"]] == [soon["id"], later["id"], someday["id"]]
+    assert result["total"] == 3
+    assert result["timezone"] == "UTC"
+    assert result["tasks"][0] == {
+        "id": soon["id"],
+        "title": "Soon",
+        "description": "Two words",
+        "status": "todo",
+        "priority": 1,
+        "category": "Work",
+        "project_id": project["id"],
+        "start_at": "2030-01-14T08:00:00+00:00",
+        "due_at": "2030-01-15T10:00:00+00:00",
+        "estimated_minutes": 45,
+    }
+    assert result["tasks"][2]["due_at"] is None
+
+    async def titles(**arguments):
+        return [t["title"] for t in (await _ok(session, user, "get_tasks", arguments))["tasks"]]
+
+    assert await titles(status=["done"]) == ["Done"]
+    assert await titles(priority=[1, 2]) == ["Soon"]
+    assert await titles(project_id=project["id"]) == ["Soon"]
+
+
+async def test_get_tasks_days_are_local_and_inclusive(client, session, user):
+    h = user["headers"]
+    await _kyiv(client, h)
+    # Kyiv is UTC+2 in January: the 14th there is from 22:00Z to 22:00Z.
+    await _made(client, TASKS, h, title="Day before", due_at="2030-01-13T21:59:00Z")
+    await _made(client, TASKS, h, title="First minute", due_at="2030-01-13T22:00:00Z")
+    await _made(client, TASKS, h, title="Late", due_at="2030-01-14T21:30:00Z")
+    await _made(client, TASKS, h, title="Next day", due_at="2030-01-14T22:00:00Z")
+    result = await _ok(
+        session, user, "get_tasks", {"due_from": "2030-01-14", "due_to": "2030-01-14"}
+    )
+    assert [t["title"] for t in result["tasks"]] == ["First minute", "Late"]
+    assert result["tasks"][1]["due_at"] == "2030-01-14T23:30:00+02:00"
+    assert result["timezone"] == "Europe/Kyiv"
+
+
+async def test_get_tasks_says_how_many_there_are(client, session, user):
+    for title in ("A", "B", "C"):
+        await _made(client, TASKS, user["headers"], title=title)
+    result = await _ok(session, user, "get_tasks", {"limit": 2})
+    assert len(result["tasks"]) == 2
+    assert result["total"] == 3
+    assert "limit" in await _error(session, user, "get_tasks", {"limit": 51})
+
+
+async def test_get_tasks_cuts_long_descriptions(client, session, user):
+    await _made(client, TASKS, user["headers"], title="Long", description="x" * 5000)
+    result = await _ok(session, user, "get_tasks", {})
+    assert result["tasks"][0]["description"] == "x" * 200 + "…"
+
+
+async def test_get_tasks_from_after_to_is_an_error_result(session, user):
+    error = await _error(
+        session, user, "get_tasks", {"due_from": "2030-01-15", "due_to": "2030-01-14"}
+    )
+    assert "due_from" in error
+
+
+async def test_get_tasks_at_the_ends_of_the_calendar(session, user):
+    # Local midnights at the ends must still be valid instants.
+    for day in ("0001-01-01", "9999-12-31"):
+        assert "due_from" in await _error(session, user, "get_tasks", {"due_from": day})
+    everything = {"due_from": "0002-01-01", "due_to": "9998-12-31"}
+    assert (await _ok(session, user, "get_tasks", everything))["total"] == 0
+
+
+async def test_get_tasks_of_a_foreign_project_is_empty(client, session, user, other_user):
+    h = other_user["headers"]
+    foreign = await _made(client, PROJECTS, h, name="Foreign")
+    await _made(client, TASKS, h, title="Foreign task", project_id=foreign["id"])
+    result = await _ok(session, user, "get_tasks", {"project_id": foreign["id"]})
+    assert result == await _ok(session, user, "get_tasks", {"project_id": 999999})
+    assert result["tasks"] == []

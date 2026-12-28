@@ -13,16 +13,25 @@ short, since every token counts against a limit, and say so when they are."""
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, Literal, Self
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.analytics.schemas import Day
 from app.modules.projects import service as project_service
 from app.modules.projects.models import ProjectStatus
+from app.modules.projects.schemas import ProjectId
+from app.modules.tasks import service as task_service
+from app.modules.tasks.models import TaskStatus
+from app.modules.tasks.schemas import Priority, TaskListQuery
+from app.modules.users import service as user_service
 
 logger = logging.getLogger(__name__)
 
+TASKS_DEFAULT, TASKS_MAX = 20, 50
 PROJECTS_MAX = 100
 DESCRIPTION_MAX = 200
 
@@ -64,6 +73,70 @@ def _short(text: str | None) -> str | None:
     return text[:DESCRIPTION_MAX] + "…"
 
 
+def _local(value: datetime | None, zone: ZoneInfo) -> str | None:
+    return None if value is None else value.astimezone(zone).isoformat(timespec="seconds")
+
+
+class TasksArgs(ToolArgs):
+    # Not the enum: its schema would be a $ref, which not every provider resolves.
+    status: list[Literal["todo", "in_progress", "done", "archived"]] | None = Field(
+        default=None, description="Any of these. By default the open ones: todo, in_progress."
+    )
+    priority: list[Priority] | None = Field(
+        default=None, description="Any of these; 1 is the highest, 5 the lowest."
+    )
+    project_id: ProjectId | None = Field(default=None, description="An id from get_projects.")
+    due_from: Day | None = Field(
+        default=None, description="First day of the deadline, the user's local day."
+    )
+    due_to: Day | None = Field(
+        default=None, description="Last day of the deadline, included, the user's local day."
+    )
+    limit: int = Field(default=TASKS_DEFAULT, ge=1, le=TASKS_MAX)
+
+    @model_validator(mode="after")
+    def from_before_to(self) -> Self:
+        if self.due_from is not None and self.due_to is not None and self.due_from > self.due_to:
+            raise ValueError("due_from must not be after due_to")
+        return self
+
+
+async def _get_tasks(session: AsyncSession, user_id: int, args: TasksArgs) -> dict[str, Any]:
+    zone = ZoneInfo((await user_service.get_settings(session, user_id)).timezone)
+    query = TaskListQuery(
+        status=[TaskStatus(status) for status in args.status or ("todo", "in_progress")],
+        priority=args.priority or None,
+        project_id=args.project_id,
+        due_from=user_service.midnight(args.due_from, zone) if args.due_from else None,
+        # Exclusive there: the midnight that ends the last day.
+        due_to=user_service.midnight(args.due_to + timedelta(days=1), zone)
+        if args.due_to
+        else None,
+        sort="due_at",
+        limit=args.limit,
+    )
+    tasks, total = await task_service.list_user_tasks(session, user_id, query)
+    return {
+        "timezone": zone.key,
+        "total": total,
+        "tasks": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "description": _short(t.description),
+                "status": t.status.value,
+                "priority": t.priority,
+                "category": t.category,
+                "project_id": t.project_id,
+                "start_at": _local(t.start_at, zone),
+                "due_at": _local(t.due_at, zone),
+                "estimated_minutes": t.estimated_duration,
+            }
+            for t in tasks
+        ],
+    }
+
+
 class ProjectsArgs(ToolArgs):
     include_archived: bool = Field(default=False, description="Also give archived projects.")
 
@@ -90,6 +163,12 @@ async def _get_projects(session: AsyncSession, user_id: int, args: ProjectsArgs)
 
 
 TOOLS: dict[str, Tool] = {
+    "get_tasks": Tool(
+        "The user's tasks, the earliest deadline first and those without one last; open ones by "
+        "default. total is how many match, which may be more than are given.",
+        TasksArgs,
+        _get_tasks,
+    ),
     "get_projects": Tool(
         "The user's projects, active ones by default. Use it to find a project's id by its name.",
         ProjectsArgs,
@@ -134,7 +213,8 @@ def _explain(exc: ValidationError) -> str:
     problems = []
     for error in exc.errors(include_url=False, include_context=False, include_input=False):
         field = ".".join(str(part) for part in error["loc"])
-        problems.append(f"{field}: {error['msg']}" if field else error["msg"])
+        message = error["msg"].removeprefix("Value error, ")
+        problems.append(f"{field}: {message}" if field else message)
     return "; ".join(problems)
 
 
