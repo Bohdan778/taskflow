@@ -30,6 +30,7 @@ from app.modules.ai.chat import (
     ToolSpec,
     Usage,
     UserMessage,
+    is_empty,
 )
 
 
@@ -109,6 +110,12 @@ ANTHROPIC_MODEL = "claude-haiku-5-5"
 _ANTHROPIC_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}")
 
 
+def _anthropic_id(call_id: str) -> str:
+    """The id of a call as Anthropic takes it: another provider's may hold
+    other characters."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", call_id)
+
+
 class AnthropicProvider:
     name = AIProviderName.ANTHROPIC
     display_name = "Anthropic (Claude)"
@@ -163,7 +170,9 @@ class AnthropicProvider:
                     # is paid for.
                     output_config={"effort": "low"},
                     system=system,
-                    messages=[self._message(message) for message in messages],
+                    messages=[
+                        self._message(message) for message in messages if not is_empty(message)
+                    ],
                     tools=[self._tool(tool) for tool in tools],
                 )
         except TimeoutError:
@@ -202,7 +211,7 @@ class AnthropicProvider:
             content += [
                 {
                     "type": "tool_use",
-                    "id": call.id,
+                    "id": _anthropic_id(call.id),
                     "name": call.name,
                     # Only an object is accepted here, even after a tool
                     # refused what the model sent.
@@ -216,7 +225,7 @@ class AnthropicProvider:
             "content": [
                 {
                     "type": "tool_result",
-                    "tool_use_id": output.call_id,
+                    "tool_use_id": _anthropic_id(output.call_id),
                     "content": output.as_json(),
                     "is_error": output.is_error,
                 }

@@ -23,6 +23,7 @@ from app.modules.ai.chat import (
     ToolSpec,
     Usage,
     UserMessage,
+    is_empty,
 )
 from app.modules.ai.providers import KeyRejected, LimitReached, ProviderUnavailable
 
@@ -61,7 +62,7 @@ class CloudflareProvider:
             "model": self.model,
             "max_completion_tokens": providers.MAX_OUTPUT_TOKENS,
             "messages": [{"role": "system", "content": system}]
-            + [part for message in messages for part in _message(message)],
+            + [part for message in messages if not is_empty(message) for part in _message(message)],
         }
         if tools:
             body["tools"] = [_tool(tool) for tool in tools]

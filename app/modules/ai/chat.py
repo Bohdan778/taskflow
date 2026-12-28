@@ -65,6 +65,12 @@ class ToolOutputs:
 Message = UserMessage | AssistantMessage | ToolOutputs
 
 
+def is_empty(message: Message) -> bool:
+    """A turn of the model with nothing in it: it was cut while thinking, or
+    refused without a word. Providers refuse such a turn, so it is not sent."""
+    return isinstance(message, AssistantMessage) and not (message.text or message.tool_calls)
+
+
 Stop = Literal["end", "tools", "length", "refused"]
 
 

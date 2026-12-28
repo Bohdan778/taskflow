@@ -354,6 +354,31 @@ async def test_broken_arguments_of_another_provider_reach_anthropic_as_none(anth
     assert anthropic_fake.bodies[0]["messages"][1]["content"][0]["input"] == {}
 
 
+async def test_a_turn_with_nothing_in_it_is_not_sent(anthropic_fake, cloudflare_fake):
+    # Cut while the model was still thinking; providers refuse empty turns.
+    turns = (QUESTION, AssistantMessage("", provider="cloudflare"), UserMessage("Далі"))
+    anthropic_fake.replies = [([TEXT], "end_turn")]
+    await _ask_anthropic(turns)
+    assert [m["role"] for m in anthropic_fake.bodies[0]["messages"]] == ["user", "user"]
+    cloudflare_fake.replies = [text("Так.")]
+    await _ask_cloudflare(turns)
+    roles = [m["role"] for m in cloudflare_fake.bodies[0]["messages"]]
+    assert roles == ["system", "user", "user"]
+
+
+async def test_call_ids_of_another_provider_fit_anthropic(anthropic_fake):
+    # Anthropic takes only letters, digits, _ and - in them.
+    call = ToolCall("functions.get:0", "get_tasks", {})
+    output = ToolOutput("functions.get:0", {"total": 0})
+    anthropic_fake.replies = [([TEXT], "end_turn")]
+    await _ask_anthropic(
+        (QUESTION, AssistantMessage("", (call,), provider="cloudflare"), ToolOutputs((output,)))
+    )
+    _, assistant, results = anthropic_fake.bodies[0]["messages"]
+    assert assistant["content"][0]["id"] == "functions_get_0"
+    assert results["content"][0]["tool_use_id"] == "functions_get_0"
+
+
 @pytest.mark.parametrize(
     ("finish_reason", "stop"), [("length", "length"), ("content_filter", "refused")]
 )
