@@ -13,7 +13,7 @@ short, since every token counts against a limit, and say so when they are."""
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Self
 from zoneinfo import ZoneInfo
 
@@ -24,6 +24,7 @@ from app.modules.analytics.schemas import Day
 from app.modules.projects import service as project_service
 from app.modules.projects.models import ProjectStatus
 from app.modules.projects.schemas import ProjectId
+from app.modules.schedule import service as schedule_service
 from app.modules.tasks import service as task_service
 from app.modules.tasks.models import TaskStatus
 from app.modules.tasks.schemas import Priority, TaskListQuery
@@ -33,6 +34,11 @@ logger = logging.getLogger(__name__)
 
 TASKS_DEFAULT, TASKS_MAX = 20, 50
 PROJECTS_MAX = 100
+EVENTS_MAX = 100
+SLOTS_MAX = 100
+RANGE_DAYS_MAX = 31
+# In English whatever the server's locale, unlike calendar.day_name.
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DESCRIPTION_MAX = 200
 
 
@@ -65,6 +71,10 @@ class Tool:
     description: str
     args: type[ToolArgs]
     run: Callable[[AsyncSession, int, Any], Awaitable[dict[str, Any]]]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _short(text: str | None) -> str | None:
@@ -162,6 +172,91 @@ async def _get_projects(session: AsyncSession, user_id: int, args: ProjectsArgs)
     }
 
 
+class DaysArgs(ToolArgs):
+    start: Day = Field(description="First day, the user's local day.")
+    end: Day = Field(
+        description=f"Last day, included; at most {RANGE_DAYS_MAX} days with the first."
+    )
+
+    @model_validator(mode="after")
+    def a_short_range(self) -> Self:
+        if self.end < self.start:
+            raise ValueError("end must not be before start")
+        if (self.end - self.start).days + 1 > RANGE_DAYS_MAX:
+            raise ValueError(f"start to end is at most {RANGE_DAYS_MAX} days")
+        return self
+
+
+def _instants(first: date, last: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
+    """The local days as [start, end) instants, the last day included."""
+    return (
+        user_service.midnight(first, zone),
+        user_service.midnight(last + timedelta(days=1), zone),
+    )
+
+
+async def _get_calendar(session: AsyncSession, user_id: int, args: DaysArgs) -> dict[str, Any]:
+    zone = ZoneInfo((await user_service.get_settings(session, user_id)).timezone)
+    start, end = _instants(args.start, args.end, zone)
+    events, total = await schedule_service.list_user_events_page(
+        session, user_id, start, end, limit=EVENTS_MAX, offset=0
+    )
+    return {
+        "timezone": zone.key,
+        "total": total,
+        "events": [
+            {
+                "id": e.id,
+                "title": e.title,
+                "description": _short(e.description),
+                "start": _local(e.start_time, zone),
+                "end": _local(e.end_time, zone),
+                "task_id": e.task_id,
+            }
+            for e in events
+        ],
+    }
+
+
+class FreeTimeArgs(DaysArgs):
+    min_minutes: int = Field(
+        default=30, ge=1, le=24 * 60, description="Leave out shorter free time."
+    )
+
+
+async def _get_free_time(session: AsyncSession, user_id: int, args: FreeTimeArgs) -> dict[str, Any]:
+    settings = await user_service.get_settings(session, user_id)
+    zone = ZoneInfo(settings.timezone)
+    start, end = _instants(args.start, args.end, zone)
+    # Time that has passed is not free: from the next whole minute.
+    now = _now() + timedelta(minutes=1) - timedelta(microseconds=1)
+    start = max(start, now.replace(second=0, microsecond=0))
+    slots = []
+    if start < end:
+        slots = await schedule_service.find_free_slots(
+            session, user_id, start, end, timedelta(minutes=args.min_minutes)
+        )
+    # 00:00 as an end is the midnight that closes the day (#89).
+    day_end = settings.work_day_end.strftime("%H:%M").replace("00:00", "24:00")
+    return {
+        "timezone": zone.key,
+        "working_hours": {
+            "start": settings.work_day_start.strftime("%H:%M"),
+            "end": day_end,
+            "days": [WEEKDAYS[day - 1] for day in sorted(settings.work_days)],
+        },
+        "more": len(slots) > SLOTS_MAX,
+        "slots": [
+            {
+                "start": _local(slot_start, zone),
+                "end": _local(slot_end, zone),
+                "minutes": int((slot_end - slot_start) / timedelta(minutes=1)),
+            }
+            for slot_start, slot_end in slots[:SLOTS_MAX]
+        ],
+    }
+
+
 TOOLS: dict[str, Tool] = {
     "get_tasks": Tool(
         "The user's tasks, the earliest deadline first and those without one last; open ones by "
@@ -173,6 +268,18 @@ TOOLS: dict[str, Tool] = {
         "The user's projects, active ones by default. Use it to find a project's id by its name.",
         ProjectsArgs,
         _get_projects,
+    ),
+    "get_calendar": Tool(
+        "The user's calendar events on the given days, in order, also those that only partly "
+        "fall on them. total is how many there are, which may be more than are given.",
+        DaysArgs,
+        _get_calendar,
+    ),
+    "get_free_time": Tool(
+        "When the user is free on the given days: their working hours without their events, from "
+        "now on. Days off have no free time. Use it before suggesting a time for anything.",
+        FreeTimeArgs,
+        _get_free_time,
     ),
 }
 

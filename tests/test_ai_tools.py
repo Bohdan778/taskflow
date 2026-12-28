@@ -3,6 +3,7 @@ and that it never gets another user's data."""
 
 import json
 import logging
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -12,6 +13,7 @@ from app.modules.ai.tools import run_tool, tool_specs
 
 PROJECTS = "/api/v1/projects"
 TASKS = "/api/v1/tasks"
+EVENTS = "/api/v1/schedule"
 SETTINGS = "/api/v1/users/me/settings"
 
 
@@ -230,3 +232,150 @@ async def test_get_tasks_of_a_foreign_project_is_empty(client, session, user, ot
     result = await _ok(session, user, "get_tasks", {"project_id": foreign["id"]})
     assert result == await _ok(session, user, "get_tasks", {"project_id": 999999})
     assert result["tasks"] == []
+
+
+# --- get_calendar and get_free_time -------------------------------------------------
+
+# 2030-01-14 is a Monday; Kyiv is UTC+2 then.
+MONDAY = {"start": "2030-01-14", "end": "2030-01-14"}
+
+
+async def _event(client, headers, title, start, end, **more) -> dict:
+    return await _made(client, EVENTS, headers, title=title, start_time=start, end_time=end, **more)
+
+
+async def test_get_calendar_gives_local_times(client, session, user, other_user):
+    h = user["headers"]
+    await _kyiv(client, h)
+    task = await _made(client, TASKS, h, title="Report")
+    event = await _event(
+        client,
+        h,
+        "Call",
+        "2030-01-14T08:00:00Z",
+        "2030-01-14T09:00:00Z",
+        description="y" * 300,
+        task_id=task["id"],
+    )
+    await _event(
+        client, other_user["headers"], "Foreign", "2030-01-14T10:00:00Z", "2030-01-14T11:00:00Z"
+    )
+    assert await _ok(session, user, "get_calendar", MONDAY) == {
+        "timezone": "Europe/Kyiv",
+        "total": 1,
+        "events": [
+            {
+                "id": event["id"],
+                "title": "Call",
+                "description": "y" * 200 + "…",
+                "start": "2030-01-14T10:00:00+02:00",
+                "end": "2030-01-14T11:00:00+02:00",
+                "task_id": task["id"],
+            }
+        ],
+    }
+
+
+async def test_get_calendar_includes_the_last_day(client, session, user):
+    h = user["headers"]
+    await _kyiv(client, h)
+    await _event(client, h, "Last minutes", "2030-01-15T21:30:00Z", "2030-01-15T22:00:00Z")
+    await _event(client, h, "Day after", "2030-01-15T22:00:00Z", "2030-01-15T22:30:00Z")
+    result = await _ok(session, user, "get_calendar", {"start": "2030-01-14", "end": "2030-01-15"})
+    assert [e["title"] for e in result["events"]] == ["Last minutes"]
+
+
+async def test_get_calendar_says_how_many_there_are(client, session, user, monkeypatch):
+    monkeypatch.setattr(tools, "EVENTS_MAX", 1)
+    h = user["headers"]
+    await _event(client, h, "First", "2030-01-14T08:00:00Z", "2030-01-14T09:00:00Z")
+    await _event(client, h, "Second", "2030-01-14T10:00:00Z", "2030-01-14T11:00:00Z")
+    result = await _ok(session, user, "get_calendar", MONDAY)
+    assert [e["title"] for e in result["events"]] == ["First"]
+    assert result["total"] == 2
+
+
+async def test_get_free_time_is_working_hours_without_events(client, session, user):
+    h = user["headers"]
+    await _kyiv(client, h)
+    await _event(client, h, "Call", "2030-01-14T08:00:00Z", "2030-01-14T09:00:00Z")
+    result = await _ok(session, user, "get_free_time", MONDAY)
+    assert result == {
+        "timezone": "Europe/Kyiv",
+        "working_hours": {
+            "start": "09:00",
+            "end": "18:00",
+            "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        },
+        "more": False,
+        "slots": [
+            {
+                "start": "2030-01-14T09:00:00+02:00",
+                "end": "2030-01-14T10:00:00+02:00",
+                "minutes": 60,
+            },
+            {
+                "start": "2030-01-14T11:00:00+02:00",
+                "end": "2030-01-14T18:00:00+02:00",
+                "minutes": 420,
+            },
+        ],
+    }
+    long_only = await _ok(session, user, "get_free_time", MONDAY | {"min_minutes": 61})
+    assert [slot["minutes"] for slot in long_only["slots"]] == [420]
+
+
+async def test_get_free_time_never_starts_in_the_past(client, session, user, monkeypatch):
+    await _kyiv(client, user["headers"])
+    # 12:09:20 in Kyiv: the slot starts at the next whole minute.
+    now = datetime(2030, 1, 14, 10, 9, 20, 5, tzinfo=UTC)
+    monkeypatch.setattr(tools, "_now", lambda: now)
+    result = await _ok(session, user, "get_free_time", MONDAY)
+    assert result["slots"] == [
+        {"start": "2030-01-14T12:10:00+02:00", "end": "2030-01-14T18:00:00+02:00", "minutes": 350}
+    ]
+
+
+async def test_get_free_time_in_the_past_is_empty(session, user):
+    past = {"start": "2020-01-13", "end": "2020-01-17"}
+    result = await _ok(session, user, "get_free_time", past)
+    assert result["slots"] == []
+    assert result["more"] is False
+
+
+async def test_get_free_time_says_when_there_are_more(session, user, monkeypatch):
+    monkeypatch.setattr(tools, "SLOTS_MAX", 2)
+    week = {"start": "2030-01-14", "end": "2030-01-18"}
+    result = await _ok(session, user, "get_free_time", week)
+    assert [slot["start"][:10] for slot in result["slots"]] == ["2030-01-14", "2030-01-15"]
+    assert result["more"] is True
+
+
+async def test_get_free_time_shows_midnight_as_the_end_of_the_day(client, session, user):
+    r = await client.patch(
+        SETTINGS, json={"work_day_start": "16:00", "work_day_end": "00:00"}, headers=user["headers"]
+    )
+    assert r.status_code == 200, r.text
+    result = await _ok(session, user, "get_free_time", MONDAY)
+    assert result["working_hours"]["end"] == "24:00"
+    assert [slot["minutes"] for slot in result["slots"]] == [480]
+
+
+@pytest.mark.parametrize("name", ["get_calendar", "get_free_time"])
+async def test_range_over_31_days_is_an_error_result(session, user, name):
+    await _ok(session, user, name, {"start": "2030-01-01", "end": "2030-01-31"})
+    error = await _error(session, user, name, {"start": "2030-01-01", "end": "2030-02-01"})
+    assert "31 days" in error
+
+
+@pytest.mark.parametrize("name", ["get_calendar", "get_free_time"])
+async def test_end_before_start_is_an_error_result(session, user, name):
+    error = await _error(session, user, name, {"start": "2030-01-15", "end": "2030-01-14"})
+    assert "end" in error
+    assert "start" in await _error(session, user, name, {"end": "2030-01-14"})
+
+
+@pytest.mark.parametrize("name", ["get_calendar", "get_free_time"])
+@pytest.mark.parametrize("day", ["0002-01-01", "9998-12-31"])
+async def test_range_at_the_ends_of_the_calendar(session, user, name, day):
+    await _ok(session, user, name, {"start": day, "end": day})
