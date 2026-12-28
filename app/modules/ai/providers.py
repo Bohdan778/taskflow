@@ -243,6 +243,8 @@ class AnthropicProvider:
             if block.type == "tool_use"
         )
         text = "".join(block.text for block in answer.content if block.type == "text")
+        if (stop == "end" and not text) or (stop == "tools" and not calls):
+            raise ProviderUnavailable("empty answer")
         # A turn cut short may hold a call that nobody answers, and Anthropic
         # refuses a conversation with one: only its text goes back.
         whole = stop in ("end", "tools")

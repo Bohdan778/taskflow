@@ -229,6 +229,11 @@ async def test_anthropic_answer_that_failed_its_schema_is_no_answer(anthropic_fa
         ('{"stop_reason": "end_turn", "content": null}', "application/json"),
         ('{"stop_reason": "end_turn", "content": [{"type": "text", "text": "x"}]}', "text/json"),
         ('{"stop_reason": ["x"], "content": []}', "application/json"),
+        (
+            '{"stop_reason": "end_turn", "content": [], '
+            '"usage": {"input_tokens": 1, "output_tokens": 1}}',
+            "application/json",
+        ),
     ],
 )
 async def test_anthropic_answers_nonsense(anthropic_fake, answer, content_type):
