@@ -194,7 +194,14 @@ class AnthropicProvider:
                 return {"role": "assistant", "content": message.raw}
             content: list[Any] = [{"type": "text", "text": message.text}] if message.text else []
             content += [
-                {"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments}
+                {
+                    "type": "tool_use",
+                    "id": call.id,
+                    "name": call.name,
+                    # Only an object is accepted here, even after a tool
+                    # refused what the model sent.
+                    "input": call.arguments if isinstance(call.arguments, dict) else {},
+                }
                 for call in message.tool_calls
             ]
             return {"role": "assistant", "content": content}

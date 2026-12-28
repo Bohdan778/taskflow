@@ -137,6 +137,37 @@ def no_real_anthropic(monkeypatch):
     monkeypatch.setattr(providers, "ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
 
 
+@pytest.fixture(autouse=True)
+def no_real_cloudflare(monkeypatch):
+    """Tests never reach Cloudflare (#422), whatever .env says: the server has
+    no AI account of its own, and a request would go to an address nobody
+    answers at. A test that needs answers uses cloudflare_fake."""
+    from app.core.config import settings
+    from app.modules.ai import cloudflare
+
+    monkeypatch.setattr(settings, "CLOUDFLARE_ACCOUNT_ID", None)
+    monkeypatch.setattr(settings, "CLOUDFLARE_AI_TOKEN", None)
+    monkeypatch.setattr(cloudflare, "CLOUDFLARE_BASE_URL", "http://127.0.0.1:9")
+
+
+@pytest_asyncio.fixture
+async def cloudflare_fake(monkeypatch):
+    """The server has a Cloudflare account, answered by tests/cloudflare_fake.py."""
+    from aiohttp.test_utils import TestServer
+
+    from app.core.config import settings
+    from app.modules.ai import cloudflare
+    from tests.cloudflare_fake import ACCOUNT_ID, TOKEN, FakeCloudflare
+
+    monkeypatch.setattr(settings, "CLOUDFLARE_ACCOUNT_ID", ACCOUNT_ID)
+    monkeypatch.setattr(settings, "CLOUDFLARE_AI_TOKEN", TOKEN)
+    fake = FakeCloudflare()
+    async with TestServer(fake.app()) as server:
+        url = str(server.make_url("")).rstrip("/")
+        monkeypatch.setattr(cloudflare, "CLOUDFLARE_BASE_URL", url)
+        yield fake
+
+
 @pytest_asyncio.fixture
 async def anthropic_fake(monkeypatch):
     """Keys can be saved (CREDENTIALS_ENCRYPTION_KEY set), and Anthropic is

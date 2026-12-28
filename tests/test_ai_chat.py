@@ -1,11 +1,15 @@
 """Asking a model (#422): the settings of the server's own provider, the
 calls to Anthropic and Cloudflare, and whose key answers."""
 
+import logging
+import traceback
+
 import pytest
+from aiohttp import web
 from pydantic import ValidationError
 
 from app.core.config import Settings, settings
-from app.modules.ai import providers
+from app.modules.ai import cloudflare, providers
 from app.modules.ai.chat import (
     AssistantMessage,
     ToolCall,
@@ -14,6 +18,7 @@ from app.modules.ai.chat import (
     Usage,
     UserMessage,
 )
+from app.modules.ai.cloudflare import CloudflareProvider
 from app.modules.ai.providers import (
     AnthropicProvider,
     KeyRejected,
@@ -22,9 +27,8 @@ from app.modules.ai.providers import (
 )
 from app.modules.ai.tools import tool_specs
 from tests.anthropic_fake import GOOD_KEY, UNKNOWN_KEY
+from tests.cloudflare_fake import ACCOUNT_ID, TOKEN, calls, text
 
-ACCOUNT_ID = "0123456789abcdef0123456789abcdef"
-TOKEN = "cloudflare-test-token-0123456789"
 QUESTION = UserMessage("Що в мене сьогодні?")
 
 
@@ -204,3 +208,196 @@ async def test_anthropic_answer_that_failed_its_schema_is_no_answer(anthropic_fa
     anthropic_fake.replies = [([TASKS_USE], "schema_enforcement_failed")]
     with pytest.raises(ProviderUnavailable):
         await _ask_anthropic()
+
+
+# --- Cloudflare -------------------------------------------------------------------
+
+
+async def _ask_cloudflare(messages=(QUESTION,)):
+    return await CloudflareProvider().chat(
+        TOKEN, system="Be brief.", messages=messages, tools=tool_specs()
+    )
+
+
+async def test_cloudflare_answers_with_text(cloudflare_fake):
+    cloudflare_fake.replies = [text("Одна задача.")]
+    reply = await _ask_cloudflare()
+
+    assert reply.message.text == "Одна задача."
+    assert reply.message.tool_calls == ()
+    assert reply.usage == Usage(input_tokens=200, output_tokens=40)
+    assert reply.stop == "end"
+    assert cloudflare_fake.seen == [f"Bearer {TOKEN}"]
+    (body,) = cloudflare_fake.bodies
+    assert body["model"] == "@cf/google/gemma-4-26b-a4b-it"
+    assert body["max_completion_tokens"] == 4096
+    assert body["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Що в мене сьогодні?"},
+    ]
+    assert body["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.input_schema,
+            },
+        }
+        for t in tool_specs()
+    ]
+
+
+async def test_cloudflare_without_tools_sends_none(cloudflare_fake):
+    cloudflare_fake.replies = [text("Так.")]
+    await CloudflareProvider().chat(TOKEN, system="Be brief.", messages=(QUESTION,), tools=())
+    assert "tools" not in cloudflare_fake.bodies[0]
+
+
+async def test_cloudflare_calls_tools_and_gets_the_results(cloudflare_fake):
+    asked = calls(("c1", "get_tasks", {"limit": 5}), ("c2", "get_projects", {}))
+    cloudflare_fake.replies = [asked, text("Готово.")]
+    reply = await _ask_cloudflare()
+
+    assert reply.stop == "tools"
+    assert reply.message.text == ""
+    assert reply.message.tool_calls == (
+        ToolCall("c1", "get_tasks", {"limit": 5}),
+        ToolCall("c2", "get_projects", {}),
+    )
+    outputs = ToolOutputs(
+        (
+            ToolOutput("c1", {"tasks": [{"title": "Звіт"}]}),
+            ToolOutput("c2", {"error": "no"}, is_error=True),
+        )
+    )
+    await _ask_cloudflare((QUESTION, reply.message, outputs))
+
+    _, _, assistant, first, second = cloudflare_fake.bodies[1]["messages"]
+    assert assistant["role"] == "assistant"
+    assert assistant["tool_calls"] == asked["message"]["tool_calls"]
+    assert first == {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": '{"tasks": [{"title": "Звіт"}]}',
+    }
+    assert second == {"role": "tool", "tool_call_id": "c2", "content": '{"error": "no"}'}
+
+
+async def test_cloudflare_calls_count_whatever_the_finish_reason_says(cloudflare_fake):
+    cloudflare_fake.replies = [calls(("c1", "get_projects", {})) | {"finish_reason": "stop"}]
+    reply = await _ask_cloudflare()
+    assert reply.stop == "tools"
+    assert len(reply.message.tool_calls) == 1
+
+
+async def test_cloudflare_broken_arguments_reach_the_tool(cloudflare_fake):
+    # run_tool answers "must be a JSON object", and the model tries again.
+    broken = '{"limit": '
+    cloudflare_fake.replies = [calls(("c1", "get_tasks", broken)), text("Готово.")]
+    reply = await _ask_cloudflare()
+    assert reply.message.tool_calls == (ToolCall("c1", "get_tasks", broken),)
+
+    output = ToolOutput("c1", {"error": "The arguments must be a JSON object"}, is_error=True)
+    await _ask_cloudflare((QUESTION, reply.message, ToolOutputs((output,))))
+    # A server may refuse a conversation with arguments that are not JSON.
+    sent = cloudflare_fake.bodies[1]["messages"][2]["tool_calls"][0]["function"]["arguments"]
+    assert sent == "{}"
+
+
+async def test_broken_arguments_of_another_provider_reach_anthropic_as_none(anthropic_fake):
+    # A user saves a key of their own in the middle of a conversation:
+    # Anthropic refuses an input that is not an object.
+    anthropic_fake.replies = [([TEXT], "end_turn")]
+    turn = AssistantMessage("", (ToolCall("c1", "get_tasks", '{"limit": '),), provider="cloudflare")
+    output = ToolOutput("c1", {"error": "no"}, is_error=True)
+    await AnthropicProvider().chat(
+        GOOD_KEY, system="Be brief.", messages=(QUESTION, turn, ToolOutputs((output,))), tools=()
+    )
+    assert anthropic_fake.bodies[0]["messages"][1]["content"][0]["input"] == {}
+
+
+@pytest.mark.parametrize(
+    ("finish_reason", "stop"), [("length", "length"), ("content_filter", "refused")]
+)
+async def test_cloudflare_stops(cloudflare_fake, finish_reason, stop):
+    cut = calls(("c1", "get_tasks", '{"limit": '))
+    cloudflare_fake.replies = [cut | {"finish_reason": finish_reason}]
+    reply = await _ask_cloudflare()
+    assert reply.stop == stop
+    assert reply.message.tool_calls == ()
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (429, {"errors": [{"code": 3036, "message": "x"}]}, LimitReached),
+        (429, {"error": {"code": 3036, "message": "x"}}, LimitReached),
+        (429, {"error": {"code": "3036", "message": "x"}}, LimitReached),
+        (429, {"errors": [{"code": 4006, "message": "x"}]}, LimitReached),
+        (429, {"errors": [{"code": 3040, "message": "x"}]}, ProviderUnavailable),
+        (429, {}, ProviderUnavailable),
+        (400, {"errors": [{"code": 5004, "message": "x"}]}, ProviderUnavailable),
+        (500, "Internal error", ProviderUnavailable),
+        (401, {"errors": [{"code": 10000, "message": "x"}]}, KeyRejected),
+        (403, {"errors": "odd"}, KeyRejected),
+    ],
+)
+async def test_cloudflare_errors(cloudflare_fake, status, body, expected):
+    cloudflare_fake.broken = (status, body)
+    with pytest.raises(expected):
+        await _ask_cloudflare()
+    assert len(cloudflare_fake.bodies) == 1  # not asked again
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "<html>Hello</html>",
+        "[]",
+        "{}",
+        '{"choices": []}',
+        '{"choices": [{"message": null}]}',
+        '{"choices": [{"message": {"content": null}, "finish_reason": "stop"}]}',
+        '{"choices": [{"message": {"content": 5}, "finish_reason": "stop"}]}',
+        '{"choices": [{"message": {"content": null, "tool_calls": [{"id": "c1"}]}}]}',
+        b"\xff\xfe",
+    ],
+)
+async def test_cloudflare_answers_nonsense(cloudflare_fake, answer):
+    body = answer if isinstance(answer, bytes) else answer.encode()
+    cloudflare_fake.replies = [web.Response(body=body, content_type="application/json")]
+    with pytest.raises(ProviderUnavailable):
+        await _ask_cloudflare()
+
+
+async def test_cloudflare_answer_without_usage_counts_as_zero(cloudflare_fake):
+    answer = {"choices": [{"message": {"content": "Так."}, "finish_reason": "stop"}]}
+    cloudflare_fake.replies = [web.json_response(answer)]
+    reply = await _ask_cloudflare()
+    assert (reply.message.text, reply.usage) == ("Так.", Usage(0, 0))
+
+
+async def test_cloudflare_too_slow_or_down(cloudflare_fake, monkeypatch):
+    monkeypatch.setattr(providers, "CHAT_TIMEOUT", 0.2)
+    cloudflare_fake.delay = 2
+    with pytest.raises(ProviderUnavailable):
+        await _ask_cloudflare()
+    monkeypatch.setattr(cloudflare, "CLOUDFLARE_BASE_URL", "http://127.0.0.1:9")
+    with pytest.raises(ProviderUnavailable):
+        await _ask_cloudflare()
+
+
+async def test_nothing_private_is_logged(cloudflare_fake, caplog):
+    said = f"token {TOKEN} account {ACCOUNT_ID}: Що в мене сьогодні?"
+    cloudflare_fake.broken = (400, {"errors": [{"code": 5004, "message": said}]})
+    with caplog.at_level(logging.DEBUG), pytest.raises(ProviderUnavailable) as caught:
+        await _ask_cloudflare()
+    shown = "".join(traceback.format_exception(caught.value))
+    for private in (TOKEN, ACCOUNT_ID, "сьогодні"):
+        ours = [r.getMessage() for r in caplog.records if r.name.startswith("app.")]
+        assert private not in "".join(ours)
+        assert private not in str(caught.value)
+        assert caught.value.__cause__ is None
+    assert "400" in str(caught.value) and "5004" in str(caught.value)
+    assert TOKEN not in shown
