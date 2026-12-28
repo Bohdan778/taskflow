@@ -6,10 +6,12 @@ import traceback
 
 import pytest
 from aiohttp import web
+from cryptography.fernet import Fernet
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import Settings, settings
-from app.modules.ai import cloudflare, providers
+from app.modules.ai import cloudflare, providers, service
 from app.modules.ai.chat import (
     AssistantMessage,
     ToolCall,
@@ -401,3 +403,64 @@ async def test_nothing_private_is_logged(cloudflare_fake, caplog):
         assert caught.value.__cause__ is None
     assert "400" in str(caught.value) and "5004" in str(caught.value)
     assert TOKEN not in shown
+
+
+# --- Whose key answers ------------------------------------------------------------
+
+
+@pytest.fixture
+async def db_session(db_engine):
+    async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
+        yield session
+
+
+async def _save_own_key(client, user) -> None:
+    r = await client.put(
+        "/api/v1/ai/providers/anthropic", headers=user["headers"], json={"api_key": GOOD_KEY}
+    )
+    assert r.status_code == 200, r.text
+
+
+async def test_own_key_wins(client, user, anthropic_fake, cloudflare_fake, db_session):
+    await _save_own_key(client, user)
+    chosen = await service.choose_model(db_session, user["id"])
+
+    assert chosen.provider.name == "anthropic"
+    assert chosen.api_key == GOOD_KEY
+    assert chosen.own_key is True
+
+
+async def test_without_own_key_the_server_answers(
+    client, user, other_user, anthropic_fake, cloudflare_fake, db_session
+):
+    await _save_own_key(client, other_user)
+    chosen = await service.choose_model(db_session, user["id"])
+
+    assert chosen.provider.name == "cloudflare"
+    assert chosen.api_key == TOKEN
+    assert chosen.own_key is False
+
+
+async def test_no_key_at_all(user, db_session):
+    with pytest.raises(service.NoModelAvailable):
+        await service.choose_model(db_session, user["id"])
+
+
+async def test_unreadable_own_key_is_not_replaced(
+    client, user, anthropic_fake, cloudflare_fake, db_session, monkeypatch
+):
+    # The user chose who answers: their data must not go elsewhere silently.
+    await _save_own_key(client, user)
+    monkeypatch.setattr(settings, "CREDENTIALS_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    with pytest.raises(service.KeyUnreadable):
+        await service.choose_model(db_session, user["id"])
+
+
+async def test_the_key_is_not_in_repr(user, cloudflare_fake, db_session):
+    chosen = await service.choose_model(db_session, user["id"])
+    assert TOKEN not in repr(chosen)
+
+
+async def test_settings_list_has_no_cloudflare(client, user, cloudflare_fake):
+    r = await client.get("/api/v1/ai/providers", headers=user["headers"])
+    assert [p["provider"] for p in r.json()] == ["anthropic"]
