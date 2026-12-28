@@ -318,6 +318,16 @@ async def test_cloudflare_calls_count_whatever_the_finish_reason_says(cloudflare
     assert len(reply.message.tool_calls) == 1
 
 
+@pytest.mark.parametrize("arguments", ["", None])
+async def test_cloudflare_no_arguments_are_an_empty_object(cloudflare_fake, arguments):
+    call = {"id": "c1", "type": "function", "function": {"name": "get_projects"}}
+    if arguments is not None:
+        call["function"]["arguments"] = arguments
+    message = {"content": None, "tool_calls": [call]}
+    cloudflare_fake.replies = [{"message": message, "finish_reason": "tool_calls"}]
+    assert (await _ask_cloudflare()).message.tool_calls == (ToolCall("c1", "get_projects", {}),)
+
+
 async def test_cloudflare_broken_arguments_reach_the_tool(cloudflare_fake):
     # run_tool answers "must be a JSON object", and the model tries again.
     broken = '{"limit": '

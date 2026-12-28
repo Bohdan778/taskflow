@@ -183,7 +183,7 @@ def _reply(answer: Any) -> ChatReply:
 
 def _call(call: Any) -> ToolCall:
     id_, name = call["id"], call["function"]["name"]
-    arguments = call["function"].get("arguments")
+    arguments = call["function"].get("arguments") or {}  # a tool may need none
     if not isinstance(id_, str) or not isinstance(name, str):
         raise TypeError
     if isinstance(arguments, str):
