@@ -2,7 +2,7 @@
 Ukrainian about made-up data, and write its answers to a Markdown file for a
 person to judge: does it call the right tools, and are the answers right?
 
-    DATABASE_URL="$TEST_DATABASE_URL" python -m scripts.ai_quality --out answers.md
+    DATABASE_URL=postgresql+asyncpg://...taskflow_test python -m scripts.ai_quality --out answers.md
     ... --only 1     one question, to see that the account works
 
 Needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN, and a migrated test
