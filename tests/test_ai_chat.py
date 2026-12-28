@@ -184,6 +184,14 @@ async def test_anthropic_errors(anthropic_fake, status, kind, expected):
     assert len(anthropic_fake.bodies) == 1  # not asked again
 
 
+async def test_anthropic_account_without_money(anthropic_fake):
+    # Not only 402: an empty balance has also come as a 400, told apart by its text.
+    said = "Your credit balance is too low to access the Anthropic API."
+    anthropic_fake.broken, anthropic_fake.error = 400, ("invalid_request_error", said)
+    with pytest.raises(LimitReached):
+        await _ask_anthropic()
+
+
 async def test_anthropic_refuses_an_unknown_key(anthropic_fake):
     with pytest.raises(KeyRejected):
         await _ask_anthropic(key=UNKNOWN_KEY)

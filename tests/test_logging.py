@@ -210,7 +210,7 @@ def test_log_format_auto_is_json_only_in_prod():
 def restore_logging():
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
-    names = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "aiogram")
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "aiogram", "anthropic")
     saved = {
         name: (list(logger.handlers), logger.propagate, logger.level)
         for name in names

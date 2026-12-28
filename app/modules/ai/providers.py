@@ -180,7 +180,8 @@ class AnthropicProvider:
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
             raise KeyRejected(type(exc).__name__) from None
         except anthropic.APIStatusError as exc:
-            if exc.type == "billing_error":
+            # An empty balance has also come as a 400 invalid_request_error.
+            if exc.type == "billing_error" or "credit balance is too low" in exc.message:
                 raise LimitReached("billing_error") from None
             raise ProviderUnavailable(f"HTTP {exc.status_code}") from None
         except anthropic.APIError as exc:
