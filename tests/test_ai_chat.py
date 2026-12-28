@@ -8,6 +8,7 @@ import pytest
 from aiohttp import web
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
+from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.config import Settings, settings
@@ -28,6 +29,7 @@ from app.modules.ai.providers import (
     ProviderUnavailable,
 )
 from app.modules.ai.tools import tool_specs
+from scripts import ai_quality
 from tests.anthropic_fake import GOOD_KEY, UNKNOWN_KEY
 from tests.cloudflare_fake import ACCOUNT_ID, TOKEN, calls, text
 
@@ -464,3 +466,70 @@ async def test_the_key_is_not_in_repr(user, cloudflare_fake, db_session):
 async def test_settings_list_has_no_cloudflare(client, user, cloudflare_fake):
     r = await client.get("/api/v1/ai/providers", headers=user["headers"])
     assert [p["provider"] for p in r.json()] == ["anthropic"]
+
+
+# --- The script that asks the real model (scripts/ai_quality.py) ------------------
+
+
+async def test_quality_run_asks_tools_until_it_has_an_answer(user, cloudflare_fake, db_session):
+    cloudflare_fake.replies = [calls(("c1", "get_projects", {})), text("Проєктів немає.")]
+    answer = await ai_quality.ask(
+        CloudflareProvider(), TOKEN, db_session, user["id"], "Які в мене проєкти?"
+    )
+
+    assert answer.text == "Проєктів немає."
+    assert answer.calls == (ToolCall("c1", "get_projects", {}),)
+    assert answer.usage == Usage(400, 80)
+    result = cloudflare_fake.bodies[1]["messages"][-1]
+    assert result["tool_call_id"] == "c1"
+    assert '"projects": []' in result["content"]
+
+
+async def test_quality_run_gives_up_on_a_model_that_only_calls_tools(
+    user, cloudflare_fake, db_session
+):
+    cloudflare_fake.replies = [calls((f"c{n}", "get_projects", {})) for n in range(10)]
+    answer = await ai_quality.ask(CloudflareProvider(), TOKEN, db_session, user["id"], "Що?")
+    assert len(cloudflare_fake.bodies) == 6
+    assert answer.text == ""
+
+
+async def test_quality_run_writes_a_table(cloudflare_fake, db_engine, tmp_path):
+    cloudflare_fake.replies = [calls(("c1", "get_tasks", {})), text("Одна | дві\nтри.")]
+    out = tmp_path / "answers.md"
+    await ai_quality.run(db_engine, out, only=1)
+
+    written = out.read_text(encoding="utf-8")
+    assert ai_quality.QUESTIONS[0].text in written
+    assert "Одна \\| дві<br>три." in written  # does not break the table
+    assert "Здати звіт за квартал" in written  # the data to judge the answer by
+    assert "get_tasks" in written
+    assert TOKEN not in written and ACCOUNT_ID not in written
+    assert "Здати звіт за квартал" in cloudflare_fake.bodies[1]["messages"][-1]["content"]
+    async with db_engine.connect() as conn:  # leaves nothing behind
+        assert await conn.scalar(sql("SELECT count(*) FROM users")) == 0
+
+
+async def test_quality_run_stops_at_the_daily_limit(cloudflare_fake, db_engine, tmp_path):
+    cloudflare_fake.broken = (429, {"errors": [{"code": 3036, "message": "x"}]})
+    out = tmp_path / "answers.md"
+    await ai_quality.run(db_engine, out)
+    assert len(cloudflare_fake.bodies) <= ai_quality.AT_ONCE
+    assert "LimitReached" in out.read_text(encoding="utf-8")
+
+
+def test_quality_run_only_touches_a_test_database():
+    ai_quality.check_database("postgresql+asyncpg://u:p@localhost/taskflow_test")
+    for url in (
+        "postgresql+asyncpg://u:secret@db.example.com/taskflow",
+        "postgresql+asyncpg://u:secret@db.example.com/main?x=_test",
+    ):
+        with pytest.raises(SystemExit) as caught:
+            ai_quality.check_database(url)
+        assert "secret" not in str(caught.value)
+
+
+def test_quality_run_has_24_questions():
+    assert len(ai_quality.QUESTIONS) == 24
+    names = {spec.name for spec in tool_specs()}
+    assert all(set(question.tools) <= names for question in ai_quality.QUESTIONS)
