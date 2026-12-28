@@ -322,7 +322,9 @@ TOOLS: dict[str, Tool] = {
     ),
     "get_analytics": Tool(
         "Totals for a period: tasks created and completed, minutes of events by project, habits "
-        "and their streaks. overdue counts the tasks that were not done by their deadline, even "
+        "and their streaks. The minutes also count events still ahead: until the period is over "
+        "they are planned time, not time spent; for time spent so far, end the period today. "
+        "overdue counts the tasks that were not done by their deadline, even "
         "if done since: for what is overdue now, compare due_at in get_tasks with the time now. "
         "completion_rate is the share of the tasks created in the period that were completed in "
         "it. Give either period, the week, month or year that contains date "

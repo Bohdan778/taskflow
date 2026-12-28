@@ -450,6 +450,11 @@ async def test_get_analytics_tells_what_overdue_means(client, session, user):
     assert "get_tasks" in description  # for what is overdue now
 
 
+def test_get_analytics_tells_that_time_ahead_counts():
+    # The real model called tomorrow's events time already spent (#422).
+    assert "still ahead" in tools.TOOLS["get_analytics"].description
+
+
 async def test_get_analytics_cuts_long_lists(client, session, user, monkeypatch):
     monkeypatch.setattr(tools, "ANALYTICS_MAX", 2)
     h = user["headers"]
