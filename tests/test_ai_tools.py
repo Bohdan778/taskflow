@@ -82,6 +82,14 @@ async def test_unknown_argument_is_an_error_result(session, user, other_user):
     assert "user_id" in error
 
 
+async def test_long_lists_of_arguments_are_a_short_error_result(session, user):
+    # 33,000 values would be more than a PostgreSQL query takes.
+    for arguments in ({"status": ["todo"] * 33_000}, {"priority": [1] * 33_000}):
+        assert "at most" in await _error(session, user, "get_tasks", arguments)
+    unknown = {f"{n}" * 500: 1 for n in range(100, 200)}
+    assert len(await _error(session, user, "get_tasks", unknown)) < 2000
+
+
 async def test_null_argument_is_not_given(client, session, user):
     await _made(client, PROJECTS, user["headers"], name="Home")
     given_null = await _ok(session, user, "get_projects", {"include_archived": None})

@@ -42,6 +42,8 @@ RANGE_DAYS_MAX = 31
 # In English whatever the server's locale, unlike calendar.day_name.
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DESCRIPTION_MAX = 200
+CHOICES_MAX = 10  # values in a list argument
+PROBLEMS_MAX = 5  # wrong arguments explained at once
 
 
 @dataclass(frozen=True)
@@ -92,10 +94,14 @@ def _local(value: datetime | None, zone: ZoneInfo) -> str | None:
 class TasksArgs(ToolArgs):
     # Not the enum: its schema would be a $ref, which not every provider resolves.
     status: list[Literal["todo", "in_progress", "done", "archived"]] | None = Field(
-        default=None, description="Any of these. By default the open ones: todo, in_progress."
+        default=None,
+        max_length=CHOICES_MAX,
+        description="Any of these. By default the open ones: todo, in_progress.",
     )
     priority: list[Priority] | None = Field(
-        default=None, description="Any of these; 1 is the highest, 5 the lowest."
+        default=None,
+        max_length=CHOICES_MAX,
+        description="Any of these; 1 is the highest, 5 the lowest.",
     )
     project_id: ProjectId | None = Field(default=None, description="An id from get_projects.")
     due_from: Day | None = Field(
@@ -354,11 +360,15 @@ def tool_specs() -> list[ToolSpec]:
 
 
 def _explain(exc: ValidationError) -> str:
+    errors = exc.errors(include_url=False, include_context=False, include_input=False)
     problems = []
-    for error in exc.errors(include_url=False, include_context=False, include_input=False):
-        field = ".".join(str(part) for part in error["loc"])
+    for error in errors[:PROBLEMS_MAX]:
+        # Cut: the name of an unknown argument is the model's own text.
+        field = _short(".".join(str(part) for part in error["loc"]))
         message = error["msg"].removeprefix("Value error, ")
         problems.append(f"{field}: {message}" if field else message)
+    if len(errors) > PROBLEMS_MAX:
+        problems.append(f"and {len(errors) - PROBLEMS_MAX} more")
     return "; ".join(problems)
 
 
