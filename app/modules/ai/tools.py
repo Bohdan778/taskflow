@@ -308,8 +308,11 @@ TOOLS: dict[str, Tool] = {
         _get_free_time,
     ),
     "get_analytics": Tool(
-        "Totals for a period: tasks created, completed and overdue, minutes of events by project, "
-        "habits and their streaks. Give either period, the week, month or year that contains date "
+        "Totals for a period: tasks created and completed, minutes of events by project, habits "
+        "and their streaks. overdue counts the tasks that were not done by their deadline, even "
+        "if done since: for what is overdue now, compare due_at in get_tasks with the time now. "
+        "completion_rate is the share of the tasks created in the period that were completed in "
+        "it. Give either period, the week, month or year that contains date "
         "(today by default), or start and end, both included. more means that the lists were cut "
         "to the biggest entries.",
         AnalyticsArgs,

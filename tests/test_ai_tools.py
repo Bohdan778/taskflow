@@ -413,6 +413,20 @@ async def test_get_analytics_needs_a_period(session, user):
     assert "tz" in await _error(session, user, "get_analytics", {"period": "week", "tz": "UTC"})
 
 
+async def test_get_analytics_tells_what_overdue_means(client, session, user):
+    # Unlike on the dashboard, a task done after its deadline counts.
+    h = user["headers"]
+    task = await _made(client, TASKS, h, title="Late", due_at="2020-01-14T10:00:00Z")
+    r = await client.patch(f"{TASKS}/{task['id']}/status", json={"status": "done"}, headers=h)
+    assert r.status_code == 200, r.text
+    week = {"start": "2020-01-13", "end": "2020-01-19"}
+    result = await _ok(session, user, "get_analytics", week)
+    assert result["tasks"]["overdue"] == 1
+    description = tools.TOOLS["get_analytics"].description
+    assert "even if done since" in description
+    assert "get_tasks" in description  # for what is overdue now
+
+
 async def test_get_analytics_cuts_long_lists(client, session, user, monkeypatch):
     monkeypatch.setattr(tools, "ANALYTICS_MAX", 2)
     h = user["headers"]
