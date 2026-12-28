@@ -564,6 +564,24 @@ async def test_quality_run_gives_up_on_a_model_that_only_calls_tools(
     answer = await ai_quality.ask(CloudflareProvider(), TOKEN, db_session, user["id"], "Що?")
     assert len(cloudflare_fake.bodies) == 6
     assert answer.text == ""
+    assert answer.stop == "tools"
+
+
+async def test_quality_run_counts_what_a_failed_question_spent(
+    cloudflare_fake, db_engine, tmp_path
+):
+    cut = text("Пів відпов") | {"finish_reason": "length"}
+    out = tmp_path / "answers.md"
+    cloudflare_fake.replies = [calls(("c1", "get_tasks", {})), web.Response(status=500)]
+    await ai_quality.run(db_engine, out, only=1)
+    row = next(line for line in out.read_text(encoding="utf-8").splitlines() if "| 1 |" in line)
+    assert "ProviderUnavailable" in row
+    assert "get_tasks" in row
+    assert row.endswith("| 3 |")  # 200 tokens in and 40 out
+
+    cloudflare_fake.replies = [cut]
+    await ai_quality.run(db_engine, out, only=1)
+    assert "Пів відпов (length)" in out.read_text(encoding="utf-8")
 
 
 async def test_quality_run_writes_a_table(cloudflare_fake, db_engine, tmp_path):

@@ -13,7 +13,7 @@ stops by itself above NEURONS_MAX. Run it again before changing the model."""
 import argparse
 import asyncio
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -24,7 +24,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.core.config import CLOUDFLARE_AI_MODEL_DEFAULT, settings
 from app.core.database import make_engine
 from app.modules.ai import cloudflare
-from app.modules.ai.chat import Message, ToolCall, ToolOutput, ToolOutputs, Usage, UserMessage
+from app.modules.ai.chat import (
+    Message,
+    Stop,
+    ToolCall,
+    ToolOutput,
+    ToolOutputs,
+    Usage,
+    UserMessage,
+)
 from app.modules.ai.cloudflare import CloudflareProvider
 from app.modules.ai.providers import AIProvider, KeyRejected, LimitReached, ProviderUnavailable
 from app.modules.ai.tools import run_tool, tool_specs
@@ -180,11 +188,15 @@ def _system(now: datetime) -> str:
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class Answer:
-    text: str
-    calls: tuple[ToolCall, ...]
-    usage: Usage
+    """Filled in as the model goes, so a call that fails later still leaves
+    what was spent before it."""
+
+    text: str = ""
+    calls: tuple[ToolCall, ...] = ()
+    usage: Usage = field(default_factory=lambda: Usage(0, 0))
+    stop: Stop = "tools"
 
     @property
     def neurons(self) -> float:
@@ -193,30 +205,36 @@ class Answer:
 
 
 async def ask(
-    provider: AIProvider, api_key: str, session: AsyncSession, user_id: int, question: str
+    provider: AIProvider,
+    api_key: str,
+    session: AsyncSession,
+    user_id: int,
+    question: str,
+    answer: Answer | None = None,
 ) -> Answer:
-    """The model's answer, running the tools it calls. No text if it still
-    calls tools after MODEL_CALLS_MAX turns."""
+    """The model's answer, running the tools it calls; written into answer if
+    given. No text and stop "tools" if it still calls tools after
+    MODEL_CALLS_MAX turns."""
+    answer = answer or Answer()
     system = _system(datetime.now(ZONE))
     messages: list[Message] = [UserMessage(question)]
-    made: list[ToolCall] = []
-    spent = Usage(0, 0)
     for _ in range(MODEL_CALLS_MAX):
         reply = await provider.chat(api_key, system=system, messages=messages, tools=tool_specs())
-        spent = Usage(
-            spent.input_tokens + reply.usage.input_tokens,
-            spent.output_tokens + reply.usage.output_tokens,
+        answer.usage = Usage(
+            answer.usage.input_tokens + reply.usage.input_tokens,
+            answer.usage.output_tokens + reply.usage.output_tokens,
         )
         if reply.stop != "tools":
-            return Answer(reply.message.text, tuple(made), spent)
+            answer.text, answer.stop = reply.message.text, reply.stop
+            return answer
+        answer.calls += reply.message.tool_calls
         outputs = []
         for call in reply.message.tool_calls:
-            made.append(call)
             result = await run_tool(session, user_id, call.name, call.arguments)
             outputs.append(ToolOutput(call.id, result.content, result.is_error))
         await session.commit()  # no connection waits for the model
         messages += [reply.message, ToolOutputs(tuple(outputs))]
-    return Answer("", tuple(made), spent)
+    return answer
 
 
 def _cell(text: str) -> str:
@@ -276,17 +294,18 @@ async def run(engine: AsyncEngine, out: Path, only: int | None = None) -> None:
         async with at_once:
             if stopped:
                 return
-            called, spent = "—", 0.0
+            answer = Answer()
             try:
                 async with sessions() as session:
-                    answer = await ask(provider, api_key, session, user_id, question.text)
-                text = answer.text or "(no answer)"
-                spent = answer.neurons
-                called = ", ".join(f"{c.name} {c.arguments}" for c in answer.calls) or "—"
+                    await ask(provider, api_key, session, user_id, question.text, answer)
+                # Cut, refused or still calling tools: not a finished answer.
+                text = answer.text if answer.stop == "end" else f"{answer.text} ({answer.stop})"
             except (KeyRejected, LimitReached) as exc:
                 text, stopped = f"({type(exc).__name__}: {exc})", True
             except ProviderUnavailable as exc:
                 text = f"({type(exc).__name__}: {exc})"
+            spent = answer.neurons
+            called = ", ".join(f"{c.name} {c.arguments}" for c in answer.calls) or "—"
             neurons += spent
             stopped = stopped or neurons > NEURONS_MAX
             cells = (question.text, ", ".join(question.tools), called, text, f"{spent:.0f}")
