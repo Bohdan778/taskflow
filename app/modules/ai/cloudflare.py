@@ -196,5 +196,8 @@ def _call(call: Any) -> ToolCall:
 
 def _usage(usage: Any) -> Usage:
     # An answer is worth showing even if its tokens were not counted.
-    counts = usage if isinstance(usage, dict) else {}
-    return Usage(int(counts.get("prompt_tokens") or 0), int(counts.get("completion_tokens") or 0))
+    def count(name: str) -> int:
+        value = usage.get(name) if isinstance(usage, dict) else None
+        return value if isinstance(value, int) else 0
+
+    return Usage(count("prompt_tokens"), count("completion_tokens"))

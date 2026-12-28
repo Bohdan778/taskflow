@@ -405,6 +405,15 @@ async def test_cloudflare_answer_without_usage_counts_as_zero(cloudflare_fake):
     assert (reply.message.text, reply.usage) == ("Так.", Usage(0, 0))
 
 
+async def test_cloudflare_odd_usage_does_not_lose_the_answer(cloudflare_fake):
+    answer = {
+        "choices": [{"message": {"content": "Так."}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": "many", "completion_tokens": 7},
+    }
+    cloudflare_fake.replies = [web.json_response(answer)]
+    assert (await _ask_cloudflare()).usage == Usage(0, 7)
+
+
 async def test_cloudflare_too_slow_or_down(cloudflare_fake, monkeypatch):
     monkeypatch.setattr(providers, "CHAT_TIMEOUT", 0.2)
     cloudflare_fake.delay = 2
