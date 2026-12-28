@@ -176,7 +176,13 @@ class AnthropicProvider:
             raise ProviderUnavailable(f"HTTP {exc.status_code}") from None
         except anthropic.APIError as exc:
             raise ProviderUnavailable(type(exc).__name__) from None
-        return self._reply(answer)
+        except ValueError:  # not JSON
+            raise ProviderUnavailable("unexpected answer") from None
+        try:
+            return self._reply(answer)
+        except (AttributeError, TypeError):
+            # The SDK does not check that a 200 holds a message.
+            raise ProviderUnavailable("unexpected answer") from None
 
     @staticmethod
     def _tool(tool: ToolSpec) -> ToolParam:

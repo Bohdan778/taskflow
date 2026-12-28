@@ -214,6 +214,24 @@ async def test_anthropic_answer_that_failed_its_schema_is_no_answer(anthropic_fa
         await _ask_anthropic()
 
 
+@pytest.mark.parametrize(
+    ("answer", "content_type"),
+    [
+        ("<html>Hello</html>", "text/html"),
+        ("<html>Hello</html>", "application/json"),
+        ("[]", "application/json"),
+        ("{}", "application/json"),
+        ('{"stop_reason": "end_turn", "content": null}', "application/json"),
+        ('{"stop_reason": "end_turn", "content": [{"type": "text", "text": "x"}]}', "text/json"),
+        ('{"stop_reason": ["x"], "content": []}', "application/json"),
+    ],
+)
+async def test_anthropic_answers_nonsense(anthropic_fake, answer, content_type):
+    anthropic_fake.replies = [web.Response(text=answer, content_type=content_type)]
+    with pytest.raises(ProviderUnavailable):
+        await _ask_anthropic()
+
+
 # --- Cloudflare -------------------------------------------------------------------
 
 

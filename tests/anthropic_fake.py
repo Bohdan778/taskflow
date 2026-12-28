@@ -31,8 +31,9 @@ class FakeAnthropic:
     delay: float = 0
     # The key of every request, in order.
     seen: list[str | None] = field(default_factory=list)
-    # Answers to POST /v1/messages, in order: (content blocks, stop_reason).
-    replies: list[tuple[list[dict[str, Any]], str]] = field(default_factory=list)
+    # Answers to POST /v1/messages, in order: (content blocks, stop_reason),
+    # or a whole response to send as it is.
+    replies: list[tuple[list[dict[str, Any]], str] | web.Response] = field(default_factory=list)
     # The body of every POST /v1/messages, in order.
     bodies: list[dict[str, Any]] = field(default_factory=list)
 
@@ -71,7 +72,10 @@ class FakeAnthropic:
         self.bodies.append(await request.json())
         if error := await self._refusal(request):
             return error
-        content, stop_reason = self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, web.Response):
+            return reply
+        content, stop_reason = reply
         return web.json_response(
             {
                 "id": "msg_test",
