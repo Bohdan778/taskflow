@@ -16,6 +16,7 @@ GOOGLE_REDIRECT_DEFAULT = "http://localhost:5173" + GOOGLE_REDIRECT_PATH
 # The page Google sends the browser back to after signing in with Google
 # (#209): an address of its own, not the calendar's.
 GOOGLE_LOGIN_REDIRECT_PATH = "/login/google/callback"
+CLOUDFLARE_AI_MODEL_DEFAULT = "@cf/google/gemma-4-26b-a4b-it"
 # Where the links in emails lead (#208) without DOMAIN: the Vite dev server.
 APP_URL_DEFAULT = "http://localhost:5173"
 # ENV=prod (#231): SECRET_KEY at least this long, the length of
@@ -81,7 +82,13 @@ def _origin_is_local(origin: str) -> bool:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        # An error at start goes to the log: without the values, secrets among them.
+        hide_input_in_errors=True,
+    )
 
     # ENV=prod refuses to start on a placeholder SECRET_KEY, local or "*" CORS
     # origins, no CREDENTIALS_ENCRYPTION_KEY or no DOMAIN (#231, _prod_checks).
@@ -131,6 +138,13 @@ class Settings(BaseSettings):
     # Unset: /login/google/callback on https://DOMAIN, or on
     # http://localhost:5173 without DOMAIN.
     GOOGLE_LOGIN_REDIRECT_URI: str = ""
+    # The assistant without a key of the user's own (#422): this server's free
+    # Cloudflare Workers AI account. The token needs Workers AI Read and Edit
+    # only. Both or neither; without them the assistant answers only users who
+    # saved a key of their own (#33). The model must be able to call tools.
+    CLOUDFLARE_ACCOUNT_ID: str | None = None
+    CLOUDFLARE_AI_TOKEN: str | None = None
+    CLOUDFLARE_AI_MODEL: str = CLOUDFLARE_AI_MODEL_DEFAULT
     # Passkeys (#211, WebAuthn). The origin is the address of the site that
     # asks for a passkey, scheme and host (and port); the browser signs it
     # into every answer, and an answer made on another site is refused.
@@ -289,6 +303,8 @@ class Settings(BaseSettings):
         "SMTP_HOST",
         "SMTP_USERNAME",
         "SMTP_PASSWORD",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_AI_TOKEN",
         mode="before",
     )
     @classmethod
@@ -301,6 +317,26 @@ class Settings(BaseSettings):
                 v = v.removeprefix("@")
             return v or None
         return v
+
+    @field_validator("CLOUDFLARE_ACCOUNT_ID")
+    @classmethod
+    def _cloudflare_account(cls, v: str | None) -> str | None:
+        if v is not None and not re.fullmatch(r"[0-9a-f]{32}", v):
+            raise ValueError("must be the account's id, 32 hexadecimal characters")
+        return v
+
+    @field_validator("CLOUDFLARE_AI_MODEL")
+    @classmethod
+    def _cloudflare_model(cls, v: str) -> str:
+        return v.strip() or CLOUDFLARE_AI_MODEL_DEFAULT  # CLOUDFLARE_AI_MODEL= means unset
+
+    @model_validator(mode="after")
+    def _cloudflare_whole(self) -> Self:
+        if self.CLOUDFLARE_AI_TOKEN and not self.CLOUDFLARE_ACCOUNT_ID:
+            raise ValueError("CLOUDFLARE_ACCOUNT_ID is missing: CLOUDFLARE_AI_TOKEN needs it")
+        if self.CLOUDFLARE_ACCOUNT_ID and not self.CLOUDFLARE_AI_TOKEN:
+            raise ValueError("CLOUDFLARE_AI_TOKEN is missing: CLOUDFLARE_ACCOUNT_ID needs it")
+        return self
 
     @field_validator("DOMAIN")
     @classmethod
