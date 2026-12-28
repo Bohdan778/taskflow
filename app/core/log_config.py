@@ -223,6 +223,9 @@ class TextFormatter(logging.Formatter):
 # Loggers that come with handlers of their own: they go through the root's
 # handler instead, so their lines are formatted and masked the same way.
 _HANDED_OVER = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "aiogram")
+# At DEBUG the Anthropic SDK logs whole requests: what the user asked and
+# what the assistant read about them (#422). Never below INFO.
+_NOT_BELOW_INFO = ("anthropic",)
 
 
 def _log_uncaught(
@@ -264,6 +267,8 @@ def configure_logging(config: Settings = settings) -> None:
         logger.propagate = True
         # Their level comes from LOG_LEVEL, not from the one uvicorn set.
         logger.setLevel(logging.NOTSET)
+    for name in _NOT_BELOW_INFO:
+        logging.getLogger(name).setLevel(max(root.level, logging.INFO))
 
     # Warnings and crashes otherwise print straight to stderr, unmasked.
     logging.captureWarnings(True)

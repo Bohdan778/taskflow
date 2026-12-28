@@ -254,6 +254,34 @@ def test_configure_logging_installs_one_handler_and_takes_uvicorn_over(restore_l
     assert isinstance(_ours(root)[0].formatter, TextFormatter)
 
 
+async def test_a_debug_log_holds_no_conversation_with_the_assistant(
+    restore_logging, anthropic_fake, capsys
+):
+    # The Anthropic SDK logs whole requests at DEBUG (#422).
+    from app.modules.ai.chat import UserMessage
+    from app.modules.ai.providers import AnthropicProvider
+    from tests.anthropic_fake import GOOD_KEY
+
+    configure_logging(_settings(LOG_FORMAT="text", LOG_LEVEL="DEBUG"))
+    logging.getLogger("app.test").debug("debug is on")
+    anthropic_fake.replies = [([{"type": "text", "text": "PRIVATE-ANSWER"}], "end_turn")]
+    await AnthropicProvider().chat(
+        GOOD_KEY,
+        system="PRIVATE-SYSTEM",
+        messages=[UserMessage("PRIVATE-QUESTION")],
+        tools=[],
+    )
+    logged = capsys.readouterr().err
+    assert "debug is on" in logged
+    assert "PRIVATE" not in logged
+    assert GOOD_KEY not in logged
+
+
+def test_quiet_loggers_follow_a_higher_level(restore_logging):
+    configure_logging(_settings(LOG_FORMAT="text", LOG_LEVEL="ERROR"))
+    assert not logging.getLogger("anthropic").isEnabledFor(logging.WARNING)
+
+
 def test_access_log_switched_off_in_uvicorn_stays_off(restore_logging):
     access = logging.getLogger("uvicorn.access")
     # What uvicorn --no-access-log leaves.
