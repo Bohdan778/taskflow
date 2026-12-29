@@ -171,13 +171,25 @@ async def test_a_failure_that_spent_tokens_is_counted(user, db_session):
     assert (row.input_tokens, row.output_tokens, row.outcome) == (500, 20, "unavailable")
 
 
-async def test_a_failure_that_spent_nothing_does_not_count(user, db_session):
+@pytest.mark.parametrize(
+    "outcome", [service.UsageOutcome.KEY_REJECTED, service.UsageOutcome.LIMIT_REACHED]
+)
+async def test_a_question_the_model_never_saw_does_not_count(user, db_session, outcome):
     question = await _ask(db_session, user["id"])
-    await service.finish_question(
-        db_session, question, _server(), Usage(0, 0), service.UsageOutcome.LIMIT_REACHED
-    )
+    await service.finish_question(db_session, question, _server(), Usage(0, 0), outcome)
 
     assert await _rows(db_session) == []
+
+
+@pytest.mark.parametrize("outcome", [service.UsageOutcome.UNAVAILABLE, service.UsageOutcome.ERROR])
+async def test_a_question_that_timed_out_keeps_its_reservation(user, db_session, outcome):
+    # The provider may have answered and billed it: the budget stays safe.
+    question = await _ask(db_session, user["id"])
+    await service.finish_question(db_session, question, _server(), Usage(0, 0), outcome)
+
+    [row] = await _rows(db_session)
+    assert row.estimated_cost == settings.AI_NEURONS_PER_QUESTION
+    assert row.outcome == outcome.value and row.finished_at is not None
 
 
 async def test_five_free_questions_a_day(user, db_session):

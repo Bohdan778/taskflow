@@ -222,6 +222,12 @@ class UsageOutcome(enum.StrEnum):
     ERROR = "error"  # anything else
 
 
+# Outcomes where the model did not take the question at all.
+_MODEL_NEVER_ASKED = {UsageOutcome.KEY_REJECTED, UsageOutcome.LIMIT_REACHED}
+# Outcomes where nobody knows what the provider spent.
+_SPENT_UNKNOWN = {UsageOutcome.UNAVAILABLE, UsageOutcome.ERROR}
+
+
 class QuestionRefused(Exception):
     """The server's free key does not answer this question."""
 
@@ -336,20 +342,24 @@ async def finish_question(
     outcome: UsageOutcome,
 ) -> None:
     """Record how the question ended: the tokens of all its rounds and what
-    they cost, in place of the reservation. A failure before the model spent
-    any token is not counted: its row goes. Commits."""
-    if outcome is not UsageOutcome.OK and usage.input_tokens == 0 and usage.output_tokens == 0:
-        await session.execute(delete(AIUsage).where(AIUsage.id == question_id))
-    else:
-        cost = chosen.provider.cost(usage)
-        row = await session.get(AIUsage, question_id)
-        if row is not None:
-            row.input_tokens = usage.input_tokens
-            row.output_tokens = usage.output_tokens
+    they cost, in place of the reservation. A question the model never saw
+    (the key refused, the provider's limit reached) and no token spent is not
+    counted: its row goes. One that failed otherwise with no tokens known
+    (a timeout, an error) keeps its reservation: the provider may have
+    answered and billed it all the same. Commits."""
+    no_tokens = usage.input_tokens == 0 and usage.output_tokens == 0
+    row = await session.get(AIUsage, question_id)
+    if row is not None and no_tokens and outcome in _MODEL_NEVER_ASKED:
+        await session.delete(row)
+    elif row is not None:
+        if not (no_tokens and outcome in _SPENT_UNKNOWN):
+            cost = chosen.provider.cost(usage)
             row.estimated_cost = cost.amount
             row.cost_unit = cost.unit
-            row.outcome = outcome.value
-            row.finished_at = func.now()
+        row.input_tokens = usage.input_tokens
+        row.output_tokens = usage.output_tokens
+        row.outcome = outcome.value
+        row.finished_at = func.now()
     await session.commit()
     logger.info(
         "AI question %s ended: %s, %s tokens in, %s out",
