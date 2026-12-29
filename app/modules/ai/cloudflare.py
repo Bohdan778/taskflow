@@ -7,12 +7,13 @@ model. The address holds the account's id, so no exception from the HTTP
 client leaves this file, nor does what an error answer says."""
 
 import json
+import logging
 from collections.abc import Sequence
 from typing import Any
 
 import aiohttp
 
-from app.core.config import settings
+from app.core.config import CLOUDFLARE_AI_MODEL_DEFAULT, settings
 from app.modules.ai import providers
 from app.modules.ai.chat import (
     AssistantMessage,
@@ -29,6 +30,8 @@ from app.modules.ai.chat import (
 )
 from app.modules.ai.providers import KeyRejected, LimitReached, ProviderUnavailable
 
+logger = logging.getLogger(__name__)
+
 # Tests point it at a local stand-in (tests/cloudflare_fake.py).
 CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4"
 
@@ -44,6 +47,20 @@ NEURONS_PER_MILLION = ("9091", "27273")
 
 def configured() -> bool:
     return bool(settings.CLOUDFLARE_ACCOUNT_ID and settings.CLOUDFLARE_AI_TOKEN)
+
+
+def warn_if_priced_as_default() -> None:
+    """At start (#37): another model than the default is counted at the
+    default's price (NEURONS_PER_MILLION), so the site's daily budget may
+    let more through than Cloudflare's free limit."""
+    model = settings.CLOUDFLARE_AI_MODEL
+    if model != CLOUDFLARE_AI_MODEL_DEFAULT:
+        logger.warning(
+            "CLOUDFLARE_AI_MODEL is %s: its Neurons are counted at the price of %s. "
+            "If it costs more, lower AI_FREE_NEURONS_PER_DAY",
+            model,
+            CLOUDFLARE_AI_MODEL_DEFAULT,
+        )
 
 
 class CloudflareProvider:

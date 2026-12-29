@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app import worker
 from app.core import rate_limit
 from app.core.config import settings
-from app.modules.ai import service
+from app.modules.ai import cloudflare, service
 from app.modules.ai.chat import Usage
 from app.modules.ai.cloudflare import CloudflareProvider
 from app.modules.ai.models import AIUsage
@@ -485,3 +485,30 @@ async def test_usage_says_the_email_needs_confirming(client, user, cloudflare_fa
 
 async def test_usage_needs_a_login(client):
     assert (await client.get("/api/v1/ai/usage")).status_code == 401
+
+
+# --- the price of another Cloudflare model ----------------------------------
+
+
+def test_another_cloudflare_model_is_priced_as_the_default(caplog, monkeypatch):
+    monkeypatch.setattr(settings, "CLOUDFLARE_AI_MODEL", "@cf/some/other-model")
+    with caplog.at_level(logging.WARNING, logger="app.modules.ai.cloudflare"):
+        cloudflare.warn_if_priced_as_default()
+    assert "@cf/some/other-model" in caplog.text
+    assert "AI_FREE_NEURONS_PER_DAY" in caplog.text
+
+
+def test_the_default_model_needs_no_warning(caplog):
+    with caplog.at_level(logging.WARNING, logger="app.modules.ai.cloudflare"):
+        cloudflare.warn_if_priced_as_default()
+    assert caplog.text == ""
+
+
+async def test_the_api_warns_at_start(monkeypatch):
+    from app import main
+
+    called = []
+    monkeypatch.setattr(main.cloudflare, "warn_if_priced_as_default", lambda: called.append(1))
+    async with main.lifespan(main.app):
+        pass
+    assert called == [1]
