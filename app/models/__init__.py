@@ -2,7 +2,7 @@
 with it Alembic) sees all tables. Models of modules already moved to
 app/modules/<name>/models.py are imported from there."""
 
-from app.modules.ai.models import AIProviderConfig
+from app.modules.ai.models import AIProviderConfig, AIUsage
 from app.modules.auth.models import RevokedToken
 from app.modules.canvases.models import Canvas, CanvasConnector, CanvasItem, CanvasItemKind
 from app.modules.google_login.models import GoogleLogin
@@ -20,6 +20,7 @@ from app.modules.users.models import DEFAULT_TIMEZONE, User, UserSettings
 
 __all__ = [
     "AIProviderConfig",
+    "AIUsage",
     "BackupCode",
     "Canvas",
     "CanvasConnector",
