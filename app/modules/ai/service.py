@@ -363,7 +363,7 @@ async def finish_question(
     logger.info(
         "AI question %s ended: %s, %s tokens in, %s out",
         question_id,
-        outcome.value,
+        outcome,
         usage.input_tokens,
         usage.output_tokens,
     )

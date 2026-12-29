@@ -308,16 +308,22 @@ async def test_two_questions_at_once_do_not_pass_the_limit(user, db_engine, monk
     assert sorted(results) == [False, False, False, True]
 
 
-async def test_no_text_in_the_logs(user, db_session, caplog):
-    caplog.set_level(logging.DEBUG)
+async def test_no_text_in_the_logs(user, db_session, caplog, monkeypatch):
+    caplog.set_level(logging.DEBUG, logger="app.modules.ai")
     question = await _ask(db_session, user["id"])
     await service.finish_question(
         db_session, question, _server(), Usage(10, 5), service.UsageOutcome.OK
     )
-    # The service is never given the question's text; its lines carry ids and counts.
-    for record in caplog.records:
-        if record.name.startswith("app.modules.ai"):
-            assert "server-token" not in record.getMessage()
+    monkeypatch.setattr(settings, "AI_FREE_QUESTIONS_PER_DAY", 1)
+    with pytest.raises(service.DailyLimitReached):
+        await _ask(db_session, user["id"])
+
+    # The service is never given a question's text, and what it logs could
+    # carry none: ids, counts and outcomes only.
+    records = [r for r in caplog.records if r.name.startswith("app.modules.ai")]
+    assert len(records) >= 2
+    for record in records:
+        assert all(isinstance(arg, int | service.UsageOutcome) for arg in record.args or ())
 
 
 # --- the rate limit of questions, both keys ---------------------------------
@@ -452,3 +458,4 @@ async def test_usage_says_the_email_needs_confirming(client, user, cloudflare_fa
 
 async def test_usage_needs_a_login(client):
     assert (await client.get("/api/v1/ai/usage")).status_code == 401
+
