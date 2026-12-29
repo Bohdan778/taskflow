@@ -21,6 +21,7 @@ from app.modules.ai.providers import AnthropicProvider
 from app.modules.ai.service import ChosenModel
 from app.modules.users.models import User
 from tests.anthropic_fake import GOOD_KEY
+from tests.locks import run_after_commit_of
 
 
 @pytest.fixture
@@ -101,7 +102,7 @@ async def _ask(session, user_id: int, chosen=None, now=NOON) -> int:
     )
 
 
-async def _spent(session, user_id: int, neurons: float, now=NOON) -> None:
+async def _spent(session, user_id: int, neurons: float, now=NOON, commit=True) -> None:
     """A finished question of the server's key that cost this much."""
     session.add(
         AIUsage(
@@ -116,7 +117,10 @@ async def _spent(session, user_id: int, neurons: float, now=NOON) -> None:
             outcome="ok",
         )
     )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
 
 
 async def test_a_question_is_recorded_before_the_model_answers(user, db_session):
@@ -308,6 +312,29 @@ async def test_two_questions_at_once_do_not_pass_the_limit(user, db_engine, monk
     assert sorted(results) == [False, False, False, True]
 
 
+async def test_a_question_waits_for_one_that_takes_the_last_of_the_budget(
+    user, other_user, db_engine, monkeypatch
+):
+    # Room for one reservation in the whole site. Another user's question is
+    # taking it right now, in a transaction not yet committed: this one must
+    # wait for it, then see the budget spent.
+    monkeypatch.setattr(settings, "AI_FREE_NEURONS_PER_DAY", settings.AI_NEURONS_PER_QUESTION)
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async def ask() -> str:
+        async with sessions() as session:
+            try:
+                await _ask(session, user["id"])
+            except service.SiteLimitReached:
+                return "refused"
+            return "answered"
+
+    async with sessions() as other:
+        await other.execute(select(func.pg_advisory_xact_lock(service.FREE_LIMITS_LOCK, 0)))
+        await _spent(other, other_user["id"], settings.AI_NEURONS_PER_QUESTION, commit=False)
+        assert await run_after_commit_of(other, ask()) == "refused"
+
+
 async def test_no_text_in_the_logs(user, db_session, caplog, monkeypatch):
     caplog.set_level(logging.DEBUG, logger="app.modules.ai")
     question = await _ask(db_session, user["id"])
@@ -458,4 +485,3 @@ async def test_usage_says_the_email_needs_confirming(client, user, cloudflare_fa
 
 async def test_usage_needs_a_login(client):
     assert (await client.get("/api/v1/ai/usage")).status_code == 401
-
