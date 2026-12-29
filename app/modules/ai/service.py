@@ -411,7 +411,7 @@ async def usage_today(
     start, resets_at = day_bounds(_now(now))
     if await list_configs(session, user.id):
         source: ModelSource = "own_key"
-    elif settings.CLOUDFLARE_AI_TOKEN is not None and cloudflare.configured():
+    elif cloudflare.configured():
         source = "server"
     else:
         source = "none"
