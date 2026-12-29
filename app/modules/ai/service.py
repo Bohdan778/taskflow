@@ -1,5 +1,6 @@
-"""The users' own keys for AI providers (#33, BYOK), and whose key answers a
-user (#422, choose_model).
+"""The users' own keys for AI providers (#33, BYOK), whose key answers a
+user (#422, choose_model), and the record and limits of questions (#37,
+start_question and finish_question).
 
 A key is checked with its provider before it is saved, so a typo shows in
 Settings and not on the first chat (#36). It is stored encrypted with
@@ -12,19 +13,23 @@ The key never goes back out: the API shows its last KEY_HINT_LENGTH
 characters, and nothing here logs it. get_api_key is for the server's own
 calls to the provider (#36)."""
 
+import enum
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.encryption import DecryptionError, decrypt, encrypt
 from app.modules.ai import cloudflare
-from app.modules.ai.models import KEY_HINT_LENGTH, AIProviderConfig
+from app.modules.ai.chat import Cost, Usage
+from app.modules.ai.models import KEY_HINT_LENGTH, AIProviderConfig, AIUsage
 from app.modules.ai.providers import AIProvider, AIProviderName, get_provider
 from app.modules.users import service as user_service
+from app.modules.users.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -183,3 +188,169 @@ async def choose_model(session: AsyncSession, user_id: int) -> ChosenModel:
     if token is None or not cloudflare.configured():
         raise NoModelAvailable
     return ChosenModel(cloudflare.CloudflareProvider(), token, own_key=False)
+
+
+# --- the record and limits of questions (#37) --------------------------------
+#
+# The chat (#36) asks start_question before the model and finish_question
+# after it, whatever the outcome. A question is one call of the chat with all
+# its rounds of tools; its tokens add up in one row of ai_usage_log, which
+# holds no text of the question or the answer.
+#
+# The server's free key has two limits a UTC day, counted in the database
+# and not in Redis (app/core/rate_limit.py skips its limits when Redis is
+# down, which here would let the whole budget through): questions per user,
+# and Neurons for the whole site. A running question holds
+# AI_NEURONS_PER_QUESTION of the budget until it ends. The check and the new
+# row are made under one advisory lock and committed together, so questions
+# asked at once are counted one after another.
+
+# pg_advisory_xact_lock key of the free limits: one budget, one lock.
+_FREE_LIMITS_LOCK = 0x41_49_37_00  # "AI", #37
+
+
+class UsageOutcome(enum.StrEnum):
+    """How a question ended, as finish_question records it."""
+
+    OK = "ok"  # the model answered
+    LENGTH = "length"  # cut at the limit of tokens
+    REFUSED = "refused"
+    KEY_REJECTED = "key_rejected"
+    LIMIT_REACHED = "limit_reached"  # the provider's limit or balance
+    UNAVAILABLE = "unavailable"
+    ERROR = "error"  # anything else
+
+
+class QuestionRefused(Exception):
+    """The server's free key does not answer this question."""
+
+
+class EmailNotConfirmed(QuestionRefused):
+    """The server sends mail (SMTP_HOST) and the user has not confirmed their
+    address: new accounts must not be a way round the daily limit."""
+
+
+class DailyLimitReached(QuestionRefused):
+    """The user asked AI_FREE_QUESTIONS_PER_DAY questions today."""
+
+    def __init__(self, resets_at: datetime) -> None:
+        super().__init__()
+        self.resets_at = resets_at
+
+
+class SiteLimitReached(QuestionRefused):
+    """The site spent its AI_FREE_NEURONS_PER_DAY today."""
+
+    def __init__(self, resets_at: datetime) -> None:
+        super().__init__()
+        self.resets_at = resets_at
+
+
+def day_bounds(now: datetime) -> tuple[datetime, datetime]:
+    """The UTC day of now: its start, and the start of the next one."""
+    start = datetime.combine(now.astimezone(UTC).date(), time(), tzinfo=UTC)
+    return start, start + timedelta(days=1)
+
+
+def _now(now: datetime | None) -> datetime:
+    return now if now is not None else datetime.now(UTC)
+
+
+async def free_questions_today(session: AsyncSession, user_id: int, since: datetime) -> int:
+    """Questions the user asked the server's key since the start of the day."""
+    count = await session.scalar(
+        select(func.count())
+        .select_from(AIUsage)
+        .where(AIUsage.user_id == user_id, AIUsage.created_at >= since, AIUsage.own_key.is_(False))
+    )
+    return count or 0
+
+
+async def free_neurons_today(session: AsyncSession, since: datetime) -> float:
+    """Neurons the site spent or holds since the start of the day."""
+    spent = await session.scalar(
+        select(func.coalesce(func.sum(AIUsage.estimated_cost), 0)).where(
+            AIUsage.created_at >= since, AIUsage.own_key.is_(False)
+        )
+    )
+    return float(spent or 0)
+
+
+def needs_confirmed_email(user: User) -> bool:
+    return settings.SMTP_HOST is not None and user.email_verified_at is None
+
+
+async def start_question(
+    session: AsyncSession, user: User, chosen: ChosenModel, *, now: datetime | None = None
+) -> int:
+    """Record a question before its model is asked; returns the row's id for
+    finish_question. For the server's key, first check its limits: raises
+    EmailNotConfirmed, DailyLimitReached or SiteLimitReached, and records
+    nothing then. Commits, so that no transaction waits for the model."""
+    now = _now(now)
+    user_id = user.id  # a rollback below expires the object
+    cost = chosen.provider.cost(Usage(0, 0))
+    if not chosen.own_key:
+        if needs_confirmed_email(user):
+            raise EmailNotConfirmed
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": _FREE_LIMITS_LOCK}
+        )
+        start, resets_at = day_bounds(now)
+        if (
+            await free_questions_today(session, user_id, start)
+            >= settings.AI_FREE_QUESTIONS_PER_DAY
+        ):
+            await session.rollback()
+            logger.info("AI question of user %s refused: daily limit", user_id)
+            raise DailyLimitReached(resets_at)
+        reserve = settings.AI_NEURONS_PER_QUESTION
+        if await free_neurons_today(session, start) + reserve > settings.AI_FREE_NEURONS_PER_DAY:
+            await session.rollback()
+            logger.warning("AI question of user %s refused: the site's budget is spent", user_id)
+            raise SiteLimitReached(resets_at)
+        cost = Cost(cost.amount + reserve, cost.unit)
+    row = AIUsage(
+        user_id=user_id,
+        created_at=now,
+        own_key=chosen.own_key,
+        provider=chosen.provider.name,
+        model=chosen.provider.model,
+        estimated_cost=cost.amount,
+        cost_unit=cost.unit,
+    )
+    session.add(row)
+    await session.commit()
+    return row.id
+
+
+async def finish_question(
+    session: AsyncSession,
+    question_id: int,
+    chosen: ChosenModel,
+    usage: Usage,
+    outcome: UsageOutcome,
+) -> None:
+    """Record how the question ended: the tokens of all its rounds and what
+    they cost, in place of the reservation. A failure before the model spent
+    any token is not counted: its row goes. Commits."""
+    if outcome is not UsageOutcome.OK and usage.input_tokens == 0 and usage.output_tokens == 0:
+        await session.execute(delete(AIUsage).where(AIUsage.id == question_id))
+    else:
+        cost = chosen.provider.cost(usage)
+        row = await session.get(AIUsage, question_id)
+        if row is not None:
+            row.input_tokens = usage.input_tokens
+            row.output_tokens = usage.output_tokens
+            row.estimated_cost = cost.amount
+            row.cost_unit = cost.unit
+            row.outcome = outcome.value
+            row.finished_at = func.now()
+    await session.commit()
+    logger.info(
+        "AI question %s ended: %s, %s tokens in, %s out",
+        question_id,
+        outcome.value,
+        usage.input_tokens,
+        usage.output_tokens,
+    )

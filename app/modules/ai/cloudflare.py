@@ -17,12 +17,14 @@ from app.modules.ai import providers
 from app.modules.ai.chat import (
     AssistantMessage,
     ChatReply,
+    Cost,
     Message,
     Stop,
     ToolCall,
     ToolSpec,
     Usage,
     UserMessage,
+    cost_per_million,
     is_empty,
 )
 from app.modules.ai.providers import KeyRejected, LimitReached, ProviderUnavailable
@@ -34,6 +36,10 @@ CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4"
 # of errors, 4006 in answers people have seen. Any other 429 is a busy model
 # (3040) or too many requests in a minute, which pass by themselves.
 _LIMIT_CODES = {"3036", "4006"}
+
+# Neurons for a million tokens in and out, of CLOUDFLARE_AI_MODEL_DEFAULT
+# (read 2026-12-28). Another model is counted at this price too.
+NEURONS_PER_MILLION = ("9091", "27273")
 
 
 def configured() -> bool:
@@ -47,6 +53,9 @@ class CloudflareProvider:
     @property
     def model(self) -> str:
         return settings.CLOUDFLARE_AI_MODEL
+
+    def cost(self, usage: Usage) -> Cost:
+        return cost_per_million(usage, "neurons", *NEURONS_PER_MILLION)
 
     async def chat(
         self,

@@ -145,6 +145,18 @@ class Settings(BaseSettings):
     CLOUDFLARE_ACCOUNT_ID: str | None = None
     CLOUDFLARE_AI_TOKEN: str | None = None
     CLOUDFLARE_AI_MODEL: str = CLOUDFLARE_AI_MODEL_DEFAULT
+    # Limits of that free account (#37), counted in the database
+    # (ai_usage_log) per UTC day, as Cloudflare counts its 10,000 free
+    # Neurons. Questions a user may ask it, and Neurons the whole site may
+    # spend, below Cloudflare's limit: estimates run low, and each running
+    # question holds AI_NEURONS_PER_QUESTION until it ends. Questions with a
+    # user's own key are not held by these, only recorded.
+    AI_FREE_QUESTIONS_PER_DAY: int = Field(default=5, ge=0)
+    AI_FREE_NEURONS_PER_DAY: int = Field(default=8000, ge=0)
+    AI_NEURONS_PER_QUESTION: int = Field(default=100, gt=0)
+    # Days the record of questions is kept (#37); the account takes its rows
+    # along when it is deleted.
+    AI_USAGE_RETENTION_DAYS: int = Field(default=90, gt=0)
     # Passkeys (#211, WebAuthn). The origin is the address of the site that
     # asks for a passkey, scheme and host (and port); the browser signs it
     # into every answer, and an answer made on another site is refused.
@@ -182,6 +194,10 @@ class Settings(BaseSettings):
     # in bulk.
     RATE_LIMIT_AI_KEY_PER_USER: int = Field(default=10, gt=0)
     RATE_LIMIT_AI_KEY_WINDOW_MINUTES: int = Field(default=60, gt=0)
+    # Questions to the assistant per user (#37), with either key: each asks a
+    # model, so a token must not make the server ask it in bulk.
+    RATE_LIMIT_AI_CHAT_PER_USER: int = Field(default=20, gt=0)
+    RATE_LIMIT_AI_CHAT_WINDOW_MINUTES: int = Field(default=10, gt=0)
     # Password changes (#237) per user, from any device and address: guesses
     # at the current password by whoever holds a token (a success starts the
     # count again).

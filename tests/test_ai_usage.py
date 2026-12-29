@@ -1,11 +1,22 @@
 """The AI usage log and limits (#37): what a question costs, who may ask, and
 how much the server's free Cloudflare account answers in a day."""
 
+import asyncio
+import logging
+from datetime import UTC, datetime
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core.config import settings
+from app.modules.ai import service
+from app.modules.ai.chat import Usage
+from app.modules.ai.cloudflare import CloudflareProvider
 from app.modules.ai.models import AIUsage
+from app.modules.ai.providers import AnthropicProvider
+from app.modules.ai.service import ChosenModel
 from app.modules.users.models import User
 
 
@@ -60,3 +71,215 @@ async def test_rows_go_with_the_account(user, db_session):
     await db_session.commit()
 
     assert await db_session.scalar(select(func.count()).select_from(AIUsage)) == 0
+
+
+# --- start and finish a question --------------------------------------------
+
+NOON = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
+
+
+def _server() -> ChosenModel:
+    return ChosenModel(CloudflareProvider(), "server-token", own_key=False)
+
+
+def _own() -> ChosenModel:
+    return ChosenModel(AnthropicProvider(), "sk-ant-own", own_key=True)
+
+
+async def _user(session, user_id: int) -> User:
+    found = await session.get(User, user_id, populate_existing=True)
+    assert found is not None
+    return found
+
+
+async def _ask(session, user_id: int, chosen=None, now=NOON) -> int:
+    return await service.start_question(
+        session, await _user(session, user_id), chosen or _server(), now=now
+    )
+
+
+async def _spent(session, user_id: int, neurons: float, now=NOON) -> None:
+    """A finished question of the server's key that cost this much."""
+    session.add(
+        AIUsage(
+            user_id=user_id,
+            created_at=now,
+            finished_at=now,
+            own_key=False,
+            provider="cloudflare",
+            model="m",
+            estimated_cost=Decimal(str(neurons)),
+            cost_unit="neurons",
+            outcome="ok",
+        )
+    )
+    await session.commit()
+
+
+async def test_a_question_is_recorded_before_the_model_answers(user, db_session):
+    question = await _ask(db_session, user["id"])
+
+    [row] = await _rows(db_session)
+    assert row.id == question
+    assert (row.own_key, row.provider, row.model) == (
+        False,
+        "cloudflare",
+        settings.CLOUDFLARE_AI_MODEL,
+    )
+    assert row.created_at == NOON
+    # Running, and holding its reservation against the site's budget.
+    assert row.finished_at is None and row.outcome is None
+    assert row.estimated_cost == settings.AI_NEURONS_PER_QUESTION
+    assert row.cost_unit == "neurons"
+
+
+async def test_finishing_writes_the_tokens_and_their_cost(user, db_session):
+    question = await _ask(db_session, user["id"])
+    await service.finish_question(
+        db_session, question, _server(), Usage(1_000_000, 100_000), service.UsageOutcome.OK
+    )
+
+    [row] = await _rows(db_session)
+    assert (row.input_tokens, row.output_tokens) == (1_000_000, 100_000)
+    # 9,091 Neurons a million in, 27,273 a million out.
+    assert row.estimated_cost == Decimal("11818.3")
+    assert row.outcome == "ok" and row.finished_at is not None
+
+
+async def test_own_key_costs_dollars(user, db_session):
+    question = await _ask(db_session, user["id"], _own())
+    await service.finish_question(
+        db_session, question, _own(), Usage(1_000_000, 1_000_000), service.UsageOutcome.OK
+    )
+
+    [row] = await _rows(db_session)
+    assert (row.own_key, row.provider, row.model) == (True, "anthropic", "claude-haiku-5-5")
+    # claude-haiku-5-5: $0.10 a million in, $0.50 a million out.
+    assert (row.estimated_cost, row.cost_unit) == (Decimal("0.6"), "usd")
+
+
+async def test_a_failure_that_spent_tokens_is_counted(user, db_session):
+    question = await _ask(db_session, user["id"])
+    await service.finish_question(
+        db_session, question, _server(), Usage(500, 20), service.UsageOutcome.UNAVAILABLE
+    )
+
+    [row] = await _rows(db_session)
+    assert (row.input_tokens, row.output_tokens, row.outcome) == (500, 20, "unavailable")
+
+
+async def test_a_failure_that_spent_nothing_does_not_count(user, db_session):
+    question = await _ask(db_session, user["id"])
+    await service.finish_question(
+        db_session, question, _server(), Usage(0, 0), service.UsageOutcome.LIMIT_REACHED
+    )
+
+    assert await _rows(db_session) == []
+
+
+async def test_five_free_questions_a_day(user, db_session):
+    for _ in range(settings.AI_FREE_QUESTIONS_PER_DAY):
+        await _ask(db_session, user["id"])
+
+    with pytest.raises(service.DailyLimitReached) as caught:
+        await _ask(db_session, user["id"])
+    assert caught.value.resets_at == datetime(2026, 12, 30, tzinfo=UTC)
+    assert len(await _rows(db_session)) == settings.AI_FREE_QUESTIONS_PER_DAY
+
+
+async def test_the_day_starts_at_midnight_utc(user, db_session):
+    for _ in range(settings.AI_FREE_QUESTIONS_PER_DAY):
+        await _ask(db_session, user["id"], now=datetime(2026, 12, 28, 23, 59, tzinfo=UTC))
+
+    await _ask(db_session, user["id"], now=datetime(2026, 12, 29, 0, 0, tzinfo=UTC))
+
+
+async def test_others_questions_are_not_yours(user, other_user, db_session):
+    for _ in range(settings.AI_FREE_QUESTIONS_PER_DAY):
+        await _ask(db_session, other_user["id"])
+
+    await _ask(db_session, user["id"])
+
+
+async def test_the_site_budget_stops_everyone(user, other_user, db_session):
+    reserve = settings.AI_NEURONS_PER_QUESTION
+    await _spent(db_session, other_user["id"], settings.AI_FREE_NEURONS_PER_DAY - reserve)
+    await _ask(db_session, user["id"])  # exactly at the budget
+
+    with pytest.raises(service.SiteLimitReached) as caught:
+        await _ask(db_session, user["id"])
+    assert caught.value.resets_at == datetime(2026, 12, 30, tzinfo=UTC)
+
+
+async def test_yesterdays_spending_is_not_todays(user, other_user, db_session):
+    await _spent(
+        db_session,
+        other_user["id"],
+        settings.AI_FREE_NEURONS_PER_DAY,
+        now=datetime(2026, 12, 28, 18, 0, tzinfo=UTC),
+    )
+    await _ask(db_session, user["id"])
+
+
+async def test_own_key_is_not_held_by_the_free_limits(user, other_user, db_session):
+    await _spent(db_session, other_user["id"], settings.AI_FREE_NEURONS_PER_DAY)
+    for _ in range(settings.AI_FREE_QUESTIONS_PER_DAY + 1):
+        await _ask(db_session, user["id"], _own())
+
+    rows = await _rows(db_session, user["id"])
+    assert len(rows) == settings.AI_FREE_QUESTIONS_PER_DAY + 1
+    assert all(row.own_key and row.cost_unit == "usd" for row in rows)
+
+
+async def test_own_key_questions_leave_the_free_ones(user, db_session):
+    for _ in range(settings.AI_FREE_QUESTIONS_PER_DAY):
+        await _ask(db_session, user["id"], _own())
+
+    await _ask(db_session, user["id"])
+
+
+async def test_unconfirmed_email_waits_when_the_server_sends_mail(user, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.com")
+    with pytest.raises(service.EmailNotConfirmed):
+        await _ask(db_session, user["id"])
+
+    # Their own key: they pay, nothing to protect.
+    await _ask(db_session, user["id"], _own())
+
+    found = await _user(db_session, user["id"])
+    found.email_verified_at = NOON
+    await db_session.commit()
+    await _ask(db_session, user["id"])
+
+
+async def test_without_mail_nobody_could_confirm(user, db_session):
+    assert settings.SMTP_HOST is None
+    await _ask(db_session, user["id"])
+
+
+async def test_two_questions_at_once_do_not_pass_the_limit(user, db_engine, monkeypatch):
+    monkeypatch.setattr(settings, "AI_FREE_QUESTIONS_PER_DAY", 1)
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async def ask() -> bool:
+        async with sessions() as session:
+            try:
+                await _ask(session, user["id"])
+            except service.DailyLimitReached:
+                return False
+            return True
+
+    results = await asyncio.gather(*(ask() for _ in range(4)))
+    assert sorted(results) == [False, False, False, True]
+
+
+async def test_no_text_in_the_logs(user, db_session, caplog):
+    caplog.set_level(logging.DEBUG)
+    question = await _ask(db_session, user["id"])
+    await service.finish_question(
+        db_session, question, _server(), Usage(10, 5), service.UsageOutcome.OK
+    )
+    # The service is never given the question's text; its lines carry ids and counts.
+    for record in caplog.records:
+        if record.name.startswith("app.modules.ai"):
+            assert "server-token" not in record.getMessage()

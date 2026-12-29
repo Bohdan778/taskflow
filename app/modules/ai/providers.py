@@ -24,12 +24,14 @@ from anthropic.types import MessageParam, ToolParam
 from app.modules.ai.chat import (
     AssistantMessage,
     ChatReply,
+    Cost,
     Message,
     Stop,
     ToolCall,
     ToolSpec,
     Usage,
     UserMessage,
+    cost_per_million,
     is_empty,
 )
 
@@ -77,6 +79,10 @@ class AIProvider(Protocol):
         LimitReached or ProviderUnavailable."""
         ...
 
+    def cost(self, usage: Usage) -> Cost:
+        """What the tokens cost, at this provider's price (#37)."""
+        ...
+
 
 class UserKeyProvider(AIProvider, Protocol):
     """A provider users save a key of their own for (#33)."""
@@ -106,6 +112,10 @@ CHAT_TIMEOUT = 60.0
 MAX_OUTPUT_TOKENS = 4096
 # The user pays for it: the cheapest that calls tools well.
 ANTHROPIC_MODEL = "claude-haiku-5-5"
+# Its price in USD for a million tokens in and out, for prompts up to 100,000
+# tokens (read 2026-12-29); longer ones cost 5 times as much, which the
+# estimate leaves out.
+ANTHROPIC_USD_PER_MILLION = ("0.10", "0.50")
 
 _ANTHROPIC_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}")
 
@@ -133,6 +143,9 @@ class AnthropicProvider:
 
     def looks_like_key(self, api_key: str) -> bool:
         return _ANTHROPIC_KEY.fullmatch(api_key) is not None
+
+    def cost(self, usage: Usage) -> Cost:
+        return cost_per_million(usage, "usd", *ANTHROPIC_USD_PER_MILLION)
 
     async def verify_key(self, api_key: str) -> None:
         try:
