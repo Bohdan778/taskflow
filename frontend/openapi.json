@@ -4535,6 +4535,33 @@
         }
       }
     },
+    "/api/v1/ai/usage": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Get Ai Usage",
+        "description": "The user's questions to the assistant today, and how many the server's\nfree key still answers (#37). Never the questions themselves.",
+        "operationId": "get_ai_usage_api_v1_ai_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIUsageToday"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -4684,6 +4711,70 @@
         ],
         "title": "AIProviderStatus",
         "description": "A provider the assistant can use, and the user's key for it. The key\nitself is never in an answer: only its last characters."
+      },
+      "AIUsageToday": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "own_key",
+              "server",
+              "none"
+            ],
+            "title": "Source"
+          },
+          "asked_today": {
+            "type": "integer",
+            "title": "Asked Today"
+          },
+          "free_questions_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Questions Per Day"
+          },
+          "free_questions_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Questions Left"
+          },
+          "site_limit_reached": {
+            "type": "boolean",
+            "title": "Site Limit Reached"
+          },
+          "email_confirmation_required": {
+            "type": "boolean",
+            "title": "Email Confirmation Required"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "asked_today",
+          "free_questions_per_day",
+          "free_questions_left",
+          "site_limit_reached",
+          "email_confirmation_required",
+          "resets_at"
+        ],
+        "title": "AIUsageToday",
+        "description": "The user's questions to the assistant today (#37), for its page\n(#423). The day is the UTC day, as the free limit counts it."
       },
       "AnalyticsOverview": {
         "properties": {
