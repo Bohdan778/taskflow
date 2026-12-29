@@ -19,6 +19,8 @@ chat when the bot is configured (TELEGRAM_BOT_TOKEN and _USERNAME), else to
 the log, and emails (#208, app/modules/mail) over SMTP. Every
 CALENDAR_SYNC_INTERVAL it copies changed events to the users' Google
 Calendars (#39, app/modules/integrations/sync.py), when Google is configured.
+Every AI_USAGE_PURGE_INTERVAL it deletes the record of questions to the
+assistant older than AI_USAGE_RETENTION_DAYS (#37, app/modules/ai).
 Several workers with -B are safe (dispatch skips rows another one has locked,
 the sync jobs another one holds), only wasteful.
 
@@ -53,6 +55,7 @@ from app.core.config import settings
 from app.core.database import make_engine
 from app.core.log_config import configure_logging
 from app.core.request_context import request_id_var
+from app.modules.ai import service as ai_service
 from app.modules.health import service as health_service
 from app.modules.integrations import sync as calendar_sync
 from app.modules.mail import channel as mail_channel
@@ -81,6 +84,9 @@ CALENDAR_SYNC_INTERVAL = timedelta(seconds=30)
 # connected with many upcoming events holds the others up less.
 CALENDAR_SYNC_MAX_BATCHES = 4
 
+# How often the record of questions to the assistant older than
+# AI_USAGE_RETENTION_DAYS is deleted (#37).
+AI_USAGE_PURGE_INTERVAL = timedelta(hours=1)
 # How often finished and overdue tasks are archived: a user's tasks are put
 # away at most this much after their midnight.
 ARCHIVE_INTERVAL = timedelta(minutes=5)
@@ -121,6 +127,11 @@ celery_app.conf.update(
             "task": "calendar.sync",
             "schedule": CALENDAR_SYNC_INTERVAL.total_seconds(),
             "options": {"expires": CALENDAR_SYNC_INTERVAL.total_seconds()},
+        },
+        "purge-ai-usage": {
+            "task": "ai.purge_usage",
+            "schedule": AI_USAGE_PURGE_INTERVAL.total_seconds(),
+            "options": {"expires": AI_USAGE_PURGE_INTERVAL.total_seconds()},
         },
     },
 )
@@ -243,6 +254,13 @@ def archive_tasks() -> int:
     """Archive the tasks finished on an earlier day and the open ones whose
     deadline day is over, in each user's timezone; returns how many."""
     return asyncio.run(with_session(_archive))
+
+
+@celery_app.task(name="ai.purge_usage")
+def purge_ai_usage() -> int:
+    """Delete the questions to the assistant older than
+    AI_USAGE_RETENTION_DAYS (#37); returns how many."""
+    return asyncio.run(with_session(ai_service.purge_old_usage))
 
 
 @celery_app.task(name="calendar.sync")

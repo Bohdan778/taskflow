@@ -3,6 +3,7 @@ own format: every AIProvider (providers.py) takes and gives these."""
 
 import json
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Literal
 
 
@@ -78,6 +79,31 @@ Stop = Literal["end", "tools", "length", "refused"]
 class Usage:
     input_tokens: int
     output_tokens: int
+
+    def __add__(self, other: "Usage") -> "Usage":
+        return Usage(
+            self.input_tokens + other.input_tokens, self.output_tokens + other.output_tokens
+        )
+
+
+CostUnit = Literal["neurons", "usd"]
+
+
+@dataclass(frozen=True)
+class Cost:
+    """What tokens cost, estimated at the provider's price (#37)."""
+
+    amount: Decimal
+    unit: CostUnit
+
+
+def cost_per_million(usage: Usage, unit: CostUnit, per_input: str, per_output: str) -> Cost:
+    """The cost of usage at prices for a million tokens in and out."""
+    million = Decimal(1_000_000)
+    amount = (
+        usage.input_tokens * Decimal(per_input) + usage.output_tokens * Decimal(per_output)
+    ) / million
+    return Cost(amount, unit)
 
 
 @dataclass(frozen=True)

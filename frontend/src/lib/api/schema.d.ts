@@ -1548,6 +1548,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Usage
+         * @description The user's questions to the assistant today, and how many the server's
+         *     free key still answers (#37). Never the questions themselves.
+         */
+        get: operations["get_ai_usage_api_v1_ai_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1643,6 +1664,33 @@ export interface components {
             key_hint: string | null;
             /** Updated At */
             updated_at: string | null;
+        };
+        /**
+         * AIUsageToday
+         * @description The user's questions to the assistant today (#37), for its page
+         *     (#423). The day is the UTC day, as the free limit counts it.
+         */
+        AIUsageToday: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "own_key" | "server" | "none";
+            /** Asked Today */
+            asked_today: number;
+            /** Free Questions Per Day */
+            free_questions_per_day: number | null;
+            /** Free Questions Left */
+            free_questions_left: number | null;
+            /** Site Limit Reached */
+            site_limit_reached: boolean;
+            /** Email Confirmation Required */
+            email_confirmation_required: boolean;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
         };
         /**
          * AnalyticsOverview
@@ -6679,6 +6727,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_usage_api_v1_ai_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIUsageToday"];
                 };
             };
         };

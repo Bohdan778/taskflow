@@ -11,7 +11,9 @@ from app.core.errors import register_exception_handlers
 from app.core.log_config import configure_logging
 from app.core.request_context import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.core.security import make_hash_of_nobody
+from app.modules.ai import cloudflare
 from app.modules.ai.router import router as ai_router
+from app.modules.ai.router import usage_router as ai_usage_router
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
 from app.modules.canvases.router import router as canvases_router
@@ -62,6 +64,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Before the first request, so an unknown email at login takes no longer
     # than a wrong password from the start (#254).
     await make_hash_of_nobody()
+    cloudflare.warn_if_priced_as_default()
     yield
 
 
@@ -104,6 +107,7 @@ for _router in (
     integrations_router,
     canvases_router,
     ai_router,
+    ai_usage_router,
 ):
     api_v1.include_router(_router)
 app.include_router(api_v1)

@@ -15,11 +15,12 @@ from app.modules.ai.providers import (
     KeyRejected,
     ProviderUnavailable,
 )
-from app.modules.ai.schemas import AIKeyIn, AIProviderStatus
+from app.modules.ai.schemas import AIKeyIn, AIProviderStatus, AIUsageToday
 from app.modules.users.models import User
 from app.modules.users.service import SessionEnded
 
 router = APIRouter(prefix="/ai/providers", tags=["ai"])
+usage_router = APIRouter(prefix="/ai", tags=["ai"])
 
 _SAVE_ERRORS: dict[int | str, dict[str, Any]] = {
     400: {
@@ -109,3 +110,13 @@ async def delete_ai_key(
 ):
     """Forget the user's key for the provider. Nothing to forget is fine."""
     await service.delete_key(session, current_user.id, provider)
+
+
+@usage_router.get("/usage", response_model=AIUsageToday)
+async def get_ai_usage(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The user's questions to the assistant today, and how many the server's
+    free key still answers (#37). Never the questions themselves."""
+    return await service.usage_today(session, current_user)

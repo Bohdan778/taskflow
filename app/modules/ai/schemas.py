@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, SecretStr
 
@@ -24,3 +25,22 @@ class AIProviderStatus(BaseModel):
 class AIKeyIn(BaseModel):
     # SecretStr: printed or logged by mistake, it shows as **********.
     api_key: SecretStr = Field(min_length=1, max_length=API_KEY_MAX)
+
+
+class AIUsageToday(BaseModel):
+    """The user's questions to the assistant today (#37), for its page
+    (#423). The day is the UTC day, as the free limit counts it."""
+
+    # Whose key answers: the user's own, the server's free one, or none.
+    source: Literal["own_key", "server", "none"]
+    asked_today: int  # questions today, with any key
+    # The server's free key only; None with an own key or no model.
+    free_questions_per_day: int | None
+    free_questions_left: int | None
+    # The whole site spent its free budget for today: nobody gets an answer
+    # from the server's key until resets_at.
+    site_limit_reached: bool
+    # The server sends mail and the user has not confirmed their address yet:
+    # the free key answers only after that.
+    email_confirmation_required: bool
+    resets_at: datetime  # the next 00:00 UTC

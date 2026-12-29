@@ -50,8 +50,6 @@ ZONE = ZoneInfo("Europe/Kyiv")
 MODEL_CALLS_MAX = 6  # for one question
 AT_ONCE = 4  # questions
 NEURONS_MAX = 5_000  # of the 10,000 free ones a day
-# Neurons for a million tokens in and out, of CLOUDFLARE_AI_MODEL_DEFAULT.
-NEURONS_IN, NEURONS_OUT = 9_091, 27_273
 
 
 @dataclass(frozen=True)
@@ -200,8 +198,8 @@ class Answer:
 
     @property
     def neurons(self) -> float:
-        spent = self.usage.input_tokens * NEURONS_IN + self.usage.output_tokens * NEURONS_OUT
-        return spent / 1_000_000
+        # At the default model's price, as the server's limits count (#37).
+        return float(CloudflareProvider().cost(self.usage).amount)
 
 
 async def ask(
