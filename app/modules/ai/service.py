@@ -284,7 +284,7 @@ async def free_neurons_today(session: AsyncSession, since: datetime) -> float:
 
 
 def needs_confirmed_email(user: User) -> bool:
-    return settings.SMTP_HOST is not None and user.email_verified_at is None
+    return settings.mail_enabled and user.email_verified_at is None
 
 
 async def start_question(
