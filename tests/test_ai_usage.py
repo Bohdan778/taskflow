@@ -20,6 +20,7 @@ from app.modules.ai.models import AIUsage
 from app.modules.ai.providers import AnthropicProvider
 from app.modules.ai.service import ChosenModel
 from app.modules.users.models import User
+from tests.anthropic_fake import GOOD_KEY
 
 
 @pytest.fixture
@@ -333,3 +334,89 @@ async def test_the_purge_task_commits(user, db_engine):
     assert await asyncio.to_thread(worker.purge_ai_usage) == 1
     async with sessions() as session:
         assert await _rows(session) == []
+
+
+# --- GET /api/v1/ai/usage (shown by #423) -------------------------------------
+
+
+async def test_usage_with_the_server_key(client, user, other_user, cloudflare_fake, db_session):
+    now = datetime.now(UTC)
+    await _ask(db_session, user["id"], now=now)
+    await _ask(db_session, user["id"], now=now)
+    await _ask(db_session, other_user["id"], now=now)
+    await _ask(db_session, user["id"], now=now - timedelta(days=1))
+
+    r = await client.get("/api/v1/ai/usage", headers=user["headers"])
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    _, tomorrow = service.day_bounds(now)
+    assert datetime.fromisoformat(body.pop("resets_at")) == tomorrow
+    assert body == {
+        "source": "server",
+        "asked_today": 2,
+        "free_questions_per_day": settings.AI_FREE_QUESTIONS_PER_DAY,
+        "free_questions_left": settings.AI_FREE_QUESTIONS_PER_DAY - 2,
+        "site_limit_reached": False,
+        "email_confirmation_required": False,
+    }
+
+
+async def test_usage_when_the_site_spent_its_budget(
+    client, user, other_user, cloudflare_fake, db_session
+):
+    await _spent(
+        db_session, other_user["id"], settings.AI_FREE_NEURONS_PER_DAY, now=datetime.now(UTC)
+    )
+
+    body = (await client.get("/api/v1/ai/usage", headers=user["headers"])).json()
+
+    assert body["site_limit_reached"] is True
+    assert body["free_questions_left"] == settings.AI_FREE_QUESTIONS_PER_DAY
+
+
+async def test_usage_left_never_goes_below_zero(
+    client, user, cloudflare_fake, db_session, monkeypatch
+):
+    for _ in range(3):
+        await _ask(db_session, user["id"], now=datetime.now(UTC))
+    monkeypatch.setattr(settings, "AI_FREE_QUESTIONS_PER_DAY", 2)
+
+    body = (await client.get("/api/v1/ai/usage", headers=user["headers"])).json()
+
+    assert (body["asked_today"], body["free_questions_left"]) == (3, 0)
+
+
+async def test_usage_with_an_own_key(client, user, anthropic_fake, cloudflare_fake, db_session):
+    r = await client.put(
+        "/api/v1/ai/providers/anthropic", headers=user["headers"], json={"api_key": GOOD_KEY}
+    )
+    assert r.status_code == 200, r.text
+    await _ask(db_session, user["id"], _own(), now=datetime.now(UTC))
+
+    body = (await client.get("/api/v1/ai/usage", headers=user["headers"])).json()
+
+    assert body["source"] == "own_key"
+    assert body["asked_today"] == 1
+    # Their own key has no daily limit of the server.
+    assert body["free_questions_per_day"] is None and body["free_questions_left"] is None
+    assert body["email_confirmation_required"] is False
+
+
+async def test_usage_with_no_model(client, user):
+    body = (await client.get("/api/v1/ai/usage", headers=user["headers"])).json()
+
+    assert body["source"] == "none"
+    assert body["free_questions_left"] is None
+
+
+async def test_usage_says_the_email_needs_confirming(client, user, cloudflare_fake, monkeypatch):
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.com")
+
+    body = (await client.get("/api/v1/ai/usage", headers=user["headers"])).json()
+
+    assert body["email_confirmation_required"] is True
+
+
+async def test_usage_needs_a_login(client):
+    assert (await client.get("/api/v1/ai/usage")).status_code == 401

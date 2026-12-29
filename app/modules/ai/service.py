@@ -17,6 +17,7 @@ import enum
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
+from typing import Literal
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -370,3 +371,55 @@ async def purge_old_usage(session: AsyncSession, *, now: datetime | None = None)
             settings.AI_USAGE_RETENTION_DAYS,
         )
     return deleted
+
+
+ModelSource = Literal["own_key", "server", "none"]
+
+
+@dataclass(frozen=True)
+class UsageToday:
+    """What the assistant's page shows (#423) of the user's questions today.
+    The free_* fields are None unless the server's key answers the user."""
+
+    source: ModelSource
+    asked_today: int
+    free_questions_per_day: int | None
+    free_questions_left: int | None
+    site_limit_reached: bool
+    email_confirmation_required: bool
+    resets_at: datetime
+
+
+async def usage_today(
+    session: AsyncSession, user: User, *, now: datetime | None = None
+) -> UsageToday:
+    """The user's questions of the UTC day, and what they may still ask. Whose
+    key answers is told as choose_model decides it, without decrypting a key."""
+    start, resets_at = day_bounds(_now(now))
+    if await list_configs(session, user.id):
+        source: ModelSource = "own_key"
+    elif settings.CLOUDFLARE_AI_TOKEN is not None and cloudflare.configured():
+        source = "server"
+    else:
+        source = "none"
+    asked = await session.scalar(
+        select(func.count())
+        .select_from(AIUsage)
+        .where(AIUsage.user_id == user.id, AIUsage.created_at >= start)
+    )
+    per_day = left = None
+    site_reached = False
+    if source == "server":
+        per_day = settings.AI_FREE_QUESTIONS_PER_DAY
+        left = max(0, per_day - await free_questions_today(session, user.id, start))
+        spent = await free_neurons_today(session, start)
+        site_reached = spent + settings.AI_NEURONS_PER_QUESTION > settings.AI_FREE_NEURONS_PER_DAY
+    return UsageToday(
+        source=source,
+        asked_today=asked or 0,
+        free_questions_per_day=per_day,
+        free_questions_left=left,
+        site_limit_reached=site_reached,
+        email_confirmation_required=source == "server" and needs_confirmed_email(user),
+        resets_at=resets_at,
+    )
