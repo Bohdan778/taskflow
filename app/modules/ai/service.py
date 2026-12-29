@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -206,8 +206,9 @@ async def choose_model(session: AsyncSession, user_id: int) -> ChosenModel:
 # row are made under one advisory lock and committed together, so questions
 # asked at once are counted one after another.
 
-# pg_advisory_xact_lock key of the free limits: one budget, one lock.
-_FREE_LIMITS_LOCK = 0x41_49_37_00  # "AI", #37
+# Advisory lock class id of the free limits: one budget for the site, so one
+# lock, pg_advisory_xact_lock(FREE_LIMITS_LOCK, 0).
+FREE_LIMITS_LOCK = 37
 
 
 class UsageOutcome(enum.StrEnum):
@@ -303,9 +304,7 @@ async def start_question(
         if needs_confirmed_email(user):
             await session.commit()
             raise EmailNotConfirmed
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"), {"key": _FREE_LIMITS_LOCK}
-        )
+        await session.execute(select(func.pg_advisory_xact_lock(FREE_LIMITS_LOCK, 0)))
         start, resets_at = day_bounds(now)
         if (
             await free_questions_today(session, user_id, start)
