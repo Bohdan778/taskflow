@@ -3,13 +3,14 @@ how much the server's free Cloudflare account answers in a day."""
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app import worker
 from app.core import rate_limit
 from app.core.config import settings
 from app.modules.ai import service
@@ -301,3 +302,34 @@ async def test_questions_have_a_rate_limit_per_user(monkeypatch):
     await rate_limit.hit((rule, "2"))  # another user's count
     with pytest.raises(rate_limit.RateLimited):
         await rate_limit.hit((rule, "1"))
+
+
+# --- how long the record is kept --------------------------------------------
+
+
+async def test_old_questions_are_deleted(user, db_session):
+    days = settings.AI_USAGE_RETENTION_DAYS
+    await _spent(db_session, user["id"], 1, now=NOON - timedelta(days=days, seconds=1))
+    await _spent(db_session, user["id"], 2, now=NOON - timedelta(days=days - 1))
+
+    assert await service.purge_old_usage(db_session, now=NOON) == 1
+    [kept] = await _rows(db_session)
+    assert kept.estimated_cost == 2
+
+
+def test_beat_deletes_old_questions():
+    entry = worker.celery_app.conf.beat_schedule["purge-ai-usage"]
+    assert entry["task"] == "ai.purge_usage"
+    assert entry["schedule"] == worker.AI_USAGE_PURGE_INTERVAL.total_seconds()
+    assert "ai.purge_usage" in worker.celery_app.tasks
+
+
+async def test_the_purge_task_commits(user, db_engine):
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with sessions() as session:
+        await _spent(session, user["id"], 1, now=datetime(2000, 1, 1, tzinfo=UTC))
+
+    # A task starts its own event loop: run it in a thread.
+    assert await asyncio.to_thread(worker.purge_ai_usage) == 1
+    async with sessions() as session:
+        assert await _rows(session) == []

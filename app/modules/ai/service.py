@@ -354,3 +354,19 @@ async def finish_question(
         usage.input_tokens,
         usage.output_tokens,
     )
+
+
+async def purge_old_usage(session: AsyncSession, *, now: datetime | None = None) -> int:
+    """Delete the questions older than AI_USAGE_RETENTION_DAYS; returns how
+    many. Commits."""
+    before = _now(now) - timedelta(days=settings.AI_USAGE_RETENTION_DAYS)
+    result = await session.execute(delete(AIUsage).where(AIUsage.created_at < before))
+    await session.commit()
+    deleted: int = result.rowcount  # type: ignore[attr-defined]
+    if deleted:
+        logger.info(
+            "AI usage: %s questions older than %s days deleted",
+            deleted,
+            settings.AI_USAGE_RETENTION_DAYS,
+        )
+    return deleted
