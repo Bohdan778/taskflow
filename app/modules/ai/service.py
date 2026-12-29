@@ -1,4 +1,5 @@
-"""The users' own keys for AI providers (#33, BYOK).
+"""The users' own keys for AI providers (#33, BYOK), and whose key answers a
+user (#422, choose_model).
 
 A key is checked with its provider before it is saved, so a typo shows in
 Settings and not on the first chat (#36). It is stored encrypted with
@@ -12,6 +13,7 @@ characters, and nothing here logs it. get_api_key is for the server's own
 calls to the provider (#36)."""
 
 import logging
+from dataclasses import dataclass, field
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -19,8 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.encryption import DecryptionError, decrypt, encrypt
+from app.modules.ai import cloudflare
 from app.modules.ai.models import KEY_HINT_LENGTH, AIProviderConfig
-from app.modules.ai.providers import AIProviderName, get_provider
+from app.modules.ai.providers import AIProvider, AIProviderName, get_provider
 from app.modules.users import service as user_service
 
 logger = logging.getLogger(__name__)
@@ -37,6 +40,21 @@ class MalformedKey(ValueError):
 class KeyUnreadable(Exception):
     """The saved key does not decrypt: CREDENTIALS_ENCRYPTION_KEY changed
     since it was saved, or the row was tampered with. The user saves it again."""
+
+
+class NoModelAvailable(Exception):
+    """Nobody can answer this user: they saved no key, and this server has no
+    Cloudflare account (CLOUDFLARE_*)."""
+
+
+@dataclass(frozen=True)
+class ChosenModel:
+    """Who answers a user, and the key to pass to provider.chat. own_key: the
+    user pays for it; otherwise it is the server's, one limit for everyone."""
+
+    provider: AIProvider
+    api_key: str = field(repr=False)
+    own_key: bool
 
 
 def keys_available() -> bool:
@@ -149,3 +167,19 @@ async def get_api_key(session: AsyncSession, user_id: int, provider: AIProviderN
     if not text.startswith(prefix):
         raise KeyUnreadable
     return text[len(prefix) :]
+
+
+async def choose_model(session: AsyncSession, user_id: int) -> ChosenModel:
+    """The user's own key if they saved one, else the server's Cloudflare
+    account. Raises NoModelAvailable, or KeyUnreadable for a saved key that
+    does not decrypt: by saving it the user chose who gets their data, so the
+    server's account does not step in without a word. For the same reason a
+    caller must not turn to it when the user's own key is refused."""
+    for name in AIProviderName:
+        api_key = await get_api_key(session, user_id, name)
+        if api_key is not None:
+            return ChosenModel(get_provider(name), api_key, own_key=True)
+    token = settings.CLOUDFLARE_AI_TOKEN
+    if token is None or not cloudflare.configured():
+        raise NoModelAvailable
+    return ChosenModel(cloudflare.CloudflareProvider(), token, own_key=False)

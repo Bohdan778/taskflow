@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.ai.chat import ToolSpec
 from app.modules.analytics import service as analytics_service
 from app.modules.analytics.schemas import Day, PeriodQuery
 from app.modules.projects import service as project_service
@@ -44,15 +45,6 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 DESCRIPTION_MAX = 200
 CHOICES_MAX = 10  # values in a list argument
 PROBLEMS_MAX = 5  # wrong arguments explained at once
-
-
-@dataclass(frozen=True)
-class ToolSpec:
-    """A tool as the model sees it; input_schema is a JSON Schema."""
-
-    name: str
-    description: str
-    input_schema: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -330,7 +322,9 @@ TOOLS: dict[str, Tool] = {
     ),
     "get_analytics": Tool(
         "Totals for a period: tasks created and completed, minutes of events by project, habits "
-        "and their streaks. overdue counts the tasks that were not done by their deadline, even "
+        "and their streaks. The minutes also count events still ahead: until the period is over "
+        "they are planned time, not time spent; for time spent so far, end the period today. "
+        "overdue counts the tasks that were not done by their deadline, even "
         "if done since: for what is overdue now, compare due_at in get_tasks with the time now. "
         "completion_rate is the share of the tasks created in the period that were completed in "
         "it. Give either period, the week, month or year that contains date "
