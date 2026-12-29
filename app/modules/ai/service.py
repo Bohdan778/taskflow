@@ -287,7 +287,8 @@ async def start_question(
     """Record a question before its model is asked; returns the row's id for
     finish_question. For the server's key, first check its limits: raises
     EmailNotConfirmed, DailyLimitReached or SiteLimitReached, and records
-    nothing then. Commits, so that no transaction waits for the model."""
+    nothing then. Ends the caller's transaction either way (a commit, or a
+    rollback when refused), so that no transaction waits for the model."""
     now = _now(now)
     user_id = user.id  # a rollback below expires the object
     cost = chosen.provider.cost(Usage(0, 0))
