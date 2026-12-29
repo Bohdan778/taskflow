@@ -255,6 +255,26 @@ async def test_unconfirmed_email_waits_when_the_server_sends_mail(user, db_sessi
     await _ask(db_session, user["id"])
 
 
+async def test_a_refusal_leaves_the_callers_objects_usable(user, db_session, monkeypatch):
+    # The chat's route still reads current_user after a refusal, to answer it.
+    found = await _user(db_session, user["id"])
+    monkeypatch.setattr(settings, "AI_FREE_QUESTIONS_PER_DAY", 0)
+    with pytest.raises(service.DailyLimitReached):
+        await service.start_question(db_session, found, _server(), now=NOON)
+    assert found.email == user["email"]
+
+    monkeypatch.setattr(settings, "AI_FREE_NEURONS_PER_DAY", 0)
+    monkeypatch.setattr(settings, "AI_FREE_QUESTIONS_PER_DAY", 5)
+    with pytest.raises(service.SiteLimitReached):
+        await service.start_question(db_session, found, _server(), now=NOON)
+    assert found.email == user["email"]
+
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.com")
+    with pytest.raises(service.EmailNotConfirmed):
+        await service.start_question(db_session, found, _server(), now=NOON)
+    assert not db_session.in_transaction()
+
+
 async def test_without_mail_nobody_could_confirm(user, db_session):
     assert settings.SMTP_HOST is None
     await _ask(db_session, user["id"])

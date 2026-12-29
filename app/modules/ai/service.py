@@ -287,13 +287,15 @@ async def start_question(
     """Record a question before its model is asked; returns the row's id for
     finish_question. For the server's key, first check its limits: raises
     EmailNotConfirmed, DailyLimitReached or SiteLimitReached, and records
-    nothing then. Ends the caller's transaction either way (a commit, or a
-    rollback when refused), so that no transaction waits for the model."""
+    nothing then. Commits either way, so that no transaction waits for the
+    model, and a refusal leaves the caller's objects (current_user) as they
+    were: a rollback would expire them."""
     now = _now(now)
-    user_id = user.id  # a rollback below expires the object
+    user_id = user.id
     cost = chosen.provider.cost(Usage(0, 0))
     if not chosen.own_key:
         if needs_confirmed_email(user):
+            await session.commit()
             raise EmailNotConfirmed
         await session.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": _FREE_LIMITS_LOCK}
@@ -303,12 +305,12 @@ async def start_question(
             await free_questions_today(session, user_id, start)
             >= settings.AI_FREE_QUESTIONS_PER_DAY
         ):
-            await session.rollback()
+            await session.commit()  # nothing written; the lock goes
             logger.info("AI question of user %s refused: daily limit", user_id)
             raise DailyLimitReached(resets_at)
         reserve = settings.AI_NEURONS_PER_QUESTION
         if await free_neurons_today(session, start) + reserve > settings.AI_FREE_NEURONS_PER_DAY:
-            await session.rollback()
+            await session.commit()
             logger.warning("AI question of user %s refused: the site's budget is spent", user_id)
             raise SiteLimitReached(resets_at)
         cost = Cost(cost.amount + reserve, cost.unit)
