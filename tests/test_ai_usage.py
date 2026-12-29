@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core import rate_limit
 from app.core.config import settings
 from app.modules.ai import service
 from app.modules.ai.chat import Usage
@@ -283,3 +284,20 @@ async def test_no_text_in_the_logs(user, db_session, caplog):
     for record in caplog.records:
         if record.name.startswith("app.modules.ai"):
             assert "server-token" not in record.getMessage()
+
+
+# --- the rate limit of questions, both keys ---------------------------------
+
+
+async def test_questions_have_a_rate_limit_per_user(monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_AI_CHAT_PER_USER", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_AI_CHAT_WINDOW_MINUTES", 10)
+    rule = rate_limit.ai_chat_per_user()
+    assert rule.window_seconds == 600
+
+    await rate_limit.hit((rule, "1"))
+    await rate_limit.hit((rule, "1"))
+    await rate_limit.hit((rule, "2"))  # another user's count
+    with pytest.raises(rate_limit.RateLimited):
+        await rate_limit.hit((rule, "1"))

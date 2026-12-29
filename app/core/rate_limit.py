@@ -117,6 +117,16 @@ def ai_key_per_user() -> Rule:
     )
 
 
+def ai_chat_per_user() -> Rule:
+    """Questions to the assistant (#37), with either key: each asks a model.
+    The chat's route (#36) counts it before start_question."""
+    return Rule(
+        "ai-chat-user",
+        settings.RATE_LIMIT_AI_CHAT_PER_USER,
+        settings.RATE_LIMIT_AI_CHAT_WINDOW_MINUTES * 60,
+    )
+
+
 def password_change_per_user() -> Rule:
     return Rule(
         "password-change-user",
