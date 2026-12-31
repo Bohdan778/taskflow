@@ -157,6 +157,14 @@ def test_copy_that_fails_leaves_the_old_one_and_does_the_rest(run):
     assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-7-alpine"]
 
 
+def test_copy_without_images_is_an_error(run):
+    # The list was moved or is empty: a green run would hide it.
+    done, calls = run("copy.sh")
+    assert done.returncode == 1
+    assert "::error" in done.stdout
+    assert calls == []
+
+
 def test_pull_takes_the_copy_under_its_docker_hub_name(run):
     done, calls = run("pull.sh", "postgres:16", "redis:7-alpine")
     assert done.returncode == 0, done.stderr
