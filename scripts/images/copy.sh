@@ -30,6 +30,11 @@ publish() { # IMAGE: $from under its name in GHCR
     docker push "$to"
 }
 
+if [ "$#" -eq 0 ]; then
+  echo "::error::No images to copy: is scripts/images/base.txt there?"
+  exit 1
+fi
+
 for image in "$@"; do
   if fetch "$image" && publish "$image"; then
     echo "::notice::$image is copied from $from"
