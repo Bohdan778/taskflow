@@ -30,8 +30,10 @@ on:
     - cron: "0 5 * * 1"
   workflow_dispatch:
 
+# By branch: GitHub keeps one waiting run in a group and cancels the others, so
+# in a common group a branch could stay without its copy.
 concurrency:
-  group: ci-images
+  group: ci-images-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
