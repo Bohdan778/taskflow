@@ -67,6 +67,32 @@ def test_images_pulled_by_name_are_copied():
     assert pulled == _copied()
 
 
+def _jobs(path: Path) -> dict[str, str]:
+    """The text of each job of a workflow, without comments."""
+    text = re.sub(r"^\s*#.*$", "", _text(path), flags=re.M).partition("\njobs:\n")[2]
+    parts = re.split(r"^  ([\w-]+):$", text, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_each_job_pulls_the_images_it_builds_from_and_runs():
+    # A job that forgets one takes it from Docker Hub, and nothing says so.
+    pulled = {}
+    for path in WORKFLOWS:
+        for job, text in _jobs(path).items():
+            if re.search(r"docker build|docker compose up", text):
+                args = " ".join(re.findall(r"scripts/images/pull\.sh (.+)$", text, re.M))
+                pulled[path.name, job] = {image.partition(":")[0] for image in args.split()}
+    backend, frontend = {"python"}, {"node", "nginx"}
+    assert pulled == {
+        ("ci.yml", "backend-image"): backend,
+        ("ci.yml", "frontend-image"): frontend,
+        ("ci.yml", "worker-compose"): backend | {"postgres", "redis"},
+        ("ci.yml", "prod-compose"): backend | frontend | {"postgres", "redis", "caddy"},
+        ("images.yml", "backend"): backend,
+        ("images.yml", "frontend"): frontend,
+    }
+
+
 # --- The scripts ------------------------------------------------------------------
 
 
