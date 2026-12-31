@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 SCRIPTS = ROOT / "scripts" / "images"
 COPIES = "ghcr.io/bohdan778/taskflow-ci-images"
 ECR = "public.ecr.aws/docker/library"
@@ -42,6 +43,28 @@ def test_every_image_of_compose_and_the_dockerfiles_is_copied():
     assert {"postgres:16", "python:3.11-slim", "caddy:2.11-alpine"} <= used  # they were found
     # Mailpit is for local work (--profile mail): CI has scripts/mail_sink.py.
     assert {image for image in used if not image.startswith("axllent/mailpit:")} == _copied()
+
+
+def test_workflows_name_no_other_registry():
+    for path in WORKFLOWS:
+        # Not the comments: they may explain a registry or a command.
+        text = re.sub(r"^\s*#.*$", "", _text(path), flags=re.M)
+        assert "public.ecr.aws" not in text, path.name
+        assert "docker pull" not in text, path.name  # scripts/images/pull.sh does it
+
+
+def test_service_images_are_copies_that_exist():
+    services = re.findall(r"^\s+image: (\S+)$", _text(ROOT / ".github/workflows/ci.yml"), re.M)
+    assert len(services) == 3  # postgres of tests and e2e, redis of e2e
+    assert set(services) <= {f"{COPIES}:{image.replace(':', '-')}" for image in _copied()}
+
+
+def test_images_pulled_by_name_are_copied():
+    pulled = set()
+    for path in WORKFLOWS:
+        for args in re.findall(r"scripts/images/pull\.sh (.+)$", _text(path), re.M):
+            pulled |= set(args.split())
+    assert pulled == _copied()
 
 
 # --- The scripts ------------------------------------------------------------------
