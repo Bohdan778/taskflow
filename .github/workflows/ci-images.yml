@@ -1,0 +1,59 @@
+# Copies of the official images that CI uses (#426), in one GHCR package of
+# this repository: ghcr.io/bohdan778/taskflow-ci-images:postgres-16 and so on.
+# Public registries limit pulls by IP address, and GitHub's runners share
+# theirs with other projects, so CI failed before it reached our code.
+#
+# Every Monday it takes the newest image of each tag, with its security fixes.
+# A change of the list (scripts/images/base.txt) or of the script runs it on
+# any branch, so the copy of a new version is there before the pull request is
+# merged. By hand: gh workflow run ci-images.yml
+#
+# If a registry refuses, the copy in GHCR stays as it was and this run is red;
+# CI itself goes on. GitHub switches the schedule off after 60 days without a
+# commit: run it by hand then.
+#
+# The package has to be public (its settings on GitHub, once): the postgres
+# and redis services of ci.yml pull it without logging in, also in pull
+# requests from forks.
+name: CI images
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - .github/workflows/ci-images.yml
+      - scripts/images/base.txt
+      - scripts/images/copy.sh
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    # Not in a fork: the package is this repository's.
+    if: github.repository == 'Bohdan778/taskflow'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # No git access after this: the job's token (packages: write) stays
+          # off the disk.
+          persist-credentials: false
+      - name: Log in to GHCR
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy the images
+        # The list is words without spaces, one a line.
+        run: sh scripts/images/copy.sh $(grep -v '^#' scripts/images/base.txt)

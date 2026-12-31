@@ -71,13 +71,10 @@ jobs:
         env:
           # tags.sh reads where main is now.
           GH_TOKEN: ${{ github.token }}
-      # Docker Hub refuses anonymous pulls from shared runners with 429
-      # (#317): the same official image from ECR Public, under its Docker Hub
-      # name, so the build finds it locally.
-      - name: Pull the base image from ECR Public
-        run: |
-          docker pull public.ecr.aws/docker/library/python:3.11-slim
-          docker tag public.ecr.aws/docker/library/python:3.11-slim python:3.11-slim
+      # Our copy of the official image (ci-images.yml, #426), under its Docker
+      # Hub name, so the build finds it locally.
+      - name: Pull the base image
+        run: sh scripts/images/pull.sh python:3.11-slim
       - name: Build the image
         run: >-
           docker build --platform linux/amd64
@@ -142,14 +139,10 @@ jobs:
           echo "Frontend API address: https://$DOMAIN"
           echo "build=true" >> "$GITHUB_OUTPUT"
           echo "api_url=https://$DOMAIN" >> "$GITHUB_OUTPUT"
-      # The same ECR Public mirror as above (#317).
-      - name: Pull base images from ECR Public
+      # The same copies as above (#426).
+      - name: Pull base images
         if: steps.domain.outputs.build == 'true'
-        run: |
-          for image in node:24-alpine nginx:1.29-alpine; do
-            docker pull "public.ecr.aws/docker/library/$image"
-            docker tag "public.ecr.aws/docker/library/$image" "$image"
-          done
+        run: sh scripts/images/pull.sh node:24-alpine nginx:1.29-alpine
       - name: Build the image
         if: steps.domain.outputs.build == 'true'
         run: >-
