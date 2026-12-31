@@ -99,7 +99,8 @@ def test_each_job_pulls_the_images_it_builds_from_and_runs():
 @pytest.fixture
 def run(tmp_path):
     """Run a script with a stand-in for docker that writes down its calls and
-    fails to pull any reference that contains a word of `refused`."""
+    fails to pull any reference that contains a word of `refused`. GHCR has the
+    copies that contain a word of `existing`."""
     sh = shutil.which("sh")
     if sh is None:
         pytest.skip("no sh here")
@@ -110,18 +111,21 @@ def run(tmp_path):
         "#!/bin/sh\n"
         'echo "$*" >> "$CALLS"\n'
         'for word in $REFUSED; do case "$*" in pull*"$word"*) exit 1;; esac; done\n'
-        "exit 0\n",
+        'case "$*" in "manifest inspect "*) ;; *) exit 0;; esac\n'
+        'for word in $EXISTING; do case "$*" in *"$word"*) exit 0;; esac; done\n'
+        "exit 1\n",
         encoding="utf-8",
         newline="\n",
     )
     fake.chmod(0o755)
 
-    def run(script: str, *images: str, refused: str = ""):
+    def run(script: str, *images: str, refused: str = "", existing: str = ""):
         log.write_text("")
         env = os.environ | {
             "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
             "CALLS": log.as_posix(),
             "REFUSED": refused,
+            "EXISTING": existing,
         }
         done = subprocess.run(
             [sh, (SCRIPTS / script).as_posix(), *images],
@@ -157,9 +161,26 @@ def test_copy_that_fails_leaves_the_old_one_and_does_the_rest(run):
     assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-7-alpine"]
 
 
-def test_copy_without_images_is_an_error(run):
+def test_copy_of_the_missing_leaves_the_copies_that_exist(run):
+    # A branch: main's CI and the production images use the existing copies.
+    done, calls = run(
+        "copy.sh", "--missing", "postgres:16", "redis:8-alpine", existing="postgres-16"
+    )
+    assert done.returncode == 0, done.stderr
+    assert not any(call.startswith("pull") and "postgres" in call for call in calls)
+    assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-8-alpine"]
+
+
+def test_only_main_replaces_the_copies_that_exist():
+    text = _text(ROOT / ".github/workflows/ci-images.yml")
+    assert "MISSING: ${{ github.ref != 'refs/heads/main' && '--missing' || '' }}" in text
+    assert "scripts/images/copy.sh $MISSING " in text
+
+
+@pytest.mark.parametrize("option", [(), ("--missing",)])
+def test_copy_without_images_is_an_error(run, option):
     # The list was moved or is empty: a green run would hide it.
-    done, calls = run("copy.sh")
+    done, calls = run("copy.sh", *option)
     assert done.returncode == 1
     assert "::error" in done.stdout
     assert calls == []
