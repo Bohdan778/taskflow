@@ -53,7 +53,7 @@ for image in "$@"; do
   elif fetch "$image" && publish "$image"; then
     echo "::notice::$image is copied from $from"
   else
-    echo "::error::$image is not copied; CI goes on with the copy it had"
+    echo "::error::$image is not copied; if it had a copy, CI goes on with that one"
     failed=1
   fi
 done
