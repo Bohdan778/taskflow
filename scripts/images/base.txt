@@ -1,0 +1,9 @@
+# Official images that CI copies to GHCR (#426), by their Docker Hub names:
+# all that docker-compose*.yml and the Dockerfiles use, except Mailpit, which
+# CI does not start. tests/test_ci_images.py keeps the list complete.
+caddy:2.11-alpine
+nginx:1.29-alpine
+node:24-alpine
+postgres:16
+python:3.11-slim
+redis:7-alpine

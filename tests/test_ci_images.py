@@ -1,0 +1,133 @@
+"""The base images of CI (#426) come from this repository's own copies in
+GHCR: public registries limit pulls by IP address, and GitHub's runners share
+theirs with other projects. These tests keep the list of copies complete and
+run the scripts against a stand-in for docker."""
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts" / "images"
+COPIES = "ghcr.io/bohdan778/taskflow-ci-images"
+ECR = "public.ecr.aws/docker/library"
+HUB = "docker.io/library"
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _copied() -> set[str]:
+    lines = _text(SCRIPTS / "base.txt").splitlines()
+    return {line for line in lines if line and not line.startswith("#")}
+
+
+def _used() -> set[str]:
+    """The images that docker-compose*.yml and the Dockerfiles name."""
+    found = set()
+    for path in ROOT.glob("docker-compose*.yml"):
+        found |= set(re.findall(r"^\s+image: ([a-z][\w./-]*:[\w.-]+)$", _text(path), re.M))
+    for path in (ROOT / "Dockerfile", ROOT / "frontend" / "Dockerfile"):
+        found |= set(re.findall(r"^FROM (?:--\S+ )*([\w./-]+:[\w.-]+)", _text(path), re.M))
+    return found
+
+
+def test_every_image_of_compose_and_the_dockerfiles_is_copied():
+    used = _used()
+    assert {"postgres:16", "python:3.11-slim", "caddy:2.11-alpine"} <= used  # they were found
+    # Mailpit is for local work (--profile mail): CI has scripts/mail_sink.py.
+    assert {image for image in used if not image.startswith("axllent/mailpit:")} == _copied()
+
+
+# --- The scripts ------------------------------------------------------------------
+
+
+@pytest.fixture
+def run(tmp_path):
+    """Run a script with a stand-in for docker that writes down its calls and
+    fails to pull any reference that contains a word of `refused`."""
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.skip("no sh here")
+    log = tmp_path / "calls"
+    fake = tmp_path / "bin" / "docker"
+    fake.parent.mkdir()
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> "$CALLS"\n'
+        'for word in $REFUSED; do case "$*" in pull*"$word"*) exit 1;; esac; done\n'
+        "exit 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake.chmod(0o755)
+
+    def run(script: str, *images: str, refused: str = ""):
+        log.write_text("")
+        env = os.environ | {
+            "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
+            "CALLS": log.as_posix(),
+            "REFUSED": refused,
+        }
+        done = subprocess.run(
+            [sh, (SCRIPTS / script).as_posix(), *images],
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        return done, log.read_text().splitlines()
+
+    return run
+
+
+def test_copy_takes_the_image_from_ecr_and_pushes_it(run):
+    done, calls = run("copy.sh", "postgres:16")
+    assert done.returncode == 0, done.stderr
+    assert calls[0] == f"pull --platform linux/amd64 {ECR}/postgres:16"
+    assert calls[-1] == f"push {COPIES}:postgres-16"
+    assert not any(HUB in call for call in calls)
+
+
+def test_copy_falls_back_to_docker_hub(run):
+    done, calls = run("copy.sh", "postgres:16", refused="public.ecr.aws")
+    assert done.returncode == 0, done.stderr
+    assert any(call.startswith("pull") and f"{HUB}/postgres:16" in call for call in calls)
+    assert f"push {COPIES}:postgres-16" in calls
+
+
+def test_copy_that_fails_leaves_the_old_one_and_does_the_rest(run):
+    done, calls = run("copy.sh", "postgres:16", "redis:7-alpine", refused="postgres")
+    assert done.returncode == 1  # someone has to see it
+    assert "::error" in done.stdout and "postgres:16" in done.stdout
+    assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-7-alpine"]
+
+
+def test_pull_takes_the_copy_under_its_docker_hub_name(run):
+    done, calls = run("pull.sh", "postgres:16", "redis:7-alpine")
+    assert done.returncode == 0, done.stderr
+    assert calls == [
+        f"pull {COPIES}:postgres-16",
+        f"tag {COPIES}:postgres-16 postgres:16",
+        f"pull {COPIES}:redis-7-alpine",
+        f"tag {COPIES}:redis-7-alpine redis:7-alpine",
+    ]
+
+
+def test_pull_goes_to_ecr_for_an_image_without_a_copy(run):
+    # A pull request that changes a version, or one from a fork.
+    done, calls = run("pull.sh", "postgres:17", refused="ghcr.io")
+    assert done.returncode == 0, done.stderr
+    assert "::warning" in done.stdout
+    assert calls[-2:] == [f"pull {ECR}/postgres:17", f"tag {ECR}/postgres:17 postgres:17"]
+
+
+def test_pull_fails_when_no_registry_has_the_image(run):
+    done, calls = run("pull.sh", "postgres:16", "redis:7-alpine", refused="postgres")
+    assert done.returncode != 0
+    assert not any("redis" in call for call in calls)
