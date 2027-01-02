@@ -100,7 +100,8 @@ def test_each_job_pulls_the_images_it_builds_from_and_runs():
 def run(tmp_path):
     """Run a script with a stand-in for docker that writes down its calls and
     fails to pull any reference that contains a word of `refused`. GHCR has the
-    copies that contain a word of `existing`."""
+    copies that contain a word of `existing`; asked about another, it says
+    `answer`."""
     sh = shutil.which("sh")
     if sh is None:
         pytest.skip("no sh here")
@@ -113,19 +114,27 @@ def run(tmp_path):
         'for word in $REFUSED; do case "$*" in pull*"$word"*) exit 1;; esac; done\n'
         'case "$*" in "manifest inspect "*) ;; *) exit 0;; esac\n'
         'for word in $EXISTING; do case "$*" in *"$word"*) exit 0;; esac; done\n'
+        'echo "$ANSWER" >&2\n'
         "exit 1\n",
         encoding="utf-8",
         newline="\n",
     )
     fake.chmod(0o755)
 
-    def run(script: str, *images: str, refused: str = "", existing: str = ""):
+    def run(
+        script: str,
+        *images: str,
+        refused: str = "",
+        existing: str = "",
+        answer: str = "manifest unknown",  # what docker says of a tag that GHCR does not have
+    ):
         log.write_text("")
         env = os.environ | {
             "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
             "CALLS": log.as_posix(),
             "REFUSED": refused,
             "EXISTING": existing,
+            "ANSWER": answer,
         }
         done = subprocess.run(
             [sh, (SCRIPTS / script).as_posix(), *images],
@@ -169,6 +178,14 @@ def test_copy_of_the_missing_leaves_the_copies_that_exist(run):
     assert done.returncode == 0, done.stderr
     assert not any(call.startswith("pull") and "postgres" in call for call in calls)
     assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-8-alpine"]
+
+
+def test_copy_of_the_missing_pushes_nothing_when_ghcr_does_not_answer(run):
+    # The copy may be there: a branch would replace it.
+    done, calls = run("copy.sh", "--missing", "postgres:16", answer="503 Service Unavailable")
+    assert done.returncode == 1
+    assert "::error" in done.stdout and "503 Service Unavailable" in done.stdout
+    assert not any(call.startswith(("pull", "push")) for call in calls)
 
 
 def test_only_main_replaces_the_copies_that_exist():

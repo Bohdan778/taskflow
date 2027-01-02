@@ -48,9 +48,21 @@ if [ "$#" -eq 0 ]; then
 fi
 
 for image in "$@"; do
-  if [ "$missing" = yes ] && docker manifest inspect "$(name "$image")" > /dev/null; then
-    echo "::notice::$image has a copy already"
-  elif fetch "$image" && publish "$image"; then
+  if [ "$missing" = yes ]; then
+    if answer=$(docker manifest inspect "$(name "$image")" 2>&1); then
+      echo "::notice::$image has a copy already"
+      continue
+    fi
+    case "$answer" in
+      *"manifest unknown"*) ;; # GHCR has no such tag
+      *) # no answer: the copy may be there
+        echo "::error::$image is not copied, GHCR did not say whether it has a copy: $answer"
+        failed=1
+        continue
+        ;;
+    esac
+  fi
+  if fetch "$image" && publish "$image"; then
     echo "::notice::$image is copied from $from"
   else
     echo "::error::$image is not copied; if it had a copy, CI goes on with that one"
