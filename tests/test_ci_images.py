@@ -196,6 +196,12 @@ def test_only_main_replaces_the_copies_that_exist():
     assert "scripts/images/copy.sh $MISSING " in text
 
 
+def test_branches_do_not_cancel_each_others_copying():
+    # GitHub keeps one waiting run in a group and cancels the others.
+    text = _text(ROOT / ".github/workflows/ci-images.yml")
+    assert "group: ci-images-${{ github.ref }}\n" in text
+
+
 @pytest.mark.parametrize("option", [(), ("--missing",)])
 def test_copy_without_images_is_an_error(run, option):
     # The list was moved or is empty: a green run would hide it.
