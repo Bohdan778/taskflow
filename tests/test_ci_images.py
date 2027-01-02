@@ -79,7 +79,7 @@ def test_each_job_pulls_the_images_it_builds_from_and_runs():
     pulled = {}
     for path in WORKFLOWS:
         for job, text in _jobs(path).items():
-            if re.search(r"docker build|docker compose up", text):
+            if re.search(r"\bdocker\b.*\b(build|up|run|create)\b", text):
                 args = " ".join(re.findall(r"scripts/images/pull\.sh (.+)$", text, re.M))
                 pulled[path.name, job] = {image.partition(":")[0] for image in args.split()}
     backend, frontend = {"python"}, {"node", "nginx"}
