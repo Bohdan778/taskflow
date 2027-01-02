@@ -16,7 +16,7 @@ copies=ghcr.io/bohdan778/taskflow-ci-images
 for image in "$@"; do
   from="$copies:$(printf '%s' "$image" | tr ':' '-')"
   if ! docker pull "$from"; then
-    echo "::warning::No copy of $image in GHCR: it comes from ECR Public"
+    echo "::warning::Could not pull our copy of $image from GHCR: trying ECR Public"
     from="public.ecr.aws/docker/library/$image"
     docker pull "$from"
   fi

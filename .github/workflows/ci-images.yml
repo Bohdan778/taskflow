@@ -6,7 +6,9 @@
 # Every Monday it takes the newest image of each tag, with its security fixes.
 # A change of the list (scripts/images/base.txt) or of the script runs it on
 # any branch, so the copy of a new version is there before the pull request is
-# merged. By hand: gh workflow run ci-images.yml
+# merged. Outside main it only adds the copies that are missing: the others are
+# in use, also for the production images (images.yml), and a branch is not
+# reviewed yet. By hand: gh workflow run ci-images.yml
 #
 # If a registry refuses, the copy in GHCR stays as it was and this run is red;
 # CI itself goes on. GitHub switches the schedule off after 60 days without a
@@ -28,8 +30,10 @@ on:
     - cron: "0 5 * * 1"
   workflow_dispatch:
 
+# By branch: GitHub keeps one waiting run in a group and cancels the others, so
+# in a common group a branch could stay without its copy.
 concurrency:
-  group: ci-images
+  group: ci-images-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -56,4 +60,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Copy the images
         # The list is words without spaces, one a line.
-        run: sh scripts/images/copy.sh $(grep -v '^#' scripts/images/base.txt)
+        run: sh scripts/images/copy.sh $MISSING $(grep -v '^#' scripts/images/base.txt)
+        env:
+          MISSING: ${{ github.ref != 'refs/heads/main' && '--missing' || '' }}

@@ -67,13 +67,43 @@ def test_images_pulled_by_name_are_copied():
     assert pulled == _copied()
 
 
+def _jobs(path: Path) -> dict[str, str]:
+    """The text of each job of a workflow, without comments."""
+    text = re.sub(r"^\s*#.*$", "", _text(path), flags=re.M).partition("\njobs:\n")[2]
+    parts = re.split(r"^  ([\w-]+):$", text, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_each_job_pulls_the_images_it_builds_from_and_runs():
+    # A job that forgets one takes it from Docker Hub, and nothing says so.
+    pulled = {}
+    for path in WORKFLOWS:
+        for job, text in _jobs(path).items():
+            if re.search(r"\bdocker\b.*\b(build|up|run|create)\b", text):
+                args = " ".join(re.findall(r"scripts/images/pull\.sh (.+)$", text, re.M))
+                pulled[path.name, job] = {image.partition(":")[0] for image in args.split()}
+    # By hand: an image that is new in compose or a Dockerfile goes to each job
+    # that needs it.
+    backend, frontend = {"python"}, {"node", "nginx"}
+    assert pulled == {
+        ("ci.yml", "backend-image"): backend,
+        ("ci.yml", "frontend-image"): frontend,
+        ("ci.yml", "worker-compose"): backend | {"postgres", "redis"},
+        ("ci.yml", "prod-compose"): backend | frontend | {"postgres", "redis", "caddy"},
+        ("images.yml", "backend"): backend,
+        ("images.yml", "frontend"): frontend,
+    }
+
+
 # --- The scripts ------------------------------------------------------------------
 
 
 @pytest.fixture
 def run(tmp_path):
     """Run a script with a stand-in for docker that writes down its calls and
-    fails to pull any reference that contains a word of `refused`."""
+    fails to pull any reference that contains a word of `refused`. GHCR has the
+    copies that contain a word of `existing`; asked about another, it says
+    `answer`."""
     sh = shutil.which("sh")
     if sh is None:
         pytest.skip("no sh here")
@@ -84,18 +114,29 @@ def run(tmp_path):
         "#!/bin/sh\n"
         'echo "$*" >> "$CALLS"\n'
         'for word in $REFUSED; do case "$*" in pull*"$word"*) exit 1;; esac; done\n'
-        "exit 0\n",
+        'case "$*" in "manifest inspect "*) ;; *) exit 0;; esac\n'
+        'for word in $EXISTING; do case "$*" in *"$word"*) exit 0;; esac; done\n'
+        'echo "$ANSWER" >&2\n'
+        "exit 1\n",
         encoding="utf-8",
         newline="\n",
     )
     fake.chmod(0o755)
 
-    def run(script: str, *images: str, refused: str = ""):
+    def run(
+        script: str,
+        *images: str,
+        refused: str = "",
+        existing: str = "",
+        answer: str = "manifest unknown",  # what docker says of a tag that GHCR does not have
+    ):
         log.write_text("")
         env = os.environ | {
             "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
             "CALLS": log.as_posix(),
             "REFUSED": refused,
+            "EXISTING": existing,
+            "ANSWER": answer,
         }
         done = subprocess.run(
             [sh, (SCRIPTS / script).as_posix(), *images],
@@ -129,6 +170,45 @@ def test_copy_that_fails_leaves_the_old_one_and_does_the_rest(run):
     assert done.returncode == 1  # someone has to see it
     assert "::error" in done.stdout and "postgres:16" in done.stdout
     assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-7-alpine"]
+
+
+def test_copy_of_the_missing_leaves_the_copies_that_exist(run):
+    # A branch: main's CI and the production images use the existing copies.
+    done, calls = run(
+        "copy.sh", "--missing", "postgres:16", "redis:8-alpine", existing="postgres-16"
+    )
+    assert done.returncode == 0, done.stderr
+    assert not any(call.startswith("pull") and "postgres" in call for call in calls)
+    assert [call for call in calls if call.startswith("push")] == [f"push {COPIES}:redis-8-alpine"]
+
+
+def test_copy_of_the_missing_pushes_nothing_when_ghcr_does_not_answer(run):
+    # The copy may be there: a branch would replace it.
+    done, calls = run("copy.sh", "--missing", "postgres:16", answer="503 Service Unavailable")
+    assert done.returncode == 1
+    assert "::error" in done.stdout and "503 Service Unavailable" in done.stdout
+    assert not any(call.startswith(("pull", "push")) for call in calls)
+
+
+def test_only_main_replaces_the_copies_that_exist():
+    text = _text(ROOT / ".github/workflows/ci-images.yml")
+    assert "MISSING: ${{ github.ref != 'refs/heads/main' && '--missing' || '' }}" in text
+    assert "scripts/images/copy.sh $MISSING " in text
+
+
+def test_branches_do_not_cancel_each_others_copying():
+    # GitHub keeps one waiting run in a group and cancels the others.
+    text = _text(ROOT / ".github/workflows/ci-images.yml")
+    assert "group: ci-images-${{ github.ref }}\n" in text
+
+
+@pytest.mark.parametrize("option", [(), ("--missing",)])
+def test_copy_without_images_is_an_error(run, option):
+    # The list was moved or is empty: a green run would hide it.
+    done, calls = run("copy.sh", *option)
+    assert done.returncode == 1
+    assert "::error" in done.stdout
+    assert calls == []
 
 
 def test_pull_takes_the_copy_under_its_docker_hub_name(run):
