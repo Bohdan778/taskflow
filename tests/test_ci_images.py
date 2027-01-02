@@ -82,6 +82,8 @@ def test_each_job_pulls_the_images_it_builds_from_and_runs():
             if re.search(r"\bdocker\b.*\b(build|up|run|create)\b", text):
                 args = " ".join(re.findall(r"scripts/images/pull\.sh (.+)$", text, re.M))
                 pulled[path.name, job] = {image.partition(":")[0] for image in args.split()}
+    # By hand: an image that is new in compose or a Dockerfile goes to each job
+    # that needs it.
     backend, frontend = {"python"}, {"node", "nginx"}
     assert pulled == {
         ("ci.yml", "backend-image"): backend,
