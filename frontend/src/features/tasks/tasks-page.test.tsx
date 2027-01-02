@@ -69,6 +69,14 @@ describe("TasksPage board", () => {
   })
 
   it("shows the priority, the project and the deadline on a card", async () => {
+    // The card adds the year to a deadline that is not in the current one.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-08T10:00:00Z"),
+    })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     stubTasks(
       [
         task({
@@ -92,6 +100,25 @@ describe("TasksPage board", () => {
     expect(
       within(card).getByRole("link", { name: "Write spec" })
     ).toHaveAttribute("href", "/tasks/1")
+  })
+
+  it("shows the year of a deadline that is not in this year", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-08T10:00:00Z"),
+    })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    stubTasks([
+      // 1 Jan 2027, 00:30 in Kyiv: still 2026 in UTC.
+      task({ id: 1, title: "Write spec", due_at: "2026-12-31T22:30:00Z" }),
+    ])
+    renderTasks()
+    await board()
+
+    const card = (await screen.findByText("Write spec")).closest("article")!
+    expect(within(card).getByText("Due 1 Jan 2027")).toBeInTheDocument()
   })
 
   it("says which open tasks are past their deadline", async () => {
